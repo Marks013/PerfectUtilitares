@@ -448,6 +448,8 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const detailsForReview = matchedReview ? detailRows : [];
   const ignoredAttendanceRows = review?.purpose === "ABSENCES" ? review.preview.ignoredAttendanceRows ?? 0 : 0;
   const unknownRows = review?.purpose === "ABSENCES" ? review.preview.unknownRegistrationRows ?? [] : [];
+  const ignoredRowCount = review?.purpose === "ABSENCES" ? review.preview.ignoredRowCount ?? 0 : 0;
+  const ignoredRows = review?.purpose === "ABSENCES" ? review.preview.ignoredRows ?? [] : [];
   const demographicsWithoutMatch = review?.purpose === "DEMOGRAPHICS" && review.preview.matchedCount === 0;
   const requiresRemovals = Boolean(currentReview?.preview.requiresRemovalConfirmation);
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
@@ -555,6 +557,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         ]} />}
         <ImportDiagnostics diagnostics={[
           ...(unknownRows.length ? [{ message: `${unknownRows.length} ${unknownRows.length === 1 ? "linha ficou" : "linhas ficaram"} fora da importação porque a matrícula não está na Base Global: ${unknownRows.slice(0, 20).map(row => `linha ${row.line} (matrícula ${row.registration})`).join(", ")}${unknownRows.length > 20 ? "…" : ""}. Cadastre a pessoa e importe o arquivo de novo se esses afastamentos forem necessários.` }] : []),
+          ...(ignoredRowCount ? [{ message: `${ignoredRowCount} ${ignoredRowCount === 1 ? "linha ficou" : "linhas ficaram"} fora da importação por problema no arquivo: ${ignoredRows.slice(0, 10).map(row => `linha ${row.line} (${row.message})`).join("; ")}${ignoredRowCount > 10 ? "…" : ""}. As demais linhas serão aplicadas. Corrija o arquivo e importe de novo se esses afastamentos forem necessários.` }] : []),
           ...(ignoredAttendanceRows ? [{ message: `${ignoredAttendanceRows} ${ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não indica afastamento de dia inteiro nessas linhas.` }] : []),
           ...(review.purpose === "DEMOGRAPHICS" && !demographicsWithoutMatch && review.preview.unmatchedCount ? [{ message: `${review.preview.unmatchedCount} ${review.preview.unmatchedCount === 1 ? "registro não encontrou" : "registros não encontraram"} matrícula na mesma filial. Confira o cadastro se esperava atualizar essas pessoas.` }] : []),
         ]} />

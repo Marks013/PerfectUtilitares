@@ -54,6 +54,7 @@ import { MUNICIPAL_HOLIDAYS_ID, MunicipalHolidaySettingsPanel } from "./municipa
 import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import { RevisionHistory } from "./revision-history";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { WorkforceSkippedPeople } from "./workforce-skipped-people";
 
 type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments" | "company";
 const AREAS: { id: Area; label: string }[] = [
@@ -515,6 +516,7 @@ export function EscalasWorkspace() {
               <li>Dias de afastamento · {model.workforcePreview.addedAbsences} inclusões e {model.workforcePreview.removedAbsences} retiradas</li>
               <li>Marcações · {model.workforcePreview.changedDays} mudanças e {model.workforcePreview.pendingDays} novas pendências</li>
             </ul>
+            <WorkforceSkippedPeople people={model.workforcePreview.skippedPeople} />
             <div className={styles.actions}>
               <button type="button" className={primaryClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
                 onClick={model.applyWorkforceUpdate}>Aplicar atualização</button>

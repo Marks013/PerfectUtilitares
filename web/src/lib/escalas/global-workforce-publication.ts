@@ -54,7 +54,8 @@ function sameTrainingPair(current: Workday, currentBranch: string, peer: Workday
     && a.peerBranchCode === peerBranch && b.peerBranchCode === currentBranch && current.anchorDate === peer.anchorDate);
 }
 
-const unreadable = () => new EscalaError(409, "ESCALA_TRANSFER_CONTINUITY", "A continuidade da escala de uma pessoa transferida não pôde ser conferida.");
+const unreadable = (branchCode?: string) => new EscalaError(409, "ESCALA_TRANSFER_CONTINUITY",
+  `A continuidade da escala de uma pessoa transferida não pôde ser conferida${branchCode ? ` (planejamento da filial ${branchCode})` : ""}. Se esse planejamento não abrir, encaminhe a filial ao suporte antes de publicar.`);
 
 /** This read runs under the tenant-wide write/admission lock of the publication transaction. */
 export async function assertTransferredWorkDoesNotOverlap(tx: Prisma.TransactionClient, tenantId: string, input: EscalaInput,
@@ -88,7 +89,7 @@ export async function assertTransferredWorkDoesNotOverlap(tx: Prisma.Transaction
   }
   const ensureNoOverlap = (branchCode: string, raw: unknown, trainingOnly: boolean) => {
     const peer = escalaInputSchema.safeParse(raw);
-    if (!peer.success || peer.data.branchCode !== branchCode) throw unreadable();
+    if (!peer.success || peer.data.branchCode !== branchCode) throw unreadable(branchCode);
     const conflict = workdays(peer.data, registrations, trainingOnly).find(day =>
       indexed.get(dayKey(day.registration, day.date))?.some(currentDay =>
         (currentDay.training || day.training || ordinary.has(day.registration)) && !sameTrainingPair(currentDay, input.branchCode, day, branchCode)));
@@ -98,7 +99,7 @@ export async function assertTransferredWorkDoesNotOverlap(tx: Prisma.Transaction
   for (const row of published) ensureNoOverlap(row.branchCode, row.revisions[0]?.input, false);
   for (const row of drafts) {
     const version = row.revisions[0];
-    if (!version || version.revision !== row.revision) throw unreadable();
+    if (!version || version.revision !== row.revision) throw unreadable(row.branchCode);
     ensureNoOverlap(row.branchCode, version.input, true);
   }
 }

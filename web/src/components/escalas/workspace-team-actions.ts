@@ -5,7 +5,18 @@ import type { ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approv
 import { operationalCommand } from "./operational-client";
 import { requestWorkspaceJson } from "./workspace-client";
 
-function inheritedDraftNotice({ reviewReason, retryAfterSeconds }: EscalaMonthlyInheritance) {
+function notInheritedSuffix({ notInherited }: EscalaMonthlyInheritance) {
+  if (!notInherited?.length) return "";
+  const shown = notInherited.slice(0, 6).map(person => `${person.name} (${person.registration})`).join(", ");
+  const more = notInherited.length > 6 ? ` e mais ${notInherited.length - 6}` : "";
+  return ` ${notInherited.length === 1 ? "1 pessoa ficou" : `${notInherited.length} pessoas ficaram`} sem o horário do mês anterior e precisa(m) de escolha manual: ${shown}${more}.`;
+}
+
+function inheritedDraftNotice(inheritance: EscalaMonthlyInheritance) {
+  return `${inheritedDraftReason(inheritance)}${notInheritedSuffix(inheritance)}`;
+}
+
+function inheritedDraftReason({ reviewReason, retryAfterSeconds }: EscalaMonthlyInheritance) {
   switch (reviewReason) {
     case "UNPUBLISHED": return "Rascunho criado. O mês anterior não foi publicado. Confira as referências antes de gerar a proposta.";
     case "ACCESS": return "Rascunho criado. Peça ao administrador acesso para gerar, aplicar e salvar a proposta nesta filial.";

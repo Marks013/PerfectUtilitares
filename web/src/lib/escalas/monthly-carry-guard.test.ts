@@ -52,4 +52,11 @@ describe("monthly carry provenance", () => {
     expect(() => prepareWithMonthlyCarry(saved, input => ({ input: { ...input, assignments: [holiday] } })))
       .toThrow("As folgas ou horários herdados conflitam");
   });
+
+  it("names the first person and day that cannot be kept when generation is refused", () => {
+    const saved = { ...setup(), startDate: "2026-12-27", endDate: "2027-02-06",
+      employees: [{ id: "person", name: "Maria Teste", registration: "1234" } as never] };
+    expect(() => prepareWithMonthlyCarry(saved, input => ({ input: { ...input, assignments: [holiday] } })))
+      .toThrow("Maria Teste (matrícula 1234) em 03/01/2027");
+  });
 });

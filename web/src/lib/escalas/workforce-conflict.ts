@@ -35,3 +35,30 @@ export class WorkforceDraftConflict extends EscalaError {
 export function workforceConflictAction(reason: WorkforceConflictContext["reason"]): string {
   return reasons[reason];
 }
+
+export type SkippedWorkforcePerson = { registration: string; reason: WorkforceConflictContext["reason"]; date?: string;
+  message: string; action: string };
+
+const MAX_SKIPPED_PEOPLE = 40;
+
+/**
+ * One person's conflict must not hold the whole branch. Re-runs `run` without that person (their draft data
+ * stays as saved) and reports them as pending with an action. A conflict that does not name a person is
+ * systemic and is thrown as before.
+ */
+export async function isolateWorkforceConflicts<T>(run: (skip: ReadonlySet<string>) => Promise<T> | T):
+  Promise<{ value: T; skipped: SkippedWorkforcePerson[] }> {
+  const skip = new Set<string>();
+  const skipped: SkippedWorkforcePerson[] = [];
+  for (;;) {
+    try {
+      return { value: await run(skip), skipped };
+    } catch (error) {
+      const registration = error instanceof WorkforceDraftConflict ? error.context.registration : undefined;
+      if (!(error instanceof WorkforceDraftConflict) || !registration || skip.has(registration) || skip.size >= MAX_SKIPPED_PEOPLE) throw error;
+      skip.add(registration);
+      skipped.push({ registration, reason: error.context.reason, ...(error.context.date ? { date: error.context.date } : {}),
+        message: error.message, action: workforceConflictAction(error.context.reason) });
+    }
+  }
+}

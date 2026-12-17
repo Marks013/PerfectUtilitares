@@ -5,6 +5,7 @@ import { dayOfWeek, visibleDates } from "./dates";
 import { prepareGeneration } from "./generation";
 import { allowsSingleRestDecemberTransition } from "./labor-rules";
 import { carryMonthlyConfiguration, precedesMonthlyPeriod, precedingMonth } from "./monthly-creation";
+import type { EscalaNotInheritedClock } from "./access-contracts";
 import { inheritMonthlyCatalogClocks, precedingSchedules } from "./monthly-creation.server";
 import { planningWeeks } from "./planning-calendar";
 import { scopedMonthDraft } from "./scoped-month-draft";
@@ -115,13 +116,13 @@ describe("herança mensal de um código do Validador", () => {
   });
 
   it.each([
-    ["modified-registration", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
-    ["wrong-duration", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
-    ["changed-source-shift", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
-    ["target-closing", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
-    ["changed-marks", "TURNO_VALIDATOR_CHANGED"],
-    ["removed-code", "TURNO_VALIDATOR_CHANGED"],
-  ] as const)("diagnostica vínculo incompatível com flag desligada: %s", async (scenario, code) => {
+    ["modified-registration", "VALIDATOR_CONTINUITY"],
+    ["wrong-duration", "VALIDATOR_CONTINUITY"],
+    ["changed-source-shift", "VALIDATOR_CONTINUITY"],
+    ["target-closing", "RULES"],
+    ["changed-marks", "VALIDATOR_CHANGED"],
+    ["removed-code", "VALIDATOR_CHANGED"],
+  ] as const)("não aborta o mês por vínculo incompatível e lista a pessoa: %s", async (scenario, reason) => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
     const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
     if (scenario === "modified-registration") {
@@ -143,8 +144,28 @@ describe("herança mensal de um código do Validador", () => {
     }
     if (scenario === "changed-marks") mocks.validator.mockResolvedValue({ ...alternate, markings: ["08:30", "11:30", "11:45", "14:45"] });
     if (scenario === "removed-code") mocks.validator.mockResolvedValue(null);
-    await expect(inheritMonthlyCatalogClocks(db, actor, input, previous)).rejects.toMatchObject({ code });
+    const notInherited: EscalaNotInheritedClock[] = [];
+    await expect(inheritMonthlyCatalogClocks(db, actor, input, previous, undefined, false, notInherited)).resolves.toBe(input);
+    expect(notInherited).toEqual([{ registration: input.employees[0].registration, name: input.employees[0].name, reason }]);
     expect(input.employees[0].manualShiftOverrides).toBeUndefined();
+  });
+
+  it("uma pessoa incompatível não impede a herança das demais", async () => {
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
+    const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
+    const second = { ...structuredClone(previous.employees[0]), id: "short-2", registration: "0007", name: "Segunda pessoa" };
+    previous.employees.push(second);
+    input.employees.push({ ...structuredClone(input.employees[0]), id: "short-2", registration: "0007", name: "Segunda pessoa" });
+    const changed = input.employees[0];
+    if (!changed.sourceSchedule) throw new Error("fixture");
+    changed.sourceSchedule = { ...changed.sourceSchedule, code: "99", weekday: "09:00-12:00 / 12:15-15:15" };
+    const notInherited: EscalaNotInheritedClock[] = [];
+    const result = await inheritMonthlyCatalogClocks(db, actor, input, previous, undefined, false, notInherited);
+    expect(notInherited).toEqual([{ registration: "0006", name: "Pessoa sintética", reason: "VALIDATOR_CONTINUITY" }]);
+    expect(result.employees.find(person => person.id === "short")?.manualShiftOverrides).toBeUndefined();
+    expect(result.employees.find(person => person.id === "short-2")?.manualShiftOverrides)
+      .toMatchObject([{ catalogCode: 1160, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31", continues: true }]);
+    expect(escalaInputSchema.safeParse(result).success).toBe(true);
   });
 
   it("não herda de outra filial, de competência não adjacente nem sem aprovação nominal", async () => {

@@ -101,7 +101,7 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
   const peers = await tx.escalaWorkspace.findMany({
     where: { tenantId: actor.tenantId, branchCode: input.branchCode, id: { not: id }, startDate: { lte: lastDate }, endDate: { gte: firstDate } },
     orderBy: [{ startDate: "asc" }, { id: "asc" }],
-    select: { revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
+    select: { startDate: true, endDate: true, revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
   const current = publishedDayIndex(input, firstDate, lastDate);
   const published: EscalaInput[] = [];
@@ -109,7 +109,7 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
     const revision = peer.revisions[0];
     if (!revision) continue;
     const parsed = escalaInputSchema.safeParse(revision.input);
-    if (!parsed.success) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", "Uma versão publicada desta filial não pôde ser conferida. Revise os períodos e seus históricos antes de publicar.");
+    if (!parsed.success) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `A publicação desta filial de ${peer.startDate} a ${peer.endDate} não pôde ser conferida. Revise os períodos e seus históricos e, se o planejamento não abrir, encaminhe a filial e o período ao suporte antes de publicar.`);
     published.push(parsed.data);
     const previous = publishedDayIndex(parsed.data, firstDate, lastDate);
     for (const [key, day] of current) {

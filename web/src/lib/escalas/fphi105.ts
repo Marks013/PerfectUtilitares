@@ -245,3 +245,11 @@ export function previewFphi105Import(buffer: Buffer, options: AbsenceImportOptio
 }
 
 export { mergeAbsenceAssignments } from "./absence-merge";
+
+/** Rows left out of a partly valid file, to be shown in the preview. The parser's own issues come first. */
+export function fphi105IgnoredRows(report: Pick<Fphi105Report, "issues" | "unrecognizedRows">) {
+  const rows = report.issues.map(({ line, message }) => ({ line, message }));
+  const flagged = new Set(report.issues.filter(item => /^(INVALID_REPORT_|REPORT_PERIOD_)/.test(item.code)).map(item => item.line));
+  // Structural issues are already counted in unrecognizedRows; only the extra unrecognized lines remain.
+  return { rows, unrecognized: Math.max(0, report.unrecognizedRows - flagged.size) };
+}

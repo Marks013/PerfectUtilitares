@@ -1059,7 +1059,7 @@ describe("Escalas publication continuity", () => {
     expect(mocks.peers).toHaveBeenCalledWith({
       where: { tenantId: "company-a", branchCode: "02", id: { not: "w1" }, startDate: { lte: "2026-11-29" }, endDate: { gte: "2026-10-05" } },
       orderBy: [{ startDate: "asc" }, { id: "asc" }],
-      select: { revisions: { where: { tenantId: "company-a", status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
+      select: { startDate: true, endDate: true, revisions: { where: { tenantId: "company-a", status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
     });
   });
 
