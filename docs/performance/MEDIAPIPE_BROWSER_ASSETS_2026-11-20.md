@@ -30,3 +30,19 @@ O teste baixa deliberadamente dois arquivos WASM para verificar as duas variante
 - Não alterar segurança do frame, não baixar imagens reais e não ativar servidor de produção nesta prova.
 
 A11 só será encerrado quando o caminho funcional e seu fallback forem validados ponta a ponta nas condições alvo. Nenhuma migração, autenticação, folha ou escala é modificada.
+
+## Medição de 17/12/2026 (CI do PR #98, Chromium isolado)
+
+Fonte: saída `[mediapipe-browser-assets]` do teste `e2e/mediapipe-assets.spec.ts` na CI do commit `ad637e2`. Servidor local do runner, sem rede real, sem fotografia real.
+
+| Asset | Bytes | Transferido | Duração |
+| --- | ---: | ---: | ---: |
+| `vision_bundle.mjs` | 155.439 | 45.481 | 14,5 ms |
+| `vision_wasm_internal.wasm` (SIMD) | 11.756.954 | 3.448.033 | 262,5 ms |
+| `vision_wasm_nosimd_internal.wasm` | 10.960.242 | 3.341.932 | 261,5 ms |
+| `blaze_face_short_range.tflite` | 229.746 | 230.046 | 14 ms |
+
+- Todos responderam 200 com `Cache-Control: public, max-age=86400, stale-while-revalidate=604800`; os dois WASM são válidos e têm `application/wasm`.
+- O navegador usa uma variante WASM, então o primeiro carregamento é de cerca de 3,8 MB transferidos; depois vem do cache.
+- Decisão do responsável: medir sem remover. **Nenhum arquivo, caminho ou versão foi alterado.**
+- **Ainda aberto:** medir em rede móvel real, cache hit/miss em runtime representativo e a rotina completa de detecção, incluindo um ambiente de fallback sem SIMD.
