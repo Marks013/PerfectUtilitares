@@ -2,10 +2,11 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EscalaError } from "./errors";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
-import { clockMinutes } from "./shift-catalog/domain";
+import { clockMinutes, isValidatorIntegrationCode } from "./shift-catalog/domain";
+import { payrollReferenceCutoverPaused } from "./shift-catalog/payroll-reference-cutover";
 
 const batchSize = 125;
-type WorkbookCatalogDatabase = Pick<Prisma.TransactionClient, "globalShiftCatalogEntry">;
+type WorkbookCatalogDatabase = Pick<Prisma.TransactionClient, "globalShiftCatalogEntry" | "escalaPayrollShiftReference">;
 type Geometry = { firstIn: number; firstOut: number; secondIn: number; secondOut: number };
 const geometryKey = ({ firstIn, firstOut, secondIn, secondOut }: Geometry) => `${firstIn}|${firstOut}|${secondIn}|${secondOut}`;
 
@@ -30,6 +31,22 @@ export async function readWorkbookCatalog(clocks: ReadonlyMap<string, TurnoClock
     for (const row of rows) {
       const key = requested.get(geometryKey(row));
       if (key !== undefined) catalog.set(key, { code: row.code, archived: Boolean(row.archivedAt) });
+    }
+  }
+  // A clock that already has a payroll code (1-1499, e.g. 0001 08:00-12:00 / 14:00-18:00 or a 05:50 journey)
+  // keeps that code: it is not a new clock for the 1500+ catalog, which refuses it anyway.
+  const unmatched = [...clocks].filter(([key]) => !catalog.has(key));
+  if (unmatched.length && !payrollReferenceCutoverPaused()) {
+    for (let index = 0; index < unmatched.length; index += batchSize) {
+      const batch = unmatched.slice(index, index + batchSize);
+      const requested = new Map(batch.map(([key, markings]) => [markings.join(" "), key]));
+      const rows = await db.escalaPayrollShiftReference.findMany({
+        where: { markings: { in: [...requested.keys()] } }, select: { code: true, markings: true },
+      });
+      for (const row of rows) {
+        const key = requested.get(row.markings);
+        if (key !== undefined && isValidatorIntegrationCode(row.code)) catalog.set(key, { code: row.code, archived: false });
+      }
     }
   }
   return catalog;
