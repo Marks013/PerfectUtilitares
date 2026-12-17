@@ -157,7 +157,7 @@ describe("/api/escalas/period-report", () => {
     expect(response.headers.get("content-disposition")).toBeNull();
     expect((await response.json()).error).toMatchObject({
       code: "ESCALA_PERIOD_REPORT_SECTOR",
-      message: "Selecione setores com dados no dia selecionado.",
+      message: expect.stringMatching(/^Selecione setores com dados no dia selecionado\. Onde corrigir: Relatórios do planejamento/),
     });
   });
 

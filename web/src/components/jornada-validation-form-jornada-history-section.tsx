@@ -1,13 +1,16 @@
 "use client";
 
 import type { useJornadaValidationFormController } from "./jornada-validation-form";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 
 export function JornadaHistorySection({ model }: { model: Model }) {
   const { AlertTriangle, CheckCircle2, Download, History, Link, Loader2, Trash2, addPdfPerson, allVisibleSelected, bulkSelectionMode, clearHistoryMutation, createPdfPerson, exportError, exportSelected, filteredHistorico, formatDate, getPrimaryMessage, getSecondaryMessages, hasAccount, hideInvalidHistory, historico, historicoQuery, historyPage, historyPageCount, isExporting, mutation, pdfPeopleByKey, removePdfPerson, selectableVisibleHistorico, selectedDeleteMutation, selectedErrorCount, selectedHistoryIds, selectedItemCount, selectedSet, selectedValidCount, selectionMode, setHideInvalidHistory, setHistoryPage, toggleAllVisible, toggleOne, totalErrorCount, totalValidCount, updatePdfPerson, visibleHistorico } = model;
+  const { confirm, dialog } = useConfirm();
   return (
 <section className="jornada-history-panel">
+        {dialog}
         <div className="jornada-history-panel__header">
           <div>
             <div className="jornada-history-title">
@@ -66,27 +69,23 @@ export function JornadaHistorySection({ model }: { model: Model }) {
           <button
             hidden={!hasAccount}
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (selectedHistoryIds.length > 0) {
-                if (
-                  window.confirm(
-                    selectedHistoryIds.length === 1
-                      ? "Excluir 1 validação selecionada? Esta ação não pode ser desfeita."
-                      : `Excluir ${selectedHistoryIds.length} validações selecionadas? Esta ação não pode ser desfeita.`,
-                  )
-                ) {
-                  selectedDeleteMutation.mutate(selectedHistoryIds);
-                }
+                const selectedConfirmed = await confirm(
+                  selectedHistoryIds.length === 1
+                    ? "Excluir 1 validação selecionada? Esta ação não pode ser desfeita."
+                    : `Excluir ${selectedHistoryIds.length} validações selecionadas? Esta ação não pode ser desfeita.`,
+                  { title: "Excluir validações?", confirmLabel: "Excluir", danger: true },
+                );
+                if (selectedConfirmed) selectedDeleteMutation.mutate(selectedHistoryIds);
                 return;
               }
 
-              if (
-                window.confirm(
-                  "Limpar todo o seu histórico de validações? Esta ação não pode ser desfeita.",
-                )
-              ) {
-                clearHistoryMutation.mutate();
-              }
+              const allConfirmed = await confirm(
+                "Limpar todo o seu histórico de validações? Esta ação não pode ser desfeita.",
+                { title: "Limpar seu histórico?", confirmLabel: "Limpar histórico", danger: true },
+              );
+              if (allConfirmed) clearHistoryMutation.mutate();
             }}
             disabled={
               (historico.length === 0 && selectedHistoryIds.length === 0) ||

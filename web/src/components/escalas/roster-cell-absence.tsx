@@ -7,7 +7,8 @@ import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { escalaAbsenceReasonLabels, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 import { absencePeriods } from "./absence-import";
-import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
+import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
+import { buttonClass, Check, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { canSelectRosterBulkDay } from "./roster-bulk-model";
 import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceSnapshot } from "./workforce-panel-client";
@@ -277,12 +278,10 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, hin
       : <fieldset disabled={pending || confirm} className={styles.stackSmall}>
         <legend className="sr-only">Datas do afastamento</legend>
         <div className={styles.formGrid}>
-          <Field label="Início do afastamento">{id => <input id={id} type="date" className={controlClass} value={start} min={initial?.startDate && min && initial.startDate < min ? initial.startDate : min}
-            max={max} required onChange={event => setStart(event.target.value)} />}</Field>
-          <Field label="Último dia do afastamento">{id => <input id={id} type="date" className={controlClass} value={openEnded ? "" : end}
-            min={start} max={max} disabled={openEnded} required={!openEnded} onChange={event => setEnd(event.target.value)} />}</Field>
+          <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} endState={openEnded ? "disabled" : "enabled"}
+            startMin={initial?.startDate && min && initial.startDate < min ? initial.startDate : min} startMax={max} endMin={start} endMax={max} />
         </div>
-        {allowOpen && <Check label="Sem data de retorno" checked={openEnded} onChange={setOpenEnded} />}
+        {allowOpen && <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={openEnded} onChange={setOpenEnded} />}
       </fieldset>}
     {!confirm && <div className={styles.actions}>
       {!removeOnly && <button type="submit" className={primaryClass} disabled={pending}>Salvar afastamento</button>}

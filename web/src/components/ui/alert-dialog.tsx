@@ -16,7 +16,7 @@ export function AlertDialogContent({
 }: React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>) {
   return (
     <AlertDialogPortal>
-      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-40 bg-neutral-950/40" />
+      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-40 bg-[color:var(--app-canvas)]/60" />
       <AlertDialogPrimitive.Content
         className={cn(
           "fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 app-radius-lg border app-border app-bg-card p-5 app-shadow outline-none",

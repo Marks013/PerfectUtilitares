@@ -172,7 +172,8 @@ describe("manifest and byte identity", () => {
     } }));
     expect(html).toContain("Colaborador afastado");
     expect(html).toContain("Seleção parcial");
-    expect(html).toMatch(/<summary\b[^>]*>Colaborador afastado · 1 pessoa<\/summary>/);
+    expect(html).toMatch(/Pendências: pessoas que não entrarão no arquivo · 1 pessoa/);
+    expect(html).toMatch(/<li[^>]*>[^<]*Colaborador afastado<\/li>/);
     expect(html).not.toContain("ABSENT");
   });
   it("exibe Cadastro como formato principal e mantém TXT2 e seu download sob compatibilidade", () => {

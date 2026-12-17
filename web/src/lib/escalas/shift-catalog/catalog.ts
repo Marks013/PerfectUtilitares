@@ -178,11 +178,12 @@ async function writeCatalogMarkings(
   const all = isInitial ? allocateInitialCatalog([...candidates.values()])
     : appendCatalogEntries(existing, [...candidates.values()], nextCode);
   const created = all.filter(entry => !existingByKey.has(markingKey(entry.markings)));
-  if (created.some(entry => !fitsTurnoWorkBlockLimit(entry.markings))) {
-    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho de um novo horário pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
+  const overLimit = created.find(entry => !fitsTurnoWorkBlockLimit(entry.markings));
+  if (overLimit) {
+    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `O horário ${overLimit.markings.join(" ")} tem um período de trabalho acima do máximo de ${TURNO_WORK_BLOCK_LIMIT_CLOCK}. Divida o período com uma pausa ou reduza o horário.`);
   }
-  const mealIssue = created.map(entry => turnoClockMealIssue(entry.markings)).find(Boolean);
-  if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);
+  const mealFailure = created.map(entry => ({ entry, issue: turnoClockMealIssue(entry.markings) })).find(item => item.issue);
+  if (mealFailure) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", `Horário ${mealFailure.entry.markings.join(" ")}: ${mealFailure.issue}`);
   const nextSequence = created.reduce((next, entry) => Math.max(next, entry.code + 1), nextCode);
   if (nextSequence > 2_000_000_001) throw new EscalaError(409, "TURNO_CODE_LIMIT", "O catálogo atingiu o limite de códigos de turno.");
   for (const entry of created) {

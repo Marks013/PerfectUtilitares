@@ -49,6 +49,9 @@ describe("current persisted authorization", () => {
     await expect(requireEscalaCapability(operator, "schedule.generate", "02")).resolves.toBeDefined();
     for (const capability of ["workspace.save", "schedule.apply", "import.manage", "access.manage"] as const)
       await expect(requireEscalaCapability(operator, capability, "02")).rejects.toMatchObject({ status: 403 });
+    await expect(requireEscalaCapability(operator, "shift.manage", "02")).rejects.toMatchObject({
+      code: "ESCALA_ACTION_FORBIDDEN", message: expect.stringContaining("Falta a permissão para gerenciar horários"),
+    });
   });
   it.each(["foreign-tenant", "foreign-user", "empty"])("does not infer creation or branch access from %s account grants", async kind => {
     const account: EscalaActor = { userId: "account", tenantId: "t", admin: false };

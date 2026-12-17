@@ -43,7 +43,7 @@ export function UnimedNoticeToast({
       data-notice-id={notice.id}
     >
       <Icon
-        className={`mt-0.5 size-5 shrink-0 ${notice.type === "error" ? "text-[color:var(--app-coral)]" : notice.type === "success" ? "text-[color:var(--app-lime)]" : "text-[color:var(--app-gold)]"}`}
+        className={`mt-0.5 size-5 shrink-0 ${notice.type === "error" ? "text-[color:var(--app-danger-text)]" : notice.type === "success" ? "text-[color:var(--app-lime)]" : "text-[color:var(--app-gold)]"}`}
         aria-hidden="true"
       />
       <div className="min-w-0 flex-1">

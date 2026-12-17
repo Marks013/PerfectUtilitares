@@ -26,17 +26,16 @@ async function reset(page: Page, accept = true) {
     url.searchParams.set("keep", "1");
     history.replaceState(history.state, "", url);
   });
-  const dialogPromise = page.waitForEvent("dialog");
-  const clickPromise = page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
-  const dialog = await dialogPromise;
-  expect(dialog.message()).toContain("sairão desta tela");
-  if (accept) await dialog.accept();
+  await page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("sairão desta tela");
+  if (accept) await dialog.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
   else {
-    await dialog.dismiss();
-    await clickPromise;
+    await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+    await expect(dialog).toBeHidden();
     return;
   }
-  await clickPromise;
+  await expect(dialog).toBeHidden();
   await expect(page).not.toHaveURL(/[?&]job=/);
   await expect(page).toHaveURL(/[?&]keep=1/);
   await expect(page.locator('input[type="file"]')).toBeEnabled();

@@ -12,6 +12,8 @@ import {
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
+import { FixedRestNotice } from "./fixed-rest-notice";
+import { WorkbookIdentityReview } from "./schedule-workbook-identity-notice";
 import styles from "./escalas.module.css";
 import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
@@ -301,6 +303,22 @@ function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, onChange 
         ? "Os dados conferidos serão salvos ao aplicar. Se mudar algum campo, confira a planilha novamente."
         : "Preencha o motivo e a previsão de retorno de cada afastamento. A prévia será atualizada quando os dados estiverem completos."}</p>
     </div>
+    {requests.length > 1 && <Field label="Motivo para todos os afastamentos" hint="Preenche o motivo de todos e, onde ainda estiver vazio, a volta no dia seguinte ao último AF. Você pode ajustar cada pessoa abaixo.">{(fieldId, accessibility) =>
+      <select id={fieldId} {...accessibility} name="absence-batch-reason" className={controlClass} disabled={disabled}
+        value={requests.every(item => (drafts[absenceKey(item)] ?? absenceDefaults(item)).reason === (drafts[absenceKey(requests[0])] ?? absenceDefaults(requests[0])).reason)
+          ? (drafts[absenceKey(requests[0])] ?? absenceDefaults(requests[0])).reason : ""}
+        onChange={event => {
+          const reason = event.target.value as AbsenceDraft["reason"];
+          if (!reason) return;
+          for (const item of requests) {
+            const current = drafts[absenceKey(item)] ?? absenceDefaults(item);
+            onChange(item, { reason, ...(current.returnMode ? {} : { returnMode: "DATED" as const, returnDate: addDays(item.lastMarkedDate, 1) }) });
+          }
+        }}>
+        <option value="">Selecione o motivo</option><option value="VACATION">Férias</option><option value="ABSENCE">Falta</option>
+        <option value="MEDICAL_CERTIFICATE">Atestado</option>
+      </select>}
+    </Field>}
     <ul className={styles.workbookIssues}>
       {requests.map(item => {
         const draft = drafts[absenceKey(item)] ?? absenceDefaults(item);
@@ -353,6 +371,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const [reviewVersion, setReviewVersion] = useState(0);
   const [reviewPending, setReviewPending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [identityFor, setIdentityFor] = useState<string>();
   const [pending, setPending] = useState<"PREVIEW" | "APPLY">();
   const [error, setError] = useState<ImportError>();
   const [retryUntil, setRetryUntil] = useState<number>();
@@ -415,7 +434,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       ...(absenceConfirmations.length ? { absenceConfirmations } : {}),
       ...(replaceManualClockLines.length ? { replaceManualClockLines } : {}) };
     const command: ScheduleWorkbookCommand = action === "APPLY" && preview
-      ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed }
+      ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed,
+        ...(identityFor === preview.previewId && preview.identityChanges?.canConfirm ? { confirmIdentityChanges: true } : {}) }
       : { ...target, action: "PREVIEW" };
     const controller = new AbortController();
     const attempt = { action, controller };
@@ -535,7 +555,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setPending(undefined);
       }
     }
-  }, [absenceConfirmations, active, busy, catalogVersion, completed, confirmed, disabled, file, incompleteAbsences, onApplied, preview,
+  }, [absenceConfirmations, active, busy, catalogVersion, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
     replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {
@@ -639,11 +659,14 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             : <Check label="Cadastrar esses horários no catálogo global e usar na escala"
               checked={confirmed} disabled={disabled || busy || reviewPending} onChange={setConfirmed} />}
         </div>}
+        {preview.identityChanges && <WorkbookIdentityReview identity={preview.identityChanges} confirmed={identityFor === preview.previewId}
+          disabled={disabled || busy || reviewPending} onChange={enabled => setIdentityFor(enabled ? preview.previewId : undefined)} />}
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
           <button type="button" className={primaryClass} disabled={disabled || busy || waitingForRetry || reviewPending || incompleteAbsences || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
         </div>
+        {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
         {(preview.ignoredHiddenRows || preview.preserved || preview.fixed.length || preview.markingWarnings ||
           preview.holidayRestWarnings || preview.absenceWarnings || preview.missingPeopleWarnings) ? <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Ver marcações e linhas preservadas</summary>

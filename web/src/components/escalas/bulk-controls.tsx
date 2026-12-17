@@ -48,7 +48,7 @@ export function BulkControls({ input, disabled, onChange }: {
           try { onChange(prepareRoster(input, hours, !entryOnly && useDefault ? "BRANCH_DEFAULT" : "EXCLUDE")); }
           catch (cause) { setError(errorMessage(cause)); }
         }}>Aplicar configuração à equipe</button>
-      {error && <p role="alert" className="text-sm text-[color:var(--app-coral)]">{error}</p>}
+      {error && <p role="alert" className="text-sm text-[color:var(--app-danger-text)]">{error}</p>}
     </details>
   );
 }

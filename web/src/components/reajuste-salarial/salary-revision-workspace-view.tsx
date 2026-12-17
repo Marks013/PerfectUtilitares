@@ -198,7 +198,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                         <label htmlFor={`rule-name-${rule.id}`} className="text-xs font-black text-[color:var(--app-muted)]">Nome da regra</label>
                         <input id={`rule-name-${rule.id}`} value={rule.name} disabled={model.busy} onChange={(event) => model.updateRule(rule.id, { name: event.target.value })} className="mt-1 w-full app-radius-lg border border-[color:var(--app-border-strong)] bg-[color:var(--app-input)] px-3 py-2 font-bold text-[color:var(--app-fg)]" />
                       </div>
-                      <button type="button" disabled={model.busy} onClick={() => model.removeRule(rule.id)} aria-label={`Excluir ${rule.name}`} className="grid size-9 place-items-center app-radius-lg text-[color:var(--app-coral)] hover:bg-[color:var(--app-danger-soft)]">
+                      <button type="button" disabled={model.busy} onClick={() => model.removeRule(rule.id)} aria-label={`Excluir ${rule.name}`} className="grid size-9 place-items-center app-radius-lg text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)]">
                         <Trash2 className="size-4" />
                       </button>
                     </div>

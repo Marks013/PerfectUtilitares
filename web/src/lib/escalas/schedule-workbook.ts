@@ -18,14 +18,14 @@ import type { WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-res
 import { clockValues, readWeeklyApplications } from "./schedule-workbook-clocks";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import { collectRowError, paidBreakError, rowError, ScheduleWorkbookContentError, workBlockIssue, workbookError, workbookIssuesError, type WorkbookIssue } from "./schedule-workbook-errors";
-import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, minutesClock, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
+import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, minutesClock, planningMealContext, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaTrainingTransfer } from "./types";
 
 type WorkbookHeldMark = "AF" | "FE" | "FV";
 type WorkbookTraining = { days: ReadonlySet<string>; changes: readonly string[]; only: boolean };
-type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>;
+type WorkbookRow = { line: number; registration: string; sector?: string; role?: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>;
   workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; proposedClockEdited?: true; legacyClock?: true; paidBreak?: true; paidBreakDates?: Set<string>; training?: WorkbookTraining };
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
@@ -171,6 +171,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const trainingOnly = Boolean(linked && (localParticipant
       ? !importDates.some(date => !linked.has(date) && active(localParticipant, date))
       : [...linked.values()].some(day => day.direction === "INBOUND")));
+    const sector = text(row[0]), role = text(row[3]);
+    if (sector.length > 160 || role.length > 160) throw rowError(line, "Setor e Cargo aceitam até 160 caracteres. Confira as colunas “Setor” e “Cargo”.");
     const visibleClock = text(row[4]);
     const entered = linked && !trainingOnly ? visibleClock.split(/(?:^|\r?\n)Treinamento:/, 1)[0].trim() : visibleClock;
     const savedReference = technical?.references.get(registration);
@@ -241,7 +243,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
       } else works.add(date);
     }
     if (issues.length > issueStart) return;
-    rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
+    rows.push({ line, registration, ...(sector ? { sector } : {}), ...(role ? { role } : {}), dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
       ...(linked ? { training: { days: protectedDates, changes: trainingChanges, only: trainingOnly } } : {}),
       ...(unmarkedCalendar ? { unmarkedCalendar: true as const } : {}),
       ...(entered && !savedReference ? { legacyClock: true as const } : {}),
@@ -515,7 +517,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         continue;
       }
       if (!real?.code || changingWork) {
-        const mealIssue = turnoClockMealIssue(marks);
+        const mealIssue = turnoClockMealIssue(marks, planningMealContext(input));
         if (mealIssue) { addIssue(rowError(row.line, mealIssue, marks)); continue; }
       }
       if (reduced !== undefined && changingWork) {

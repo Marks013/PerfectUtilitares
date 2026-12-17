@@ -20,6 +20,14 @@ describe("raw operational field comparison", () => {
     Object.assign(next.employees[0], { [field]: "browser-authority" });
     expect(() => assertEscalaOperationalInput(old, next, ["employee.manage", "shift.manage", "schedule.apply"])).toThrow();
   });
+  it("diz qual dia protegido foi tocado e como corrigir, sem citar a pessoa", () => {
+    const old = fixture(), next = structuredClone(old);
+    next.assignments[1] = { employeeId: "p", date: "2026-12-02", kind: "WORK", shiftId: "s", locked: false };
+    let failure: unknown;
+    try { assertEscalaOperationalInput(old, next, ["employee.manage", "shift.manage", "schedule.apply"]); } catch (cause) { failure = cause; }
+    expect(failure).toMatchObject({ code: "ESCALA_PROTECTED_INPUT", message: expect.stringContaining("afastamento de 02/12/2026") });
+    expect((failure as Error).message).not.toContain("Nome");
+  });
   it("protects rules, fingerprints, shift definitions and roster removal", () => {
     const old = fixture();
     for (const next of [{ ...old, generationBasis: "generation-v1:0123456789abcdef" },

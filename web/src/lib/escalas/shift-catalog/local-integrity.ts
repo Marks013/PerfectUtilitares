@@ -1,8 +1,8 @@
 import { EscalaError } from "../errors";
 import type { EscalaInput, EscalaShift } from "../types";
-import { exceedsShiftWorkBlock, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoMealIssue } from "./domain";
+import { exceedsShiftWorkBlock, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoMealIssue, type TurnoMealContext } from "./domain";
 
-type LocalShiftInventory = Pick<EscalaInput, "shifts" | "employees" | "assignments">;
+type LocalShiftInventory = Pick<EscalaInput, "shifts" | "employees" | "assignments"> & Partial<Pick<EscalaInput, "simulation" | "policy">>;
 
 function signature(shift: EscalaShift) {
   const marks = markingsFromShift(shift);
@@ -10,10 +10,11 @@ function signature(shift: EscalaShift) {
   return JSON.stringify(shift.segments.map(({ start, end, kind }) => [start, end, kind]));
 }
 
-export function localShiftMealIssue(shift: Pick<EscalaShift, "segments">) {
+export function localShiftMealIssue(shift: Pick<EscalaShift, "segments">, context: TurnoMealContext = {}) {
   const paid = shift.segments.filter(segment => segment.kind !== "BREAK");
   const longestGap = paid.reduce((max, segment, i) => i ? Math.max(max, segment.start - paid[i - 1].end) : max, 0);
-  return turnoMealIssue(paid.reduce((total, segment) => total + segment.end - segment.start, 0), longestGap);
+  return turnoMealIssue(paid.reduce((total, segment) => total + segment.end - segment.start, 0), longestGap,
+    Boolean(context.simulation), Boolean(context.allowShortMealSimulation));
 }
 
 export function isLocalShiftReferenced(input: LocalShiftInventory, id: string) {
@@ -49,7 +50,7 @@ export function assertLocalShiftCatalogIntegrity(previous: LocalShiftInventory |
       if (exceedsShiftWorkBlock(shift)) {
         throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho de um novo horário pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
       }
-      const mealIssue = localShiftMealIssue(shift);
+      const mealIssue = localShiftMealIssue(shift, { simulation: next.simulation, allowShortMealSimulation: next.policy?.allowShortMealSimulation });
       if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);
     }
   }

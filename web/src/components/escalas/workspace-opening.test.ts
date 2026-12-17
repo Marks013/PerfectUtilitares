@@ -115,6 +115,16 @@ describe("preparação automática ao abrir o planejamento", () => {
     expect(accept).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revision: 2, proposal }), false);
   });
 
+  it("abre sem gravar quando não há prévia a gerar, mesmo com feriado fechado sem marcação", async () => {
+    const workspace = draft();
+    workspace.input.needsRegeneration = false;
+    const { post, options } = harness();
+    expect(await prepareOpenedPlanning(workspace, options)).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    expect(options.onSaved).not.toHaveBeenCalled();
+    expect(options.setNotice).toHaveBeenCalledWith(expect.stringContaining("próxima alteração"));
+  });
+
   it("não gera novamente se a revisão não precisa de nova proposta", async () => {
     const saved = confirmed(draft());
     saved.input.needsRegeneration = false;

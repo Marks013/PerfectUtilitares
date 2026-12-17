@@ -170,7 +170,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               {fieldErrors["config-closure"] ? (
                 <p
                   id="config-closure-error"
-                  className="mt-1.5 text-xs font-bold text-[color:var(--app-coral)]"
+                  className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
                   role="alert"
                 >
                   {fieldErrors["config-closure"]}
@@ -325,7 +325,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                           ),
                         }))
                       }
-                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-coral)] hover:bg-[color:var(--app-danger-soft)]"
+                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)]"
                       aria-label={`Remover preço ${index + 1}`}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />
@@ -416,7 +416,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                           ),
                         }))
                       }
-                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-coral)] hover:bg-[color:var(--app-danger-soft)]"
+                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)]"
                       aria-label={`Remover adicional ${index + 1}`}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />
@@ -456,7 +456,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           </div>
           {fieldErrors["config-reasons-section"] ? (
             <p
-              className="mb-4 text-xs font-bold text-[color:var(--app-coral)]"
+              className="mb-4 text-xs font-bold text-[color:var(--app-danger-text)]"
               role="alert"
             >
               {fieldErrors["config-reasons-section"]}
@@ -523,7 +523,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   {fieldErrors[`reason-document-${reason.localId}`] ? (
                     <p
                       id={`reason-document-${reason.localId}-error`}
-                      className="mt-1.5 text-xs font-bold text-[color:var(--app-coral)]"
+                      className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
                       role="alert"
                     >
                       {fieldErrors[`reason-document-${reason.localId}`]}
@@ -542,7 +542,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                       }))
                     }
                     disabled={form.reasons.length <= 1}
-                    className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-coral)] hover:bg-[color:var(--app-danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label={`Excluir motivo ${index + 1}`}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />
@@ -609,7 +609,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               {fieldErrors["config-email-recipients"] ? (
                 <p
                   id="config-email-recipients-error"
-                  className="mt-1.5 text-xs font-bold text-[color:var(--app-coral)]"
+                  className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
                   role="alert"
                 >
                   {fieldErrors["config-email-recipients"]}

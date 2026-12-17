@@ -4,6 +4,7 @@ import {
   ChartNoAxesColumn, ChevronDown, Copy, Gift, LoaderCircle, Mail, Plus, RefreshCw, Trash2, Users,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -47,6 +48,7 @@ function formatDate(value: string) {
 }
 
 export function PresenceAdmin() {
+  const { confirm, dialog } = useConfirm();
   const [events, setEvents] = useState<PresenceEventSummary[]>([]);
   const [selection, setSelection] = useState<{ id: string } | null>(null);
   const selectionRef = useRef(selection);
@@ -360,8 +362,8 @@ export function PresenceAdmin() {
   const creating = mode !== "edit";
   const locked = busy !== null;
 
-  function navigate(next: typeof mode, id?: string) {
-    if (dirty && !window.confirm("Descartar as alterações que ainda não foram salvas?")) return;
+  async function navigate(next: typeof mode, id?: string) {
+    if (dirty && !(await confirm("Descartar as alterações que ainda não foram salvas?", { title: "Descartar alterações?", confirmLabel: "Descartar", danger: true }))) return;
     if (switcher.current) switcher.current.open = false;
     setNotice(null);
     setError(null);
@@ -374,6 +376,7 @@ export function PresenceAdmin() {
 
   return (
     <div className={styles.workspace}>
+      {dialog}
       <header className={styles.header}>
         <h1>Convites</h1>
         <div className={styles.actions}>
@@ -433,12 +436,12 @@ export function PresenceAdmin() {
                 <Copy aria-hidden="true" />Duplicar
               </button>
               <select aria-label="Situação do evento" value={detail.status} disabled={locked || dirty}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const status = e.target.value as PresenceStatus;
                   const warning = status === "PUBLISHED"
                     ? "Publicar o evento e liberar os links individuais? Os e-mails são enviados na aba Convidados."
                     : `Alterar a situação do evento para “${statusLabel[status]}”?`;
-                  if (window.confirm(warning)) void saveEvent({ status });
+                  if (await confirm(warning, { title: "Alterar situação do evento?", confirmLabel: status === "PUBLISHED" ? "Publicar" : "Alterar" })) void saveEvent({ status });
                 }}>
                 {availableStatuses[detail.status].map((status) => <option key={status} value={status}>{statusLabel[status]}</option>)}
               </select>

@@ -117,3 +117,14 @@ export function resolveEscalaExportProjection(
   if (requestedProjection === "ADMIN_FULL" && !decideEscalaPermission(context, "report.analytics").allowed) return null;
   return requestedProjection;
 }
+
+/** Plain-language name of each permission, shown when an action is denied so the person knows what to ask for. */
+export const ESCALA_CAPABILITY_LABELS: Readonly<Record<EscalaCapability, string>> = Object.freeze({
+  "workspace.read": "consultar planejamentos", "workspace.create": "criar planejamentos", "workspace.save": "salvar rascunhos",
+  "schedule.generate": "gerar propostas", "schedule.apply": "aplicar propostas e alterar a grade", "employee.manage": "gerenciar colaboradores e folgas",
+  "shift.manage": "gerenciar horários", "workspace.publish": "publicar escalas", "import.schedule.xlsx": "importar a planilha da escala",
+  "export.schedule.pdf": "exportar em PDF", "export.schedule.xlsx": "exportar em planilha", "workspace.unlock": "desbloquear dias",
+  "workspace.reopen": "reabrir publicações", "workspace.delete": "excluir planejamentos", "import.manage": "importar a base de pessoal",
+  "export.integration": "exportar para integração", "report.analytics": "ver relatórios", "settings.manage": "alterar configurações",
+  "access.manage": "gerenciar acessos",
+});

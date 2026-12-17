@@ -16,6 +16,7 @@ import { ProcessingBar } from "./workspace-feedback";
 import { DRAFT_SAVE_REQUIRES_ACCESS, WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
 import { isReviewedRevisionCurrent, type ReviewedRevision } from "./publication-review";
 import { hasHourReferences } from "./generation-mode-option";
+import { FixedRestPublicationNotice } from "./fixed-rest-publication-notice";
 import styles from "./escalas.module.css";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
@@ -210,13 +211,12 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   }
 
   const fileControls = view !== "review" && <>
-    <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
-      ? workforceUpdateInWorkspace ? "Os arquivos serão liberados após a atualização da equipe."
-        : <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
+    {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
+      ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
       : WORKFORCE_UPDATE_REQUIRES_ACCESS)
       : unsavableChanges ? DRAFT_SAVE_REQUIRES_ACCESS
       : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
-      : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>
+      : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>}
     {candidatePending && <section className={styles.stackSmall} aria-label="Proposta candidata pendente">
       <p>Há uma proposta candidata ainda não aplicada. PDF e XLSX usam a revisão salva da grade atual. {canApplyCandidate
         ? "Para exportar a candidata, aplique-a à grade e depois gere o arquivo."
@@ -249,6 +249,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
       {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace} />}
       {estimates.length > 0 && <ApprovalCoverageWarnings issues={estimates} />}
+      {!published && <FixedRestPublicationNotice workspace={workspace} />}
       {published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>

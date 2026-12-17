@@ -3,6 +3,7 @@
 import { Loader2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 type JornadaHistoryItem = {
   id: string;
@@ -46,13 +47,15 @@ async function clearAllHistory() {
 
 export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
   const router = useRouter();
+  const { confirm, dialog } = useConfirm();
   const [isClearingAll, setIsClearingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   async function clearEverything() {
-    const confirmed = window.confirm(
+    const confirmed = await confirm(
       "Limpar todo o histórico de validações de todos os usuários? Esta ação não pode ser desfeita.",
+      { title: "Limpar histórico de todos?", confirmLabel: "Limpar histórico", danger: true },
     );
     if (!confirmed) return;
 
@@ -74,6 +77,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
 
   return (
     <div className="space-y-3">
+      {dialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm app-text-muted">
           {items.length} validação(ões) exibida(s)
@@ -83,7 +87,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
             type="button"
             onClick={clearEverything}
             disabled={items.length === 0 || isClearingAll}
-            className="inline-flex items-center gap-2 app-radius-md border app-border-danger app-bg-danger-soft px-4 py-2 text-sm font-medium app-text-danger hover:bg-red-50 disabled:opacity-60"
+            className="inline-flex items-center gap-2 app-radius-md border app-border-danger app-bg-danger-soft px-4 py-2 text-sm font-medium app-text-danger app-hover-danger disabled:opacity-60"
           >
             {isClearingAll ? (
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />

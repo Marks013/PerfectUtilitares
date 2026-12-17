@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(), municipalHolidays: vi.fn(),
   solverSecretPath: undefined as string | undefined, solverSecretDescriptor: undefined as number | undefined,
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
+vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchProfile: { findUnique: vi.fn() }, escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
   escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user },
   escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, findMany: mocks.periodApprovals } } }));
 vi.mock("node:fs", async original => {
@@ -133,12 +133,16 @@ beforeEach(() => {
   const findPeers = (query: { where?: { branchCode?: string | { not?: string } } }) =>
     typeof query.where?.branchCode === "object" && query.where.branchCode.not
       ? mocks.interbranchPeers(query) : mocks.peers(query);
-  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
+  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaBranchProfile: { findUnique: vi.fn() }, escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
     escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
     escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, create: mocks.createApproval }, $queryRaw: vi.fn() }));
   mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
 });
 afterEach(() => vi.unstubAllEnvs());
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+// Assigned directly: the per-test vi.unstubAllEnvs() cleanup must not switch it off.
+process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES = "1";
 
 describe("canonical scheduling branch service", () => {
   it("rechecks a signed split-week proposal when the adjacent month is published before application", async () => {
@@ -513,7 +517,7 @@ describe("canonical scheduling branch service", () => {
     expect(validateEscala(third).issues).toContainEqual(expect.objectContaining({ code: "SUNDAY_ROTATION", severity: "ERROR", date: "2027-01-17" }));
   });
   it("recusa a exceção de domingo durante o corte sem interromper o salvamento legado", async () => {
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", undefined);
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
     const value = input();
     useCurrent(value);
     const newOptIn = { ...value, employees: value.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
@@ -1197,7 +1201,7 @@ describe("Escalas revision service", () => {
     const result = await createEscala(actor, input());
     expect(result.revision).toBe(1);
     expect(result.validation.readyToPublish).toBe(true);
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "company-a", workspaceId: "w1", revision: 1, status: "DRAFT", input: input(), createdById: "user-a" }) });
+    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "company-a", workspaceId: "w1", revision: 1, status: "DRAFT", input: { ...input(), branchProfile: { municipality: "ICARAIMA", closesOnSunday: true } }, createdById: "user-a" }) });
     const audit = mocks.audit.create.mock.calls[0][0];
     expect(audit.data.metadata).toEqual({ tenantId: "company-a", revision: 1, employeeCount: 1 });
     expect(JSON.stringify(audit)).not.toContain("Ana");

@@ -13,7 +13,7 @@ export function DeletePlan({ workspace, dirty, busy, onDelete }: {
   if (!workspace.canEdit) return null;
   const dates = visibleDates(workspace.input);
   return <>
-    <button type="button" className={`${buttonClass} text-[color:var(--app-coral)]`} disabled={busy} onClick={() => dialog.current?.showModal()}>Excluir planejamento</button>
+    <button type="button" className={`${buttonClass} text-[color:var(--app-danger-text)]`} disabled={busy} onClick={() => dialog.current?.showModal()}>Excluir planejamento</button>
     <dialog ref={dialog} aria-labelledby="escala-delete-title" aria-describedby="escala-delete-description"
       className="m-auto w-[calc(100%_-_2rem)] max-w-lg app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-6 text-[color:var(--app-fg)] backdrop:bg-black/50">
       <h2 id="escala-delete-title" className="text-lg font-bold">{workspace.status === "PUBLISHED" ? "Excluir esta escala publicada?" : "Excluir este planejamento?"}</h2>
@@ -25,7 +25,7 @@ export function DeletePlan({ workspace, dirty, busy, onDelete }: {
       </div>
       <div className="flex flex-wrap justify-end gap-3">
         <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>Manter planejamento</button>
-        <button type="button" disabled={busy} className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-coral)]`} onClick={() => { dialog.current?.close(); onDelete(); }}>Confirmar exclusão</button>
+        <button type="button" disabled={busy} className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-danger-text)]`} onClick={() => { dialog.current?.close(); onDelete(); }}>Confirmar exclusão</button>
       </div>
     </dialog>
   </>;

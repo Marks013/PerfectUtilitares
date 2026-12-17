@@ -42,7 +42,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
           </div>
           {fieldErrors["config-age-brackets-section"] ? (
             <p
-              className="mb-4 text-xs font-bold text-[color:var(--app-coral)]"
+              className="mb-4 text-xs font-bold text-[color:var(--app-danger-text)]"
               role="alert"
             >
               {fieldErrors["config-age-brackets-section"]}
@@ -181,7 +181,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                           ),
                         }));
                       }}
-                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-coral)] hover:bg-[color:var(--app-danger-soft)]"
+                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)]"
                       aria-label={`Remover faixa ${index + 1}`}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />

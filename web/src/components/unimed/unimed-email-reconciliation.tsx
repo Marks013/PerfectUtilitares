@@ -90,7 +90,7 @@ export function UnimedEmailReconciliation() {
         </button>
       </div>
       {notice && <p role="status" className="text-sm">{notice}</p>}
-      {error && <p role="alert" className="text-sm font-semibold text-[color:var(--app-coral)]">{error}</p>}
+      {error && <p role="alert" className="text-sm font-semibold text-[color:var(--app-danger-text)]">{error}</p>}
       {attempts && attempts.length === 0 && <p className="text-sm">Nenhum envio aguardando conferência.</p>}
       {attempts && attempts.length > 0 && (
         <form className="space-y-3" onSubmit={reconcile}>

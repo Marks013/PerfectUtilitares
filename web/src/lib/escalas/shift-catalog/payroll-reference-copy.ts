@@ -83,8 +83,9 @@ export async function applyPayrollReferences(actor: EscalaActor, supplements: re
     const { preview, escalaClocks } = await buildPreview(actor, supplements, includeValidator, tx, fpre113);
     if (previewId !== preview.previewId) throw new EscalaError(409, "TURNO_PAYROLL_COPY_STALE", "Os códigos mudaram desde a conferência. Abra uma nova prévia.");
     const confirmedCodes = preview.confirmedEscalaCodes;
-    if (confirmedCodes && preview.rejected.length) {
-      throw new EscalaError(422, "TURNO_FPRE113_REJECTED", "Resolva as pendências do FPRE113 antes de atualizar a última conferência.");
+    // Lines are judged one by one: a rejected line stays out and is reported, the valid ones still count.
+    if (confirmedCodes && preview.rejected.length && !confirmedCodes.length && !preview.additions.length) {
+      throw new EscalaError(422, "TURNO_FPRE113_REJECTED", "Nenhuma linha do FPRE113 pôde ser aproveitada. Corrija as pendências e envie o arquivo de novo.");
     }
     if (preview.additions.length) {
       const result = await tx.escalaPayrollShiftReference.createMany({ data: preview.additions });

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { canonicalBranchCode } from "./branch-code";
 
 import { EscalaError } from "./errors";
-import { decideEscalaPermission, type EscalaCapability, type EscalaPermissionContext } from "./permissions";
+import { decideEscalaPermission, ESCALA_CAPABILITY_LABELS, type EscalaCapability, type EscalaPermissionContext } from "./permissions";
 import { resolveEscalaPermissionScope } from "./permission-scope";
 import { resolveEscalaOperatorSession } from "./operator-session-policy";
 export { EscalaError } from "./errors";
@@ -51,7 +51,7 @@ export async function requireEscalaCapability(actor: EscalaActor, capability: Es
   branchCode?: string, db: Prisma.TransactionClient = prisma) {
   const context = { ...await currentEscalaPermissionContext(actor, db), branchCode };
   if (!decideEscalaPermission(context, capability).allowed) throw new EscalaError(403,
-    "ESCALA_ACTION_FORBIDDEN", "Este acesso não permite realizar esta ação nesta filial.");
+    "ESCALA_ACTION_FORBIDDEN", `Este acesso não permite realizar esta ação nesta filial. Falta a permissão para ${ESCALA_CAPABILITY_LABELS[capability] ?? capability}; peça-a à administração.`);
   return context;
 }
 

@@ -35,6 +35,10 @@
   color: var(--app-subtle);
 }
 
+.app-hover-danger:hover:not(:disabled) {
+  background-color: var(--app-danger-soft);
+}
+
 .app-hover-surface:hover {
   background-color: var(--app-surface-strong);
 }
@@ -50,6 +54,11 @@
 
 .app-bg-danger {
   background-color: var(--app-danger);
+  color: var(--app-on-danger);
+}
+
+.app-bg-danger:hover:not(:disabled) {
+  background-color: var(--app-danger-hover);
 }
 
 .app-bg-success-soft {

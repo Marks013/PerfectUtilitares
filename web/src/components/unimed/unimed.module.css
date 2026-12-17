@@ -54,11 +54,11 @@
   justify-content: center;
   gap: 0.45rem;
   border: 1px solid transparent;
-  border-radius: 0.55rem;
+  border-radius: var(--app-control-radius);
   padding: 0.45rem 0.8rem;
   color: var(--app-fg);
   font-size: 0.9rem;
-  font-weight: 650;
+  font-weight: var(--app-control-weight);
 }
 
 .navigation a[aria-current="page"],

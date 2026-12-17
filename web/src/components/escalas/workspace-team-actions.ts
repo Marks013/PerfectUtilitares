@@ -140,7 +140,27 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     });
   }
 
+  /** The server confirms each closed holiday in its own revision, so the acknowledged revision may be several ahead. */
+  function changeStandingHolidayRest(command: { employeeId: string; enabled: boolean }) {
+    const target = holidayRestTarget?.();
+    if (!target || !post) return;
+    void run(command.enabled ? "Liberando a folga nos feriados…" : "Retirando a liberação de folga…", async (signal, isCurrent) => {
+      const result = await post({ ...command, action: "SET_STANDING_HOLIDAY_REST", id: target.id, expectedRevision: target.revision }, signal) as unknown as
+        { workspace?: EscalaWorkspace; skippedDates?: string[] };
+      if (!isCurrent()) return;
+      const saved = result.workspace, current = holidayRestTarget?.();
+      if (!current || !saved || saved.id !== current.id || saved.revision <= current.revision || saved.status !== "DRAFT" || !saved.input
+        || saved.input.branchCode !== current.input.branchCode || saved.input.startDate !== current.input.startDate) {
+        throw new Error("O servidor não confirmou a nova revisão. Atualize a grade antes de tentar novamente.");
+      }
+      acceptWorkspace(saved);
+      const skipped = result.skippedDates?.length ? ` Datas que não puderam ser confirmadas: ${result.skippedDates.map(date => date.split("-").reverse().join("/")).join(", ")}.` : "";
+      setNotice((command.enabled ? "Folga liberada nos feriados fechados desta pessoa." : "Liberação retirada.") + skipped + " O planejamento continua em rascunho.");
+    });
+  }
+
   return {
+    changeStandingHolidayRest,
     createApproved,
     createMonth,
     changeAbsence,

@@ -242,6 +242,33 @@ describe("safe planning deletion", () => {
       expect(mocks.audit).not.toHaveBeenCalled();
     });
   });
+  it("nomeia o planejamento derivado que usa este como origem de calendário e diz o caminho", async () => {
+    const peer = { ...row, id: "derived", branchCode: "08", branchName: "Filial sintética", startDate: "2026-12-01", endDate: "2026-12-31", status: "DRAFT" };
+    mocks.row.mockImplementation(async ({ where }: { where: { id: string } }) => where.id === "derived" ? peer : row);
+    mocks.revisions.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "r", workspaceId: "derived", status: "DRAFT",
+      input: { planningCalendarSource: { workspaceId: "w", revision: 2 } } });
+    await expect(deleteEscala(actor, "w", 2)).rejects.toMatchObject({ code: "ESCALA_DELETE_DEPENDENCY",
+      message: expect.stringMatching(/origem do calendário de o planejamento rascunho da filial 08 \(Filial sintética\) de 01\/12\/2026 a 31\/12\/2026\. Exclua primeiro/) });
+    expect(mocks.deleteVersions).not.toHaveBeenCalled();
+  });
+  it("diz em que data estão as horas de feriado e onde retirá-las", async () => {
+    mocks.holidayWork.mockResolvedValueOnce([{ employeeId: "p", date: "2026-12-25", revision: 2, removed: false }]);
+    await expect(deleteEscala(actor, "w", 2)).rejects.toMatchObject({ code: "ESCALA_DELETE_HOLIDAY_HOURS",
+      message: expect.stringMatching(/25\/12\/2026.*“Trabalho no feriado”/) });
+  });
+  it("libera a exclusão quando o cálculo foi cancelado ou expirou", async () => {
+    expect(await deleteEscala(actor, "w", 2)).toEqual({ deletedId: "w" });
+    expect(mocks.solveOperation).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ state: { in: ["CREATED", "RUNNING"] }, expiresAt: { gt: expect.any(Date) } }),
+    }));
+  });
+  it("orienta a desfazer a realocação de um rascunho com treinamento, sem dados pessoais", async () => {
+    mocks.currentRevision.mockResolvedValue({ input: { schemaVersion: 1, trainingTransfers: [{ peerBranchCode: "06", registration: "0001", employeeName: "Pessoa" }] } });
+    const failure = deleteEscala(actor, row.id, row.revision);
+    await expect(failure).rejects.toMatchObject({ code: "ESCALA_TRAINING_PROTECTED",
+      message: expect.stringMatching(/filial 06.*“Desfazer realocação”/) });
+    await expect(failure).rejects.not.toMatchObject({ message: expect.stringMatching(/0001|Pessoa/) });
+  });
   it("checks revision again inside the transaction and aborts on a competing save", async () => {
     mocks.row.mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, revision: 3 });
     await expect(deleteEscala(actor, "w", 2)).rejects.toMatchObject({ status: 409 });

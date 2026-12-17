@@ -6,7 +6,7 @@ import { canAssignCatalogShift } from "./reference-choices";
 import { validateEscala } from "../validation";
 import { findTurnoCatalogCode, getActiveTurnoCatalogEntry } from "./catalog";
 import type { TurnoSwapPreviewDto, TurnoSwapRequest, TurnoSwapPreviewRequest, TurnoSwapApplyRequest, TurnoSwapAffectedDayDto, TurnoSwapPreservedDayDto } from "./contracts";
-import { fitsTurnoWorkBlockLimit, isValidatorIntegrationCode, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "./domain";
+import { fitsTurnoWorkBlockLimit, isValidatorIntegrationCode, markingKey, markingsFromShift, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "./domain";
 import { reducedClockMinutes } from "../reduced-clock";
 import { getValidatorTurnoClock } from "./validator-registered-clocks";
 import { requireValidatorShiftWrites } from "./validator-swap";
@@ -211,7 +211,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   });
   const clockIssues: TurnoSwapPreviewDto["validationIssues"] = [];
   if (!restoration && !fitsTurnoWorkBlockLimit(target.markings)) clockIssues.push({ code: "TURNO_WORK_BLOCK_LIMIT", message: `O novo horário deve ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK} em cada período de trabalho.` });
-  const mealIssue = restoration ? undefined : turnoClockMealIssue(target.markings);
+  const mealIssue = restoration ? undefined : turnoClockMealIssue(target.markings, planningMealContext(input));
   if (mealIssue) clockIssues.push({ code: "MEAL_INTERVAL", message: mealIssue });
   const manualEdits = draftManualRosterEdits(workspace.input, nextInput);
   const assignmentIssues = newDraftManualShiftIssues(workspace.input, nextInput, manualEdits);

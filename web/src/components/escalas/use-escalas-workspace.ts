@@ -20,6 +20,7 @@ import { workspaceImportAction } from "./workspace-import-action";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";
 import { sameWorkforceTarget, workforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
+import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
 import { prepareOpenedPlanning, previewSavedPlanning, type PreviewContext, type StoredPreview } from "./workspace-opening";
 
 export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
@@ -253,6 +254,9 @@ export function useEscalasWorkspace() {
         draft = { ...draft, policy: { ...draft.policy, coverageReview: "SUGGESTED" } };
       }
     }
+    // Opening no longer writes closed-holiday marks; the first ordinary edit carries them (server: closedHolidayCompletionBaseline).
+    const holidays = canDisplayEscalaAction(access, "schedule.apply", draft.branchCode) ? missingClosedHolidayAssignments(draft) : [];
+    if (holidays.length) draft = { ...draft, assignments: [...draft.assignments, ...holidays] };
     latestInput.current = draft; latestDirty.current = true;
     saveQueue.edit(draft);
     setInput(draft);

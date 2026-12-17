@@ -78,14 +78,28 @@ export function turnoMealMinimum(paid: number, simulation = false, allowShortMea
 export function turnoMealIssue(paid: number, interval: number, simulation = false, allowShortMealSimulation = false): string | undefined {
   const minimum = turnoMealMinimum(paid, simulation, allowShortMealSimulation);
   // Jornada > Validar defines a 15-minute interval for the 05:50 pattern.
-  if (paid === 350 && (interval > 15 || interval < minimum)) return "Para 05:50 de trabalho, informe um intervalo não remunerado de 00:15.";
+  // When the draft exemption removes the minimum, 05:50 stays valid without a break but never above 00:15.
+  if (paid === 350 && (interval > 15 || interval < minimum)) {
+    return minimum ? "Para 05:50 de trabalho, informe um intervalo não remunerado de 00:15."
+      : "Para 05:50 de trabalho, use no máximo 00:15 de intervalo não remunerado.";
+  }
   if (interval < minimum) return `Para ${minutesClock(paid)} de trabalho, informe pelo menos ${minutesClock(minimum)} de intervalo não remunerado.`;
 }
 
-export function turnoClockMealIssue(markings: TurnoClockMarks): string | undefined {
+/**
+ * Draft context for a planning clock. Omitted by the global catalog and the Base Global default
+ * schedule, which stay strict; a planning (import, swap, editor) passes its simulation permission.
+ */
+export type TurnoMealContext = { simulation?: boolean; allowShortMealSimulation?: boolean };
+
+export function turnoClockMealIssue(markings: TurnoClockMarks, context: TurnoMealContext = {}): string | undefined {
   const [before, after] = turnoClockWorkMinutes(markings);
   const [, firstOut, secondIn] = markings.map(value => clockMinutes(value) as number);
-  return turnoMealIssue(before + after, after ? secondIn - firstOut : 0);
+  return turnoMealIssue(before + after, after ? secondIn - firstOut : 0, Boolean(context.simulation), Boolean(context.allowShortMealSimulation));
+}
+
+export function planningMealContext(input: { simulation?: boolean; policy: { allowShortMealSimulation?: boolean } }): TurnoMealContext {
+  return { simulation: Boolean(input.simulation), allowShortMealSimulation: Boolean(input.policy.allowShortMealSimulation) };
 }
 
 export function hasTurnoMinimumMealInterval(markings: TurnoClockMarks): boolean {

@@ -251,7 +251,7 @@ export function UnimedExcelDevices() {
       {feedback ? (
         <p
           role={feedback.tone === "error" ? "alert" : "status"}
-          className={`mt-4 rounded-xl px-4 py-3 text-sm font-bold ${feedback.tone === "error" ? "bg-[color:var(--app-danger-soft)] text-[color:var(--app-coral)]" : "bg-[color:var(--app-success-soft)] text-[color:var(--app-success)]"}`}
+          className={`mt-4 rounded-xl px-4 py-3 text-sm font-bold ${feedback.tone === "error" ? "bg-[color:var(--app-danger-soft)] text-[color:var(--app-danger-text)]" : "bg-[color:var(--app-success-soft)] text-[color:var(--app-success)]"}`}
         >
           {feedback.message}
         </p>
@@ -311,7 +311,7 @@ export function UnimedExcelDevices() {
                       {device.label}
                     </p>
                     <span
-                      className={`rounded-full px-2 py-1 text-[0.68rem] font-black uppercase ${active ? "bg-[color:var(--app-success-soft)] text-[color:var(--app-success)]" : "bg-[color:var(--app-danger-soft)] text-[color:var(--app-coral)]"}`}
+                      className={`rounded-full px-2 py-1 text-[0.68rem] font-black uppercase ${active ? "bg-[color:var(--app-success-soft)] text-[color:var(--app-success)]" : "bg-[color:var(--app-danger-soft)] text-[color:var(--app-danger-text)]"}`}
                     >
                       {active ? "Ativa" : device.revokedAt ? "Revogada" : "Expirada"}
                     </span>

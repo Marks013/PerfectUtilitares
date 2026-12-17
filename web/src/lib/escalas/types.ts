@@ -79,6 +79,8 @@ export type EscalaEmployee = {
   offPattern: "ANY" | "CONSECUTIVE" | "PREFER_CONSECUTIVE";
   maxConsecutiveSundays: 1 | 2;
   allowTwoConsecutiveSundays?: boolean;
+  /** Administrator's standing decision: closed holidays of this person are confirmed as rest until it is turned off. */
+  holidayRestStanding?: boolean;
   /** Explicit legal classification, never inferred from names or the numeric cap. */
   sundayRestRule?: SundayRestRule;
   preferredOffDays: number[];
@@ -181,6 +183,8 @@ export type EscalaInput = {
   coverageBasis?: string;
   branchCode: string;
   branchName: string;
+  /** Administrative city and Sunday closing stamped at creation; absent keeps the legacy code-02 rule. */
+  branchProfile?: import("./branch-profile").BranchProfile;
   /** Latest end of automatic proposals; absent uses 20:00, except branch 18 at 22:00. */
   storeClosingMinutes?: number;
   startDate: string;
