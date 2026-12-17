@@ -57,14 +57,16 @@ export function validateEscala(rawInput: EscalaInput, options: {
   };
   const raw = operationalEscalaInput(parsed.data);
   const shiftsById = new Map(raw.shifts.map(shift => [shift.id, shift]));
-  const operational = options.publishedSnapshot ? raw : { ...raw, employees: raw.employees.map(person => {
+  // A published snapshot is read with the same operational preparation used when it was published, so the
+  // screen can never show impediments that publication did not see. Only the checks added after publication stay off.
+  const operational = { ...raw, employees: raw.employees.map(person => {
     if (!isEscalaPlanningParticipant(person)) return person;
     const reference = withEffectiveFpre136Reference(person);
     const eligible = reference.planningEnabled === false ? applyRestEligibility(reference) : reference;
     const minutes = reducedClockMinutes(eligible, shiftsById);
     return minutes === undefined || minutes === eligible.simulationDailyMinutes ? eligible : { ...eligible, simulationDailyMinutes: minutes };
   }) };
-  const input = options.publishedSnapshot ? operational : applyBranchRestCalendar(operational);
+  const input = applyBranchRestCalendar(operational);
   if (isHoursReferenceOnly(input)) return validateHoursReferences(input);
   const visible = new Set(operationalDates(input));
   const excludedByWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
