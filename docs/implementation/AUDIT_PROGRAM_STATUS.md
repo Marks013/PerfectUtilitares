@@ -8,7 +8,7 @@
 | A02 Gestão de acessos por filial | **Não autorizado anteriormente** | Nova decisão explícita; caso autorizado, API/UI e isolamento testados |
 | A03 Credencial operacional Escalas | **Decisão pendente** | Modelo de identidade e migração aprovados; testes de sessão/revogação |
 | A04 Setores vazios e confirmação | **Parcial: telas e avisos existentes; confirmação server-side pendente** | Snapshot + confirmação revision/digest e testes de concorrência |
-| A05 Calendário tenant/filial | **Decisão/dados pendentes** | Identidade Icaraíma comprovada, backfill e regressões multi-tenant |
+| A05 Calendário tenant/filial | **Decisão tomada (16/12/2026); parâmetro administrativo implementado em PR, pendente de deploy e de conferência dos dados** | Identidade Icaraíma comprovada, backfill e regressões multi-tenant |
 | A06 Modularização | **Gradual:** extração de `validateCoverage` (#48) integrada, sem alterar o contrato | Continuar módulos com testes de equivalência e diffs revisados |
 | A07 Testes UI críticos | **Parcial:** testes de publicação (#47) presentes, CI/E2E existentes | Cobertura por componente crítico, teclado, mobile, acessibilidade e erros |
 | A08 Benchmarks solver | **Parcial:** benchmark sintético independente (#49) integrado com baseline de regras compatíveis | Repetir cenários comparáveis, registrar p50/p95, RAM e cobertura; não presumir ganho de velocidade |

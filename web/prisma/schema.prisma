@@ -228,6 +228,7 @@ model Tenant {
   escalaImportedTeams     EscalaImportedTeam[]
   escalaWorkforce         EscalaWorkforce?
   escalaMunicipalHolidaySettings EscalaMunicipalHolidaySettings?
+  escalaBranchProfiles    EscalaBranchProfile[]
   escalaHolidayWorkDenials EscalaHolidayWorkDenial[]
   escalaApprovedPolicies  EscalaBranchPolicyVersion[]
   escalaAccesses          EscalaBranchAccess[]
@@ -266,6 +267,17 @@ model EscalaMunicipalHolidaySettings {
   revision  Int
   snapshot  Json
   updatedAt DateTime @updatedAt
+}
+
+model EscalaBranchProfile {
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branchCode    String
+  municipality  String
+  closesOnSunday Boolean
+  updatedAt     DateTime @updatedAt
+
+  @@id([tenantId, branchCode])
 }
 
 model EscalaHolidayWorkDenial {

@@ -1,13 +1,14 @@
 import { canonicalBranchCode } from "./branch-code";
+import { branchProfileOf } from "./branch-profile";
 import { addDays, dateRange, dayOfWeek, isDate, operationalDates, weekStart } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
-/** Operational instruction for branch 02, independent of holiday or employee settings. */
-export function branchClosesOnSunday(input: Pick<EscalaInput, "branchCode">): boolean {
-  return canonicalBranchCode(input.branchCode) === "02";
+/** Administrative branch parameter (legacy code 02 when absent), independent of holiday or employee settings. */
+export function branchClosesOnSunday(input: Pick<EscalaInput, "branchCode" | "branchProfile">): boolean {
+  return branchProfileOf(input).closesOnSunday;
 }
 
 export function hasFixedWeekendBranch(input: Pick<EscalaInput, "branchCode" | "branchName">): boolean {

@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(), municipalHolidays: vi.fn(),
   solverSecretPath: undefined as string | undefined, solverSecretDescriptor: undefined as number | undefined,
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
+vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchProfile: { findUnique: vi.fn() }, escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
   escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user },
   escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, findMany: mocks.periodApprovals } } }));
 vi.mock("node:fs", async original => {
@@ -1197,7 +1197,7 @@ describe("Escalas revision service", () => {
     const result = await createEscala(actor, input());
     expect(result.revision).toBe(1);
     expect(result.validation.readyToPublish).toBe(true);
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "company-a", workspaceId: "w1", revision: 1, status: "DRAFT", input: input(), createdById: "user-a" }) });
+    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "company-a", workspaceId: "w1", revision: 1, status: "DRAFT", input: { ...input(), branchProfile: { municipality: "ICARAIMA", closesOnSunday: true } }, createdById: "user-a" }) });
     const audit = mocks.audit.create.mock.calls[0][0];
     expect(audit.data.metadata).toEqual({ tenantId: "company-a", revision: 1, employeeCount: 1 });
     expect(JSON.stringify(audit)).not.toContain("Ana");

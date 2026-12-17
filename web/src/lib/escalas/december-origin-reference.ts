@@ -13,7 +13,7 @@ const sorted = (rows: readonly unknown[]) => rows.map(stableEscalaJson).sort();
 const explicit = (input: EscalaInput) => input.demands.filter(demand => demand.estimated !== true);
 
 function draftDefinition(input: EscalaInput) {
-  const { needsRegeneration: _stale, coverageBasis: _coverage, generationBasis: _generation, branchName: _label, ...draft } = input;
+  const { needsRegeneration: _stale, coverageBasis: _coverage, generationBasis: _generation, branchName: _label, branchProfile: _profile, ...draft } = input;
   return stableEscalaJson({ ...draft, demands: sorted(explicit(input)), assignments: sorted(draft.assignments),
     employees: sorted(draft.employees.map(({ name: _name, planningHistory: _past, planningFuture: _future, ...person }) => person)),
     shifts: sorted(draft.shifts.map(({ name: _name, ...shift }) => shift)),

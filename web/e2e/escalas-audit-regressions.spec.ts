@@ -39,7 +39,8 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     console.log("ESCALA_TECHNICAL_DRAFT", workspace.id, branch);
     expect(workspace.input.branchCode).toBe(branch);
     expect(workspace.validation.valid, JSON.stringify(workspace.validation.issues.map(issue => issue.code))).toBe(true);
-    expect(workspace.validation.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "WARNING", date: "2026-11-08" }));
+    // Coverage estimates are advisory and off by default (A04): no pending notice, and readiness must not depend on them.
+    expect(workspace.validation.issues).not.toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING" }));
     expect(workspace.validation.readyToPublish, JSON.stringify(workspace.validation.issues.map(issue => issue.code))).toBe(true);
 
     const duplicate = await command({ action: "CREATE", input: { ...draft(branch), branchCode: "00" + branch } });
