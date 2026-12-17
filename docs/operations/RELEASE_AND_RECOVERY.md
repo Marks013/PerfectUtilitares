@@ -50,8 +50,8 @@ A opção de uma folga de 13 a 19/12/2026 fica desligada por padrão e é salva 
 
 ### Corte de Escalas: realocação e exceção individual de domingo
 
-1. Faça a primeira promoção com `ESCALAS_EXTENDED_SNAPSHOT_WRITES=0` (padrão). A pausa não altera o conteúdo de rascunhos ou publicações já gravados. Ela impede novos vínculos e mudanças da exceção individual, inclusive por requisição direta. O deploy recusa habilitar essa escrita durante a promoção de outro SHA.
-2. No ambiente isolado, grave dados sintéticos dos dois formatos com a opção em `1`. Reabra os mesmos dados com a opção em `0` no alvo de retorno. Confira consulta, exportação, os dois lados do treinamento, a validação da jornada e a imutabilidade das publicações. Registre IDs imutáveis das imagens, o mesmo banco descartável e o resultado. Só habilite a escrita após essa prova, recebendo autorização para a ativação na revisão já saudável e mantendo um retorno qualificado com as escritas desativadas.
+1. A gravação de realocações e da exceção individual de domingo fica **sempre ligada**: `ESCALAS_EXTENDED_SNAPSHOT_WRITES` assume `1` quando não definida. Só o valor `0` pausa novas gravações (uso de contingência), sem alterar rascunhos ou publicações já gravados. O deploy não exige mais prova isolada nem a mesma revisão já em execução para essa chave.
+2. Uma pausa de contingência (`=0`) impede novos vínculos e mudanças da exceção individual, inclusive por requisição direta, mas continua lendo e preservando os valores já salvos.
 3. Depois da primeira gravação nova, **não volte para `3c1d6c39`**: ele não lê `employees[].allowTwoConsecutiveSundays` ou `trainingTransfers`. Se houver um incidente na funcionalidade, pause novas gravações usando o runtime compatível de retorno, sem apagar dados nem restaurar o banco para antes das edições. Caso o runtime compatível também falhe, corrija para frente. Restaurar um backup anterior pode descartar novas edições e não substitui a reversão de código.
 
 O migrador da publicação aplica o esquema. Execute a carga inicial somente na
