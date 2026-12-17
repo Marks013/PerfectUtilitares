@@ -68,5 +68,25 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
     });
   }
 
-  return { previewWorkforceUpdate, applyWorkforceUpdate, dismissWorkforceUpdate: () => setPreview(null) };
+  function keepWorkforceDraft() {
+    const target = eligibleTarget();
+    if (!target) return;
+    setPreview(null);
+    void run("Mantendo a equipe do rascunho…", async (signal, isCurrent) => {
+      try {
+        const saved = await post<EscalaWorkspace>({ action: "KEEP_WORKFORCE_DRAFT", id: target.id, expectedRevision: target.revision },
+          AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+        if (!isCurrent() || !sameWorkforceTarget(eligibleTarget(), target)) return;
+        if (saved.id !== target.id || saved.revision !== target.revision || saved.status !== "DRAFT" || saved.workforce?.needsSync !== false) {
+          throw new EscalaRequestError("INVALID_RESPONSE", 200, "O servidor não confirmou a escolha.");
+        }
+        acceptWorkspace(saved);
+        setNotice("Equipe mantida como está. Ajuste cadastro, grade e afastamentos manualmente.");
+      } catch (cause) {
+        if (isCurrent() && sameWorkforceTarget(eligibleTarget(), target)) setProblem(workforceSyncProblem(cause, "apply"));
+      }
+    });
+  }
+
+  return { keepWorkforceDraft, previewWorkforceUpdate, applyWorkforceUpdate, dismissWorkforceUpdate: () => setPreview(null) };
 }

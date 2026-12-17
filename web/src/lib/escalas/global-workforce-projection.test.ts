@@ -256,7 +256,10 @@ describe("projeção da base global no rascunho", () => {
   });
 
   it("bloqueia conflito com trava explícita ou ausência anterior não pertencente à base", () => {
-    const { workspace, snapshot } = fixture([off(10, true)]);
+    const { workspace: locked, snapshot: lockedBase } = fixture([off(10, true)]);
+    addAbsence(lockedBase, 10, null);
+    expect(materializeEscalaWorkforceDraft(locked, lockedBase).input.assignments).toContainEqual(expect.objectContaining({ date: day(10), kind: "ABSENCE" }));
+    const { workspace, snapshot } = fixture([{ ...work(10), locked: true }]);
     addAbsence(snapshot, 10, null);
     expect(() => materializeEscalaWorkforceDraft(workspace, snapshot)).toThrow("conflita com um dia bloqueado");
     snapshot.people[0].dismissedFrom = day(9);

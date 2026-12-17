@@ -88,6 +88,8 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "current-revision", "authorization-recheck"])],
   ["PREVIEW_WORKFORCE_SYNC", resource("workspace.preview-workforce-sync", ["workspace.read", "workspace.save"], "workspace",
     ["current-session", "canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
+  ["KEEP_WORKFORCE_DRAFT", resource("workspace.keep-workforce-draft", ["workspace.read", "workspace.save"], "workspace",
+    ["current-session", "canonical-resource", "current-revision", "authorization-recheck"])],
   ["SYNC_WORKFORCE", resource("workspace.sync-workforce", ["workspace.read", "workspace.save"], "workspace",
     ["current-session", "canonical-resource", "current-revision", "approved-period-policy", "preview-hash", "authorization-recheck"])],
 ]);

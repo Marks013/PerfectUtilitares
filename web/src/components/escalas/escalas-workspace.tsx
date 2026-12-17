@@ -504,7 +504,9 @@ export function EscalasWorkspace() {
         {canSaveDraft ? <><p className={styles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>
           <div className={styles.actions}><button ref={workforceUpdateButton} type="button" className={buttonClass}
             disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview)}
-            onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button></div>
+            onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button>
+            <button type="button" className={buttonClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
+              onClick={model.keepWorkforceDraft}>Manter equipe do rascunho como está</button></div>
           {model.workforcePreview && <div className={styles.stackSmall}>
             <h3 ref={workforceReviewHeading} tabIndex={-1} className={styles.sectionTitle}>Confira antes de aplicar</h3>
             <p className={styles.muted}>Um novo horário padrão pode atualizar os dias de trabalho editáveis. Dias protegidos, seleções manuais e datas fora do recorte da planilha mantêm suas marcações.</p>
