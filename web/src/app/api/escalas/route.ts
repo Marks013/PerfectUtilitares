@@ -7,6 +7,7 @@ import { isDate } from "@/lib/escalas/dates";
 import { validateEscala } from "@/lib/escalas/validation";
 import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
 import { previewEscalaWorkforceDraft, syncEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-sync";
+import { keepEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-keep";
 import { WorkforceDraftConflict, workforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import { RestOnlyClockRequired, restOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "@/lib/escalas/solve-operations";
@@ -49,6 +50,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("PUBLISH"), ...version }).strict(),
   z.strictObject({ action: z.literal("REOPEN_PUBLICATION"), ...version }),
   z.strictObject({ action: z.literal("PREVIEW_WORKFORCE_SYNC"), ...version }),
+  z.strictObject({ action: z.literal("KEEP_WORKFORCE_DRAFT"), ...version }),
   z.strictObject({ action: z.literal("SYNC_WORKFORCE"), ...version, previewProof: z.string().min(1).max(4096) }),
 ]);
 
@@ -127,6 +129,7 @@ export async function POST(request: Request) {
       }
       case "REOPEN_PUBLICATION": return escalaJson(await reopenEscalaPublication(actor, data.id, data.expectedRevision));
       case "PREVIEW_WORKFORCE_SYNC": return escalaJson({ preview: await previewEscalaWorkforceDraft(actor, data.id, data.expectedRevision) });
+      case "KEEP_WORKFORCE_DRAFT": return escalaJson(await keepEscalaWorkforceDraft(actor, data.id, data.expectedRevision));
       case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.previewProof));
     }
   } catch (error) {

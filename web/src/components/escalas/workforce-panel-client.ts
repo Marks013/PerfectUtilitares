@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
-import { escalaAbsenceReasons } from "@/lib/escalas/types";
+import { escalaAbsenceReasons, type EscalaAbsenceReason } from "@/lib/escalas/types";
 
 const endpoint = "/api/escalas/workforce";
 const revision = z.number().int().nonnegative();
@@ -131,7 +131,7 @@ export type WorkforceChange =
   | { action: "ADD_BRANCH_SHIFT"; catalogCode: number; expectedMarkings: TurnoClockMarks; confirm: true }
   | { action: "CREATE_BRANCH_SHIFT"; markings: TurnoClockMarks; confirm: true }
   | ({ action: "UPDATE_PERSON"; registration: string } & Partial<PersonFields>)
-  | { action: "SET_ABSENCE"; registration: string; startDate: string; endDate: string | null; previousStartDate?: string }
+  | { action: "SET_ABSENCE"; registration: string; startDate: string; endDate: string | null; previousStartDate?: string; reason?: EscalaAbsenceReason }
   | { action: "REMOVE_ABSENCE"; registration: string; startDate: string }
   | { action: "SET_RETURN_DATE"; registration: string; startDate: string; returnDate: string }
   | { action: "SET_PERSON_SHIFT"; registration: string; shiftId: string }

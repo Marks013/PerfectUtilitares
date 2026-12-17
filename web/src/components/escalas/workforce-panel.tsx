@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { addDays } from "@/lib/escalas/dates";
-import { escalaAbsenceReasonLabels } from "@/lib/escalas/types";
+import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
+import { AbsenceReasonField } from "./absence-reason-field";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
@@ -335,15 +336,16 @@ function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
   const [start, setStart] = useState(absence?.startDate ?? "");
   const [open, setOpen] = useState(absence?.endDate === null);
   const [end, setEnd] = useState(absence?.endDate ?? "");
+  const [reason, setReason] = useState<EscalaAbsenceReason | "">(absence?.reason ?? "");
   const wrongEnd = Boolean(!open && end && start && end < start);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || !start || !open && (!end || wrongEnd)) return;
+    if (disabled || !start || !reason || !open && (!end || wrongEnd)) return;
     if (await mutate({
-      action: "SET_ABSENCE", registration, startDate: start, endDate: open ? null : end,
+      action: "SET_ABSENCE", registration, startDate: start, endDate: open ? null : end, reason,
       ...(absence ? { previousStartDate: absence.startDate } : {}),
     })) {
-      setStart(""); setEnd(""); setOpen(false); onCancel();
+      setStart(""); setEnd(""); setReason(""); setOpen(false); onCancel();
     }
   }
   return <form className={styles.stackSmall} onSubmit={submit}>
@@ -352,9 +354,10 @@ function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
       <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} disabled={disabled} endState={open ? "hidden" : "enabled"}
         endMin={start || undefined} endError={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined} />
     </div>
+    <AbsenceReasonField value={reason} onChange={setReason} disabled={disabled} />
     <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={open} onChange={setOpen} disabled={disabled} />
     <div className={styles.actions}>
-      <button type="submit" className={primaryClass} disabled={disabled || !start || !open && (!end || wrongEnd)}>Salvar afastamento</button>
+      <button type="submit" className={primaryClass} disabled={disabled || !start || !reason || !open && (!end || wrongEnd)}>Salvar afastamento</button>
       {absence && <button type="button" className={buttonClass} disabled={disabled} onClick={onCancel}>Cancelar edição</button>}
     </div>
   </form>;

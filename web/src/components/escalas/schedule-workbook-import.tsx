@@ -368,6 +368,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
   const [replaceManualClockLines, setReplaceManualClockLines] = useState<number[]>([]);
+  const [clockChangeFrom, setClockChangeFrom] = useState("");
+  const [removeSavedClocks, setRemoveSavedClocks] = useState(false);
   const [reviewVersion, setReviewVersion] = useState(0);
   const [reviewPending, setReviewPending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -432,7 +434,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       || action === "APPLY" && (!preview || reviewPending || preview.newShifts.length && (preview.registersNewShifts === false || !confirmed))) return;
     const target = { workspaceId: workspace.id, expectedRevision: workspace.revision,
       ...(absenceConfirmations.length ? { absenceConfirmations } : {}),
-      ...(replaceManualClockLines.length ? { replaceManualClockLines } : {}) };
+      ...(replaceManualClockLines.length ? { replaceManualClockLines } : {}),
+      ...(isDate(clockChangeFrom) ? { clockChangeFrom } : {}), ...(removeSavedClocks ? { removeSavedClocks } : {}) };
     const command: ScheduleWorkbookCommand = action === "APPLY" && preview
       ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed,
         ...(identityFor === preview.previewId && preview.identityChanges?.canConfirm ? { confirmIdentityChanges: true } : {}) }
@@ -555,8 +558,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setPending(undefined);
       }
     }
-  }, [absenceConfirmations, active, busy, catalogVersion, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
-    replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
+  }, [absenceConfirmations, active, busy, catalogVersion, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
+    removeSavedClocks, replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {
     if (!active || !reviewPending || disabled || busy || waitingForRetry || !file || incompleteAbsences || error) return;
@@ -640,6 +643,17 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         {!reviewPending && preview.clockChanges === 0 && !preview.manualClockChoices?.length && <p className={styles.muted}>
           Nenhum horário será alterado. Se esperava uma mudança, confira a coluna “Horário proposto” na planilha.
         </p>}
+        {(preview.clockChanges > 0 || removeSavedClocks || isDate(clockChangeFrom)) && <div className={styles.stackSmall}>
+          <h4 className={styles.sectionTitle}>Mudança de horário</h4>
+          <Field label="Data da mudança de horário" hint="O novo horário vale a partir desta data, mesmo em folga ou feriado. Em branco, cada horário começa no primeiro dia em que muda.">
+            {fieldId => <input id={fieldId} name="clock-change-from" type="date" className={controlClass} value={clockChangeFrom} disabled={disabled || applying}
+              min={preview.dateRanges[0]?.from} max={preview.dateRanges.at(-1)?.to}
+              onChange={event => { invalidatePreview(); setClockChangeFrom(event.target.value); }} />}
+          </Field>
+          <Check label="Remover os horários já salvos na grade nos dias da planilha antes de importar, para não duplicar horários da mesma pessoa no mês"
+            checked={removeSavedClocks} disabled={disabled || applying}
+            onChange={enabled => { invalidatePreview(); setRemoveSavedClocks(enabled); }} />
+        </div>}
         {Boolean(preview.manualClockChoices?.length) && <div className={styles.stackSmall}>
           <h4 className={styles.sectionTitle}>Horários diferentes das escolhas do rascunho</h4>
           <p className={styles.muted}>Na planilha antiga, escolha as linhas em que deseja usar o “Horário proposto” no lugar do horário salvo. Isso só vale para dias já trabalhados e que podem ser editados.</p>

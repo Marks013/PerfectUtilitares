@@ -1,4 +1,5 @@
 import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } from "@/lib/escalas/types";
+import { escalaDuration } from "@/lib/escalas/dates";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
@@ -12,6 +13,18 @@ export type EscalaProblem = {
   action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated";
   diagnostic?: { operation: string; code?: string; status?: number; stage?: string; workforce?: WorkforceConflictContext; restOnlyClock?: RestOnlyClockContext };
 };
+
+/** The month stays saved; only this person's clock keeps the automatic folga suggestion from running. */
+export function pendingAutomaticClock(problem: EscalaProblem): EscalaProblem | undefined {
+  if (problem.diagnostic?.code !== "ESCALA_REST_ONLY_CLOCK_REQUIRED") return undefined;
+  const clock = problem.diagnostic.restOnlyClock;
+  const required = clock?.requiredMinutes.map(escalaDuration).join(" ou ");
+  const available = clock?.availableMinutes.length ? clock.availableMinutes.map(escalaDuration).join(", ") : "nenhum";
+  const who = clock ? ` da matrícula ${clock.registration}` : "";
+  return { ...problem, tone: "warning", message: "O planejamento foi criado, mas as folgas ainda não foram sugeridas.",
+    explanation: `Falta um horário compatível${who}${required ? `: a jornada diária exige ${required} e os horários cadastrados somam ${available}` : ""}. `
+      + "O mês já está salvo com os dados do anterior. Confira o horário dessa pessoa em Equipe e gere as folgas depois." };
+}
 
 export const WORKFORCE_UPDATE_REQUIRES_ACCESS = "Peça a alguém com permissão para atualizar a equipe deste rascunho.";
 export const DRAFT_SAVE_REQUIRES_ACCESS = "Seu acesso não permite salvar estas alterações. Descarte as alterações locais para voltar à última revisão salva ou peça acesso de edição.";

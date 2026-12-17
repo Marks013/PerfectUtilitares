@@ -306,6 +306,34 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(commands[3]).not.toHaveProperty("replaceManualClockLines");
   });
 
+  it("pede a data da mudança de horário e reconfere a planilha com a data escolhida", async () => {
+    const onApplied = vi.fn(() => true);
+    const commands: { action: string; clockChangeFrom?: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_endpoint: string, request: RequestInit) => {
+      const command = JSON.parse(String((request.body as FormData).get("command")));
+      commands.push(command);
+      if (command.action === "APPLY") return Response.json({ workspace: { ...workspace, revision: 6 } });
+      return Response.json({ preview: { previewId: command.clockChangeFrom ? "dated" : "open", people: 1, restChanges: 0,
+        clockChanges: 4, preserved: 0, fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }] } });
+    }));
+    render(onApplied);
+    selectFile("origem.xlsx");
+    render(onApplied);
+    await advancePreview();
+    const html = render(onApplied);
+    expect(html).toContain("Data da mudança de horário");
+    expect(html).toContain("Remover os horários já salvos na grade");
+    ui.controls.get("clock-change-from")?.onChange?.({ target: { value: "2026-12-13" }, currentTarget: { value: "2026-12-13" } });
+    render(onApplied);
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
+    await advancePreview();
+    render(onApplied);
+    expect(commands.at(-1)).toMatchObject({ action: "PREVIEW", clockChangeFrom: "2026-12-13" });
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands.at(-1)).toMatchObject({ action: "APPLY", previewId: "dated", clockChangeFrom: "2026-12-13" });
+  });
+
   it("ignora a resposta de horário que ficou pendente quando a escolha mudou", async () => {
     const onApplied = vi.fn(() => true);
     const preview = (clockChanges: number) => Response.json({ preview: {

@@ -9,7 +9,7 @@ import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scena
 import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/operational-input-policy";
 import type { GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
-import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, pendingAutomaticClock, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
@@ -489,7 +489,7 @@ export function useEscalasWorkspace() {
         if (!restored) setNotice(generationSuccessNotice(candidate.proposal, saved.canEdit && (["workspace.save", "schedule.apply"] as const).every(action =>
           canDisplayEscalaAction(latestAccess.current, action, saved.input.branchCode))));
       },
-      onProblem: issue => { setProblem(issue); setNotice(issue?.message ?? ""); },
+      onProblem: issue => { const shown = (automatic && issue && pendingAutomaticClock(issue)) || issue; setProblem(shown); setNotice(shown?.message ?? ""); },
     });
   }
 

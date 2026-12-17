@@ -192,7 +192,9 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   }
   const catalog = await readWorkbookCatalog(workbookClockKeys(rows));
   const replaceManualClockLines = [...new Set(command.replaceManualClockLines)].sort((a, b) => a - b);
-  const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
+  const clockChoices = { ...(command.clockChangeFrom ? { clockChangeFrom: command.clockChangeFrom } : {}),
+    ...(command.removeSavedClocks ? { removeSavedClocks: true } : {}) };
+  const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines), clockChoices);
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = plan.onlyTraining ? current.input : parseEscalaInput(plan.input);
   // Check the same official neighbor revisions for both grids. Do not trust a
@@ -228,7 +230,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const previewId = createHash("sha256").update(bytes)
     .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
       current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
-      markingWarnings, ignoredHiddenRows, events, absenceIntent, replaceManualClockLines,
+      markingWarnings, ignoredHiddenRows, events, absenceIntent, replaceManualClockLines, clockChoices,
       continuityKey, identityPeople.length ? identityPeople : null])).digest("hex");
   if (command.action === "PREVIEW") {
     const fixedRest = fixedRestChanges(current.input, next);

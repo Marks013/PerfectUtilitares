@@ -485,6 +485,21 @@ describe("serviço interno da base global de Escalas", () => {
     ]);
   });
 
+  it("grava o motivo informado no novo afastamento e preserva o motivo anterior quando nenhum é enviado", async () => {
+    await expect(editEscalaWorkforce(admin, { ...target, action: "SET_ABSENCE", startDate: "2027-01-02", endDate: "2027-01-31", reason: "VACATION" }))
+      .resolves.toEqual({ revision: 4, changed: true });
+    expect(changes().snapshot.absences).toContainEqual({ registration: "0007", startDate: "2027-01-02", endDate: "2027-01-31", source: "MANUAL", reason: "VACATION" });
+    const reasoned = fixture();
+    reasoned.absences[0] = { ...reasoned.absences[0], reason: "MEDICAL_CERTIFICATE" };
+    db.find.mockResolvedValue({ revision: 3, snapshot: reasoned });
+    await expect(editEscalaWorkforce(admin, { ...target, action: "SET_ABSENCE", previousStartDate: startDate, startDate: "2026-12-10", endDate: "2026-12-12" }))
+      .resolves.toEqual({ revision: 4, changed: true });
+    expect(changes().snapshot.absences[0]).toMatchObject({ startDate: "2026-12-10", reason: "MEDICAL_CERTIFICATE" });
+    await expect(editEscalaWorkforce(admin, { ...target, action: "SET_ABSENCE", previousStartDate: startDate, startDate, endDate: reasoned.absences[0].endDate, reason: "ABSENCE" }))
+      .resolves.toEqual({ revision: 4, changed: true });
+    expect(changes().snapshot.absences[0]).toMatchObject({ reason: "ABSENCE" });
+  });
+
   it("impede o operador de alterar afastamento importado ou setor, cargo e admissão, mas permite afastamento manual", async () => {
     await expect(editEscalaWorkforce(operator, { ...target, action: "SET_ABSENCE", previousStartDate: startDate,
       startDate: "2026-12-10", endDate: "2026-12-12" })).rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });

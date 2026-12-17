@@ -5,7 +5,6 @@ import { certificateAuthorizes, collectiveExtensionAuthorized, dailyMinuteCeilin
 import { exceedsShiftWorkBlock, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "./shift-catalog/domain";
 import { importedPayrollComparison } from "./shift-catalog/export-clock-integrity";
 import { isPreservedImportedPartialClock } from "./reduced-clock";
-import { isDecember2026Cutover } from "./planning-calendar";
 import { NIGHT_CREDIT_NOTICE } from "./reference-notices";
 
 export type WorkJourney = {
@@ -61,7 +60,7 @@ function journeyLabel(shift: EscalaShift, date: string, person?: EscalaEmployee)
 }
 
 function matrizContinuousPhoneCode(input: EscalaInput, { assignment, shift }: WorkJourney, person?: EscalaEmployee): string | undefined {
-  if (input.branchCode !== "01" || !isDecember2026Cutover(input) || assignment.date < "2026-12-13" || assignment.date > input.endDate
+  if (input.branchCode !== "01" || assignment.date < "2026-12-13" || assignment.date > input.endDate
     || !person || person.role.trim().toUpperCase() !== "TELEFONISTA") return;
   const clock = markingsFromShift(shift);
   if (!clock.ok || shift.segments.length !== 1 || shift.segments[0].kind !== "WORK") return;
@@ -79,7 +78,9 @@ export function validateJourney(input: EscalaInput, journey: WorkJourney, toAbso
   const issue = (code: string, message: string, severity: EscalaIssue["severity"] = "ERROR", date = assignment.date, referenceMinutes?: number) =>
     issues.push({ code, message, severity, employeeId: assignment.employeeId, date, ...(referenceMinutes === undefined ? {} : { referenceMinutes }) });
   const longMixed = mixed42 && isMixed42LongShift(shift);
-  if (exceedsShiftWorkBlock(shift) && !isPreservedImportedPartialClock(reference?.person, shift, reference?.fixedClock, assignment.date)) {
+  // The recorded 6h continuous telephone journey is a payroll clock: keep it publishable, with a warning.
+  const phoneCode = input.policy.allowShortMealSimulation && minutes <= 360 ? matrizContinuousPhoneCode(input, journey, reference?.person) : undefined;
+  if (exceedsShiftWorkBlock(shift) && !phoneCode && !isPreservedImportedPartialClock(reference?.person, shift, reference?.fixedClock, assignment.date)) {
     issue("TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
   }
   if (mixed42 && minutes !== 480 && !longMixed) issue("MIXED_42_SHIFT", "No cenário misto, use 8h ou 9h de trabalho; o dia de 9h tem dois blocos de 4h30 e intervalo de 3h.");
@@ -96,18 +97,15 @@ export function validateJourney(input: EscalaInput, journey: WorkJourney, toAbso
   // Only an uninterrupted, unpaid interval is a meal; several short pauses are not summed.
   const meal = Math.max(0, ...breaks.map((segment) => segment.end - segment.start));
   const minimum = minimumMealMinutes(input.policy, minutes, input.simulation);
-  if (meal < minimum) issue("MEAL_INTERVAL", `O intervalo informado é de ${escalaDuration(meal)}. Para esta jornada, o mínimo é ${escalaDuration(minimum)}.`);
+  if (meal < minimum && !phoneCode) issue("MEAL_INTERVAL", `O intervalo informado é de ${escalaDuration(meal)}. Para esta jornada, o mínimo é ${escalaDuration(minimum)}.`);
   const maximum = maximumMealMinutes(input.policy, assignment.date);
   if (!longMixed && minutes > 360 && meal > maximum) {
     issue("MEAL_INTERVAL_EXCESSIVE", `${journeyLabel(shift, assignment.date, reference?.person)}: intervalo de ${meal} minutos acima do limite de ${maximum} minutos conferido para esta data. Ajuste o horário ou confira um acordo específico, vigente e revisado que permita esse intervalo. A simulação não comprova autorização.`, input.simulation ? "PENDING" : "ERROR");
   }
-  if (input.simulation && minimum === 0 && minutes > 240 && minutes <= 360 && meal < 15) {
-    const phoneCode = input.policy.allowShortMealSimulation && matrizContinuousPhoneCode(input, journey, reference?.person);
-    if (phoneCode) {
-      issue("MATRIZ_CONTINUOUS_PHONE_SHIFT", `Turno ${phoneCode}: 6h contínuas, sem pausa registrada. O horário informado foi mantido; este aviso não impede a publicação interna.`, "WARNING");
-    } else {
-      issue("SIMULATION_SHORT_MEAL_FLEX", `${journeyLabel(shift, assignment.date, reference?.person)}: jornada de ${minutes} minutos sem a pausa de 15 minutos. Esse horário pode ser simulado; inclua a pausa antes de publicar.`, "PENDING");
-    }
+  if (phoneCode && minutes > 240 && meal < 15) {
+    issue("MATRIZ_CONTINUOUS_PHONE_SHIFT", `Turno ${phoneCode}: 6h contínuas, sem pausa registrada. O horário informado foi mantido; este aviso não impede a publicação interna.`, "WARNING");
+  } else if (input.simulation && minimum === 0 && minutes > 240 && minutes <= 360 && meal < 15) {
+    issue("SIMULATION_SHORT_MEAL_FLEX", `${journeyLabel(shift, assignment.date, reference?.person)}: jornada de ${minutes} minutos sem a pausa de 15 minutos. Esse horário pode ser simulado; inclua a pausa antes de publicar.`, "PENDING");
   }
   const nightShift = isNightShift(shift);
   // Payroll validates the night credit externally. The schedule still validates the recorded civil hours.

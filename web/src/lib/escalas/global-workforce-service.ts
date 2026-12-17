@@ -30,7 +30,7 @@ import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, getActiveTurnoCat
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { clockMinutes, markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { manualCatalogShift } from "./shift-catalog/manual-override";
-import type { EscalaShift } from "./types";
+import { escalaAbsenceReasons, type EscalaShift } from "./types";
 import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
 import { partialFileBranches } from "./global-workforce-coverage";
 import { protectedWorkforceChange } from "./global-workforce-protected";
@@ -67,6 +67,7 @@ const commandSchema = z.discriminatedUnion("action", [
     startDate: date,
     endDate: date.nullable(),
     previousStartDate: date.optional(),
+    reason: z.enum(escalaAbsenceReasons).optional(),
   }),
   z.strictObject({ action: z.literal("SET_PERSON_SHIFT"), ...fields,
     shiftId: z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u).optional(),
@@ -196,11 +197,12 @@ function setAbsence(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, 
         (startDate < person.employee.activeFrom || Boolean(person.dismissedFrom && startDate >= person.dismissedFrom)))) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_ABSENCE", "O início e o término do afastamento precisam respeitar o vínculo.");
   }
-  if (previous && previous.startDate === startDate && previous.endDate === endDate) return snapshot;
+  const reason = command.reason ?? previous?.reason;
+  if (previous && previous.startDate === startDate && previous.endDate === endDate && previous.reason === reason) return snapshot;
   if (snapshot.absences.some((absence) => absence !== previous && absence.registration === registration && absence.startDate === startDate)) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE", "Já existe um afastamento com esse início.");
   }
-  const next = { registration, startDate, endDate, source: "MANUAL", ...(previous?.reason ? { reason: previous.reason } : {}) } as const;
+  const next = { registration, startDate, endDate, source: "MANUAL", ...(reason ? { reason } : {}) } as const;
   return { ...snapshot, absences: previous
     ? snapshot.absences.map((absence) => absence === previous ? next : absence)
     : [...snapshot.absences, next] };
