@@ -95,7 +95,8 @@ function multiPageFixture() {
   return input;
 }
 
-describe("monthly roster presentation order", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("monthly roster presentation order", { timeout: 30_000 }, () => {
   it("offers distinct holiday entries for ENC and the team only to an authorized branch editor", () => {
     const input = fixture();
     input.policy.closedDates = ["2026-12-25"];
@@ -212,7 +213,7 @@ describe("monthly roster presentation order", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  }, 20_000); // Many full re-renders of the roster: 5 s is too tight on a loaded server.
+  });
 
   it("offers closed-holiday completion only in an editable draft with missing cells", () => {
     const input = fixture();

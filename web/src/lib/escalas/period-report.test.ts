@@ -75,7 +75,8 @@ function sequentialBindings() {
   return { december, january, later };
 }
 
-describe("relatório de 21 a 20", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("relatório de 21 a 20", { timeout: 30_000 }, () => {
   it.each([
     ["2026-12", "2027-01", 31, "2026-12-31"],
     ["2028-02", "2028-03", 29, "2028-02-29"],
@@ -241,7 +242,7 @@ describe("relatório de 21 a 20", () => {
       expect(text).not.toMatch(/Zélia Teste|Caio Incompleto/);
       expect(text.indexOf("Pessoa Padaria 01")).toBeLessThan(text.indexOf("Pessoa Padaria 45"));
     } finally { await task.destroy(); }
-  }, 20_000);
+  });
 
   it("recusa dias faltantes no recorte importado e uma seleção sem ENC", async () => {
     const { november, december } = fixture();

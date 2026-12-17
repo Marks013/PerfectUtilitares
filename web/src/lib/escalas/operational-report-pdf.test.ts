@@ -28,7 +28,8 @@ async function extractPages(bytes: Uint8Array) {
     return pages;
   } finally { await loading.destroy(); }
 }
-describe("optional operational PDF", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("optional operational PDF", { timeout: 30_000 }, () => {
   it("uses Brazilian Portuguese without exposing programming labels or internal identifiers", async () => {
     const workspace = fixture();
     workspace.input.employees = workspace.input.employees.slice(0, 2);
@@ -265,7 +266,7 @@ describe("optional operational PDF", () => {
       expect(text).toContain("Planejamento da equipe"); expect(text).toContain("08:00-12:00"); expect(text).toContain("12:00-15:00");
       for (let i = 0; i < 40; i++) expect(text).toContain("completa " + i);
     } finally { spy.mockRestore(); }
-  }, 15_000);
+  });
   it("does not draw a calendar or presence for references-only input", async () => {
     const workspace = fixture(); workspace.input.generationMode = "HOURS_ONLY"; workspace.input.assignments = [];
     const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["journeys"] });

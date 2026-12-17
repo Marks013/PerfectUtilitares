@@ -306,7 +306,8 @@ describe("hours references without daily attendance", () => {
   });
 });
 
-describe("Escalas shared monthly presentation and real exports", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("Escalas shared monthly presentation and real exports", { timeout: 30_000 }, () => {
   it.each(["rest", "both", "hours"] as const)("distinguishes swapped work dates for equal-duration clocks in the %s PDF", async mode => {
     const workspace = fixture("2026-12");
     const { input } = workspace;
@@ -435,7 +436,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(text).toMatch(exportedPdfRowPattern(["Reposição", "Sem referência", "—", "—", "—", 0, "—", "—", 0, "00:00"]));
     expect(text).toContain("Sem referência");
     expect(text).not.toContain("ninguém escalado");
-  }, 20000);
+  });
 
   it("groups dates without timed presence once per sector in PDF and retains absence codes in XLSX", async () => {
     const workspace = fixture();
@@ -465,7 +466,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(summary).toContain("Sem referência");
     expect(pages.length).toBeLessThanOrEqual(4);
     expect(workspace).toEqual(before);
-  }, 20000);
+  });
   it("keeps every estimated and mandatory analysis sector in PDF without adding Excel analysis sheets", async () => {
     const workspace = fixture();
     workspace.input.demands = Array.from({ length: 80 }, (_, index) => ({ id: `auto-${index}`, date: "2026-11-02", sector: `Setor estimado ${String(index).padStart(2, "0")}`, role: "Função", start: 480, end: 540, minimum: index + 1, estimated: true }));
@@ -482,7 +483,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     const workbook = strFromU8(unzipSync(exportEscalaXlsx(workspace))["xl/workbook.xml"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     expect(workspace).toEqual(before);
-  }, 20000);
+  });
 
   it.each(["rest", "hours", "both"] as const)("keeps filters, the Escala header and print areas in %s", mode => {
     const archive = unzipSync(exportEscalaXlsx(fixture(), mode));
@@ -569,7 +570,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(15);
-  }, 20000);
+  });
 
   it("fits workbook headings and metadata without turning every title into a dark band", async () => {
     const bytes = exportEscalaXlsx(fixture()), archive = unzipSync(bytes);
@@ -642,7 +643,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
       expect(cells).toEqual(row.slice(5));
     }
     expect(workspace).toEqual(before);
-  }, 20000);
+  });
 
   it.each([false, true])("renders only the configured duration markings in the PDF rest grid (mixed=%s)", async mixed => {
     const workspace = fixture(), { input } = workspace;
@@ -675,7 +676,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(text.replace(/\s+/g, " ")).toContain(longName);
     expect(pages.filter((items) => items.some((item) => item.str === "Matrícula / colaborador")).length).toBeGreaterThan(1);
     expect(text).not.toContain("...");
-  }, 20000);
+  });
 
   it("keeps repeated support issues in the source and out of operational files", async () => {
     const workspace = fixture();
@@ -688,7 +689,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(text).not.toMatch(/COVERAGE_DEFICIT|120 ocorrências|Conferência da proposta/);
     expect(workspace.validation).toEqual(before);
     expect(workspace.validation.issues).toHaveLength(120);
-  }, 20000);
+  });
 
   it("preserves extensive support messages without adding oversized cells to operational Excel", async () => {
     const workspace = fixture(), messages = ["A".repeat(18000), "B".repeat(18000), "C".repeat(35000)];
@@ -715,7 +716,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     const text = (await pdfContent(bytes)).flat().map((item) => item.str).join(" ");
     expect(text).toContain("PUBLICADA");
     expect(text).toContain('=Texto <integral> & "seguro"');
-  }, 20000);
+  });
 
   it("exports an empty draft without fake collaborators or hours", async () => {
     const workspace = fixture();
@@ -727,7 +728,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(text).toContain("Nenhum colaborador");
     expect(text).not.toContain("Conferência da proposta");
     expect(text).not.toContain("Horas previstas");
-  }, 20000);
+  });
 
   it("summarizes affected dates independently by ruler with the actual role-aware peak", async () => {
     const workspace = fixture(); workspace.input.policy.coverageReview = "SUGGESTED";
@@ -761,7 +762,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(text).toMatch(exportedPdfRowPattern(["Reposição", "Estimada", "02/11/2026", "08:00-09:00", 1, 3, 2, "01:00", 2, escalaDuration(estimatedDeficit)]));
     expect(text.match(/Reposição\s+(?:Confirmada|Estimada)\s+/g)).toHaveLength(2);
     expect(workspace).toEqual(before);
-  }, 20000);
+  });
 
   it("preserves critical and boundary diagnostics in application data rather than operational exports", async () => {
     const workspace = fixture();
@@ -780,7 +781,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(workspace.validation.issues).toHaveLength(11);
     expect(workspace.validation.issues.at(-1)?.message).toBe("Sequência crítica de 7 jornadas; máximo de 6.");
     expect(workspace.validation.issues[9].message).toBe("Descanso técnico de fronteira: 500 minutos.");
-  }, 20000);
+  });
 
 
   it("exports effective hours without turning a simulation target into a contractual claim", async () => {
@@ -798,7 +799,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(workspace.input.employees[0].weeklyHours).toBe(42);
     expect(workspace.input.employees[0].simulationDailyMinutes).toBe(350);
     expect(workspace.validation.issues).toHaveLength(2);
-  }, 20000);
+  });
 
 });
 
@@ -813,7 +814,7 @@ describe("separate rest and hourly exports", () => {
     expect(text).not.toContain("Setor só com aprendiz");
     expect(text).not.toContain("Setor só estimado");
     expect(text).not.toContain("Desfalques de cobertura");
-  }, 20000);
+  });
   it.each((["rest", "hours", "both"] as const).flatMap(mode => [true, false].map(separateSectors => ({ mode, separateSectors }))))("exports the requested $mode view with separateSectors=$separateSectors as real PDF and XLSX", async ({ mode, separateSectors }) => {
     const workspace = fixture();
     workspace.input.demands = [{ id: "gap", date: "2026-11-02", sector: "Reposição", start: 480, end: 540, minimum: 3, estimated: true }];
@@ -848,5 +849,5 @@ describe("separate rest and hourly exports", () => {
     if (mode !== "hours") expect(text).toContain("ENC = Sem horário fixo");
     expect(text).toContain("Conferir a referência noturna");
     expect(workspace).toEqual(before);
-  }, 20000);
+  });
 });

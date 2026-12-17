@@ -31,7 +31,8 @@ function crowded(): EscalaWorkspace {
   return { id: "overflow", revision: 1, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-10-30", input, validation };
 }
 
-describe("large but valid operational reports", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("large but valid operational reports", { timeout: 30_000 }, () => {
   it("keeps grouped table headings with data near the bottom of A4 pages", async () => {
     const workspace = crowded();
     const drawn: { text: string; y: number; page: PDFPage }[] = [];

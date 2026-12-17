@@ -65,7 +65,8 @@ async function pageText(bytes: Uint8Array) {
   } finally { await task.destroy(); }
 }
 
-describe("/api/escalas/period-report", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
   it("shows both holiday work categories and preserves the ENC-only filter, source dates and sector", async () => {
     mocks.holidayHours.mockResolvedValue([
       { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-a", workedMinutes: 245, category: "ENC" },
