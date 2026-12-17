@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchProfileOf, keepBranchProfile, legacyBranchProfile } from "./branch-profile";
-import { holidayCalendarFor } from "./calendar";
+import { applyLocalHolidayCalendar, holidayCalendarFor } from "./calendar";
 import { branchClosesOnSunday } from "./rest-configuration";
 
 const prismaMock = vi.hoisted(() => ({ escalaBranchProfile: { findUnique: vi.fn() } }));
@@ -38,19 +38,35 @@ describe("branch profile", () => {
   it("stamps the tenant parameter on new scenarios and falls back to the legacy rule without a row", async () => {
     const { withBranchProfile } = await import("./branch-profile.server");
     prismaMock.escalaBranchProfile.findUnique.mockResolvedValueOnce({ municipality: "UMUARAMA", closesOnSunday: false });
-    const stamped = await withBranchProfile("tenant-a", { branchCode: "2" } as never);
+    const stamped = await withBranchProfile("tenant-a", { branchCode: "2", policy: {} } as never);
     expect(stamped.branchProfile).toEqual(umuarama);
     expect(prismaMock.escalaBranchProfile.findUnique).toHaveBeenCalledWith({ where: { tenantId_branchCode: { tenantId: "tenant-a", branchCode: "02" } } });
     prismaMock.escalaBranchProfile.findUnique.mockResolvedValueOnce(null);
-    expect((await withBranchProfile("tenant-b", { branchCode: "02" } as never)).branchProfile).toEqual(icaraima);
+    expect((await withBranchProfile("tenant-b", { branchCode: "02", policy: {} } as never)).branchProfile).toEqual(icaraima);
   });
 
   it("reads the parameter through the transaction client when one is given", async () => {
     const { withBranchProfile } = await import("./branch-profile.server");
     const tx = { escalaBranchProfile: { findUnique: vi.fn().mockResolvedValue({ municipality: "UMUARAMA", closesOnSunday: false }) } };
     prismaMock.escalaBranchProfile.findUnique.mockClear();
-    expect((await withBranchProfile("tenant-a", { branchCode: "02" } as never, tx as never)).branchProfile).toEqual(umuarama);
+    expect((await withBranchProfile("tenant-a", { branchCode: "02", policy: {} } as never, tx as never)).branchProfile).toEqual(umuarama);
     expect(tx.escalaBranchProfile.findUnique).toHaveBeenCalledTimes(1);
     expect(prismaMock.escalaBranchProfile.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("recomputes a calendar carried with the legacy city when the stamped profile names another city", async () => {
+    const { withBranchProfile } = await import("./branch-profile.server");
+    const carried = applyLocalHolidayCalendar({ branchCode: "08", startDate: "2026-06-01", endDate: "2026-07-31", demands: [],
+      policy: { calendarMode: "LOCAL", holidayDates: [], closedDates: [], authorizedHolidayDates: [] } } as never);
+    expect(carried.policy.holidayDates).toContain("2026-06-26");
+    prismaMock.escalaBranchProfile.findUnique.mockResolvedValueOnce({ municipality: "ICARAIMA", closesOnSunday: true });
+    const stamped = await withBranchProfile("tenant-a", carried);
+    expect(stamped.branchProfile).toEqual(icaraima);
+    expect(stamped.policy.holidayDates).toContain("2026-07-25");
+    expect(stamped.policy.holidayDates).not.toContain("2026-06-26");
+    expect(stamped.policy.calendarProvenance?.municipality).toBe("ICARAIMA");
+    prismaMock.escalaBranchProfile.findUnique.mockResolvedValueOnce({ municipality: "UMUARAMA", closesOnSunday: false });
+    const same = await withBranchProfile("tenant-a", carried);
+    expect(same.policy).toBe(carried.policy);
   });
 });

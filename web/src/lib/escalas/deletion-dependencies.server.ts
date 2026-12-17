@@ -38,7 +38,7 @@ export async function assertNoExternalPlanReferences(db: Prisma.TransactionClien
   const calendar = reference.input && typeof reference.input === "object" && !Array.isArray(reference.input)
     && (reference.input as { planningCalendarSource?: { workspaceId?: unknown } }).planningCalendarSource?.workspaceId === id;
   throw dependency(calendar
-    ? `Este planejamento é a origem do calendário de ${holder}. Exclua primeiro esse planejamento derivado ou mantenha esta origem. Nenhuma revisão foi removida.`
+    ? `Este planejamento é a origem do calendário de outro planejamento: ${holder}. Exclua primeiro esse planejamento derivado ou mantenha esta origem. Nenhuma revisão foi removida.`
     : `${holder[0].toUpperCase()}${holder.slice(1)} tem uma realocação publicada com este planejamento. Desfaça a realocação em Base de pessoal, na pessoa realocada, com “Desfazer realocação”. Nenhuma revisão foi removida.`);
 }
 
