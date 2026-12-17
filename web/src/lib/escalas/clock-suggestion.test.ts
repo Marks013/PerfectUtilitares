@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { changeBranchWeeklyHours, newInput, weeklyHoursOptions } from "@/components/escalas/workspace-model";
-import { clockSuggestionDisabled } from "./clock-suggestion";
+import { clockSuggestionDisabled, defaultEscalaExportMode } from "./clock-suggestion";
 import { assertGenerationRosterReady } from "./generation-readiness";
 import { carryMonthlyConfiguration } from "./monthly-creation";
 import type { EscalaInput } from "./types";
@@ -51,5 +51,12 @@ describe("jornada de 42 horas sem sugestão de horários", () => {
     expect(weeklyHoursOptions()).toEqual([40, 42]);
     expect(weeklyHoursOptions(42)).toEqual([40, 42]);
     expect(weeklyHoursOptions(44)).toEqual([40, 42, 44]);
+  });
+
+  it("planilha e PDF de 42h continuam com os horários por padrão", () => {
+    expect(defaultEscalaExportMode(draft(42, "REST_ONLY"), false)).toBe("both");
+    expect(defaultEscalaExportMode(draft(40, "REST_ONLY"), false)).toBe("rest");
+    expect(defaultEscalaExportMode(draft(40, "DAYS_AND_HOURS"), false)).toBe("both");
+    expect(defaultEscalaExportMode(draft(42, "REST_ONLY"), true)).toBe("hours");
   });
 });
