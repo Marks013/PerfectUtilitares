@@ -16,6 +16,13 @@ const reasons = {
   ESCALAS_CLOCK_EXISTS: "O horário já tem código próprio em Escalas.",
   ESCALAS_CODE_UNKNOWN: "O código a partir de 1500 ainda não existe em Escalas. Confira o código e o horário na folha.",
 };
+/** Same rule as the server: rejected FPRE113 lines stay out and the valid ones are still registered. */
+export function canRegisterPayrollReview(review: { result: Pick<PayrollReferencePreview, "additions" | "rejected" | "confirmedEscalaCodes">; request: { fpre113?: string } }) {
+  const { additions, rejected, confirmedEscalaCodes } = review.result;
+  if (!review.request.fpre113) return additions.length > 0;
+  return rejected.length === 0 || additions.length + (confirmedEscalaCodes?.length ?? 0) > 0;
+}
+
 const api = "/api/escalas/turnos";
 const shown = 40;
 
@@ -62,8 +69,7 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
   }
 
   async function apply() {
-    if (!review || (!review.request.fpre113 && !review.result.additions.length)
-      || (review.request.fpre113 && review.result.rejected.length)) return;
+    if (!review || !canRegisterPayrollReview(review)) return;
     const { result, request } = review;
     setReview(undefined);
     await task.run("Copiando os códigos confirmados…", async signal => payrollReferencesAppliedSchema.parse(await catalogPost<unknown>(api, {
@@ -119,9 +125,7 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
         {limits.rejected < review.result.rejected.length && <button type="button" className={buttonClass}
           onClick={() => setLimits(old => ({ ...old, rejected: old.rejected + shown }))}>Mostrar mais pendências</button>}
       </details>}
-      <button type="button" className={primaryClass} disabled={blocked || (review.request.fpre113
-        ? review.result.rejected.length > 0 && review.result.additions.length + (review.result.confirmedEscalaCodes?.length ?? 0) === 0
-        : review.result.additions.length === 0)} onClick={() => void apply()}>
+      <button type="button" className={primaryClass} disabled={blocked || !canRegisterPayrollReview(review)} onClick={() => void apply()}>
         {review.request.fpre113 ? "Registrar FPRE113 conferido" : `Copiar ${review.result.additions.length} códigos conferidos`}
       </button>
     </section>}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { addDays } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
@@ -366,7 +367,7 @@ function ReturnForm({ absence, disabled, mutate }: { absence: WorkforceAbsence; 
     if (!disabled && returnDate) void mutate({ action: "SET_RETURN_DATE", registration: absence.registration, startDate: absence.startDate, returnDate });
   }}>
     <Field label={`Data de retorno · afastamento de ${labelDate(absence.startDate)}`} hint="Informe o primeiro dia disponível para trabalhar.">
-      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={absence.startDate} required disabled={disabled} />}
+      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={addDays(absence.startDate, 1)} required disabled={disabled} />}
     </Field>
     <button type="submit" className={buttonClass} disabled={disabled}>Registrar retorno</button>
   </form>;

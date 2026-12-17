@@ -24,6 +24,7 @@ import { PersonCard } from "./person-card";
 import { LeadershipFields } from "./leadership-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { displayDate, HOURS, newEmployee } from "./workspace-model";
+import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 
 export function EmployeeEditor({
   employee,
@@ -673,6 +674,9 @@ export function Employees({
             onCancel={closeEditor}
             onSave={(employee) => {
               if (!canManage) return;
+              const saved = input.employees.find((item) => item.id === employee.id);
+              // Reapplying the form without a change must not create a revision or mark the proposal as outdated.
+              if (saved && stableEscalaJson(saved) === stableEscalaJson(employee)) { closeEditor(); return; }
               onChange({
                 ...input,
                 employees: administrative

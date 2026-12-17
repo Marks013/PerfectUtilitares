@@ -7,7 +7,7 @@ export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
   "/api/escalas/workforce", "/api/escalas/workforce/training-preview", "/api/escalas/feriados", "/api/escalas/feriados/rascunho", "/api/escalas/filiais/perfil", "/api/escalas/holiday-work-hours",
-  "/api/escalas/fixed-rest-changes",
+  "/api/escalas/fixed-rest-changes", "/api/escalas/revisoes",
 ] as const);
 
 type Scope = "branch-collection" | "workspace" | "approved-configuration" | "operation"
@@ -124,6 +124,7 @@ function expectedSelectors(request: EscalaRouteRequest): readonly typeof selecto
   if (request.route === "/api/escalas/turnos/export" && request.method === "GET") return ["format"];
   if (request.route === "/api/escalas/turnos/export/manifest" && request.method === "POST") return ["action"];
   if (request.route === "/api/escalas/feriados/rascunho" && request.method === "POST") return ["action"];
+  if (request.route === "/api/escalas/revisoes" && request.method === "POST") return ["action"];
   return [];
 }
 
@@ -218,6 +219,13 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     if (request.method === "PUT") return resource("branch-profile.write", ["settings.manage"], "tenant",
       ["administrator", "authorization-recheck", "atomic-transaction"]);
     return denied("UNKNOWN_METHOD");
+  }
+  if (request.route === "/api/escalas/revisoes") {
+    if (request.method === "GET") return resource("revision-history.read", ["workspace.reopen"], "workspace",
+      ["administrator", "current-session", "canonical-resource"]);
+    if (request.method === "POST" && request.action === "RESTORE") return resource("revision-history.restore", ["workspace.reopen"], "workspace",
+      ["administrator", "current-session", "canonical-resource", "current-revision", "authorization-recheck", "atomic-transaction"]);
+    return denied(request.method === "POST" ? "UNKNOWN_ACTION" : "UNKNOWN_METHOD");
   }
   if (request.route === "/api/escalas/holiday-work-hours") {
     if (request.method === "GET") return resource("holiday-work.read", ["workspace.read"], "workspace",

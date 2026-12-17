@@ -154,7 +154,7 @@ describe("serviço interno da base global de Escalas", () => {
       peerBranchCode: "02", employeeId: "pessoa-a", registration: "0007", employeeName: "Pessoa A",
       startDate: "2026-12-17", endDate: "2026-12-17", days: [{ date: "2026-12-17", kind: "WORK", clockLabel: "08:00–13:00", paidMinutes: 300 }] }];
     db.trainingPeers.mockResolvedValueOnce([{ branchCode: "03", revision: 7, revisions: [{ revision: 7, status: "DRAFT", input }] }]);
-    await expect(editEscalaWorkforce(operator, { ...target, action: "SET_ABSENCE", previousStartDate: startDate,
+    await expect(editEscalaWorkforce(admin, { ...target, action: "SET_ABSENCE", previousStartDate: startDate,
       startDate: "2026-12-11", endDate: "2026-12-20" })).rejects.toMatchObject({ code: "ESCALA_TRAINING_ABSENCE_OVERLAP" });
     expect(db.update).not.toHaveBeenCalled();
   });
@@ -477,12 +477,28 @@ describe("serviço interno da base global de Escalas", () => {
   });
 
   it("altera as datas de um afastamento sem duplicá-lo e mantém o término inclusivo", async () => {
-    await expect(editEscalaWorkforce(operator, { ...target, action: "SET_ABSENCE", previousStartDate: startDate,
+    await expect(editEscalaWorkforce(admin, { ...target, action: "SET_ABSENCE", previousStartDate: startDate,
       startDate: "2026-12-10", endDate: "2026-12-12" })).resolves.toEqual({ revision: 4, changed: true });
     expect(changes().snapshot.absences).toEqual([
       { registration: "0007", startDate: "2026-12-10", endDate: "2026-12-12", source: "MANUAL" },
       fixture().absences[1],
     ]);
+  });
+
+  it("impede o operador de alterar afastamento importado ou setor, cargo e admissão, mas permite afastamento manual", async () => {
+    await expect(editEscalaWorkforce(operator, { ...target, action: "SET_ABSENCE", previousStartDate: startDate,
+      startDate: "2026-12-10", endDate: "2026-12-12" })).rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });
+    await expect(editEscalaWorkforce(operator, { ...target, action: "REMOVE_ABSENCE", startDate }))
+      .rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });
+    await expect(editEscalaWorkforce(operator, { ...target, action: "UPDATE_PERSON", sector: "Frios" }))
+      .rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });
+    expect(db.update).not.toHaveBeenCalled();
+    const manual = fixture();
+    manual.absences[0] = { ...manual.absences[0], source: "MANUAL" };
+    db.find.mockResolvedValue({ revision: 3, snapshot: manual });
+    await expect(editEscalaWorkforce(operator, { ...target,
+      action: "SET_ABSENCE", previousStartDate: startDate, startDate: "2026-12-10", endDate: "2026-12-12" }))
+      .resolves.toEqual({ revision: 4, changed: true });
   });
 
   it("recusa tentativa de alterar matrícula, filial ou jornada por campos extras", async () => {

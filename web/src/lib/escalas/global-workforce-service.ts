@@ -33,6 +33,7 @@ import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaShift } from "./types";
 import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
 import { partialFileBranches } from "./global-workforce-coverage";
+import { protectedWorkforceChange } from "./global-workforce-protected";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
@@ -390,8 +391,9 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
     const person = current.snapshot.people.find((item) =>
       item.branchCode === command.branchCode && item.employee.registration === command.registration);
     if (!person) throw new EscalaError(404, "ESCALA_WORKFORCE_PERSON_NOT_FOUND", "Não foi encontrada uma matrícula correspondente nesta filial.");
-    if (command.action === "UPDATE_PERSON" && command.sex !== undefined && command.sex !== person.employee.sex) {
-      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem alterar o sexo cadastral.");
+    const protectedChange = protectedWorkforceChange(current.snapshot, person, command);
+    if (protectedChange) {
+      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", protectedChange);
       await requireEscalaCapability(actor, "settings.manage", undefined, tx);
     }
     const next = command.action === "SET_PERSON_SHIFT"
