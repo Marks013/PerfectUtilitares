@@ -855,7 +855,7 @@ describe("Escalas publication continuity", () => {
     expect(result.proposalInput.shifts.find((shift) => shift.id === work?.shiftId)?.segments).toEqual(previous.shifts[0].segments);
     expect(mocks.solve.mock.calls[0][0]).toEqual(result.proposalInput);
     expect(mocks.workspace.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: actor.tenantId, branchCode: "02", id: { not: "w1" } }),
-      select: { revisions: expect.objectContaining({ where: { tenantId: actor.tenantId, status: "PUBLISHED" }, take: 1, orderBy: { revision: "desc" } }) } }));
+      select: { startDate: true, endDate: true, revisions: expect.objectContaining({ where: { tenantId: actor.tenantId, status: "PUBLISHED" }, take: 1, orderBy: { revision: "desc" } }) } }));
     expect(publishedPlanningContext(current, [previous]).shifts).toEqual(result.proposalInput.shifts);
   });
 
@@ -867,7 +867,7 @@ describe("Escalas publication continuity", () => {
     previous.assignments = previous.assignments.map((item, index) => ({ employeeId: "e1", date: item.date, kind: index === 0 ? "OFF" : "WORK", ...(index === 0 ? {} : { shiftId: "day" }) }));
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("02/11/2026") });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
   });
 
@@ -879,7 +879,7 @@ describe("Escalas publication continuity", () => {
     later.employees[0].historyKnown = false;
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: later }] }]);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("02/11/2026") });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
   });
 
@@ -903,7 +903,7 @@ describe("Escalas publication continuity", () => {
     const previous = period("2026-10-26");
     const conflict = structuredClone(previous);
     conflict.assignments[0] = { employeeId: "e1", date: previous.startDate, kind: "OFF" };
-    expect(() => publishedPlanningContext(current, [previous, conflict])).toThrow(/divergentes/);
+    expect(() => publishedPlanningContext(current, [previous, conflict])).toThrow(/divergem/);
     current.employees[0].registration = "1";
     expect(publishedPlanningContext(current, [previous]).employees[0].planningHistory).toBeUndefined();
     current.employees[0].registration = "0001";
@@ -1005,10 +1005,10 @@ describe("Escalas publication continuity", () => {
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
     const original = JSON.stringify(current);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("02/11/2026") });
     try { await saveEscala(actor, "w1", 1, current, true); } catch (error) {
       expect(String(error)).not.toContain("Ana");
-      expect(String(error)).not.toContain("0001");
+      expect(String(error)).toContain("matrícula 0001");
     }
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
     expect(mocks.revision.create).not.toHaveBeenCalled();
@@ -1072,7 +1072,7 @@ describe("Escalas publication continuity", () => {
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
     const history = JSON.stringify(current.employees[0].history);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-10-30") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("30/10/2026") });
     expect(JSON.stringify(current.employees[0].history)).toBe(history);
   });
 
@@ -1083,7 +1083,7 @@ describe("Escalas publication continuity", () => {
     if (record) { record.kind = "OFF"; delete record.shiftId; }
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-10-26") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("26/10/2026") });
   });
 
   it("protects the fixed Monday reservation paired with a published final Sunday off, across different imported IDs", async () => {
@@ -1111,7 +1111,7 @@ describe("Escalas publication continuity", () => {
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ status: "DRAFT", revisions: [{ input: previous }] }]);
     const historical = JSON.stringify(current.employees[0].history);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("02/11/2026") });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
     expect(JSON.stringify(current.employees[0].history)).toBe(historical);
     expect(previous.assignments).toHaveLength(7);

@@ -365,7 +365,7 @@ const withoutEstimatedCoverage = (input: EscalaInput) => ({ ...input, coverageBa
   demands: input.demands.filter(demand => demand.estimated !== true) });
 type ScheduleWorkbookSave = {
   bind(tx: Prisma.TransactionClient, input: EscalaInput): Promise<EscalaInput>;
-  audit: { people: number; restChanges: number; clockChanges: number; holidayRestRemovals?: number; identityChanges?: number; legacyPrefix?: { cleared: number; protected: number } };
+  audit: { people: number; restChanges: number; clockChanges: number; holidayRestRemovals?: number; identityChanges?: number; ignoredRows?: number; legacyPrefix?: { cleared: number; protected: number } };
   holidayRestRemovals?: readonly WorkbookHolidayRestRemoval[];
   workforceAbsences?: WorkbookWorkforceAbsenceIntent;
   localAbsences?: readonly WorkbookAbsenceEvent[]; identity?: WorkbookWorkforceAbsenceIntent["identity"];

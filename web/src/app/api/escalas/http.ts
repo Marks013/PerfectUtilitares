@@ -21,5 +21,11 @@ export function escalaFailure(error: unknown) {
   if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
     return jsonError(409, "ESCALA_ALREADY_EXISTS", "Já existe uma escala para esta filial e período. Abra a proposta existente.");
   }
+  // P2028: a transação não começou ou estourou o tempo; P2034: conflito de escrita. Em ambos a gravação foi desfeita.
+  if (error && typeof error === "object" && "code" in error && (error.code === "P2028" || error.code === "P2034")) {
+    const response = jsonError(503, "ESCALA_BUSY", "Outra gravação do planejamento da empresa ainda estava em andamento. Nada foi salvo e o rascunho foi preservado. Aguarde alguns segundos e tente de novo.");
+    response.headers.set("Retry-After", "5");
+    return response;
+  }
   return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "O planejamento está temporariamente indisponível. Seu rascunho foi preservado; tente novamente.");
 }
