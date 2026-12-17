@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { escalaInputSchema } from "./schema";
 import { syntheticInput } from "../../../scripts/escalas/benchmark-synthetic";
 
@@ -37,6 +37,3 @@ describe("synthetic solver benchmark calendar", () => {
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
   });
 });
-
-// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
-beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

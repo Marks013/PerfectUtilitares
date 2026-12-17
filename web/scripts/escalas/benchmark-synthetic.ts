@@ -34,6 +34,8 @@ function cleanup() {
 }
 export function syntheticInput(scenario: Scenario) {
   const input = newInput("SYNTH", "Synthetic benchmark", "2026-11", 42);
+  // The benchmark measures the clock engine, which a real 42h draft no longer runs by default.
+  input.generationMode = "DAYS_AND_HOURS";
   input.startDate = "2026-11-01";
   input.endDate = new Date(Date.parse(input.startDate + "T12:00:00Z") + (scenario.weeks * 7 - 1) * 86400000).toISOString().slice(0, 10);
   delete input.visibleMonth;
