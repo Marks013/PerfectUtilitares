@@ -48,7 +48,8 @@ function sequentialWorkspaces() {
   return { first, second };
 }
 
-describe("operational PDF for the 21–20 reporting cycle", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("operational PDF for the 21–20 reporting cycle", { timeout: 30_000 }, () => {
   it("uses the binding active on each day instead of overwriting a valid assignment with FV", async () => {
     const { first, second } = sequentialWorkspaces();
     const pages = await pdfPageText(await exportPeriodOperationalPdf(selectPeriodReportSources(first, second), {

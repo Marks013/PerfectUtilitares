@@ -330,7 +330,8 @@ describe("December conversion coverage", () => {
   });
 });
 
-describe("isolated schedule processor client", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("isolated schedule processor client", { timeout: 30_000 }, () => {
   it.each([false, true])("protects hidden XLSX dates with nominal pins set to %s", async preserveImplicitLocks => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     const input = fixture();

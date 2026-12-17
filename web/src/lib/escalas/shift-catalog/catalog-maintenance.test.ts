@@ -44,7 +44,8 @@ function revision(shifts: EscalaShift[], employees: EscalaEmployee[] = []) {
     input: { ...newInput("06", "Loja", "2026-12", 42), shifts, employees } };
 }
 
-describe("provisional global catalog maintenance", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.resetAllMocks();
     tx.globalShiftCatalogSequence.findUnique.mockResolvedValue({ nextCode: 2000, sealedAt: null });

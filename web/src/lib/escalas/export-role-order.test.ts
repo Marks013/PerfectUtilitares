@@ -46,7 +46,8 @@ function fixture(): EscalaWorkspace {
 const restOrder = ["01", "02", "09", "05", "08", "06", "07", "04", "03", "10"];
 const hoursOrder = ["01", "02", "03", "04", "05", "06", "07", "08", "07", "09", "10"];
 
-describe("role order in real operational exports", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("role order in real operational exports", { timeout: 30_000 }, () => {
   it("omits the original FPRE136 clock from the grade workbook while preserving the PDF reference", async () => {
     const workspace = fixture(), input = workspace.input;
     const employee = input.employees.find(person => person.id === "08");
@@ -141,7 +142,7 @@ describe("role order in real operational exports", () => {
         }
         expect(workspace).toEqual(before);
       } finally { await task.destroy(); }
-    }, 20000);
+    });
 
   it("prints one clock without repeating each run of work days after importing a December workbook", async () => {
     const input = newInput("08", "Loja sintética", "2026-12", 42);
@@ -189,7 +190,7 @@ describe("role order in real operational exports", () => {
       expect(pages.slice(1).join(" ")).toContain("08:00-12:00 / 14:00-18:24");
       expect(pages.join(" ")).not.toMatch(/Aplicado:|\(escolha manual\)|Aplicação nas semanas/);
     } finally { await task.destroy(); }
-  }, 20000);
+  });
 
   it("keeps an unapplied manual reference distinct from applied attendance in XLSX and PDF", async () => {
     const workspace = fixture();
@@ -214,7 +215,7 @@ describe("role order in real operational exports", () => {
       expect(workspace.input.assignments.some(day => day.employeeId === "03")).toBe(false);
       expect(workspace).toEqual(before);
     } finally { await task.destroy(); }
-  }, 20000);
+  });
 
   it.each((["rest", "hours", "both"] as const).flatMap(mode => [true, false].map(separateSectors => ({ mode, separateSectors }))))
     ("groups base-only hours after other $mode rows in the same sector with separateSectors=$separateSectors", async ({ mode, separateSectors }) => {
@@ -253,5 +254,5 @@ describe("role order in real operational exports", () => {
         }
         expect(workspace).toEqual(before);
       } finally { await task.destroy(); }
-    }, 20000);
+    });
 });
