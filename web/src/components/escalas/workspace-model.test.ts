@@ -123,6 +123,9 @@ describe("Escalas workspace model", () => {
     expect(hasOutdatedResults(previous, validation)).toBe(true);
     expect(hasOutdatedResults({ ...previous, defaultWeeklyHours: 44, employees: [{ ...previous.employees[0], weeklyHours: 44 }] }, validation)).toBe(false);
     expect(hasOutdatedResults(input, null)).toBe(false);
+    // A grade applied from a workbook is the source of truth: weekly-minute drift alone never marks it stale.
+    expect(hasOutdatedResults({ ...previous, scheduleWorkbookDates: ["2026-10-05"] }, validation)).toBe(false);
+    expect(hasOutdatedResults({ ...previous, scheduleWorkbookDates: ["2026-10-05"], needsRegeneration: true }, validation)).toBe(true);
   });
 
   it("keeps the saved roster and coverage review current when only estimates change", () => {

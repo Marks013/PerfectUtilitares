@@ -240,6 +240,8 @@ export function scenarioDefinitionChanged(previous: EscalaInput, next: EscalaInp
 
 export function hasOutdatedResults(input: EscalaInput, validation: EscalaValidation | null): boolean {
   if (input.needsRegeneration || input.policy.maxConsecutiveWorkDays > 5) return true;
+  // Workbook-imported grades are the source of truth: reduced clocks (8h/40h, 5h50) must not read as a stale proposal.
+  if (input.scheduleWorkbookDates?.length) return false;
   if (!validation?.issues.some((issue) => ['WEEKLY_MINUTES', 'WEEKLY_LIMIT'].includes(issue.code))) return false;
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   return input.employees.some((person) => person.scheduleMode !== "MISSING" && person.scheduleMode !== "UNTIMED"
