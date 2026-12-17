@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/permissions";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -144,3 +144,6 @@ describe("branch-scoped display permissions", () => {
     expect(html).toContain("Marcar folga fixa");
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

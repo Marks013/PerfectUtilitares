@@ -1,5 +1,6 @@
 "use client";
 
+import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
 import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
@@ -24,6 +25,13 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
   const fixedWeekend = usesFixedWeekendProfile(input);
   const entryOnly = usesEntryOnlyClockProfile(input);
   const { preserveAll, matchingEmployeeIds } = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
+  if (clockSuggestionDisabled(input)) return <div className={styles.nextStep}>
+    <p role="status"><strong>Jornada de 42 horas: só folgas.</strong> A sugestão de horários está desativada nesta jornada. A geração sugere as folgas e mantém os horários cadastrados.</p>
+    {mode !== "REST_ONLY" && (readOnly
+      ? <p className={styles.muted}>Este rascunho ainda está configurado para sugerir horários. Peça à administração para selecionar a geração de folgas.</p>
+      : <button type="button" className={buttonClass} disabled={disabled}
+          onClick={() => onChange(changeGenerationMode(input, "REST_ONLY"))}>Selecionar geração de folgas</button>)}
+  </div>;
   if (preserveAll) return <div className={styles.nextStep}>
     <p role="status"><strong>Horários da Base Global em uso.</strong> O FPRE136 corresponde às {input.defaultWeeklyHours}h do rascunho. A escala usa os horários da Base Global, incluindo os padrões definidos na ficha da equipe.</p>
     {mode === "HOURS_ONLY" && (readOnly

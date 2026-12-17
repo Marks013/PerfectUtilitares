@@ -5,7 +5,7 @@ import { prepareRoster } from "@/lib/escalas/preparation";
 import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field } from "./controls";
-import { errorMessage, HOURS } from "./workspace-model";
+import { errorMessage, weeklyHoursOptions } from "./workspace-model";
 
 export function BulkControls({ input, disabled, onChange }: {
   input: EscalaInput;
@@ -35,7 +35,7 @@ export function BulkControls({ input, disabled, onChange }: {
       <Field label="Carga semanal da equipe">
         {(id) => <select id={id} className={controlClass} value={hours} disabled={disabled}
           onChange={(event) => setHours(Number(event.target.value) as WeeklyHours)}>
-          {HOURS.map((value) => <option key={value} value={value}>{value} horas</option>)}
+          {weeklyHoursOptions(hours).map((value) => <option key={value} value={value}>{value} horas</option>)}
         </select>}
       </Field>
       {!entryOnly && <><Check label="Usar horário padrão para cadastros com horário que precisam de adaptação (início 08:00, intervalo 12:00–13:00)"

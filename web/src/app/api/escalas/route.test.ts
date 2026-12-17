@@ -857,3 +857,6 @@ it.each(["ADD_ABSENCE", "REMOVE_ABSENCE", "UPDATE_ABSENCE"] as const)("persists 
   }
   expect(mocks.changeAbsence).toHaveBeenCalledTimes(1);
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

@@ -3386,3 +3386,6 @@ describe("approved operational write boundary", () => {
     await expect(requireEscalaCapability(legacy, "settings.manage")).rejects.toMatchObject({ status: 403 });
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

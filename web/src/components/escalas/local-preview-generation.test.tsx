@@ -585,3 +585,6 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(ui.buttons.has("Simular jornada de mais de 4h até 6h sem pausa de 15 min")).toBe(false);
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

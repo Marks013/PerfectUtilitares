@@ -23,7 +23,7 @@ import { HistoryEditor } from "./employee-history-editor";
 import { PersonCard } from "./person-card";
 import { LeadershipFields } from "./leadership-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
-import { displayDate, HOURS, newEmployee } from "./workspace-model";
+import { displayDate, newEmployee, weeklyHoursOptions } from "./workspace-model";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 
 export function EmployeeEditor({
@@ -170,7 +170,7 @@ export function EmployeeEditor({
               onChange={(event) => change("weeklyHours", Number(event.target.value) as WeeklyHours)}
               className={controlClass}
             >
-              {HOURS.map((hours) => (
+              {weeklyHoursOptions(hasFpre136FortyHourWeek(draft) ? 40 : draft.weeklyHours).map((hours) => (
                 <option key={hours} value={hours}>
                   {hours} horas
                 </option>

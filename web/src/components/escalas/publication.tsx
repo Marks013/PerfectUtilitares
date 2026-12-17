@@ -1,5 +1,6 @@
 "use client";
 
+import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { useEffect, useRef, useState } from "react";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export-labels";
@@ -86,7 +87,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   const history = workbookHistoryDates(workspace.input);
   const hasAssignments = workspace.input.assignments.some(day => !history.has(day.date));
-  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => mode ?? (hoursOnly ? "hours" : workspace.input.generationMode === "REST_ONLY" ? "rest" : "both"));
+  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => mode ?? defaultEscalaExportMode(workspace.input, hoursOnly));
   const selectedMode = hoursOnly ? "hours" : mode ?? localMode;
   const access = useEscalaClientAccess();
   const branchCode = workspace.input.branchCode;

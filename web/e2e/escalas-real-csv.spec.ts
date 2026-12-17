@@ -30,7 +30,7 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   const created: EscalaWorkspace = await createdResponse.json();
   const journey = page.getByLabel("Jornada semanal", { exact: true });
   await page.locator('button[aria-controls="escala-area-generate"]').click();
-  await journey.selectOption("44");
+  await journey.selectOption("40");
   await page.locator('button[aria-controls="escala-area-team"]').click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "FPRE136.CSV", mimeType: "text/csv", buffer: csv });
@@ -42,7 +42,7 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   await openEscalasArea(page, "generate");
   await journey.selectOption("42");
   const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
-  await page.getByRole("button", { name: "Gerar escala e horários", exact: true }).click();
+  await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar folgas)$/ }).click();
   const generatedResponse = await generating;
   expect(generatedResponse.status()).toBe(200);
   const generated = await generatedResponse.json();

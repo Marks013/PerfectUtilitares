@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { applyRestEligibility } from "./eligibility";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
@@ -99,3 +99,6 @@ describe("short weekday clocks stay fixed while rests remain plannable", () => {
     }
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

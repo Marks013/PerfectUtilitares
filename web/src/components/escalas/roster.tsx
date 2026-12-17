@@ -1,5 +1,6 @@
 "use client";
 
+import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
@@ -88,7 +89,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const missingHolidays = useMemo(() => active && canCompleteHolidays ? missingClosedHolidayAssignments(input) : [], [active, canCompleteHolidays, input]);
   const canEditDay = (day: EscalaAssignment | undefined, date?: string) => canEditRosterDays
     && !protectedDates.has(date ?? day?.date ?? "") && canChangeRosterDay(day, administrative, managedTeam);
-  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => hoursOnly ? "hours" : input.generationMode === "REST_ONLY" ? "rest" : "both");
+  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => defaultEscalaExportMode(input, hoursOnly));
   const view = mode ?? (hoursOnly ? "hours" : localMode);
   const [localHoursDate, setLocalHoursDate] = useState("");
   const consultedDate = hoursDate ?? localHoursDate;

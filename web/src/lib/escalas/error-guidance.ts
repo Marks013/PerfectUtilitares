@@ -3,6 +3,7 @@
  * this adds where to correct it and, for stale or forbidden requests, what to do next.
  */
 const AREAS: readonly (readonly [RegExp, string])[] = [
+  [/^ESCALA_CLOCK_SUGGESTION_DISABLED$/, "“O que gerar?”, dentro do rascunho"],
   [/^(?:ESCALA_)?(?:WORKFORCE|FPRE129)/, "Escalas > Base de pessoal"],
   [/^(?:ESCALA_)?(?:TRAINING|TRANSFER)/, "Realocação e treinamento, dentro do rascunho"],
   [/^(?:ESCALA_)?(?:HOLIDAY|MUNICIPAL|CALENDAR|CCT_HOLIDAY|CIVIL_MONTH|DECEMBER|MANUAL_HOLIDAY)/, "Conferir feriados e fechamentos, dentro do rascunho"],

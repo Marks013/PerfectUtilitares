@@ -27,13 +27,13 @@ test("cancels a real generation, preserves the saved roster and allows a new cal
     return result.state;
   };
   const december = { visibleMonth: "2026-12", startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY", storeClosingMinutes: 22 * 60 } as const;
-  const input = newInput("CANCEL-" + Date.now().toString(36), "Cancelamento sintético", december.visibleMonth, 42);
+  const input = newInput("CANCEL-" + Date.now().toString(36), "Cancelamento sintético", december.visibleMonth, 40);
   input.storeClosingMinutes = december.storeClosingMinutes;
   input.shifts = [
-    { id: "early", name: "Manhã", segments: [{ start: 420, end: 660, kind: "WORK" }, { start: 660, end: 720, kind: "BREAK" }, { start: 720, end: 984, kind: "WORK" }] },
-    { id: "late", name: "Tarde", segments: [{ start: 720, end: 960, kind: "WORK" }, { start: 960, end: 1020, kind: "BREAK" }, { start: 1020, end: 1284, kind: "WORK" }] },
+    { id: "early", name: "Manhã", segments: [{ start: 420, end: 660, kind: "WORK" }, { start: 660, end: 720, kind: "BREAK" }, { start: 720, end: 960, kind: "WORK" }] },
+    { id: "late", name: "Tarde", segments: [{ start: 720, end: 960, kind: "WORK" }, { start: 960, end: 1020, kind: "BREAK" }, { start: 1020, end: 1260, kind: "WORK" }] },
   ];
-  input.employees = Array.from({ length: 60 }, (_, index) => ({ id: "person-" + index, registration: String(index + 1), name: "Pessoa sintética " + index, sector: ["Açougue", "Équipe", "Loja 2", "Loja 10", "Zeladoria"][index % 5], role: "Operador", weeklyHours: 42, weeklyHoursMode: "BRANCH", shiftIds: ["early", "late"], activeFrom: "", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1, sundayRestRule: "PROTECTIVE", preferredOffDays: [index % 5], historyKnown: false, history: [] }));
+  input.employees = Array.from({ length: 60 }, (_, index) => ({ id: "person-" + index, registration: String(index + 1), name: "Pessoa sintética " + index, sector: ["Açougue", "Équipe", "Loja 2", "Loja 10", "Zeladoria"][index % 5], role: "Operador", weeklyHours: 40, weeklyHoursMode: "BRANCH", shiftIds: ["early", "late"], activeFrom: "", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1, sundayRestRule: "PROTECTIVE", preferredOffDays: [index % 5], historyKnown: false, history: [] }));
   const response = await post({ action: "CREATE", input });
   expect(response.status()).toBe(201);
   const created: EscalaWorkspace = await response.json();

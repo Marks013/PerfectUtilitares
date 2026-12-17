@@ -1,3 +1,4 @@
+import { clockSuggestionDisabled, suggestsClocks } from "./clock-suggestion";
 import { dateRange, workbookOptionalHistoryDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
@@ -6,6 +7,14 @@ import { isHoursReferenceOnly } from "./hours-reference";
 import { scheduledMonth } from "./monthly-creation";
 import { isMonthlyPlanningPeriod } from "./planning-calendar";
 import type { EscalaInput } from "./types";
+
+/** The 42-hour journey suggests rests only; the combined and clock-only modes are refused before any calculation. */
+function assertClockSuggestionAllowed(input: EscalaInput): void {
+  if (clockSuggestionDisabled(input) && suggestsClocks(input)) {
+    throw new EscalaError(422, "ESCALA_CLOCK_SUGGESTION_DISABLED",
+      "Na jornada de 42 horas a sugestão de horários está desativada. Em “O que gerar?”, escolha “Só folgas”: a geração sugere as folgas e mantém os horários cadastrados.");
+  }
+}
 
 export function assertImportedClockSuggestionAllowed(input: EscalaInput, preserveAll: boolean): void {
   if (input.generationMode === "HOURS_ONLY" && preserveAll) {
@@ -19,6 +28,7 @@ export function assertGenerationRosterReady(input: EscalaInput, officialFpre136E
   if (!isMonthlyPlanningPeriod(input) && scheduledMonth(input)) {
     throw new EscalaError(409, "ESCALA_CIVIL_MONTH_REQUIRED", "Este rascunho inclui dias de outro mês. Crie um rascunho só deste mês antes de gerar uma proposta. O original foi preservado.");
   }
+  assertClockSuggestionAllowed(input);
   if (input.generationMode !== "HOURS_ONLY") return;
   assertImportedClockSuggestionAllowed(input, fpre136ClockPolicy(input, officialFpre136EmployeeIds).preserveAll);
   if (isHoursReferenceOnly(input)) return;
