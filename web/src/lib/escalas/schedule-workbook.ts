@@ -542,6 +542,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     let reuse: { schedule: NonNullable<ReturnType<typeof schedules.get>>; from: string; until: string } | undefined;
     let lastRunEnd = "";
     const lastImported = row.dates.at(-1) ?? "";
+    const planEnd = visibleDates(input).at(-1);
     const flush = (final = false) => {
       if (!reuse) return;
       const { schedule, from } = reuse;
@@ -551,7 +552,8 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         // The clock the person ends the imported period with keeps going into the next planning.
         until = lastImported;
       }
-      const reachesEnd = until === lastImported && (!person.activeUntil || person.activeUntil > until);
+      // Only a clock that is still in force on the last day of the planning goes on into the next one.
+      const reachesEnd = until === lastImported && until === planEnd && (!person.activeUntil || person.activeUntil > until);
       person = withManualShiftOverride(person, { catalogCode: schedule.code, shiftId: schedule.shiftId, markings: schedule.marks,
         effectiveFrom: from, effectiveUntil: until, ...(reachesEnd && schedule.code !== null ? { continues: true as const } : {}) });
       lastRunEnd = until;

@@ -149,6 +149,29 @@ process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES = "1";
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
 
+  it("aceita a data da mudança e a limpeza dos horários salvos na conferência e as inclui na prova da prévia", async () => {
+    const current = scheduleFixture();
+    const dates = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.scheduleWorkbookDates = dates;
+    current.input.employees = [{ ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa da equipe",
+      activeFrom: "2026-12-01", sector: "Caixa", role: "Operador", scheduleMode: "UNTIMED" }];
+    current.input.assignments = dates.map(date => ({ employeeId: "p1", date, kind: "DUTY", locked: false }));
+    const source = structuredClone(current);
+    source.input.assignments[1] = { ...source.input.assignments[1], kind: "OFF" };
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+    const plain = await POST(scheduleUpload(file, command));
+    expect(plain.status, await plain.clone().text()).toBe(200);
+    const withChoices = await POST(scheduleUpload(file, { ...command, clockChangeFrom: "2026-12-13", removeSavedClocks: true }));
+    expect(withChoices.status, await withChoices.clone().text()).toBe(200);
+    const [first, second] = [(await plain.json()).preview, (await withChoices.json()).preview];
+    expect(second).toMatchObject({ people: first.people, restChanges: first.restChanges });
+    expect(second.previewId).not.toBe(first.previewId);
+    const invalid = await POST(scheduleUpload(file, { ...command, clockChangeFrom: "13/12/2026" } as never));
+    expect(invalid.status).toBe(400);
+  });
+
   it("importa uma mudança da equipe e mantém a realocação da mesma planilha sem cadastrar AF", async () => {
     const current = scheduleFixture();
     const dates = ["2026-12-14", "2026-12-15", "2026-12-16"];

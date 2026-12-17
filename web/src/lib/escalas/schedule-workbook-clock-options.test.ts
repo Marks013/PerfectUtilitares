@@ -7,7 +7,7 @@ import { escalaInputSchema } from "./schema";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey } from "./shift-catalog/domain";
 import { manualShiftAt, withManualShiftOverride } from "./shift-catalog/manual-override";
-import type { EscalaAssignment, EscalaShift, EscalaWorkspace } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaShift, EscalaWorkspace } from "./types";
 
 const base: EscalaShift = { id: "base", name: "Base", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] };
 const newer: EscalaShift = { id: "novo", name: "Novo", segments: [{ start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" }] };
@@ -18,8 +18,8 @@ async function fixture(saved = false) {
   const input = newInput("06", "Filial sintética", "2026-12", 42);
   input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [] };
   input.shifts = [base, newer];
-  let person = { ...newEmployee(42, base.id), id: "p1", registration: "6979", name: "Pessoa sintética", sector: "Caixa", role: "Operador",
-    activeFrom: "2026-01-01", scheduleMode: "TIMED" as const };
+  let person: EscalaEmployee = { ...newEmployee(42, base.id), id: "p1", registration: "6979", name: "Pessoa sintética", sector: "Caixa", role: "Operador",
+    activeFrom: "2026-01-01", scheduleMode: "TIMED" };
   if (saved) person = withManualShiftOverride(person, { catalogCode: 1510, shiftId: newer.id, markings: newerMarks, effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-20" });
   input.employees = [person];
   input.assignments = visibleDates(input).map((date): EscalaAssignment => dayOfWeek(date) < 5
