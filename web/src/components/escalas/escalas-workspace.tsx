@@ -617,7 +617,7 @@ export function EscalasWorkspace() {
           </fieldset>}
           {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => setArea("files")}>Importar planilha</button>}
         </header>
-        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-coral)] bg-[color:var(--app-danger-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> A grade salva continua disponível para conferência. Atualize a proposta antes da aprovação interna.</div>}
+        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta se for usar a aprovação interna, que é opcional.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
         <TrainingRosterNotice key={`${workspace.id}:${workspace.revision}`} input={input}
           canManage={unrestricted && workspace.status === "DRAFT"}
