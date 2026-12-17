@@ -1,5 +1,5 @@
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { GenerationModeOption } from "./generation-mode-option";
 import { Publication } from "./publication";
@@ -110,3 +110,6 @@ describe("calculation scope choice", () => {
     expect(explicit).toContain('<option value="hours" selected="">');
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

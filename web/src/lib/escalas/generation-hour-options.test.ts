@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { dateRange } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
@@ -292,3 +292,6 @@ describe("stable endpoint selection in clock generation", () => {
     expect(result.shifts.find(shift => shift.id === prepared.fixedImportedShiftId)?.segments).toEqual(standardSegments);
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

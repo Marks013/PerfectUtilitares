@@ -1,3 +1,4 @@
+import { clockSuggestionDisabled } from "./clock-suggestion";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, monthBounds, visibleDates } from "./dates";
 import { isDecember2026Cutover, isPayrollPeriod } from "./planning-calendar";
@@ -37,7 +38,8 @@ export function carryMonthlyConfiguration(target: EscalaInput, source: EscalaInp
   return applyLocalHolidayCalendar({
     ...target, branchName: source.branchName, defaultWeeklyHours: source.defaultWeeklyHours,
     timeZone: source.timeZone, restRulesVersion: source.restRulesVersion,
-    generationMode: source.generationMode, simulation: sameCalendar ? source.simulation : target.simulation,
+    // A 42h journey keeps its clocks: the new month suggests rests only and inherits the previous clocks.
+    generationMode: clockSuggestionDisabled(source) ? "REST_ONLY" : source.generationMode, simulation: sameCalendar ? source.simulation : target.simulation,
     storeClosingMinutes: source.storeClosingMinutes, mixed42Sectors: sameCalendar ? source.mixed42Sectors : target.mixed42Sectors,
     demands: [], needsRegeneration: true,
     policy: {

@@ -1,4 +1,4 @@
-import { vi, describe, expect, it } from "vitest";
+import { vi, describe, expect, it, beforeEach } from "vitest";
 import { addDays, dateRange, monthBounds } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { assertGenerationRosterReady } from "./generation-readiness";
@@ -1006,3 +1006,6 @@ describe("whole-branch generation preparation", () => {
     expect(prepareGeneration(value).input).toEqual({ ...value, restRulesVersion: 3, simulation: true });
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

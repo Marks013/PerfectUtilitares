@@ -255,3 +255,6 @@ describe("guided scheduling workspace", () => {
     expect(model.generate).not.toHaveBeenCalled();
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

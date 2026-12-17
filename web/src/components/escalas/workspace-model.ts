@@ -4,6 +4,7 @@ import { planningWeeklyHours } from "@/lib/escalas/preparation";
 import { withoutLocalClockChoices } from "@/lib/escalas/hours-reference";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
 import { monthBounds, planningWeekDates } from "@/lib/escalas/dates";
 import { storeClosingMinutes } from "@/lib/escalas/store-hours";
 import { reconcileImport, type ImportChoices } from "./import-reconciliation";
@@ -61,6 +62,7 @@ export function newInput(branchCode: string, branchName: string, month: string, 
     ...period,
     visibleMonth: month,
     defaultWeeklyHours: hours,
+    ...(clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? { generationMode: "REST_ONLY" as const } : {}),
     timeZone: "America/Sao_Paulo",
     policy: {
       source: "",
@@ -129,7 +131,11 @@ export function newEmployee(hours: WeeklyHours, shiftId?: string | string[]): Es
 /** Resolve legacy branch references before changing the selected branch target. */
 export function changeBranchWeeklyHours(input: EscalaInput, hours: WeeklyHours): EscalaInput {
   if (input.defaultWeeklyHours === hours) return input;
-  return { ...input, defaultWeeklyHours: hours, needsRegeneration: true,
+  // 42h keeps rest suggestions only. Leaving 42h restores the default mode, which suggests clocks again.
+  const { generationMode, ...rest } = input;
+  const mode = clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? "REST_ONLY" as const
+    : clockSuggestionDisabled(input) ? undefined : generationMode;
+  return { ...rest, ...(mode ? { generationMode: mode } : {}), defaultWeeklyHours: hours, needsRegeneration: true,
     employees: input.employees.map((person) => ({ ...person, ...planningWeeklyHours(person, input.defaultWeeklyHours, hours) })),
     demands: input.demands.filter((demand) => !demand.estimated),
   };

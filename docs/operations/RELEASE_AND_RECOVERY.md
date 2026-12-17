@@ -61,6 +61,10 @@ O migrador da publicação aplica o esquema. Execute a carga inicial somente na
 
 A liberação individual de folga em feriado fechado fica **sempre ligada**: `ESCALAS_HOLIDAY_REST_WRITES` assume `1` quando não definida, no código e no Compose principal. Só o valor `0` pausa novas aprovações (uso de contingência), sem remover as já gravadas, e a retirada de uma aprovação continua permitida. O deploy não exige prova isolada nem um segundo passo para essa chave. O override `web/ops/escalas-holiday-rest.compose.yml` continua aceito em configurações que já o incluem e também assume `1`. Não retorne para imagens que rejeitem `assignments[].holidayRestApproved` depois da primeira gravação.
 
+### Escalas: jornada de 42 horas sem sugestão de horários
+
+Na jornada de 42 horas a geração sugere só folgas e mantém os horários cadastrados (os códigos a partir de 1500 já fixam os horários de 42h). Os modos "Folgas e horários" e "Só horários" são recusados nessa jornada (`ESCALA_CLOCK_SUGGESTION_DISABLED`), e um novo mês herdado de um planejamento de 42h já nasce em "Só folgas". Em 40h e 44h nada muda. A chave `ESCALAS_42H_CLOCK_SUGGESTIONS=1` reativa a sugestão só no servidor, como contingência; a tela continua oferecendo apenas folgas em 42h. Planilha e PDF exportados não mudam.
+
 Na operação, `F` no feriado fechado solicita conferência; a cor da célula não autoriza nada. O administrador aprova ou retira na célula da Grade de folgas. A decisão vale apenas para aquela pessoa e data, não lança trabalho nem publica automaticamente. Se a data ainda estiver sem marcação, primeiro preencha os feriados da grade.
 
 ### Implantação emergencial sem migração

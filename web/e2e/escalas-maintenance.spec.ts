@@ -323,8 +323,8 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   expect(imported.input.employees).toEqual(expect.arrayContaining(registrations.map(registration =>
     expect.objectContaining({ registration, sex: "F", activeFrom: "2020-01-01" }))));
   await openEscalasArea(page, "generate");
-  await journey.selectOption("42");
-  await expect(page.getByText("08:24", { exact: true })).toBeVisible();
+  await journey.selectOption("40");
+  await expect(page.getByText("08:00", { exact: true })).toBeVisible();
   const generating = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE" && response.request().postDataJSON()?.id === created.id, { timeout: 40_000 });
   await page.getByRole("button", { name: "Gerar escala e horários", exact: true }).click();
   const generatedResponse = await generating;
@@ -332,16 +332,16 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   const generated = await generatedResponse.json();
   expect(["FEASIBLE", "OPTIMAL"]).toContain(generated.result.status);
   expect(generated.validation.valid).toBe(true);
-  expect(generated.proposalInput.defaultWeeklyHours).toBe(42);
+  expect(generated.proposalInput.defaultWeeklyHours).toBe(40);
   expect(generated.proposalInput.policy.compensationAuthorized).toBe(false);
   expect(generated.proposalInput.policy.reviewed).toBe(false);
   expect(generated.proposalInput.employees).toHaveLength(5);
   expect(generated.proposalInput.employees.filter((person: { planningEnabled?: boolean }) => person.planningEnabled !== false)).toHaveLength(5);
   const timed = generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "001");
   const shift = generated.proposalInput.shifts.find((item: { id: string }) => item.id === timed.shiftIds[0]);
-  expect(timed.weeklyHours).toBe(42);
+  expect(timed.weeklyHours).toBe(40);
   expect(timed.sourceSchedule.weekday).toBe("07:00-11:00 / 13:00-16:20");
-  expect(shift.segments.reduce((sum: number, segment: { kind: string; start: number; end: number }) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)).toBe(504);
+  expect(shift.segments.reduce((sum: number, segment: { kind: string; start: number; end: number }) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)).toBe(480);
   expect(generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "004").scheduleMode).toBe("UNTIMED");
   const shortPerson = generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "005");
   expect(shortPerson).toMatchObject({
@@ -387,7 +387,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
     await expect(page.getByRole("article", { name: `Arquivo ${format}`, exact: true }).getByText("Pronto para baixar", { exact: true })).toBeVisible();
   }
   await openEscalasArea(page, "generate");
-  await journey.selectOption("40");
+  await journey.selectOption("44");
   await openEscalasArea(page, "roster");
   await expect(page.getByText("Proposta desatualizada.", { exact: true }).first()).toBeVisible();
   await openEscalasArea(page, "files");

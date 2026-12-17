@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { canUseMonthlySolverHints, monthlySolverHints } from "./monthly-solver-hints";
@@ -87,3 +87,6 @@ describe("previous calendar month solver evidence", () => {
     expect(monthlySolverHints(target, source).restDays.size).toBe(0);
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

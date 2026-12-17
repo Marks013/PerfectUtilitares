@@ -112,6 +112,9 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (code === "ESCALA_REDUCED_CLOCK_REFRESH_REQUIRED") return problem(
     "O horário reduzido da equipe foi atualizado.",
     "A grade salva foi preservada. Em “O que gerar?”, escolha a opção que inclui folgas e horários. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
+  if (code === "ESCALA_CLOCK_SUGGESTION_DISABLED") return problem(
+    "Na jornada de 42 horas a sugestão de horários está desativada.",
+    "Em “O que gerar?”, escolha “Só folgas”. A geração sugere as folgas e mantém os horários cadastrados. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
   if (code === "ESCALA_IMPORTED_CLOCKS_ACTIVE") return problem(
     "Os horários da Base Global já correspondem à jornada.",
     "Escolha a geração de folgas para usar os horários da Base Global e os horários padrão definidos na equipe. Se a opção estiver bloqueada, peça ajuda à administração da filial.");

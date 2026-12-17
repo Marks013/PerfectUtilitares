@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { newEmployee, newInput as newCivilInput } from "@/components/escalas/workspace-model";
 import { dateRange } from "./dates";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
@@ -285,3 +285,6 @@ describe("imported clocks already compatible with the chosen 5x2 journey", () =>
     expect(escalaInputSchema.safeParse(prepared).success).toBe(true);
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });
