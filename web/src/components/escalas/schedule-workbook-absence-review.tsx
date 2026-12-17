@@ -71,7 +71,7 @@ export function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, on
           }
         }}>
         <option value="">Selecione o motivo</option><option value="VACATION">Férias</option><option value="ABSENCE">Falta</option>
-        <option value="MEDICAL_CERTIFICATE">Atestado</option>
+        <option value="MEDICAL_CERTIFICATE">Atestado</option><option value="WORK_ACCIDENT">Acidente de trabalho</option>
       </select>}
     </Field>}
     <ul className={styles.workbookIssues}>
@@ -92,7 +92,7 @@ export function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, on
               <select id={fieldId} {...accessibility} name="absence-reason" className={controlClass} value={draft.reason} required
                 onChange={event => onChange(item, { reason: event.target.value as AbsenceDraft["reason"] })}>
                 <option value="">Selecione o motivo</option><option value="VACATION">Férias</option><option value="ABSENCE">Falta</option>
-                <option value="MEDICAL_CERTIFICATE">Atestado</option>
+                <option value="MEDICAL_CERTIFICATE">Atestado</option><option value="WORK_ACCIDENT">Acidente de trabalho</option>
               </select>}
             </Field>
             <Field label="Previsão de retorno">{(fieldId, accessibility) =>
