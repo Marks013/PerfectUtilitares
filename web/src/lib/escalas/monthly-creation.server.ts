@@ -329,7 +329,7 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
       if (approval) return [...approvedShiftIdsForEmployee(approval, person)].some(id => approved.get(id) === geometry);
       return person.shiftIds.some(id => scheduled.get(id) === geometry);
     }, canAdjustRest, source.status);
-    input = process.env.ESCALAS_EXTENDED_SNAPSHOT_WRITES === "1" ? inheritSundayExceptions(inherited.input, source.input, source.status) : inherited.input;
+    input = process.env.ESCALAS_EXTENDED_SNAPSHOT_WRITES !== "0" ? inheritSundayExceptions(inherited.input, source.input, source.status) : inherited.input;
     if (process.env.ESCALAS_HOLIDAY_REST_WRITES === "1") input = inheritStandingHolidayRest(input, source.input, source.status);
     observedFixedRests = inherited.observedFixedRests;
     const evidence = { ...inherited.inherited, clocks: inherited.inherited.clocks + inheritedClocks };

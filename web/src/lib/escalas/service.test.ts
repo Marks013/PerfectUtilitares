@@ -513,7 +513,7 @@ describe("canonical scheduling branch service", () => {
     expect(validateEscala(third).issues).toContainEqual(expect.objectContaining({ code: "SUNDAY_ROTATION", severity: "ERROR", date: "2027-01-17" }));
   });
   it("recusa a exceção de domingo durante o corte sem interromper o salvamento legado", async () => {
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", undefined);
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
     const value = input();
     useCurrent(value);
     const newOptIn = { ...value, employees: value.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
