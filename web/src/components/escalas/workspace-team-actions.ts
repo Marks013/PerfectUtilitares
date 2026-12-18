@@ -185,8 +185,29 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     });
   }
 
+  /** One save for the flags and one for the confirmations, whatever the team size. */
+  function changeStandingHolidayRestAll(enabled: boolean) {
+    const target = holidayRestTarget?.();
+    if (!target || !post) return;
+    void run(enabled ? "Liberando a folga nos feriados para a equipe…" : "Retirando a liberação de folga da equipe…", async (signal, isCurrent) => {
+      const result = await post({ enabled, action: "SET_STANDING_HOLIDAY_REST_ALL", id: target.id, expectedRevision: target.revision }, signal) as unknown as
+        { workspace?: EscalaWorkspace; people?: number; confirmedDays?: number; skippedDays?: number };
+      if (!isCurrent()) return;
+      const saved = result.workspace, current = holidayRestTarget?.();
+      if (!current || !saved || saved.id !== current.id || saved.status !== "DRAFT" || !saved.input
+        || saved.input.branchCode !== current.input.branchCode || saved.input.startDate !== current.input.startDate) {
+        throw new Error("O servidor não confirmou a nova revisão. Atualize a grade antes de tentar novamente.");
+      }
+      acceptWorkspace(saved);
+      const days = result.confirmedDays ?? 0, skipped = result.skippedDays ?? 0;
+      const skippedText = skipped ? ` ${skipped} ${skipped === 1 ? "dia ficou" : "dias ficaram"} de fora por afastamento ou trabalho lançado no feriado.` : "";
+      setNotice(`${enabled ? `Folga liberada nos feriados fechados: ${days} ${days === 1 ? "dia confirmado" : "dias confirmados"}.` : `Liberação retirada de toda a equipe: ${days} ${days === 1 ? "dia" : "dias"}.`}${skippedText} O planejamento continua em rascunho.`);
+    });
+  }
+
   return {
     changeStandingHolidayRest,
+    changeStandingHolidayRestAll,
     createApproved,
     createMonth,
     changeAbsence,

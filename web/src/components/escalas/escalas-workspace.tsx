@@ -593,6 +593,7 @@ export function EscalasWorkspace() {
           </div>
           <Employees input={input} disabled={!editTeam} managedTeam={globalTeam} swapDisabled={swapDisabled}
             onStandingHolidayRest={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRest : undefined}
+            onStandingHolidayRestAll={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRestAll : undefined}
             standingHolidayRestDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             onEditManagedEmployee={globalTeam && editTeam ? person => openWorkforceEditor(person.registration) : undefined}
             onSwap={canSwapShift ? person => setSwap({ id: person.id, area: "team" }) : undefined} onRemoveEmployee={globalTeam ? undefined : model.removeEmployee} onChange={(next) => model.update(manageSettings ? pruneMixed42Sectors(next) : next)} review={reviewContext?.target === "team" ? reviewContext : undefined} />

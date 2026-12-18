@@ -2,11 +2,12 @@ import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), change: vi.fn(), capability: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), change: vi.fn(), capability: vi.fn(), work: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { escalaHolidayWorkHours: { findMany: mocks.work } } }));
 vi.mock("./service", () => ({ getEscala: mocks.get, saveEscala: mocks.save }));
 vi.mock("./holiday-rest-approval.server", () => ({ changeClosedHolidayRest: mocks.change }));
 vi.mock("./access", async () => ({ ...await vi.importActual<typeof import("./access")>("./access"), requireEscalaCapability: mocks.capability }));
-import { setStandingHolidayRest } from "./holiday-rest-standing.server";
+import { setStandingHolidayRest, setStandingHolidayRestAll } from "./holiday-rest-standing.server";
 
 const admin = { tenantId: "t", userId: "a", admin: true };
 const dates = ["2026-12-08", "2026-12-25"];
@@ -70,5 +71,59 @@ describe("folga permanente em feriado: liberar e retirar no rascunho", () => {
     await expect(setStandingHolidayRest(admin, "w", 3, { employeeId: "p", enabled: true })).rejects.toMatchObject({ code: "ESCALA_STALE_REVISION" });
     expect(mocks.save).not.toHaveBeenCalled();
     expect(mocks.change).not.toHaveBeenCalled();
+  });
+});
+
+describe("folga permanente em feriado: toda a equipe de uma vez", () => {
+  function team(): EscalaWorkspace {
+    const base = workspace();
+    const second = { ...base.input.employees[0], id: "q", registration: "2", name: "Segunda pessoa" };
+    return { ...base, input: { ...base.input, employees: [...base.input.employees, second],
+      assignments: [...base.input.assignments, ...dates.map(date => ({ employeeId: "q", date, kind: "HOLIDAY" as const }))] } };
+  }
+  beforeEach(() => { mocks.work.mockResolvedValue([]); });
+
+  it("liga todas as pessoas em uma gravação e confirma todos os feriados em outra", async () => {
+    let current = team();
+    mocks.get.mockResolvedValue(current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => (current = { ...current, revision: revision + 1, input }));
+    const result = await setStandingHolidayRestAll(admin, "w", 4, true);
+    expect(mocks.save).toHaveBeenCalledTimes(2);
+    expect(mocks.save.mock.calls[0][3].employees.every((person: { holidayRestStanding?: boolean }) => person.holidayRestStanding === true)).toBe(true);
+    expect(mocks.save.mock.calls[1][5].holidayRest).toHaveLength(4);
+    expect(result).toMatchObject({ people: 2, confirmedDays: 4, skippedDays: 0, workspace: { revision: 6 } });
+    expect(result.workspace.input.assignments.every(day => day.holidayRestApproved === true)).toBe(true);
+  });
+
+  it("não força um dia com trabalho lançado: conta e segue com os demais", async () => {
+    const current = team();
+    mocks.get.mockResolvedValue(current);
+    mocks.work.mockResolvedValue([{ employeeId: "q", date: "2026-12-25", removed: false }]);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
+    const result = await setStandingHolidayRestAll(admin, "w", 4, true);
+    expect(mocks.save.mock.calls[1][5].holidayRest).toHaveLength(3);
+    expect(result).toMatchObject({ confirmedDays: 3, skippedDays: 1 });
+  });
+
+  it("retira a liberação e as confirmações de todos", async () => {
+    let current = team();
+    current = { ...current, input: { ...current.input,
+      employees: current.input.employees.map(person => ({ ...person, holidayRestStanding: true as const })),
+      assignments: current.input.assignments.map(day => ({ ...day, holidayRestApproved: true as const })) } };
+    mocks.get.mockResolvedValue(current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => (current = { ...current, revision: revision + 1, input }));
+    const result = await setStandingHolidayRestAll(admin, "w", 4, false);
+    expect(result).toMatchObject({ people: 2, confirmedDays: 4 });
+    expect(result.workspace.input.assignments.some(day => day.holidayRestApproved)).toBe(false);
+    expect(result.workspace.input.employees.some(person => person.holidayRestStanding)).toBe(false);
+  });
+
+  it("recusa quem não é administrador e rascunho desatualizado ou publicado", async () => {
+    await expect(setStandingHolidayRestAll({ ...admin, admin: false }, "w", 4, true)).rejects.toMatchObject({ status: 403 });
+    mocks.get.mockResolvedValue(team());
+    await expect(setStandingHolidayRestAll(admin, "w", 3, true)).rejects.toMatchObject({ code: "ESCALA_STALE_REVISION" });
+    mocks.get.mockResolvedValue({ ...team(), status: "PUBLISHED" });
+    await expect(setStandingHolidayRestAll(admin, "w", 4, true)).rejects.toMatchObject({ code: "ESCALA_REOPEN_REQUIRED" });
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 });
