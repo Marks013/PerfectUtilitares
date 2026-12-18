@@ -105,11 +105,15 @@ describe("leitura do XLSX de Escalas pelos dados visíveis", () => {
     ] } });
   });
 
-  it("mantém matrículas textuais distintas e recusa a versão convertida para número", async () => {
+  it("mantém matrículas textuais distintas e só aceita a versão convertida para número quando o nome decide", async () => {
     const { input, bytes } = fixture();
     const rows = await readScheduleWorkbook(Buffer.from(bytes), input);
     expect(rows.map(row => row.registration)).toEqual(["0017", "17"]);
-    const changed = withGrid(bytes, xml => setCell(xml, "B5", "<v>17</v>", "n"));
+    // O nome da linha (Pessoa 0) desempata entre 0017 e 17: a matrícula é corrigida sem pedir nada à pessoa.
+    const byName = withGrid(bytes, xml => setCell(xml, "B5", "<v>17</v>", "n"));
+    expect((await readScheduleWorkbook(byName, input)).map(row => row.registration)).toEqual(["0017", "17"]);
+    // Sem o nome para decidir, continua bloqueando e indica como corrigir.
+    const changed = withGrid(bytes, xml => setCell(setCell(xml, "B5", "<v>17</v>", "n"), "C5", "<is><t>Outra pessoa</t></is>"));
     await expect(readScheduleWorkbook(changed, input)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", details: { issues: [
       expect.objectContaining({ line: 5, message: expect.stringMatching(/Matrícula.+formate a célula como Texto.+zeros do cadastro/) }),
     ] } });

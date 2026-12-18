@@ -6,6 +6,7 @@ import { rowError, workbookError } from "./schedule-workbook-errors";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, readTurnoClockMarks } from "./shift-catalog/domain";
 import type { EscalaInput } from "./types";
+import { resolveNumericRegistrations } from "./schedule-workbook-registration";
 
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
@@ -112,7 +113,8 @@ export async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, 
   const layout = scheduleWorksheetLayout(bytes, "Horarios");
   if (layout.formulas.get(4)?.has(application)) throw workbookError("Na aba Horarios, cole os títulos como valores, sem fórmulas.");
   const byPerson = new Map<string, { row: unknown[]; line: number }[]>();
-  for (const [index, row] of hours.slice(4).entries()) {
+  const numeric = resolveNumericRegistrations(hours.slice(4), 5, input.employees.map(person => ({ registration: person.registration })));
+  for (const [index, row] of numeric.rows.entries()) {
     if (layout.hiddenRows.has(index + 5)) continue;
     const registration = text(row[1]);
     if (!registration) continue;
@@ -131,7 +133,7 @@ export async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, 
         if (!parsed) continue;
         const days = parsed[2].split(/,\s*/).map(part => /\s(\d{2})$/.exec(part)?.[1]);
         for (const date of dates.filter(date => label(weekStart(date, input)).slice(0, 5) === parsed[1] && days.includes(date.slice(8)))) {
-          if (typeof row[1] !== "string") throw workbookError(`Na aba Horarios, linha ${line}, preencha a matrícula como texto, com todos os zeros do cadastro.`);
+          if (typeof row[1] !== "string") throw workbookError(`Na aba Horarios, linha ${line}: ${numeric.problems.get(line) ?? "preencha a matrícula como texto, com todos os zeros do cadastro."}`);
           if ([1, 5, application].some(column => layout.formulas.get(line)?.has(column))) {
             throw workbookError(`Na aba Horarios, linha ${line}, cole a matrícula, o horário e as datas como valores, sem fórmulas.`);
           }
