@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useId, useRef, useState } from "react";
 import { readShiftSegments, segmentsFromShiftName, type ShiftFieldError } from "./shift-editor-validation";
 import { useEscalaClientAccess } from "./access-context";
@@ -101,7 +102,7 @@ function ShiftEditor({
           const label = name.trim() && !segmentsFromShiftName(name) ? name.trim() : autoName;
           onSave({ ...shift, name: label, segments: parsed.segments });
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Confira os horários.");
+          setError(clientErrorMessage(cause, "Confira os horários."));
         }
       }}
     >

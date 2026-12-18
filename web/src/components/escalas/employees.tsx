@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rules";
@@ -76,7 +77,7 @@ export function EmployeeEditor({
     setAttempt(previous => previous + 1);
     if (!canManage || !administrative || !checked.employee) return;
     try { onSave(checked.employee); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Confira o cadastro."); }
+    catch (cause) { setError(clientErrorMessage(cause, "Confira o cadastro.")); }
   }
   if (!canManage) return null;
   if (!administrative) {
@@ -107,7 +108,7 @@ export function EmployeeEditor({
               } : {}),
             });
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Não foi possível aplicar o cadastro. Confira os dados e tente novamente.");
+            setError(clientErrorMessage(cause, "Não foi possível aplicar o cadastro. Confira os dados e tente novamente."));
           }
         }}>
         <h3 id="escala-employee-editor-title" className="font-semibold">Editar colaborador</h3>

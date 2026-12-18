@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holiday-rest";
@@ -133,7 +134,7 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
     void readWorkforce(branchCode, reader.signal).then(value => {
       if (!reader.signal.aborted) setSnapshot(value);
     }).catch(cause => {
-      if (!reader.signal.aborted) setLoadError(cause instanceof Error ? cause.message : "Não foi possível consultar os afastamentos da filial.");
+      if (!reader.signal.aborted) setLoadError(clientErrorMessage(cause, "Não foi possível consultar os afastamentos da filial."));
     });
     return () => reader.abort();
   }, [branchCode, attempt]);
@@ -218,7 +219,7 @@ function ConfirmBulkAbsence({ person, period, days, managed, save, onDone, onBus
       if (saved) onDone();
       else setError("O afastamento não foi confirmado. Confira o planejamento e tente novamente.");
     } catch (cause) {
-      if (mounted.current && !saved) setError(cause instanceof Error ? cause.message : "Não foi possível salvar o afastamento.");
+      if (mounted.current && !saved) setError(clientErrorMessage(cause, "Não foi possível salvar o afastamento."));
     } finally {
       onBusyChange?.(false);
       if (!saved) {
@@ -262,7 +263,7 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, wit
         setConfirm(false);
         setMessage(success);
       } else setError("A alteração não foi confirmada. Confira as mensagens do planejamento antes de tentar novamente.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível salvar o afastamento."); }
+    } catch (cause) { setError(clientErrorMessage(cause, "Não foi possível salvar o afastamento.")); }
     finally { busy.current = false; setPending(false); }
   }
 

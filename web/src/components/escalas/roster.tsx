@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
@@ -358,7 +359,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       setBulkSelection({ ...bulk, work, review: true, error: undefined });
       focusBulkStep(bulkReviewHeading);
     } catch (cause) {
-      setBulkSelection({ ...bulk, error: cause instanceof Error ? cause.message : "Não foi possível conferir os dias selecionados." });
+      setBulkSelection({ ...bulk, error: clientErrorMessage(cause, "Não foi possível conferir os dias selecionados.") });
     }
   }
   let lastSector = "";

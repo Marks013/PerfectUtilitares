@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -34,7 +35,7 @@ export function RevisionHistory({ workspace, disabledReason, onRestore }: {
       const result = await requestWorkspaceJson<{ revisions: RevisionEntry[] }>(`/api/escalas/revisoes?id=${encodeURIComponent(workspace.id)}`);
       setEntries(result.revisions); setLoadedFor(key);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível carregar o histórico.");
+      setError(clientErrorMessage(cause, "Não foi possível carregar o histórico."));
     } finally { setLoading(false); }
   }
 

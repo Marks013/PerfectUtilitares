@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { addDays } from "@/lib/escalas/dates";
@@ -30,7 +31,7 @@ type Mutate = (command: WorkforceChange) => Promise<boolean>;
 type ImportReview = { sequence: number; file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
   employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
 type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
-const describeError = (error: unknown) => error instanceof Error ? error.message : "Não foi possível acessar a base de pessoal.";
+const describeError = (error: unknown) => clientErrorMessage(error, "Não foi possível acessar a base de pessoal.");
 const labelDate = (iso: string) => iso.split("-").reverse().join("/");
 const value = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
 const parseSex = (value: string): WorkforceEmployeeSex | undefined => value === "M" || value === "F" ? value : undefined;

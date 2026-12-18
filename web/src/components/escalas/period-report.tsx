@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OPERATIONAL_REPORT_SECTION_LABELS, reportDateRequired, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
 import { isPeriodReportDaySection, PERIOD_REPORT_PATH } from "@/lib/escalas/period-report-contract";
@@ -101,7 +102,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) setResult({ key: pairKey, error: signal.aborted
         ? "O planejamento demorou para responder. Atualize a seleção."
-        : cause instanceof Error ? cause.message : "Não foi possível conferir os planejamentos." });
+        : clientErrorMessage(cause, "Não foi possível conferir os planejamentos.") });
     });
     return () => controller.abort();
   }, [requestedId, requestedRevision, pairKey, workspace.id, workspace.revision, branch, disabled, canReport]);
@@ -185,7 +186,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
       const stale = cause instanceof EscalaRequestError && cause.code === "ESCALA_PERIOD_STALE_REVISION";
       setFeedback({ key: requestKey, state: stale ? "stale" : "error", message: signal.aborted
         ? "O arquivo demorou para ser preparado. Tente novamente."
-        : cause instanceof Error ? cause.message : "Não foi possível gerar o relatório." });
+        : clientErrorMessage(cause, "Não foi possível gerar o relatório.") });
     } finally {
       if (activeRequest.current?.controller === controller) activeRequest.current = null;
       onExportStateChange?.(exportId, false);

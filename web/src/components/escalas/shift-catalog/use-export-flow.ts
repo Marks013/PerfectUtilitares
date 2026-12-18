@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult } from "@/lib/escalas/shift-catalog/contracts";
@@ -115,7 +116,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
     try {
       const request = selectionRequest(mode, scope, period, loaded, entries, filters, selected, choices);
       await task.run("Conferindo seleção e revisões…", async signal => confirmManifest(await catalogPost<TurnoSelectionManifestDto>("/api/escalas/turnos/export/manifest", request, signal), request, entries), value => { setManifest(value); if (value.blockers.length) task.reportError(value.blockers.map(blocker => blocker.message).join(" "), true); }, { focusOnError: true });
-    } catch (cause) { task.reportError(cause instanceof Error ? cause.message : "Confira a seleção.", true); }
+    } catch (cause) { task.reportError(clientErrorMessage(cause, "Confira a seleção."), true); }
   }
   function confirmReviewDeadline(reviewed: TurnoSelectionManifestDto) {
     if (isCurrentTurnoReview(reviewed)) return true;
