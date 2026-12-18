@@ -71,13 +71,13 @@ Na operação, `F` no feriado fechado solicita conferência; a cor da célula n�
 
 Depois que a implantação fica saudável, `docker-production.mjs` (fluxo normal e emergencial) chama `server-release-retention.py --record-only <sha>`, que grava a produção e seus predecessores no registro de reversão. Isso exige root com a trava `/run/lock/server-operations.lock` no descritor 9. Dentro de `perfectutilitares-recorded-deploy <sha> -- <comando>` o wrapper registra no fim e o script não repete (`PERFECTUTILITARES_RETENTION_RECORDED_BY_WRAPPER=1`). Sem a trava, sem root ou com o script ausente, o deploy continua saudável e o log mostra uma linha `Aviso:` com o comando para repetir o registro. Confira essa linha ao fim de cada implantação; sem o registro a retenção adia a limpeza.
 
-Forma recomendada de lançar (o lançador segura a trava no descritor 9 e o wrapper registra no fim; o comando de deploy roda como o usuário do checkout, nunca como root):
+Forma recomendada de lançar (o lançador segura a trava no descritor 9 e o wrapper registra no fim; o comando de deploy roda como o usuário do checkout, nunca como root, com o Node fixado em `.nvmrc` no PATH):
 
 ```sh
 SHA=<sha-completo>
 sudo bash -c 'exec 9<>/run/lock/server-operations.lock; flock -n 9 || exit 75
   cd /home/ubuntu/PerfectUtilitares/web
-  exec /usr/local/sbin/perfectutilitares-recorded-deploy "$0" -- runuser -u ubuntu -- env HOME=/home/ubuntu npm run docker:deploy' "$SHA"
+  exec /usr/local/sbin/perfectutilitares-recorded-deploy "$0" -- runuser -u ubuntu -- env HOME=/home/ubuntu PATH=/home/ubuntu/node-iso/node-v24.24.0-linux-arm64/bin:/usr/bin:/bin npm run docker:deploy' "$SHA"
 ```
 
 Para a emergência troque o final por `npm run docker:deploy:emergency -- "$SHA" "<motivo>"`. Lançar sem o wrapper (`nohup bash ~/script.sh` sem a trava) continua funcionando, mas o registro não acontece e o aviso aparece no log.
