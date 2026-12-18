@@ -31,6 +31,7 @@ const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 const weekdays = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
+import { resolveNumericRegistrations } from "./schedule-workbook-registration";
 export { ScheduleWorkbookContentError, workbookIssuesError } from "./schedule-workbook-errors";
 
 function trainingRows(input: EscalaInput) {
@@ -99,7 +100,11 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
       throw workbookError("A seção de horários somente para consulta foi alterada. Baixe outra planilha e preencha as folgas e os horários na tabela acima dessa seção.");
     }
   }
-  const data = source.slice(4, appendix < 0 ? undefined : appendix);
+  // Matrícula numérica (célula sem formato Texto) tem os zeros completados pelo cadastro quando só uma corresponde.
+  const numeric = resolveNumericRegistrations(source.slice(4, appendix < 0 ? undefined : appendix), 5,
+    [...input.employees.map(person => ({ registration: person.registration, name: person.name })),
+      ...[...trainingRows(input).keys()].map(registration => ({ registration }))], 2);
+  const data = numeric.rows;
   const employeeLines = data.flatMap((row, i) => row.every(cell => !text(cell)) || text(row[0]).startsWith("Setor: ") && !text(row[1])
     ? [] : [{ row, line: i + 5 }]);
   const dataLines = employeeLines.filter(({ line }) => !hiddenRows.has(line));
@@ -150,7 +155,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const formulaDate = sourceDays.find(({ index }) => calculated?.has(index))?.date;
     if (calculated?.has(1) || calculated?.has(4) || formulaDate) throw rowError(line, `Cole como valor, sem fórmula: ${calculated?.has(1)
       ? "Matrícula" : calculated?.has(4) ? "Horário proposto" : label(formulaDate ?? "")}.`);
-    if (row[1] != null && typeof row[1] !== "string") throw rowError(line, "A matrícula não está como texto. Na coluna “Matrícula”, formate a célula como Texto e digite a matrícula com os zeros do cadastro.");
+    if (row[1] != null && typeof row[1] !== "string") throw rowError(line, numeric.problems.get(line)
+      ?? "A matrícula não está como texto. Na coluna “Matrícula”, formate a célula como Texto e digite a matrícula com os zeros do cadastro.");
     const registration = text(row[1]);
     if (!registration || registration.length > 60) throw rowError(line, "Preencha a coluna “Matrícula” com o valor do cadastro.");
     if (found.has(registration)) {
