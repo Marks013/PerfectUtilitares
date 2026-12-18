@@ -148,7 +148,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
     : referencesOnly ? "Os horários foram salvos, mas ainda não há uma escala diária para publicar."
     : outdated ? "A grade está desatualizada. Gere e aplique uma proposta atualizada antes de publicar."
     : dirty ? "Há alterações ainda não salvas. Salve a grade antes de confirmar esta revisão."
-    : busy || Boolean(exporting) ? "Conclua a operação em andamento antes de confirmar esta revisão."
+    : busy || exporting ? "Conclua a operação em andamento antes de confirmar esta revisão."
     : hoursOnly && !hasReferences ? "Cadastre referências de horários válidas antes de publicar."
     : !hasAssignments ? "Gere e aplique uma grade antes de confirmar a publicação."
     : !validation?.readyToPublish ? "Confira as pendências da validação. Esta revisão ainda não está pronta para publicar."

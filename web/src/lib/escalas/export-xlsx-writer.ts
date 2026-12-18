@@ -37,12 +37,14 @@ function column(index: number) {
   return name;
 }
 
+const XML_ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+
 function xml(value: unknown) {
   const text = [...String(value ?? "")].filter((character) => {
     const point = character.codePointAt(0) ?? 0;
     return [9, 10, 13].includes(point) || (point >= 32 && point <= 0xd7ff) || (point >= 0xe000 && point <= 0xfffd) || point >= 0x10000;
   }).join("");
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&apos;");
+  return text.replace(/[&<>"']/g, (character) => XML_ENTITIES[character] ?? character);
 }
 
 export const dateCell = (date: string): SpreadsheetCell => ({ value: Date.parse(date + "T00:00:00Z") / 86400000 + 25569, format: "date" });

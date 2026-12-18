@@ -63,7 +63,7 @@ function estimatedImageOutputRatio(
   const sourceDpi = profile.sourceDpi ?? options.dpi;
   const dpiRatio =
     sourceDpi > 0
-      ? Math.min(1, Math.pow(options.dpi / sourceDpi, 2))
+      ? Math.min(1, (options.dpi / sourceDpi) ** 2)
       : 1;
 
   const encodingRatio =
