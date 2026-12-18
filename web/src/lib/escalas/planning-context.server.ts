@@ -64,9 +64,10 @@ function unreadablePublication(period: { startDate?: string; endDate?: string },
   return new EscalaError(409, code, `A escala publicada desta filial${periodLabel(period)} não pôde ser lida pelas regras atuais. Campos: ${fields}. Reabra essa publicação e publique-a de novo; depois repita esta ação. Se o problema continuar, envie ao suporte a filial, este período e os campos acima.`);
 }
 
+/** Only plannings published now count: a reopened one is a draft again, so its older published revision no longer binds the neighbor. */
 export async function readPublishedPlanningPeers(actor: EscalaActor, id: string, input: EscalaInput, db: Prisma.TransactionClient = prisma) {
   const rows = await db.escalaWorkspace.findMany({
-    where: { tenantId: actor.tenantId, branchCode: input.branchCode, id: { not: id }, startDate: { lte: addDays(input.endDate, 21) }, endDate: { gte: addDays(input.startDate, -21) } },
+    where: { tenantId: actor.tenantId, branchCode: input.branchCode, id: { not: id }, status: "PUBLISHED", startDate: { lte: addDays(input.endDate, 21) }, endDate: { gte: addDays(input.startDate, -21) } },
     orderBy: [{ startDate: "asc" }, { id: "asc" }],
     select: { startDate: true, endDate: true, revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
@@ -140,7 +141,7 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
   const firstDate = addDays(input.startDate, -21);
   const lastDate = addDays(input.endDate, 21);
   const peers = await tx.escalaWorkspace.findMany({
-    where: { tenantId: actor.tenantId, branchCode: input.branchCode, id: { not: id }, startDate: { lte: lastDate }, endDate: { gte: firstDate } },
+    where: { tenantId: actor.tenantId, branchCode: input.branchCode, id: { not: id }, status: "PUBLISHED", startDate: { lte: lastDate }, endDate: { gte: firstDate } },
     orderBy: [{ startDate: "asc" }, { id: "asc" }],
     select: { startDate: true, endDate: true, revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
