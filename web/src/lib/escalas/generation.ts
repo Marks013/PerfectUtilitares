@@ -324,9 +324,15 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     if (input.generationMode === "REST_ONLY" || fixedForty) {
       // Only select an existing reference. Rebalancing blocks, moving clocks, or
       // converting a 6×1 journey are hour changes and require the other mode.
-      const usable = allowed.filter(shift => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
-        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift))
-        && (!fixedForty || targets.has(paidMinutes(shift))));
+      const accepted = (shift: EscalaShift) => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
+        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift));
+      const baseUsable = allowed.filter(shift => accepted(shift) && (!fixedForty || targets.has(paidMinutes(shift))));
+      // A dated manual choice that already has the required daily duration also serves the dates it does not cover
+      // (weekends, holidays), so the base clock does not have to repeat it; otherwise the whole month would be blocked.
+      const covering = !usesBaseReference ? [] : [...new Set((person.manualShiftOverrides ?? []).map(choice => choice.shiftId))]
+        .flatMap(id => shifts.get(id) ?? []).filter(shift => accepted(shift) && targets.has(paidMinutes(shift))
+          && !baseUsable.some(other => other.id === shift.id) && !baseUsable.some(other => paidMinutes(other) === paidMinutes(shift)));
+      const usable = [...baseUsable, ...covering];
       if (!usesBaseReference && !usable.length && allowed.length) {
         // All editable dates use the explicit clock. Keep the saved, registered base
         // for round-tripping the override, not as the ordinary clock of those dates.
