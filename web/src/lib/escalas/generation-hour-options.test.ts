@@ -239,6 +239,19 @@ describe("stable endpoint selection in clock generation", () => {
       } }));
   });
 
+  it("informa de uma vez todas as pessoas sem horário compatível, não só a primeira", () => {
+    const input = fixture();
+    const first = input.employees[0];
+    input.employees = ["a", "b", "c"].map((id, index) => ({ ...structuredClone(first), id: `pessoa-${id}`, registration: `${3000 + index}` }));
+    input.generationMode = "REST_ONLY";
+    let error: unknown;
+    try { prepareGeneration(input); } catch (cause) { error = cause; }
+    const context = (error as { code?: string; context?: { registration: string; others?: { registration: string }[] } }).context;
+    expect((error as { code?: string }).code).toBe("ESCALA_REST_ONLY_CLOCK_REQUIRED");
+    expect(context?.registration).toBe("3000");
+    expect(context?.others?.map(item => item.registration)).toEqual(["3001", "3002"]);
+  });
+
   it.each(["turno manual", "afastamento"] as const)("dispensa horário base quando %s cobre o recorte de dezembro", coverage => {
     const source = fixture();
     const input = { ...newInput("01", "Matriz", "2026-12", 42), employees: source.employees, shifts: source.shifts };

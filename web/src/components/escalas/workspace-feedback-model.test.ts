@@ -264,4 +264,13 @@ describe("sugestão automática de folgas de um mês novo", () => {
     expect(pending?.explanation).toContain("07:20");
     expect(pendingAutomaticClock(toEscalaProblem(new EscalaRequestError("SOLVER_TIMED_OUT", 504, "x")))).toBeUndefined();
   });
+  it("lista no aviso todas as pessoas com a mesma falta de horário", () => {
+    const clock = { employeeId: "p1", registration: "2714", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: false,
+      others: [{ registration: "1033", requiredMinutes: [504], availableMinutes: [480] }, { registration: "0647", requiredMinutes: [504], availableMinutes: [] }] };
+    const pending = pendingAutomaticClock(toEscalaProblem(new EscalaRequestError("ESCALA_REST_ONLY_CLOCK_REQUIRED", 422, "x", undefined, undefined, clock), "Abrindo o planejamento da filial…"));
+    expect(pending?.explanation).toContain("2714");
+    expect(pending?.explanation).toContain("1033 (exige 08:24, cadastrado 08:00)");
+    expect(pending?.explanation).toContain("0647 (exige 08:24, cadastrado nenhum)");
+    expect(pending?.explanation).toContain("dessas pessoas");
+  });
 });

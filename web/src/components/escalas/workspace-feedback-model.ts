@@ -20,10 +20,11 @@ export function pendingAutomaticClock(problem: EscalaProblem): EscalaProblem | u
   const clock = problem.diagnostic.restOnlyClock;
   const required = clock?.requiredMinutes.map(escalaDuration).join(" ou ");
   const available = clock?.availableMinutes.length ? clock.availableMinutes.map(escalaDuration).join(", ") : "nenhum";
+  const others = clock?.others?.length ? ` Também sem horário compatível: ${clock.others.slice(0, 12).map(item => `${item.registration} (exige ${item.requiredMinutes.map(escalaDuration).join(" ou ")}, cadastrado ${item.availableMinutes.map(escalaDuration).join(", ") || "nenhum"})`).join("; ")}${clock.others.length > 12 ? ` e mais ${clock.others.length - 12}` : ""}.` : "";
   const who = clock ? ` da matrícula ${clock.registration}` : "";
   return { ...problem, tone: "warning", message: "O planejamento foi criado, mas as folgas ainda não foram sugeridas.",
-    explanation: `Falta um horário compatível${who}${required ? `: a jornada diária exige ${required} e os horários cadastrados somam ${available}` : ""}. `
-      + "O mês já está salvo com os dados do anterior. Confira o horário dessa pessoa em Equipe e gere as folgas depois." };
+    explanation: `Falta um horário compatível${who}${required ? `: a jornada diária exige ${required} e os horários cadastrados somam ${available}` : ""}.${others} `
+      + `O mês já está salvo com os dados do anterior. Confira o horário ${clock?.others?.length ? "dessas pessoas" : "dessa pessoa"} em Equipe e gere as folgas depois.` };
 }
 
 export const WORKFORCE_UPDATE_REQUIRES_ACCESS = "Peça a alguém com permissão para atualizar a equipe deste rascunho.";
