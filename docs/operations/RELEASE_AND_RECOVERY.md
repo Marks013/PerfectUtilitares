@@ -65,6 +65,10 @@ Para esse segundo passo, inclua `web/ops/escalas-holiday-rest.compose.yml` entre
 
 Na operação, `F` no feriado fechado solicita conferência; a cor da célula não autoriza nada. O administrador aprova ou retira na célula da Grade de folgas. A decisão vale apenas para aquela pessoa e data, não lança trabalho nem publica automaticamente. Se a data ainda estiver sem marcação, primeiro preencha os feriados da grade.
 
+### Registro da release na retenção do servidor
+
+Depois que a implantação fica saudável, `docker-production.mjs` (fluxo normal e emergencial) chama `server-release-retention.py --record-only <sha>`, que grava a produção e seus predecessores no registro de reversão. Isso exige root com a trava `/run/lock/server-operations.lock` no descritor 9. Dentro de `perfectutilitares-recorded-deploy <sha> -- <comando>` o wrapper registra no fim e o script não repete (`PERFECTUTILITARES_RETENTION_RECORDED_BY_WRAPPER=1`). Sem a trava, sem root ou com o script ausente, o deploy continua saudável e o log mostra uma linha `Aviso:` com o comando para repetir o registro. Confira essa linha ao fim de cada implantação; sem o registro a retenção adia a limpeza.
+
 ### Implantação emergencial sem migração
 
 Use apenas para incidente urgente com autorização explícita do responsável para dispensar a suíte e o recibo. Registre o incidente, o motivo sem dados sensíveis, o SHA integral a implantar e os IDs do App, worker PDF, Solver e sandbox Office. Confirme a distribuição do ambiente e os mounts de produção sem imprimir segredos. Execute o comando abaixo no checkout autorizado e limpo, com a composição de produção carregada, sob o lock exclusivo `/run/lock/server-operations.lock`. O exemplo deve receber o SHA aprovado, não um SHA descoberto implicitamente durante a execução.

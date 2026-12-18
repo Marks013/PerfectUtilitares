@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { assertRunningRevision, productionServices, releaseEmergency, releaseProduction, runStandaloneBuild, withQualityLock } from "./docker-production.mjs";
+import { assertRunningRevision, productionServices, recordRetention, releaseEmergency, releaseProduction, runStandaloneBuild, withQualityLock } from "./docker-production.mjs";
 
 const revision = "a".repeat(40);
 const imageId = "sha256:" + "d".repeat(64);
@@ -125,6 +125,7 @@ function releaseFixture() {
     return "";
   };
   return { events, execute, state, environment: { E2E_PDF_OFFICE_SANDBOX_IMAGE: imageId }, quality: () => events.push(["quality-proof"]),
+    record: (recorded) => events.push(["record-retention", recorded]),
     setDirty: value => { dirty = value; }, setRevision: value => { current = value; },
     setDocker: value => { onDocker = value; } };
 }
@@ -270,6 +271,74 @@ test("one deploy consumes proof before config/build/up and preserves service rev
   assert.equal(f.events.some(event => event[0] === "npm"), false);
 });
 
+test("a healthy deploy records the release in retention only after the final health checks", () => {
+  const f = releaseFixture(); releaseProduction("deploy", f);
+  const last = f.events.at(-1);
+  assert.deepEqual(last, ["record-retention", revision]);
+  assert.deepEqual(f.events.at(-2).slice(0, 3), ["docker", "compose", "ps"]);
+  assert.equal(f.events.filter(event => event[0] === "record-retention").length, 1);
+});
+
+test("a failed deploy or a standalone build never records a release", () => {
+  const failing = releaseFixture();
+  failing.state.health = "unhealthy";
+  assert.throws(() => releaseProduction("deploy", failing));
+  assert.equal(failing.events.some(event => event[0] === "record-retention"), false);
+  const build = releaseFixture(); releaseProduction("build", build);
+  assert.equal(build.events.some(event => event[0] === "record-retention"), false);
+});
+
+const retentionLock = "/run/lock/server-operations.lock";
+function retentionFixture(overrides = {}) {
+  const reports = [], spawned = [];
+  return {
+    reports, spawned,
+    options: {
+      environment: {}, report: message => reports.push(message), scriptExists: () => true,
+      readLink: () => retentionLock, uid: () => 0,
+      spawn: (command, args, options) => { spawned.push([command, args, options]); return { status: 0 }; },
+      ...overrides,
+    },
+  };
+}
+
+test("retention recording runs the installed script with the operations lock descriptor", () => {
+  const f = retentionFixture();
+  assert.equal(recordRetention(revision, f.options), "recorded");
+  assert.equal(f.spawned.length, 1);
+  const [command, args, options] = f.spawned[0];
+  assert.equal(command, "/usr/bin/python3");
+  assert.deepEqual(args, ["-I", "-B", "/usr/local/libexec/perfectutilitares-release-retention/server-release-retention.py", "--record-only", revision]);
+  assert.equal(options.stdio.length, 10);
+  assert.equal(options.stdio[9], 9);
+  assert.deepEqual(options.env, { PATH: "/usr/bin:/bin" });
+  assert.deepEqual(f.reports, []);
+});
+
+test("the recorded-deploy wrapper owns the recording and the script does not repeat it", () => {
+  const f = retentionFixture({ environment: { PERFECTUTILITARES_RETENTION_RECORDED_BY_WRAPPER: "1" } });
+  assert.equal(recordRetention(revision, f.options), "wrapper");
+  assert.deepEqual(f.spawned, []);
+});
+
+test("retention recording failures warn with the manual command and never throw", () => {
+  for (const [name, overrides, outcome] of [
+    ["script missing", { scriptExists: () => false }, "absent"],
+    ["lock not inherited", { readLink: () => { throw new Error("ENOENT"); } }, "unlocked"],
+    ["another descriptor", { readLink: () => "/tmp/other" }, "unlocked"],
+    ["not root", { uid: () => 1000 }, "unlocked"],
+    ["deferred", { spawn: () => ({ status: 75 }) }, "failed"],
+    ["spawn error", { spawn: () => ({ error: new Error("EPERM") }) }, "failed"],
+  ]) {
+    const f = retentionFixture(overrides);
+    assert.equal(recordRetention(revision, f.options), outcome, name);
+    assert.equal(f.reports.length, 1, name);
+    assert.match(f.reports[0], /^Aviso: /, name);
+    assert.match(f.reports[0], new RegExp(`--record-only ${revision}`), name);
+    if (outcome !== "failed") assert.deepEqual(f.spawned, [], name);
+  }
+});
+
 test("first payroll registry release requires cutover pause before building, even with a valid receipt", () => {
   const f = releaseFixture();
   const oldRevision = "e".repeat(40);
@@ -401,6 +470,7 @@ function emergencyFixture() {
   };
   return {
     calls, messages, state, environment: { ENABLE_BUILDKIT_GC: "1" }, report: message => messages.push(message),
+    record: recorded => calls.push(["record-retention", recorded]),
     execute(command, args, options) {
       calls.push([command, ...args]);
       if (command === "git") {
@@ -437,6 +507,8 @@ function emergencyFixture() {
 test("emergency release deploys only app, PDF and solver, without dependencies or cache cleanup", () => {
   const f = emergencyFixture();
   releaseEmergency(revision, "Falha de Escalas", f);
+  assert.deepEqual(f.calls.filter(call => call[0] === "record-retention"), [["record-retention", revision]]);
+  assert.deepEqual(f.calls.at(-1), ["record-retention", revision]);
   assert.deepEqual(f.calls.filter(call => call[2] === "build"), [["docker", "compose", "build", ...coreServices]]);
   assert.deepEqual(f.calls.filter(call => call[2] === "up"), [[
     "docker", "compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...coreServices,
