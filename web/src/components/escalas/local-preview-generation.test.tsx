@@ -9,6 +9,19 @@ import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { changeBranchWeeklyHours, changeGenerationMode, newEmployee, newInput } from "./workspace-model";
 
 vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
+// Os painéis carregados sob demanda entram de forma síncrona na renderização estática dos testes.
+vi.mock("./lazy-panels", async () => ({
+  ...await import("./approval-administration"),
+  ...await import("./delete-plan"),
+  ...await import("./operational-reports"),
+  ...await import("./operator-administration"),
+  ...await import("./period-report"),
+  ...await import("./revision-history"),
+  ...await import("./schedule-workbook-import"),
+  ...await import("./vacation-report-download"),
+  ...await import("./shift-catalog/catalog-management"),
+  ...await import("./shift-catalog/turno-export"),
+}));
 vi.mock("./shift-catalog/catalog-management", () => ({ CatalogManagement: () => <p>Catálogo da empresa</p> }));
 vi.mock("./shift-catalog/use-catalog-task", async original => ({
   ...await original<typeof import("./shift-catalog/use-catalog-task")>(),

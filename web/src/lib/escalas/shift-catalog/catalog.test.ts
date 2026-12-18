@@ -25,6 +25,10 @@ const tx = {
     return [];
   }),
   escalaRevision: {
+    findMany: vi.fn(async ({ where }: { where: { OR: { workspaceId: string; revision: number }[] } }) => where.OR.flatMap(({ workspaceId, revision }) => {
+      const row = state.revisions.get(workspaceId);
+      return row?.revision === revision ? [{ workspaceId, revision, input: row.input }] : [];
+    })),
     findUnique: vi.fn(async ({ where }: { where: { tenantId_workspaceId_revision: { workspaceId: string; revision: number } } }) => {
       const { workspaceId, revision } = where.tenantId_workspaceId_revision;
       const row = state.revisions.get(workspaceId);

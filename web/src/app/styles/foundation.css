@@ -13,7 +13,7 @@ html[data-theme="dark"] {
   --app-muted: #cfc1ae;
   --app-subtle: #9d8f7f;
   --app-border: #463d35;
-  --app-border-strong: #66574a;
+  --app-border-strong: #7d6a5a;
   --app-on-canvas: #e2d8cc;
   --app-canvas: #0f0d0c;
   --app-teal: #14b8a6;
@@ -164,7 +164,7 @@ html[data-theme="light"] {
   --app-muted: #615044;
   --app-subtle: #715e50;
   --app-border: #ddcbb7;
-  --app-border-strong: #bca790;
+  --app-border-strong: #9a8468;
   --app-canvas: #231d18;
   --app-teal: #0f9f92;
   --app-coral: #e95f43;
