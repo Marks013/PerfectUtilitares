@@ -254,7 +254,7 @@ function WorkbookRosterNotices({ absences, missingPeople }: { absences?: Schedul
     {absences && <WorkbookMarkingNotice diagnostics={absences} heading="Afastamentos para conferir."
       description="Os afastamentos já salvos serão preservados. Confira as diferenças abaixo." />}
     {missingPeople && <WorkbookMarkingNotice diagnostics={missingPeople} heading="Colaboradores que não vieram na planilha."
-      description="Essas pessoas continuam no rascunho com as marcações já salvas." />}
+      description="As folgas e os horários dessas pessoas não vêm do arquivo: ficam como estavam no rascunho, inclusive folgas sugeridas pelo sistema. Confira cada uma na grade." />}
   </>;
 }
 
@@ -281,6 +281,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const [error, setError] = useState<ImportError>();
   const [retryUntil, setRetryUntil] = useState<number>();
   const [completed, setCompleted] = useState(false);
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   const [absenceReview, setAbsenceReview] = useState<AbsenceReview>();
   const [absenceDrafts, setAbsenceDrafts] = useState<Record<string, AbsenceDraft>>({});
   const busy = pending !== undefined;
@@ -441,6 +442,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           missingPeopleWarnings: missingPeople.data, ignoredRows: ignored.data,
           manualClockChoices: [...new Map([...previouslySelected, ...clockChoices.data].map(item => [item.line, item])).values()] });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
+        setLeftOut((preview?.missingPeopleWarnings?.general ?? []).map(item => item.title));
         discardPreview();
         setAbsenceReview(undefined); setAbsenceDrafts({});
         if (!onApplied(result.workspace)) {
@@ -506,7 +508,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
               }
               const next = event.target.files?.[0];
               invalidatePreview();
-              setPreview(undefined); setConfirmed(false); setCompleted(false);
+              setPreview(undefined); setConfirmed(false); setCompleted(false); setLeftOut([]);
               setAbsenceReview(undefined); setAbsenceDrafts({});
               setReplaceManualClockLines([]); setPartial(false);
               const fileMessage = !next ? undefined : !next.name.toLowerCase().endsWith(".xlsx")
@@ -534,11 +536,18 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         problemLines={new Set(error.diagnostics.issues.map(issue => issue.line)).size} onCancel={cancelImport}
         onPartial={() => { setPartial(true); invalidatePreview(); }} /> : null}
       {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
+      {completed && leftOut.length > 0 && <div className={styles.stackSmall} role="status">
+        <p><strong>{leftOut.length === 1 ? "1 colaborador não veio na planilha." : `${leftOut.length} colaboradores não vieram na planilha.`}</strong>{" "}
+          As folgas e os horários dessas pessoas ficaram como estavam, inclusive folgas sugeridas pelo sistema. Confira cada uma na grade.</p>
+        <ul className={styles.workbookList}>{leftOut.slice(0, 30).map(title => <li key={title}>{title}</li>)}</ul>
+        {leftOut.length > 30 && <p className={styles.muted}>E mais {leftOut.length - 30}.</p>}
+      </div>}
       {absenceReview && <WorkbookAbsenceReview requests={absenceReview.requests} drafts={absenceDrafts}
         disabled={disabled || applying} reviewed={Boolean(preview) && !reviewPending} onChange={editAbsence} />}
-      {!preview && absenceReview && (absenceReview.warnings || absenceReview.missingPeople) && <details className={styles.disclosure}>
+      {!preview && absenceReview?.missingPeople && <WorkbookRosterNotices missingPeople={absenceReview.missingPeople} />}
+      {!preview && absenceReview?.warnings && <details className={styles.disclosure}>
         <summary className={styles.disclosureTrigger}>Consultar marcações preservadas</summary>
-        <WorkbookRosterNotices absences={absenceReview.warnings} missingPeople={absenceReview.missingPeople} />
+        <WorkbookRosterNotices absences={absenceReview.warnings} />
       </details>}
       {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
         <div>
@@ -596,8 +605,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         {preview.ignoredRows && <WorkbookIgnoredRows lines={new Set(preview.ignoredRows.issues.map(issue => issue.line)).size}>
           <WorkbookDiagnosticsDetails diagnostics={preview.ignoredRows} /></WorkbookIgnoredRows>}
         {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
+        {preview.missingPeopleWarnings && <WorkbookRosterNotices missingPeople={preview.missingPeopleWarnings} />}
         {(preview.ignoredHiddenRows || preview.preserved || preview.fixed.length || preview.markingWarnings ||
-          preview.holidayRestWarnings || preview.absenceWarnings || preview.missingPeopleWarnings) ? <details className={styles.disclosure}>
+          preview.holidayRestWarnings || preview.absenceWarnings) ? <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Ver marcações e linhas preservadas</summary>
           {preview.ignoredHiddenRows ? <p className={styles.muted}>
             {preview.ignoredHiddenRows === 1 ? "1 linha oculta ficou fora da importação." : `${preview.ignoredHiddenRows} linhas ocultas ficaram fora da importação.`}
@@ -609,7 +619,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           </details>}
           {preview.markingWarnings && <WorkbookMarkingNotice diagnostics={preview.markingWarnings} />}
           {preview.holidayRestWarnings && <WorkbookMarkingNotice diagnostics={preview.holidayRestWarnings} heading="Folgas preservadas na semana do feriado." />}
-          <WorkbookRosterNotices absences={preview.absenceWarnings} missingPeople={preview.missingPeopleWarnings} />
+          <WorkbookRosterNotices absences={preview.absenceWarnings} />
         </details> : null}
       </section>}
     </div>

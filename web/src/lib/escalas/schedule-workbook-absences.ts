@@ -68,7 +68,7 @@ export function reviewWorkbookAbsences(input: EscalaInput, rows: Rows,
   const missingPeopleWarnings: ScheduleWorkbookDiagnostics | undefined = missing.length ? {
     issues: [],
     general: missing.map(person => ({ source: "DRAFT", title: `${person.registration} - ${person.name}`,
-      message: "Este colaborador faz parte do rascunho e não veio no arquivo. As marcações salvas serão preservadas." })),
+      message: "Este colaborador faz parte do rascunho e não veio no arquivo. As marcações salvas serão preservadas; as folgas e os horários dele não vêm da planilha e, se foram sugeridos pelo sistema, continuam sugeridos." })),
   } : undefined;
   return {
     pending,

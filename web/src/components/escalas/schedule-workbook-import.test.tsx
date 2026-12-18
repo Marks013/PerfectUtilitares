@@ -251,6 +251,9 @@ describe("prévia automática antes de aplicar o XLSX", () => {
       { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: "2027-01-03", reason: "VACATION" },
     ] });
     expect(render(onApplied)).toContain("Os afastamentos já salvos serão preservados.");
+    // Quem não veio na planilha aparece na prévia, fora do bloco recolhido, dizendo que as folgas não vêm do arquivo.
+    expect(render(onApplied)).toContain("inclusive folgas sugeridas pelo sistema");
+    expect(render(onApplied)).toContain("Colaborador ausente do arquivo");
 
     fill("absence-return-mode", "OPEN");
     render(onApplied);
@@ -268,7 +271,11 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(commands[3]).toMatchObject({ action: "APPLY", previewId: "open", expectedRevision: 5, absenceConfirmations: [
       { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: null, reason: "VACATION" },
     ] });
-    expect(render(onApplied)).toContain("Planilha aplicada ao rascunho.");
+    const applied = render(onApplied);
+    expect(applied).toContain("Planilha aplicada ao rascunho.");
+    // O resultado repete a lista, para a pessoa ausente não ficar oculta depois de aplicar.
+    expect(applied).toContain("1 colaborador não veio na planilha.");
+    expect(applied).toContain("Colaborador ausente do arquivo");
     await advancePreview();
     expect(commands).toHaveLength(4);
   });
