@@ -62,7 +62,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const origin = requireSameOrigin(request);
   if (origin) return origin;
-  const value = request.headers.get("cookie")?.split(";").map(part => part.trim()).find(part => part.startsWith(ESCALA_ACCESS_COOKIE + "="))?.slice(ESCALA_ACCESS_COOKIE.length + 1);
+  const value = request.headers.get("cookie")?.split(";").map(part => part.trim()).find(part => part.startsWith(`${ESCALA_ACCESS_COOKIE}=`))?.slice(ESCALA_ACCESS_COOKIE.length + 1);
   try {
     await revokeEscalaModuleSessionCookie(value);
     const response = privateJson({ revoked: true });

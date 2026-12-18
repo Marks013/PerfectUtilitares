@@ -2,6 +2,7 @@
 // PERFECT_PDF_FULL32_V2_2
 // PERFECT_PDF_REVALIDATION_V1_2
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import {
   Archive,
   ArrowLeft,
@@ -386,7 +387,7 @@ export function usePdfCompressWorkspaceController() {
           });
         }, pollController.signal).catch((cause: unknown) => {
           if (pollController.signal.aborted) throw cause;
-          throw new PdfWorkspaceError(cause instanceof Error ? cause.message : `Falha ao enviar ${file.name}.`);
+          throw new PdfWorkspaceError(clientErrorMessage(cause, `Falha ao enviar ${file.name}.`));
         });
         uploadProgress.set(index, 100);
       });

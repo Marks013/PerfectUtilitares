@@ -1819,7 +1819,7 @@ describe("Generation conflict explanations", () => {
   it("explains an infeasible mandatory coverage budget without blaming nonexistent locks or changing the workspace", async () => {
     const value = input();
     value.assignments = [];
-    value.demands = dateRange(value.startDate, value.endDate).flatMap((date) => value.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Reposição", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
+    value.demands = dateRange(value.startDate, value.endDate).flatMap((date) => value.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: `${date}-${index}`, date, sector: "Reposição", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
     useCurrent(value);
     const before = JSON.stringify(value);
     mocks.solve.mockResolvedValue({ status: "INFEASIBLE", assignments: [], wallTimeSeconds: 0.1, message: "Nenhuma solução" });

@@ -65,7 +65,7 @@ function clockBands(input: EscalaInput, date: string, selected: ReadonlySet<stri
           : segment.kind === "BREAK" ? "meal" : "paidPause";
         return { ...segment, kind: period === category ? "WORK" : "BREAK" };
       }) })) });
-    for (const sector of selected) for (const { start, end, employee } of index.get(date + "\0" + sector) ?? []) {
+    for (const sector of selected) for (const { start, end, employee } of index.get(`${date}\0${sector}`) ?? []) {
       if (dayRecords.get(employee.id) === "DUTY") continue;
       const list = bands.get(employee.id) ?? [];
       list.push({ start, end, category }); bands.set(employee.id, list);

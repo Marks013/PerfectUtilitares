@@ -59,7 +59,7 @@ export function absoluteMinute(date: string, minute: number): number {
 export function monthBounds(month: string): { startDate: string; endDate: string } {
   if (!/^(?:20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month)) throw new Error("Mês inválido.");
   const [year, number] = month.split("-").map(Number);
-  return { startDate: month + "-01", endDate: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) };
+  return { startDate: `${month}-01`, endDate: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) };
 }
 
 type PresentationPeriod = { startDate: string; endDate: string; visibleMonth?: string } & PlanningCalendar;

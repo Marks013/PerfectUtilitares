@@ -467,7 +467,7 @@ describe("employee turn swap", () => {
   it("saves a different 8h clock in a 42h branch and projects both actual clocks for reports", async () => {
     const source = { report: "FPRE136", code: "X", description: "40h", weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00 / 00:00-00:00" };
     const days = ["14", "15", "16", "17", "18", "19", "20"].map((day, index): EscalaAssignment => ({
-      employeeId: "e1", date: "2026-12-" + day, locked: false, ...(index < 5 ? { kind: "WORK", shiftId: "old" } : { kind: "OFF" }),
+      employeeId: "e1", date: `2026-12-${day}`, locked: false, ...(index < 5 ? { kind: "WORK", shiftId: "old" } : { kind: "OFF" }),
     }));
     const plan = current(source, days);
     const input = escalaInputSchema.parse({ ...plan.input, branchName: "MATRIZ", defaultWeeklyHours: 42,

@@ -1,7 +1,9 @@
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "./access";
 import { operationalClosedHolidayDates } from "./calendar";
 import { operationalDates } from "./dates";
-import { canApproveClosedHolidayRest } from "./holiday-rest-approval";
+import { prisma } from "@/lib/prisma";
+import { isEscalaPlanningParticipant } from "./eligibility";
+import { canApproveClosedHolidayRest, editClosedHolidayRest, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
 import { changeClosedHolidayRest } from "./holiday-rest-approval.server";
 import { getEscala, saveEscala } from "./service";
 import type { EscalaWorkspace } from "./types";
@@ -41,4 +43,52 @@ export async function setStandingHolidayRest(actor: EscalaActor, id: string, exp
     }
   }
   return { workspace, skippedDates: skipped };
+}
+
+/**
+ * Same decision for everyone in the draft, after the team import. The standing flags change in one save and every
+ * confirmation in a second one, so a team of 100 costs two revisions instead of hundreds. Each confirmation still
+ * has to pass the single-day rules; days that cannot be confirmed are counted and reported, not forced.
+ */
+export async function setStandingHolidayRestAll(actor: EscalaActor, id: string, expectedRevision: number, enabled: boolean) {
+  if (!actor.admin || actor.moduleSessionId) throw new EscalaError(403, "ESCALA_HOLIDAY_REST_ADMIN_ONLY", "Somente o administrador pode liberar ou retirar a folga permanente em feriado.");
+  await requireEscalaCapability(actor, "settings.manage");
+  if (enabled && process.env.ESCALAS_HOLIDAY_REST_WRITES === "0")
+    throw new EscalaError(409, "ESCALA_HOLIDAY_REST_WRITES_PAUSED", "A liberação da folga em feriado está temporariamente indisponível. O planejamento não foi alterado.");
+  let workspace: EscalaWorkspace = await getEscala(actor, id);
+  if (workspace.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Recarregue a grade antes de continuar.");
+  if (workspace.status !== "DRAFT") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra o planejamento como rascunho antes de alterar a liberação.");
+  const team = workspace.input.employees.filter(isEscalaPlanningParticipant);
+  const changing = new Set(team.filter(person => (person.holidayRestStanding === true) !== enabled).map(person => person.id));
+  if (changing.size) {
+    const employees = workspace.input.employees.map(person => {
+      if (!changing.has(person.id)) return person;
+      const { holidayRestStanding: _previous, ...rest } = person;
+      return enabled ? { ...rest, holidayRestStanding: true as const } : rest;
+    });
+    workspace = await saveEscala(actor, id, workspace.revision, { ...workspace.input, employees });
+  }
+  const closed = operationalClosedHolidayDates(workspace.input);
+  const dates = operationalDates(workspace.input).filter(day => closed.has(day));
+  const worked = enabled && dates.length ? await prisma.escalaHolidayWorkHours.findMany({
+    where: { tenantId: actor.tenantId, workspaceId: id, revision: { lte: workspace.revision }, date: { in: dates } },
+    orderBy: { revision: "desc" }, select: { employeeId: true, date: true, removed: true },
+  }) : [];
+  const latest = new Map<string, boolean>();
+  for (const row of worked) if (!latest.has(`${row.employeeId}\0${row.date}`)) latest.set(`${row.employeeId}\0${row.date}`, row.removed);
+  const absences = workspace.workforce;
+  const commands: ClosedHolidayRestCommand[] = [];
+  let skipped = 0;
+  for (const person of team) for (const date of dates) {
+    const approved = workspace.input.assignments.find(day => day.employeeId === person.id && day.date === date)?.holidayRestApproved === true;
+    if (approved === enabled) continue;
+    if (enabled && (!canApproveClosedHolidayRest(workspace.input, person.id, date) || latest.get(`${person.id}\0${date}`) === false
+      || absences?.openEndedAbsenceEmployeeIds?.includes(person.id) || absences?.legacyAbsenceDays?.some(([employeeId, day]) => employeeId === person.id && day === date))) {
+      skipped += 1;
+      continue;
+    }
+    commands.push({ employeeId: person.id, date, approved: enabled });
+  }
+  if (commands.length) workspace = await saveEscala(actor, id, workspace.revision, commands.reduce(editClosedHolidayRest, workspace.input), false, { holidayRest: commands });
+  return { workspace, people: changing.size, confirmedDays: commands.length, skippedDays: skipped };
 }

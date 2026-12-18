@@ -1,3 +1,5 @@
+import { clientErrorMessage } from "@/lib/api/client-error-message";
+
 class CatalogRequestError extends Error {
   constructor(readonly status: number, message: string, readonly code: string | null = null) { super(message); }
 }
@@ -60,5 +62,5 @@ export function catalogPost<T>(url: string, body: unknown, signal?: AbortSignal,
 }
 
 export function catalogError(error: unknown) {
-  return error instanceof Error ? error.message : "Não foi possível concluir. Confira a conexão e tente novamente.";
+  return clientErrorMessage(error, "Não foi possível concluir. Confira a conexão e tente novamente.");
 }

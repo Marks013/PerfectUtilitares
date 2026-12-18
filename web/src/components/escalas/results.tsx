@@ -308,7 +308,7 @@ export const Proposals = memo(function Proposals({ input: nextInput, generated: 
 function groupNoticesByCode(notices: EscalaDiagnosticNotice[]) {
   const groups = new Map<string, EscalaDiagnosticNotice[]>();
   for (const notice of notices) {
-    const key = notice.global ? JSON.stringify([notice.severity, notice.code, notice.message]) : notice.severity + ":" + notice.code;
+    const key = notice.global ? JSON.stringify([notice.severity, notice.code, notice.message]) : `${notice.severity}:${notice.code}`;
     groups.set(key, [...(groups.get(key) ?? []), notice]);
   }
   return [...groups.values()];
@@ -344,11 +344,11 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
     <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Distribuição das folgas</summary><RestDistributionSummary input={input} /></details>
     <fieldset className={styles.reviewTabs}><legend className="sr-only">Tipo de revisão</legend>{menus.map(menu => <button type="button" key={menu.id} className={buttonClass} aria-pressed={view === menu.id} aria-controls="escala-review-content" onClick={() => { setView(menu.id); onSectionChange?.(menu.id); }}>{menu.label} ({menu.count})</button>)}</fieldset>
     {expiry && <p className={styles.muted}>{expiry}</p>}
-    <section id="escala-review-content" className={styles.reviewScroller} aria-label={(menus.find(menu => menu.id === view)?.label ?? "Revisão") + " da escala"}
+    <section id="escala-review-content" className={styles.reviewScroller} aria-label={`${menus.find(menu => menu.id === view)?.label ?? "Revisão"} da escala`}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users must be able to scroll the review region.
       tabIndex={0}>
       {view === "coverage" ? <CoverageGaps input={input} rows={diagnostics.coverageGroups} emptySectors={emptySectors} onResolve={onResolve} /> : <>
-        <h3 className="font-semibold">{view === "errors" ? "Exige correção (" + errors.length + ")" : view === "reviews" ? "Pendências a conferir (" + reviews.length + ")" : "Informações desta revisão (" + information.length + ")"}</h3>
+        <h3 className="font-semibold">{view === "errors" ? `Exige correção (${errors.length})` : view === "reviews" ? `Pendências a conferir (${reviews.length})` : `Informações desta revisão (${information.length})`}</h3>
         {!notices.length && <p className={styles.muted}>Nenhuma ocorrência nesta categoria.</p>}
         <ul className={styles.coverageGapList}>{groupNoticesByCode(notices).map(group => group.length === 1
           ? <ReviewNotice key={JSON.stringify([group[0].code, group[0].message, group[0].employeeIds])} notice={group[0]} input={input} onResolve={onResolve} canManageRules={canManageRules} />

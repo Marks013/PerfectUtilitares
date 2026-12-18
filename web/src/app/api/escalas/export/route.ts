@@ -41,7 +41,7 @@ export async function GET(request: Request) {
   }
   try {
     const owner = createHash("sha256").update(JSON.stringify([guard.actor.tenantId, guard.actor.userId, guard.actor.moduleSessionId, guard.actor.accountSessionId])).digest("hex").slice(0, 24);
-    const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-export:" + owner, limit: 20, windowMs: 60_000 });
+    const limited = await enforcePersistentRateLimit(request, { keyPrefix: `escalas-export:${owner}`, limit: 20, windowMs: 60_000 });
     if (limited) return limited;
     const workspace = await getEscala(guard.actor, parsed.data.id, parsed.data.revision);
     await requireEscalaCapability(guard.actor, `export.schedule.${parsed.data.format}`, workspace.input.branchCode);

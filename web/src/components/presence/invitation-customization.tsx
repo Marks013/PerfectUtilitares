@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { Camera, Focus, FolderHeart, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -152,7 +153,7 @@ export function TemplateLibrary({ draft, change, pending }: Operation & {
         setNote("Modelo salvo na biblioteca da empresa. O evento continua em edição.");
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Não foi possível acessar seus modelos. Atualize a lista.");
+      setError(clientErrorMessage(reason, "Não foi possível acessar seus modelos. Atualize a lista."));
     } finally {
       pending(false);
     }

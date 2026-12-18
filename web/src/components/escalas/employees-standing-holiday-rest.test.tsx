@@ -31,3 +31,23 @@ describe("folga permanente em feriado na ficha da pessoa", () => {
     expect(operator).not.toContain("folga permanente em feriado");
   });
 });
+
+describe("liberar a folga em feriado para toda a equipe", () => {
+  const renderAll = (disabled = false) => renderAsAdministrator(
+    <Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} onStandingHolidayRestAll={vi.fn()} standingHolidayRestDisabled={disabled} />);
+
+  it("oferece liberar e retirar para todos ao administrador, e desabilita com alterações pendentes", () => {
+    const html = renderAll();
+    expect(html).toContain("Liberar folga em feriado para toda a equipe");
+    expect(html).toContain("Retirar de toda a equipe");
+    expect(renderAll(true)).toMatch(/<button[^>]*disabled=""[^>]*>Liberar folga em feriado para toda a equipe/);
+  });
+
+  it("não oferece ao operador", () => {
+    const operator = renderToStaticMarkup(<EscalaAccessProvider value={{
+      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
+    }}><Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRestAll={vi.fn()} standingHolidayRestDisabled={false} /></EscalaAccessProvider>);
+    expect(operator).not.toContain("toda a equipe");
+  });
+});

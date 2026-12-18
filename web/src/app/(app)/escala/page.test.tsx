@@ -157,7 +157,7 @@ async function settle() { for (let index = 0; index < 60; index++) { if (hooks.c
 async function mount(element: ReactElement) { tree = element; render(); await settle(); }
 function fill(value: string) { if (!hooks.input) throw new Error("Username input unavailable"); hooks.input.onChange({ target: { value } }); render(); }
 function submit() { if (!hooks.form) throw new Error("Entry form unavailable"); return hooks.form({ preventDefault: vi.fn() }); }
-async function click(label: string) { const button = hooks.buttons.get(label); if (!button?.onClick || button.disabled) throw new Error("Action unavailable: " + label); await button.onClick(); await settle(); }
+async function click(label: string) { const button = hooks.buttons.get(label); if (!button?.onClick || button.disabled) throw new Error(`Action unavailable: ${label}`); await button.onClick(); await settle(); }
 function boundary(context: EscalaClientAccess = operatorContext(), expiry = expiresAt) {
   return <EscalaAccessBoundary initialAccess="MODULE" initialContext={context} initialExpiresAt={expiry}><EscalasWorkspace /></EscalaAccessBoundary>;
 }

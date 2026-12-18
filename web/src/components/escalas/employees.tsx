@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rules";
@@ -76,7 +77,7 @@ export function EmployeeEditor({
     setAttempt(previous => previous + 1);
     if (!canManage || !administrative || !checked.employee) return;
     try { onSave(checked.employee); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Confira o cadastro."); }
+    catch (cause) { setError(clientErrorMessage(cause, "Confira o cadastro.")); }
   }
   if (!canManage) return null;
   if (!administrative) {
@@ -107,7 +108,7 @@ export function EmployeeEditor({
               } : {}),
             });
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Não foi possível aplicar o cadastro. Confira os dados e tente novamente.");
+            setError(clientErrorMessage(cause, "Não foi possível aplicar o cadastro. Confira os dados e tente novamente."));
           }
         }}>
         <h3 id="escala-employee-editor-title" className="font-semibold">Editar colaborador</h3>
@@ -405,6 +406,7 @@ export function Employees({
   managedTeam = false,
   swapDisabled = false,
   onStandingHolidayRest,
+  onStandingHolidayRestAll,
   standingHolidayRestDisabled = true,
 }: {
   input: EscalaInput;
@@ -418,6 +420,8 @@ export function Employees({
   swapDisabled?: boolean;
   /** Administrator-only standing decision: closed holidays stay confirmed as rest for this person until turned off. */
   onStandingHolidayRest?: (command: { employeeId: string; enabled: boolean }) => void;
+  /** Same decision for the whole team after the import, in one step. */
+  onStandingHolidayRestAll?: (enabled: boolean) => void;
   standingHolidayRestDisabled?: boolean;
 }) {
   const access = useEscalaClientAccess();
@@ -541,6 +545,10 @@ export function Employees({
         <h2 id="escala-employees-title" className="text-lg font-bold">
           1. Equipe da filial
         </h2>
+        {onStandingHolidayRestAll && administrative && input.employees.some(isEscalaPlanningParticipant) && <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(true)}>Liberar folga em feriado para toda a equipe</button>
+          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(false)}>Retirar de toda a equipe</button>
+        </div>}
         {administrative && !managedTeam && <button
           type="button"
           className={buttonClass}

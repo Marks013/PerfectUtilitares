@@ -9,6 +9,19 @@ import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { changeBranchWeeklyHours, changeGenerationMode, newEmployee, newInput } from "./workspace-model";
 
 vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
+// Os painéis carregados sob demanda entram de forma síncrona na renderização estática dos testes.
+vi.mock("./lazy-panels", async () => ({
+  ...await import("./approval-administration"),
+  ...await import("./delete-plan"),
+  ...await import("./operational-reports"),
+  ...await import("./operator-administration"),
+  ...await import("./period-report"),
+  ...await import("./revision-history"),
+  ...await import("./schedule-workbook-import"),
+  ...await import("./vacation-report-download"),
+  ...await import("./shift-catalog/catalog-management"),
+  ...await import("./shift-catalog/turno-export"),
+}));
 vi.mock("./shift-catalog/catalog-management", () => ({ CatalogManagement: () => <p>Catálogo da empresa</p> }));
 vi.mock("./shift-catalog/use-catalog-task", async original => ({
   ...await original<typeof import("./shift-catalog/use-catalog-task")>(),
@@ -120,7 +133,7 @@ function model(): ReturnType<typeof useEscalasWorkspace> {
     setPendingOpen: action, update: action, open: action, create: action, createApproved: action, createMonth: action,
     addEmployee: vi.fn(async () => false), removeEmployee: vi.fn(async () => false), changeAbsence: vi.fn(async () => false),
     acceptShiftSwap: vi.fn(() => false), acceptWorkbookImport: vi.fn(() => false), acceptHolidayUpdate: vi.fn(() => false), replaceImport: vi.fn(async () => null),
-    rebaseApproved: action, restoreRevision: action, changeClosedHolidayRest: action, changeStandingHolidayRest: action, upgradeCalendar: action, save: action, validate: action,
+    rebaseApproved: action, restoreRevision: action, changeClosedHolidayRest: action, changeStandingHolidayRest: action, changeStandingHolidayRestAll: action, upgradeCalendar: action, save: action, validate: action,
     generate: vi.fn(), canGenerate: true, generationBlockedReason: null, readOnlyDraft: false, applyGenerated: action, undoRoster: vi.fn(async () => false),
     publish: action, discard: action, deleteWorkspace: action, resetKey: 0, cancellable: false,
     cancelLabel: "Cancelar análise", cancelAnalysis: action, dismissProposals: action, canEdit: false,
@@ -141,7 +154,7 @@ function markup(state: ReturnType<typeof useEscalasWorkspace>, access: EscalaCli
 
 function click(label: string) {
   const button = ui.buttons.get(label);
-  if (!button?.onClick || button.disabled) throw new Error("Screen action unavailable: " + label);
+  if (!button?.onClick || button.disabled) throw new Error(`Screen action unavailable: ${label}`);
   button.onClick();
 }
 

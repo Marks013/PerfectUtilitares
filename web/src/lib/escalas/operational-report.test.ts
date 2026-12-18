@@ -221,7 +221,7 @@ describe("read-only operational report adapter", () => {
   it.each([["2026-02", 28], ["2028-02", 29], ["2026-11", 30], ["2026-12", 31]] as const)("uses the real visible dates in %s", (month, count) => {
     const workspace = fixture(), previous = workspace.input;
     workspace.input = { ...newInput("06", "Loja sintética", month, 42), visibleMonth: month, shifts: previous.shifts, employees: previous.employees,
-      assignments: [{ employeeId: "a", date: month + "-01", kind: "WORK", shiftId: "day" }] };
+      assignments: [{ employeeId: "a", date: `${month}-01`, kind: "WORK", shiftId: "day" }] };
     const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month, sections: ["calendar"] });
     const model = buildOperationalReport(workspace, options);
     expect(model.dates).toHaveLength(count); expect(model.dates.every(date => date.startsWith(month))).toBe(true);

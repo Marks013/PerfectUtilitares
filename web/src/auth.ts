@@ -184,7 +184,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // Existing signed JWTs gain a stable identity without forcing every user to log in again.
       // Derive it once from the old random jti; subsequent JWT re-encodes preserve the claim.
       if (!token.escalaSessionId && typeof token.jti === "string") {
-        token.escalaSessionId = createHash("sha256").update("escalas-session\0" + token.jti).digest("hex");
+        token.escalaSessionId = createHash("sha256").update(`escalas-session\0${token.jti}`).digest("hex");
       }
       return token;
     },

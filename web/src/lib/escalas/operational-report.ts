@@ -66,7 +66,7 @@ function mapPresenceBands(input: EscalaInput, date: string, sectors: readonly st
     const shifts = validShifts.map(shift => ({ ...shift, segments: shift.segments.map(segment =>
       ({ ...segment, kind: segment.kind === kind ? "WORK" as const : "BREAK" as const })) }));
     const index = buildCoveragePresence({ ...input, shifts });
-    for (const sector of sectors) for (const { start, end, employee } of index.get(date + "\0" + sector) ?? []) {
+    for (const sector of sectors) for (const { start, end, employee } of index.get(`${date}\0${sector}`) ?? []) {
       const band = { start, end, kind };
       const bands = byEmployee.get(employee.id);
       if (bands) bands.push(band);
@@ -123,25 +123,25 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
     const date = options.date;
     const employees = new Map(input.employees.map(person => [person.id, person]));
     const records = new Map<string, typeof input.assignments[number]>();
-    for (const person of input.employees) for (const record of [...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])]) records.set(record.date + "\0" + record.employeeId, record);
-    for (const record of input.assignments) records.set(record.date + "\0" + record.employeeId, record);
+    for (const person of input.employees) for (const record of [...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])]) records.set(`${record.date}\0${record.employeeId}`, record);
+    for (const record of input.assignments) records.set(`${record.date}\0${record.employeeId}`, record);
     const clockBands = coverageMap?.bands ?? mapPresenceBands(input, date, sectors);
     for (const person of people) {
       const employee = employees.get(person.employee.id);
       if (!employee || employee.planningEnabled === false) continue;
       const cell = person.cells.find(cell => cell.date === date);
-      const duty = records.get(date + "\0" + employee.id)?.kind === "DUTY";
+      const duty = records.get(`${date}\0${employee.id}`)?.kind === "DUTY";
       const segments = duty || employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? []
         : clockBands.get(employee.id) ?? [];
-      presence.push({ employeeId: employee.id, sector: employee.sector, label: employee.registration + " - " + employee.name, role: employee.role,
+      presence.push({ employeeId: employee.id, sector: employee.sector, label: `${employee.registration} - ${employee.name}`, role: employee.role,
         state: duty ? "Plantão (PL), sem horário informado" : cell?.description ?? "Sem atribuição", segments: segments.sort((a, b) => a.start - b.start || a.end - b.end) });
     }
   }
-  const assignments = new Map(input.assignments.map(day => [day.employeeId + "\0" + day.date, day]));
+  const assignments = new Map(input.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const calendarPeople = referencesOnly ? [] : people.filter(person => person.employee.planningEnabled !== false).map(person => {
     const cells = person.cells.map(cell => {
-      const assignment = assignments.get(person.employee.id + "\0" + cell.date);
+      const assignment = assignments.get(`${person.employee.id}\0${cell.date}`);
       const included = cell.code !== "FV" && cell.code !== "X";
       const kind = included ? assignment?.kind ?? null : null;
       const shift = kind === "WORK" && cell.shiftId ? shifts.get(cell.shiftId) : undefined;
@@ -193,7 +193,7 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
   const orderedPresence = sortScheduleEntries(people.flatMap(person => {
     const row = presenceByEmployee.get(person.employee.id);
     return row ? [{ employee: person.employee, row, schedule: row.segments.filter(segment => segment.kind === "WORK")
-      .map(segment => escalaDuration(segment.start) + "-" + escalaDuration(segment.end)).join(" / ") }] : [];
+      .map(segment => `${escalaDuration(segment.start)}-${escalaDuration(segment.end)}`).join(" / ") }] : [];
   })).map(entry => entry.row);
   return { options, referencesOnly, branch: presentation.branch, revision: workspace.revision, status: presentation.state, coverageMaps: coverageMap?.maps ?? [],
     planningWeekStartsOn: planningWeekStartsOn(input), planningWeekLabel: planningWeekLabel(input),

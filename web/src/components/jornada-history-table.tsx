@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { Loader2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -68,7 +69,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
       router.refresh();
     } catch (exception) {
       setError(
-        exception instanceof Error ? exception.message : "Falha ao limpar histórico",
+        clientErrorMessage(exception, "Falha ao limpar histórico"),
       );
     } finally {
       setIsClearingAll(false);

@@ -37,7 +37,8 @@ import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAb
 import { draftManualRosterEdits } from "./manual-roster-edit";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
-import { editClosedHolidayRest, preservesClosedHolidayRestApprovals, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
+import { preservesClosedHolidayRestApprovals } from "./holiday-rest-approval";
+import { assertHolidayRestSave, assertHolidayRestTransaction, holidayRestAudit, holidayRestCommands, type HolidayRestSave } from "./holiday-rest-save-guard";
 import { workbookHolidayRestBaseline, type WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-rest";
 import { isAutosaveCandidate, replaceGroupedAutosave } from "./draft-revision-grouping";
 import { closedHolidayCompletionBaseline, completeClosedHolidaysForNewEmployees, missingClosedHolidayAssignments } from "./closed-holiday-assignments";
@@ -372,7 +373,7 @@ type ScheduleWorkbookSave = {
 };
 
 export async function saveEscala(actor: EscalaActor, id: string, expectedRevision: number, input: EscalaInput, publish = false,
-  options: { proposalProof?: string; catalogIntent?: boolean; assignedCatalogCode?: number; assignedValidatorClock?: ValidatorShiftIntent; serverEnrollment?: { employeeId: string; regimeModelId: string }; serverRemoval?: { employeeId: string }; rebaseId?: string; adminImport?: AdminImportSaveIntent; manualAbsence?: EscalaAbsenceCommand; scheduleWorkbook?: ScheduleWorkbookSave; holidayRest?: ClosedHolidayRestCommand } = {}) {
+  options: { proposalProof?: string; catalogIntent?: boolean; assignedCatalogCode?: number; assignedValidatorClock?: ValidatorShiftIntent; serverEnrollment?: { employeeId: string; regimeModelId: string }; serverRemoval?: { employeeId: string }; rebaseId?: string; adminImport?: AdminImportSaveIntent; manualAbsence?: EscalaAbsenceCommand; scheduleWorkbook?: ScheduleWorkbookSave; holidayRest?: HolidayRestSave } = {}) {
   input = { ...input, branchCode: canonicalBranchCode(input.branchCode) };
   const current = await getEscala(actor, id); input = keepBranchProfile(current.input, input);
   requireEscalaPermission(current, publish ? "publish" : "edit");
@@ -381,14 +382,9 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   const workbook = options.scheduleWorkbook;
   if (workbook && (publish || Object.keys(options).length !== 1)) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "A planilha só pode alterar um rascunho.");
   const holidayRestBaseline = workbookHolidayRestBaseline(current.input, input, workbook?.holidayRestRemovals);
-  const holidayRest = options.holidayRest;
+  const holidayRest = holidayRestCommands(options.holidayRest);
   if (holidayRest) {
-    if (!actor.admin || actor.moduleSessionId || publish || Object.keys(options).length !== 1)
-      throw new EscalaError(403, "ESCALA_HOLIDAY_REST_ADMIN_ONLY", "Somente o administrador pode confirmar ou retirar esta exceção no rascunho.");
-    if (holidayRest.approved && process.env.ESCALAS_HOLIDAY_REST_WRITES === "0")
-      throw new EscalaError(409, "ESCALA_HOLIDAY_REST_WRITES_PAUSED", "A confirmação individual está temporariamente indisponível. O planejamento não foi alterado.");
-    if (stableEscalaJson(editClosedHolidayRest(current.input, holidayRest)) !== stableEscalaJson(input))
-      throw new EscalaError(422, "ESCALA_HOLIDAY_REST_INELIGIBLE", "A confirmação só pode alterar a data e a pessoa selecionadas.");
+    assertHolidayRestSave(actor, current.input, input, holidayRest, publish, Object.keys(options).length);
   } else if (!preservesClosedHolidayRestApprovals(holidayRestBaseline.assignments, input.assignments, Boolean(options.proposalProof))) {
     throw new EscalaError(403, "ESCALA_HOLIDAY_REST_ADMIN_ONLY", "Confirme ou retire a folga no feriado pela ação própria na grade.");
   }
@@ -536,17 +532,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, publish ? "workspace.publish" : "workspace.save", current.input.branchCode, tx);
-    if (holidayRest) {
-      await requireEscalaCapability(actor, "settings.manage", undefined, tx);
-      if (approvalId) await loadEscalaApproval(actor, approvalId, tx, current.input);
-      if (holidayRest.approved) {
-        await requireCurrentMunicipalHolidays(actor.tenantId, current.input, tx, [holidayRest.date]);
-        const work = await tx.escalaHolidayWorkHours.findFirst({ where: { tenantId: actor.tenantId, workspaceId: id,
-          employeeId: holidayRest.employeeId, date: holidayRest.date, revision: { lte: expectedRevision } },
-          orderBy: { revision: "desc" }, select: { removed: true } });
-        if (work && !work.removed) throw new EscalaError(409, "ESCALA_HOLIDAY_REST_HAS_WORK", "Retire o lançamento de trabalho deste feriado antes de confirmar a folga.");
-      }
-    }
+    if (holidayRest) await assertHolidayRestTransaction(actor, tx, { workspaceId: id, current: current.input, expectedRevision, approvalId }, holidayRest);
     if (directAssignmentsChanged && !options.catalogIntent) await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode, tx);
     if (directAssignmentsChanged && !options.catalogIntent && rawInput.assignments.some(day => day.kind === "OFF")) assertNoNewManualHolidayRest(current.input, await withMunicipalHolidays(actor.tenantId, rawInput, tx));
     if (operatorChangedGeneration) {
@@ -663,7 +649,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
           ...(projected?.added.length ? { workforceAbsences: projected.added.length } : {}),
           ...(localWorkbook?.edits.length ? { localAbsences: localWorkbook.edits.length } : {}) } } : {}),
         ...(absence ? { manualAbsence: { ...options.manualAbsence, changedDays: absence.changedDates.size } } : {}),
-        ...(holidayRest ? { closedHolidayRest: holidayRest } : {}),
+        ...(holidayRest ? { closedHolidayRest: holidayRestAudit(holidayRest) } : {}),
         ...(editBaseline !== current.input ? { filledClosedHolidays: editBaseline.assignments.length - current.input.assignments.length } : {}),
         ...(removal ? { removedEmployeeId: removal.employeeId } : {}),
         ...(options.serverEnrollment ? { employeeId: options.serverEnrollment.employeeId, regimeModelId: options.serverEnrollment.regimeModelId } : {}) } } });
@@ -696,7 +682,7 @@ export async function deleteEscala(actor: EscalaActor, id: string, expectedRevis
   await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, "workspace.delete", undefined, tx);
-    const lockKey = "escalas-publication:" + JSON.stringify([actor.tenantId, row.branchCode]);
+    const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, row.branchCode])}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     const current = await tx.escalaWorkspace.findFirst({ where: { id, tenantId: actor.tenantId } });
     if (!current || current.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou durante a exclusão. Recarregue a lista.");

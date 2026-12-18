@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import {
   ChartNoAxesColumn, ChevronDown, Copy, Gift, LoaderCircle, Mail, Plus, RefreshCw, Trash2, Users,
 } from "lucide-react";
@@ -177,7 +178,7 @@ export function PresenceAdmin() {
       if (applied && selectionRef.current === target) setNotice("Eventos atualizados.");
     } catch (cause) {
       if (selectionRef.current === target) {
-        setError(cause instanceof Error ? cause.message : "Não foi possível atualizar os eventos. Tente novamente.");
+        setError(clientErrorMessage(cause, "Não foi possível atualizar os eventos. Tente novamente."));
       }
     } finally {
       setRefreshing(false);
@@ -206,7 +207,7 @@ export function PresenceAdmin() {
       );
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível enviar os convites.");
+      setError(clientErrorMessage(cause, "Não foi possível enviar os convites."));
     } finally {
       setBusy(null);
     }
@@ -223,7 +224,7 @@ export function PresenceAdmin() {
       setNotice("Convite reenviado.");
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível reenviar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível reenviar o convite."));
     } finally {
       setBusy(null);
     }
@@ -255,7 +256,7 @@ export function PresenceAdmin() {
       }
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Confira os dados e tente salvar outra vez.");
+      setError(clientErrorMessage(cause, "Confira os dados e tente salvar outra vez."));
       return false;
     } finally {
       setBusy(null);
@@ -274,7 +275,7 @@ export function PresenceAdmin() {
       await loadEvents();
       setNotice("Evento excluído.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível excluir o evento.");
+      setError(clientErrorMessage(cause, "Não foi possível excluir o evento."));
     } finally {
       setBusy(null);
     }
@@ -303,7 +304,7 @@ export function PresenceAdmin() {
       );
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível criar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível criar o convite."));
     } finally {
       setBusy(null);
     }
@@ -329,7 +330,7 @@ export function PresenceAdmin() {
       }
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível atualizar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível atualizar o convite."));
     } finally {
       setBusy(null);
     }
@@ -353,7 +354,7 @@ export function PresenceAdmin() {
       });
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível salvar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível salvar o convite."));
     } finally {
       setBusy(null);
     }

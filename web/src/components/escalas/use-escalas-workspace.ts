@@ -315,7 +315,7 @@ export function useEscalasWorkspace() {
     const current = latestWorkspace.current;
     if (!current) return;
     void run("Consultando a revisão atual sem descartar seu rascunho…", async (signal, isCurrent) => {
-      const saved = parseSavedWorkspace(await requestWorkspaceJson<unknown>("/api/escalas?id=" + encodeURIComponent(current.id), { signal }));
+      const saved = parseSavedWorkspace(await requestWorkspaceJson<unknown>(`/api/escalas?id=${encodeURIComponent(current.id)}`, { signal }));
       if (!isCurrent()) return;
       if (latestInput.current && sameDraft(saved.input, latestInput.current)) { clearRecovery(saved.id); acceptWorkspace(saved); setNotice("Seu conteúdo já está confirmado na revisão salva."); }
       else setConflict(saved);
@@ -518,7 +518,7 @@ export function useEscalasWorkspace() {
       void run("Aplicando e salvando a proposta conferida…", async (signal, isCurrent) => {
         const result = await operationalCommand({ action: "APPLY_PROPOSAL", id: target.id, expectedRevision: target.revision,
           input: candidate.proposalInput, proposalProof: proof }, signal);
-        if (isCurrent()) { acceptWorkspace(result); setNotice("Proposta aplicada e salva na revisão " + result.revision + ". Nenhuma publicação foi realizada."); }
+        if (isCurrent()) { acceptWorkspace(result); setNotice(`Proposta aplicada e salva na revisão ${result.revision}. Nenhuma publicação foi realizada.`); }
       });
       return;
     }
@@ -544,9 +544,9 @@ export function useEscalasWorkspace() {
       saver.current?.retry();
       const saved = await flushDraft();
       if (!saved || !isCurrent() || !isCurrentRosterChange(applied, saved.input)) throw new EscalaRequestError("ESCALA_UNDO_STALE", 409, "A revisão salva mudou. Nenhum desfazer foi aplicado.");
-      const before = new Map(previous.assignments.map(day => [day.employeeId + ":" + day.date, day]));
+      const before = new Map(previous.assignments.map(day => [`${day.employeeId}:${day.date}`, day]));
       const unlocked = saved.input.assignments.map(day => {
-        const original = before.get(day.employeeId + ":" + day.date);
+        const original = before.get(`${day.employeeId}:${day.date}`);
         return day.locked && !original?.locked ? { ...day, locked: false } : day;
       });
       const needsUnlock = unlocked.some((day, index) => day !== saved.input.assignments[index]);
@@ -607,7 +607,7 @@ export function useEscalasWorkspace() {
   function discard() {
     if (!workspace || saveState === "saving") return;
     void run("Conferindo a última revisão salva…", async (signal, isCurrent) => {
-      const latest = await requestWorkspaceJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(workspace.id), { signal });
+      const latest = await requestWorkspaceJson<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(workspace.id)}`, { signal });
       if (isCurrent()) { clearRecovery(workspace.id); acceptWorkspace(latest); setNotice("Alterações locais descartadas. Última revisão confirmada no servidor."); }
     });
   }

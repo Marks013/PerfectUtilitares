@@ -28,7 +28,7 @@ describe("civil month and honest missing schedules", () => {
     expect(planningWeeklyHours({ ...person, weeklyHours: 40 }, 40, 42)).toEqual({ weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" });
   });
   it.each([["2027-02", 28], ["2028-02", 29], ["2026-11", 30], ["2026-12", 31]] as const)("shows only %s with %i days", (month, count) => {
-    const first = month + "-01";
+    const first = `${month}-01`;
     const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
     const value = { ...input(), visibleMonth: month, startDate: addDays(first, -dayOfWeek(first)), endDate: addDays(last, 6 - dayOfWeek(last)) };
     expect(escalaInputSchema.safeParse(value).success).toBe(true);

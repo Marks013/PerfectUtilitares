@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   if (!parsed.success) return jsonError(400, "ESCALA_INVALID_OPERATIONAL_QUERY", "Confira a revisão, mês, seções, setores e data do PDF operacional.");
   try {
     const owner = createHash("sha256").update(JSON.stringify([guard.actor.tenantId, guard.actor.userId, guard.actor.moduleSessionId])).digest("hex").slice(0, 24);
-    const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-operational-report:" + owner, limit: 10, windowMs: 60_000 });
+    const limited = await enforcePersistentRateLimit(request, { keyPrefix: `escalas-operational-report:${owner}`, limit: 10, windowMs: 60_000 });
     if (limited) return limited;
     const workspace = await getEscalaForOperationalReport(guard.actor, parsed.data.workspaceId, parsed.data.revision);
     const authorize = () => guard.actor.admin ? requireEscalaCapability(guard.actor, "report.analytics")

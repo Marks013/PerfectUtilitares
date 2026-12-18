@@ -82,7 +82,7 @@ describe("PDF-to-Office subprocess boundary", () => {
       queueMicrotask(() => {
         child.stdout.emit("data", `{"progress":5}\n${"x".repeat(5000)}`);
         // The first JSON fragment belongs to the oversized line and must be ignored.
-        child.stdout.emit("data", '{"progress":90}\n{"error":"PDF_OFFICE_OCR_NO_TEXT"}\n' + "y".repeat(5000));
+        child.stdout.emit("data", `{"progress":90}\n{"error":"PDF_OFFICE_OCR_NO_TEXT"}\n${"y".repeat(5000)}`);
         child.emit("close", 1);
       });
       return child;

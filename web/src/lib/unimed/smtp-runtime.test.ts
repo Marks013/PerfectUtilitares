@@ -43,7 +43,7 @@ describe("real SMTP dependency without external delivery", () => {
       const transport = nodemailer.createTransport({ streamTransport: true, buffer: true });
       const result = await transport.sendMail({
         from: "dp@example.test",
-        to: '"' + displayName + '" <loja02@example.test>',
+        to: `"${displayName}" <loja02@example.test>`,
         subject: "Conferência",
         text: "Mensagem de teste local, sem entrega externa.",
       });

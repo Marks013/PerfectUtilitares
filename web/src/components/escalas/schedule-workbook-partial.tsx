@@ -29,7 +29,7 @@ export function WorkbookPartialChoice({ problemLines, partial, disabled, onParti
 
 /** Linhas deixadas de fora numa importação parcial, mostradas sempre abertas na prévia. */
 export function WorkbookIgnoredRows({ lines, children }: { lines: number; children: ReactNode }) {
-  return <section className={styles.feedbackError + " " + styles.feedback} aria-label="Linhas que ficarão de fora">
+  return <section className={`${styles.feedbackError} ${styles.feedback}`} aria-label="Linhas que ficarão de fora">
     <p role="status"><strong>{lines === 1 ? "1 linha não será importada." : `${lines} linhas não serão importadas.`}</strong> Elas continuam como estão no rascunho. Corrija no Excel e importe de novo só essas linhas.</p>
     {children}
   </section>;

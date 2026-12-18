@@ -39,8 +39,8 @@ export function selectPeriodReportSources(first: EscalaWorkspace, second: Escala
   if (addDays(earlierEnd, 1).slice(0, 7) !== later.month) {
     throw new EscalaError(400, "ESCALA_PERIOD_NOT_CONSECUTIVE", "Selecione dois planejamentos de meses consecutivos.");
   }
-  earlier.dates = dateRange(earlier.month + "-21", earlierEnd);
-  later.dates = dateRange(later.month + "-01", later.month + "-20");
+  earlier.dates = dateRange(`${earlier.month}-21`, earlierEnd);
+  later.dates = dateRange(`${later.month}-01`, `${later.month}-20`);
   return { sources, dates: [...earlier.dates, ...later.dates] };
 }
 
@@ -88,7 +88,7 @@ type JoinedReportPerson = {
 };
 type ScheduleOptions = { format: "pdf" | "xlsx"; mode: EscalaExportMode; sectors: readonly string[]; encOnly: boolean };
 const personKey = (employee: ReportEmployee) => JSON.stringify([employee.sector, employee.registration.trim()]);
-const displayDay = (date: string) => date.slice(8) + "/" + date.slice(5, 7);
+const displayDay = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}`;
 const byEmployee = <T extends { employee: ReportEmployee }>(a: T, b: T) => comparePeriodPeople(a.employee, b.employee);
 
 export function isPeriodBindingActive(employee: Pick<EscalaEmployee, "activeFrom" | "activeUntil">, date: string) {

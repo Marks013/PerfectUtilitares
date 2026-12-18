@@ -175,7 +175,7 @@ it("merges destination and native days by registration, even when the transfer h
   expect(matches).toHaveLength(1);
   expect(matches[0].slice(0, 5)).toEqual(["Reposição", employee.registration, employee.name, employee.role,
     "08:00-12:00 / 13:00-17:24\nTreinamento: 09:00-13:00 / 14:00-18:24"]);
-  const columnFor = (day: string) => grid[3].findIndex(cell => String(cell).startsWith(day.slice(8) + "\n"));
+  const columnFor = (day: string) => grid[3].findIndex(cell => String(cell).startsWith(`${day.slice(8)}\n`));
   expect(matches[0][columnFor(date)]).toBe("T");
   expect(matches[0][columnFor("2026-11-03")]).toBe("FV");
   expect(matches[0][columnFor(firstNativeWork)]).toBe("T");
@@ -680,7 +680,7 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
 
   it("keeps repeated support issues in the source and out of operational files", async () => {
     const workspace = fixture();
-    workspace.validation.issues = Array.from({ length: 120 }, (_, index) => ({ code: "COVERAGE_DEFICIT", severity: "ERROR", date: "2026-11-" + String(index % 30 + 1).padStart(2, "0"), message: "Suporte: verificar a cobertura." }));
+    workspace.validation.issues = Array.from({ length: 120 }, (_, index) => ({ code: "COVERAGE_DEFICIT", severity: "ERROR", date: `2026-11-${String(index % 30 + 1).padStart(2, "0")}`, message: "Suporte: verificar a cobertura." }));
     const before = structuredClone(workspace.validation), bytes = exportEscalaXlsx(workspace);
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect(workbook).not.toContain('name="Conferencia"');

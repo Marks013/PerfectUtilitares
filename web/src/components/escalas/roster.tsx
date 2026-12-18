@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
@@ -358,7 +359,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       setBulkSelection({ ...bulk, work, review: true, error: undefined });
       focusBulkStep(bulkReviewHeading);
     } catch (cause) {
-      setBulkSelection({ ...bulk, error: cause instanceof Error ? cause.message : "Não foi possível conferir os dias selecionados." });
+      setBulkSelection({ ...bulk, error: clientErrorMessage(cause, "Não foi possível conferir os dias selecionados.") });
     }
   }
   let lastSector = "";
@@ -505,7 +506,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 <details className={styles.rosterFacts}><summary aria-label={`Horários e opções de ${employee.name}`}>Horários e opções</summary>
                 <strong className="block whitespace-normal">{employee.name}</strong>
                 <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.role}</span>
-                <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? clock(employee.simulationDailyMinutes) + " por dia · horário reduzido mantido" : employee.weeklyHours + "h por semana"}</span>
+                <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido` : `${employee.weeklyHours}h por semana`}</span>
                 <p className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.length && (scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 ? "Varia no mês; consulte os horários" : scheduleByEmployee.get(employee.id)?.proposedSchedule}</p>
                 {(scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 && <details className="font-normal"><summary className="min-h-11 cursor-pointer py-1 text-xs">Ver variação dos horários</summary><ul className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.map((variant) => <li key={variant.shiftId}>{variant.code} · {variant.schedule} · dias {variant.dates.map((date) => date.slice(8)).join(", ")}</li>)}</ul></details>}
                 {employee.sourceSchedule && <details className="font-normal"><summary className="min-h-11 cursor-pointer py-1 text-xs">Horário importado</summary><p className="max-w-64 whitespace-normal text-xs">{employee.sourceSchedule.code} · {employee.sourceSchedule.description}<br />{employee.sourceSchedule.weekday}</p></details>}
@@ -592,7 +593,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           const holidayRest = canInspectHolidayRest(assignments.get(`${employee.id}:${currentDate}`));
           const record = holidayEntry(employee.id, currentDate);
           const action = canEditDay(assignments.get(`${employee.id}:${currentDate}`), currentDate) ? "Editar dia" : "Consultar dia";
-            return [...(heading ? [<tr key={"hours-sector-" + employee.sector}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
+            return [...(heading ? [<tr key={`hours-sector-${employee.sector}`}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
               {scheduleAction(employee, currentDate)}
               {(!unavailable || holiday || holidayRest) && <button type="button" className={buttonClass} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
                 {holidayRest ? "Conferir feriado e exceção de folga" : holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, currentDate)), currentDate, record) : action}<span className="sr-only"> · {employee.name}, {displayDate(currentDate)}</span>

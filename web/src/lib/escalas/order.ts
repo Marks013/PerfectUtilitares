@@ -76,7 +76,7 @@ export function sortHoursEmployees(input: EscalaInput, order: EscalaDisplayOrder
     const shift = shifts.get(assignment.shiftId ?? "");
     if (!shift) continue;
     const schedule = shift.segments.filter(segment => segment.kind === "WORK")
-      .map(segment => [segment.start, segment.end].map(value => String(Math.floor(value / 60)).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0")).join("-")).join(" / ");
+      .map(segment => [segment.start, segment.end].map(value => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`).join("-")).join(" / ");
     const set = schedules.get(assignment.employeeId) ?? new Set<string>();
     set.add(schedule); schedules.set(assignment.employeeId, set);
   }

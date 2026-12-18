@@ -20,7 +20,7 @@ function fixture(mealMinutes = 120): EscalaInput {
     shifts: [{ id: "s", name: "Diurno", segments: [ { start: 360, end: 600, kind: "WORK" },
       { start: 600, end: 600 + mealMinutes, kind: "BREAK" },
       { start: 600 + mealMinutes, end: 840 + mealMinutes, kind: "WORK" } ] }],
-    demands: dateRange(startDate, endDate).map((date) => ({ id: "d-" + date, date, sector: "Caixa", start: 360, end: 600, minimum: dayOfWeek(date) < 5 ? 1 : 0 })),
+    demands: dateRange(startDate, endDate).map((date) => ({ id: `d-${date}`, date, sector: "Caixa", start: 360, end: 600, minimum: dayOfWeek(date) < 5 ? 1 : 0 })),
     assignments: dateRange(startDate, endDate).map((date) => dayOfWeek(date) < 5
       ? { employeeId: "p", date, kind: "WORK", shiftId: "s" } : { employeeId: "p", date, kind: "OFF" }),
   };

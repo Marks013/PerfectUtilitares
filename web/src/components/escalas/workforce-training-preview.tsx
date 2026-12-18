@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { isDate } from "@/lib/escalas/dates";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
@@ -40,7 +41,7 @@ export function startTrainingRequest<T>(phase: TrainingRequestPhase, run: (signa
       if (report && callbacks.successMessage) report({ phase: "success", message: callbacks.successMessage(result) });
     } catch (cause) {
       if (controller.signal.aborted) return;
-      const error = cause instanceof Error ? cause.message : "Não foi possível concluir a solicitação.";
+      const error = clientErrorMessage(cause, "Não foi possível concluir a solicitação.");
       const message = phase === "cancel" ? `${error} Faça uma nova prévia antes de tentar novamente.` : error;
       if (report) report({ phase: "error", message });
       else if (attached) callbacks.onError(message);

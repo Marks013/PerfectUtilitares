@@ -18,7 +18,7 @@ export function validateCoverage(rawInput: EscalaInput, presence = buildCoverage
   const emptyReported = new Set<string>();
   for (const demand of input.demands) {
     if (scope && !visible.has(demand.date)) continue;
-    const key = demand.date + "\0" + demand.sector;
+    const key = `${demand.date}\0${demand.sector}`;
     let timeline = timelines.get(key);
     if (!timeline) { timeline = coverageTimeline(input, demand.date, demand.sector, presence); timelines.set(key, timeline); }
     let reported = false;
@@ -35,7 +35,7 @@ export function validateCoverage(rawInput: EscalaInput, presence = buildCoverage
         && !emptyReported.has(emptyKey)) {
         emptyReported.add(emptyKey);
         issues.push({ code: "ESTIMATED_SECTOR_EMPTY", severity: "WARNING", date: demand.date,
-          message: "Atenção: " + demand.sector + (demand.role ? " / " + demand.role : "")
+          message: "Atenção: " + demand.sector + (demand.role ? ` / ${demand.role}` : "")
             + " sem presença horária conhecida em " + demand.date + ", a partir de "
             + String(Math.floor(slice.start / 60)).padStart(2, "0") + ":"
             + String(slice.start % 60).padStart(2, "0")
@@ -44,7 +44,7 @@ export function validateCoverage(rawInput: EscalaInput, presence = buildCoverage
       if (margin < 0 && !reported) {
         const estimated = demand.estimated === true;
         issues.push({ code: estimated ? "ESTIMATED_COVERAGE_GAP" : "COVERAGE_DEFICIT", severity: estimated ? "WARNING" : "ERROR", date: demand.date,
-          message: demand.sector + (demand.role ? " / " + demand.role : "") + ": " + present + " presente(s), " + (estimated ? "estimativa" : "mínimo") + " " + demand.minimum + ", a partir de " + String(Math.floor(slice.start / 60)).padStart(2, "0") + ":" + String(slice.start % 60).padStart(2, "0") + "." + (estimated ? " Compare a referência com a necessidade real; isso não comprova demanda operacional." : "") });
+          message: `${demand.sector + (demand.role ? ` / ${demand.role}` : "")}: ${present} presente(s), ${estimated ? "estimativa" : "mínimo"} ${demand.minimum}, a partir de ${String(Math.floor(slice.start / 60)).padStart(2, "0")}:${String(slice.start % 60).padStart(2, "0")}.${estimated ? " Compare a referência com a necessidade real; isso não comprova demanda operacional." : ""}` });
         reported = true;
       }
     }

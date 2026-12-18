@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { type FormEvent, useId, useRef, useState } from "react";
 
 const endpoint = "/api/unimed/email/reconciliacao";
@@ -37,7 +38,7 @@ export function UnimedEmailReconciliation() {
       setEventId(next.some(attempt => attempt.id === eventId) ? eventId : "");
       setConfirmed(false);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Não foi possível consultar os envios.");
+      setError(clientErrorMessage(failure, "Não foi possível consultar os envios."));
     } finally {
       busy.current = false;
       setLoading(false);
@@ -71,7 +72,7 @@ export function UnimedEmailReconciliation() {
       setConfirmed(false);
       setNotice("Resultado registrado. Nenhum e-mail foi reenviado.");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Não foi possível registrar a confirmação.");
+      setError(clientErrorMessage(failure, "Não foi possível registrar a confirmação."));
     } finally {
       busy.current = false;
       setLoading(false);

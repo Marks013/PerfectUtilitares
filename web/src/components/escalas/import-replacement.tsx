@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPurpose } from "@/lib/escalas/import-sync-contracts";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
@@ -150,7 +151,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       else { checkedCorrections.current = []; checkedDetails.current = []; resetRegistrations(); setPreview(null); setConfirmed(false); setNotice(`Substituição salva na revisão ${result.workspace.revision}. Confira a escala antes de gerar ou publicar.`); }
     } catch (cause) {
       if (alive.current && !current.signal.aborted && active.current === current && latestContext.current === snapshot) {
-        setPreview(null); setConfirmed(false); setError(`${cause instanceof Error ? cause.message : "Não foi possível confirmar a operação."}${apply ? ` ${uncertain}` : " Nenhuma substituição foi solicitada."}`);
+        setPreview(null); setConfirmed(false); setError(`${clientErrorMessage(cause, "Não foi possível confirmar a operação.")}${apply ? ` ${uncertain}` : " Nenhuma substituição foi solicitada."}`);
       }
     } finally { if (alive.current && active.current === current) { active.current = null; setBusy(""); } }
   }

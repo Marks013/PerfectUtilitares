@@ -105,10 +105,10 @@ describe("approved policy persistence and HTTP", () => {
     expect((await POST(request({ ...command, input }))).status).toBe(201);
     expect((await POST(request({ ...command, input: { ...input, periodMode: "PAYROLL_21_20" } }))).status).toBe(201);
     const url = "http://localhost/api/escalas/approved-policy?branchCode=02&startDate=2027-02-21&endDate=2027-03-20";
-    const payroll = await GET(new Request(url + "&periodMode=PAYROLL_21_20"));
+    const payroll = await GET(new Request(`${url}&periodMode=PAYROLL_21_20`));
     expect(payroll.status).toBe(200);
     expect((await payroll.json()).policies.map((policy: { id: string }) => policy.id)).toEqual(["approval-2"]);
-    const legacy = await GET(new Request(url + "&periodMode=CALENDAR_MONTH"));
+    const legacy = await GET(new Request(`${url}&periodMode=CALENDAR_MONTH`));
     expect(legacy.status).toBe(200);
     expect((await legacy.json()).policies.map((policy: { id: string }) => policy.id)).toEqual(["approval-1"]);
   });

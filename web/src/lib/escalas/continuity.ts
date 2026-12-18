@@ -150,7 +150,7 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
           const segments = shiftSignature(sourceShift);
           shiftId = existing?.shiftId ?? signatures.get(segments);
           if (!shiftId) {
-            shiftId = "plan-" + createHash("sha256").update(segments).digest("hex").slice(0, 32);
+            shiftId = `plan-${createHash("sha256").update(segments).digest("hex").slice(0, 32)}`;
             const collision = shifts.find(shift => shift.id === shiftId);
             if (collision && shiftSignature(collision) !== segments) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `O horário publicado d${whoAt(person, item.date)} usa um identificador que já existe com outra jornada neste rascunho. Troque o horário desse dia no rascunho.`);
             if (!collision) shifts.push({ ...sourceShift, id: shiftId, segments: sourceShift.segments.map(segment => ({ ...segment })) });

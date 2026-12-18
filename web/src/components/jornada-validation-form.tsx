@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -388,7 +389,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
       await downloadPdf(entries, sessionRequest.current.signal);
     } catch (exception) {
       setExportError(
-        exception instanceof Error ? exception.message : "Falha ao exportar PDF",
+        clientErrorMessage(exception, "Falha ao exportar PDF"),
       );
     } finally {
       setIsExporting(false);

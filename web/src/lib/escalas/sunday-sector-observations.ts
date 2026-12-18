@@ -48,7 +48,7 @@ export function sundaySectorObservations(input: EscalaInput): SundaySectorObserv
     for (const day of sundays) {
       const active = team.filter(person => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil));
       if (!active.length) continue;
-      const timedIds = new Set((presence.get(day + "\0" + sector) ?? []).map(interval => interval.employee.id));
+      const timedIds = new Set((presence.get(`${day}\0${sector}`) ?? []).map(interval => interval.employee.id));
       const accounted = new Set(timedIds);
       let off = 0, lockedOff = 0, duty = 0, absent = 0, holiday = 0;
       for (const person of active) {

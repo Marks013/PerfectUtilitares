@@ -33,7 +33,7 @@ describe("invitation QR", () => {
     expect(source).not.toContain(invite);
   });
 
-  it.each(["", "é", invite + "\n", "https://x/".padEnd(107, "a")])(
+  it.each(["", "é", `${invite}\n`, "https://x/".padEnd(107, "a")])(
     "fails without changing an unsupported payload",
     (link) => {
       expect(invitationQrMatrix(link)).toBeNull();

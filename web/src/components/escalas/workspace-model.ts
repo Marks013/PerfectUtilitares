@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation, WeeklyHours } from "@/lib/escalas/types";
 import { CCT_FROM, CCT_UNTIL, effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, SUPERMARKET_CCT, usesMixed42Week } from "@/lib/escalas/labor-rules";
 import { planningWeeklyHours } from "@/lib/escalas/preparation";
@@ -309,7 +310,7 @@ export function mergeImport(input: EscalaInput, employees: EscalaEmployee[], shi
 }
 
 export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
+  return clientErrorMessage(error, "Não foi possível concluir. Tente novamente.");
 }
 
 export function isCurrentResponse(signal: AbortSignal, responseVersion: number, currentVersion: number) {

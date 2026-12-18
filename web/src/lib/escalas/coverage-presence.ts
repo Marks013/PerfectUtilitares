@@ -12,7 +12,7 @@ export type SectorCoverageGap = {
   date: string; sector: string; start: number; end: number; present: number; minimum: number;
   estimated: boolean; kind: "no-service" | "minimum" | "estimate"; roles: CoverageRoleGap[]; suggestion: string;
 };
-function key(date: string, sector: string) { return date + "\0" + sector; }
+function key(date: string, sector: string) { return `${date}\0${sector}`; }
 function active(person: EscalaEmployee, date: string) { return date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil); }
 
 function shiftCoverage(date: string, shift: EscalaShift) {
@@ -140,7 +140,7 @@ export function coverageTimeline(input: EscalaInput, date: string, sector: strin
 }
 
 function suggestion(estimated: boolean, roles: CoverageRoleGap[]) {
-  const detail = roles.length ? " da função " + roles.map(role => role.role).join(", ") : " do setor";
+  const detail = roles.length ? ` da função ${roles.map(role => role.role).join(", ")}` : " do setor";
   return (estimated ? "Compare a estimativa com a necessidade real. " : "O mínimo informado não foi atendido. ")
     + "Reveja as entradas, saídas e intervalos" + detail + "; distribuir esses horários pode ampliar a presença nesta faixa. Se precisar mudar folgas, gere novamente para conferir cinco dias consecutivos, afastamentos e bloqueios. Funções diferentes não foram consideradas substitutas.";
 }

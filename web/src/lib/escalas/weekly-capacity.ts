@@ -85,7 +85,7 @@ export function weeklySectorCapacity(input: EscalaInput): WeeklySectorCapacity[]
 export function weeklyCapacityText(row: WeeklySectorCapacity): string {
   const excluded = [row.untimedPeople ? `${row.untimedPeople} sem horário apurado` : "",
     row.shortReferencePeople ? `${row.shortReferencePeople} com referência curta sem carga semanal confirmada` : ""].filter(Boolean);
-  if (!row.people) return `Capacidade semanal não apurada${excluded.length ? ": " + excluded.join("; ") : "."}. Na grade: ${row.untimedPeopleDays} presença(s) ENC no período; sem cobertura por horário.`;
+  if (!row.people) return `Capacidade semanal não apurada${excluded.length ? `: ${excluded.join("; ")}` : "."}. Na grade: ${row.untimedPeopleDays} presença(s) ENC no período; sem cobertura por horário.`;
   const current = row.currentHours === row.currentHoursMax ? number.format(row.currentHours) : `${number.format(row.currentHours)}–${number.format(row.currentHoursMax)}`;
   const parts = [`${row.people} colaborador(es) com horário`, `Referência 44h: ${number.format(row.referenceHours)}h/semana`,
     `42h: ${number.format(row.hours42)}h`, `40h: ${number.format(row.hours40)}h`, `Atual: ${current}h/semana`];
@@ -95,5 +95,5 @@ export function weeklyCapacityText(row: WeeklySectorCapacity): string {
   const available = row.availableHoursMin === row.availableHoursMax ? number.format(row.availableHoursMin) : `${number.format(row.availableHoursMin)}–${number.format(row.availableHoursMax)}`;
   parts.push(`Disponibilidade conhecida: até ${available}h/semana; não garante cobertura`,
     `Na grade: ${number.format(row.scheduledHours)}h com horário e ${row.untimedPeopleDays} presença(s) ENC no período`);
-  return parts.join(" · ") + ".";
+  return `${parts.join(" · ")}.`;
 }

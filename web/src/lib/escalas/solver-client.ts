@@ -472,13 +472,13 @@ export async function solveEscala(
         // Reuse the old assignments only if their effective clocks and every protected record are still usable here.
         const oldShifts = new Map(qualityReference.shifts.map(shift => [shift.id, shift.segments]));
         const currentShifts = new Map(parsed.shifts.map(shift => [shift.id, shift.segments]));
-        const oldDays = new Map(qualityReference.assignments.map(day => [day.employeeId + "\0" + day.date, day]));
+        const oldDays = new Map(qualityReference.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
         const sameClocks = qualityReference.assignments.filter(day => day.kind === "WORK").every(day =>
           JSON.stringify(oldShifts.get(day.shiftId ?? "")) === JSON.stringify(currentShifts.get(day.shiftId ?? "")));
         const protectedDays = parsed.assignments.filter(day => day.locked || implicit.has(assignmentKey(day))
           || day.kind === "ABSENCE" || day.kind === "HOLIDAY" || preserveExcluded(day));
         const preservesDays = protectedDays.every(day => {
-          const old = oldDays.get(day.employeeId + "\0" + day.date);
+          const old = oldDays.get(`${day.employeeId}\0${day.date}`);
           return old?.kind === day.kind && old.shiftId === day.shiftId && old.locked === day.locked
             && old.absenceSource === day.absenceSource && old.absenceReason === day.absenceReason;
         });
@@ -605,7 +605,7 @@ export async function solveEscala(
       if (selected.retainedReference) return {
         status: "FEASIBLE", outcome: { kind: selected.input === refined && refined !== parsed ? "NEW_PROPOSAL" : "REFERENCE_RETAINED" },
         assignments: assignmentsWithAdministrativeDays, wallTimeSeconds, restQuality,
-        message: describeSpacing(restSpacing ? retainedSpacingMessage : "A alternativa calculada piorou uma condição protegida. Mantivemos a melhor grade verificada, sem alterar a cobertura, os bloqueios ou os afastamentos." + (comparisonNotice ? " " + comparisonNotice : ""), finalInput),
+        message: describeSpacing(restSpacing ? retainedSpacingMessage : `A alternativa calculada piorou uma condição protegida. Mantivemos a melhor grade verificada, sem alterar a cobertura, os bloqueios ou os afastamentos.${comparisonNotice ? ` ${comparisonNotice}` : ""}`, finalInput),
       };
       const proposal = { ...result, outcome: { kind: "NEW_PROPOSAL" as const }, assignments: assignmentsWithAdministrativeDays, restQuality };
       if (comparisonNotice || advisoryNotice) return {

@@ -717,16 +717,16 @@ describe("functional success paths for account, admin and Jornada routes", () =>
   });
   for (const scope of ["selected", "mine", "all"]) {
     const remove = () => deleteHistorico(mutationRequest(
-      "/api/jornada/historico?scope=" + scope, "DELETE", { ids: ["validation-1"] },
+      `/api/jornada/historico?scope=${scope}`, "DELETE", { ids: ["validation-1"] },
     ));
-    it("deletes and audits history together: " + scope, async () => {
+    it(`deletes and audits history together: ${scope}`, async () => {
       mocks.overrides.set("jornadaValidation.deleteMany", { count: 1 });
       const response = await remove();
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ ok: true, deletedCount: 1 });
       expect(mocks.calls).toEqual(["BEGIN", "jornadaValidation.deleteMany", "auditLog.create", "COMMIT"]);
     });
-    it("rolls back history on audit failure: " + scope, async () => {
+    it(`rolls back history on audit failure: ${scope}`, async () => {
       mocks.overrides.set("auditLog.create", () => { throw new Error("audit unavailable"); });
       await expect(remove()).rejects.toThrow("audit unavailable");
       expect(mocks.calls).toEqual(["BEGIN", "jornadaValidation.deleteMany", "auditLog.create", "ROLLBACK"]);
@@ -734,7 +734,7 @@ describe("functional success paths for account, admin and Jornada routes", () =>
   }
   for (const routeCase of cases) {
     if (/^(codigoJornada|jornadaRule|jornadaException)\.(create|update|delete)$/.test(routeCase.persistence ?? "")) {
-      it("aborts the change when audit fails: " + routeCase.route, async () => {
+      it(`aborts the change when audit fails: ${routeCase.route}`, async () => {
         mocks.overrides.set("auditLog.create", () => { throw new Error("audit unavailable"); });
         await Promise.resolve(routeCase.run()).then(response => expect(response.ok).toBe(false),
           error => expect(error.message).toBe("audit unavailable"));

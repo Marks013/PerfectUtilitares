@@ -318,7 +318,7 @@ describe("administrative replacement with real service and authorization", () =>
     const baseline = structuredClone(value);
     const response = await http(command(), source), { preview } = await response.json() as { preview: ImportSyncPreview };
     const confirmed = await http({ ...command(), action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
-    console.log("AIBR01 " + JSON.stringify({ kind, previewStatus: response.status, canApply: preview.canApply, blockers: preview.blockers.map(problem => problem.code), applyStatus: confirmed.status, revision, writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length }, persistence: "mock" }));
+    console.log(`AIBR01 ${JSON.stringify({ kind, previewStatus: response.status, canApply: preview.canApply, blockers: preview.blockers.map(problem => problem.code), applyStatus: confirmed.status, revision, writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length }, persistence: "mock" })}`);
     expect(response.status).toBe(200); expect(preview.layout).toBe("FPRE136"); expect(preview.canApply).toBe(false);
     expect(preview.blockers.some(problem => problem.code === "SOURCE_PARTIAL")).toBe(true);
     expect(confirmed.status).toBe(422); expect(value).toEqual(baseline); expect(revision).toBe(1);
@@ -330,7 +330,7 @@ describe("administrative replacement with real service and authorization", () =>
     const source = fpreFile([...fpreSection("1", 1, "0001"), ...fpreSection(kind === "distinct-company-restart" ? "2" : "1", kind === "distinct-company-restart" ? 1 : 2, "0002", kind !== "context-continuation")]);
     const response = await http(command(), source), { preview } = await response.json() as { preview: ImportSyncPreview };
     const confirmed = await http({ ...command(), action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
-    console.log("AIBR01 " + JSON.stringify({ kind, previewStatus: response.status, canApply: preview.canApply, blockers: preview.blockers.map(problem => problem.code), applyStatus: confirmed.status, revision, writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length }, persistence: "mock" }));
+    console.log(`AIBR01 ${JSON.stringify({ kind, previewStatus: response.status, canApply: preview.canApply, blockers: preview.blockers.map(problem => problem.code), applyStatus: confirmed.status, revision, writes: { workspace: mocks.update.mock.calls.length, revision: mocks.revision.mock.calls.length, audit: mocks.audit.mock.calls.length }, persistence: "mock" })}`);
     expect(preview.canApply).toBe(true); expect(confirmed.status).toBe(200); expect(revision).toBe(2); expect(value.employees.map(person => person.registration).sort()).toEqual(["0001", "0002"]); expect(value.assignments).toEqual([]);
     const body = new FormData(); body.set("branchCode", "02"); body.set("startDate", "2026-11-30"); body.set("file", new File([new Uint8Array(source.buffer)], "source.csv", { type: "text/csv" }));
     const legacy = await POST(new Request("http://localhost/api/escalas/import", { method: "POST", headers: { origin: "http://localhost" }, body }));

@@ -177,7 +177,7 @@ describe("/api/escalas/export", () => {
     mocks.get.mockResolvedValue(current);
     mocks.jornada.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1198 }]);
     const url = "http://localhost/api/escalas/export?id=w1&format=xlsx&revision=3";
-    const combined = await GET(new Request(url + "&mode=both"));
+    const combined = await GET(new Request(`${url}&mode=both`));
     expect(combined.status).toBe(200);
     const bytes = Buffer.from(await combined.arrayBuffer());
     const mainRows = await readSheet(bytes, "Escala");
@@ -187,7 +187,7 @@ describe("/api/escalas/export", () => {
     expect(rest?.[4]).toEqual(expect.stringContaining("09:00-13:00"));
     expect(mainRows.some(row => row[1] === "0099" || row[0] === "Detalhes de horários (somente consulta)")).toBe(false);
     expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toContain('name="Horarios"');
-    const request = () => new Request(url + "&mode=hours");
+    const request = () => new Request(`${url}&mode=hours`);
     const response = await GET(request());
     expect(response.status).toBe(200);
     const firstHours = (await readSheet(Buffer.from(await response.arrayBuffer()), "Horarios")).filter(row => row[1] === "0001");
@@ -197,7 +197,7 @@ describe("/api/escalas/export", () => {
     expect(updated.status).toBe(200);
     const updatedHours = (await readSheet(Buffer.from(await updated.arrayBuffer()), "Horarios")).filter(row => row[1] === "0001");
     expect(updatedHours.map(row => row[4])).toEqual(["T02", "T03"]);
-    const updatedCombined = await GET(new Request(url + "&mode=both"));
+    const updatedCombined = await GET(new Request(`${url}&mode=both`));
     expect(updatedCombined.status).toBe(200);
     const updatedMainRows = await readSheet(Buffer.from(await updatedCombined.arrayBuffer()), "Escala");
     expect(updatedMainRows.some(row => row[1] === "0099" || row[0] === "Detalhes de horários (somente consulta)")).toBe(false);
@@ -320,12 +320,12 @@ describe("/api/escalas/export mode boundaries", () => {
     expect(current.validation.issues).toContainEqual(expect.objectContaining({ code: "WEEKLY_MINUTES", severity: "ERROR" }));
     mocks.get.mockResolvedValue(current);
     const url = "http://localhost/api/escalas/export?id=w1&revision=3&mode=hours";
-    const ordinary = await GET(new Request(url + "&format=pdf"));
+    const ordinary = await GET(new Request(`${url}&format=pdf`));
     expect(ordinary.status).toBe(409);
     expect(await ordinary.json()).toMatchObject({ error: { code: "ESCALA_DRAFT_PDF_REQUIRED" } });
     expect(mocks.capacity).not.toHaveBeenCalled();
 
-    const draft = await GET(new Request(url + "&format=pdf&draft=true"));
+    const draft = await GET(new Request(`${url}&format=pdf&draft=true`));
     expect(draft.status).toBe(200);
     expect(draft.headers.get("content-disposition")).toContain("-v3-rascunho.pdf");
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -337,10 +337,10 @@ describe("/api/escalas/export mode boundaries", () => {
       expect(text).toContain("Rascunho para conferência");
       expect(text).toContain("08:00-12:00 / 13:00-17:00");
     } finally { await loading.destroy(); }
-    expect((await GET(new Request(url + "&format=pdf&projection=ADMIN_FULL"))).status).toBe(200);
-    expect((await GET(new Request(url + "&format=xlsx"))).status).toBe(200);
+    expect((await GET(new Request(`${url}&format=pdf&projection=ADMIN_FULL`))).status).toBe(200);
+    expect((await GET(new Request(`${url}&format=xlsx`))).status).toBe(200);
     mocks.get.mockResolvedValue({ ...current, status: "PUBLISHED" });
-    expect((await GET(new Request(url + "&format=pdf"))).status).toBe(200);
+    expect((await GET(new Request(`${url}&format=pdf`))).status).toBe(200);
     expect(current.input.needsRegeneration).toBe(false);
   });
 
@@ -399,7 +399,7 @@ describe("/api/escalas/export mode boundaries", () => {
   });
 
   it.each(["format=xlsx&revision=3", "format=pdf&projection=ADMIN_FULL&revision=3", "format=pdf"])("rejects draft=true outside a revision of the basic PDF (%s)", async suffix => {
-    const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&draft=true&" + suffix));
+    const response = await GET(new Request(`http://localhost/api/escalas/export?id=w1&draft=true&${suffix}`));
     expect(response.status).toBe(400);
     expect(mocks.get).not.toHaveBeenCalled();
   });
@@ -499,12 +499,12 @@ describe("/api/escalas/export mode boundaries", () => {
     expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "w1", 3);
   });
   it.each(["&sector=Reposição", "&employeeId=e1", "&profile=admin", "&revision=3&revision=4", "&order=invalid", "&order=name&order=schedule"])("rejects unsupported or ambiguous scope instead of exporting an unfiltered file: %s", async extra => {
-    const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=xlsx" + extra));
+    const response = await GET(new Request(`http://localhost/api/escalas/export?id=w1&format=xlsx${extra}`));
     expect(response.status).toBe(400); expect(response.headers.get("content-type")).toContain("json");
     expect(mocks.get).not.toHaveBeenCalled(); expect(mocks.capacity).not.toHaveBeenCalled();
   });
   it.each(["rest", "hours", "both"] as const)("exports real %s worksheets from the authorized revision", async (mode) => {
-    const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=xlsx&revision=3&mode=" + mode));
+    const response = await GET(new Request(`http://localhost/api/escalas/export?id=w1&format=xlsx&revision=3&mode=${mode}`));
     expect(response.status).toBe(200);
     const bytes = new Uint8Array(await response.arrayBuffer()), archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect(workbook.includes('name="Escala"')).toBe(mode !== "hours");
@@ -534,11 +534,11 @@ describe("export availability and authorization on cache reuse", () => {
     mocks.session = { user: { id: "u1", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
     mocks.grants.mockResolvedValue([{ tenantId: "t1", userId: "u1", branchCode: "02", role }]);
     const url = `http://localhost/api/escalas/export?id=w1&format=${format}&mode=both&revision=3`;
-    const response = await GET(new Request(url + "&projection=BASIC_SCHEDULE")); expect(response.status).toBe(200);
+    const response = await GET(new Request(`${url}&projection=BASIC_SCHEDULE`)); expect(response.status).toBe(200);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (format === "pdf") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
     else expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toContain('name="Escala"');
-    expect((await GET(new Request(url + "&projection=ADMIN_FULL"))).status).toBe(403);
+    expect((await GET(new Request(`${url}&projection=ADMIN_FULL`))).status).toBe(403);
     expect(mocks.capacity).toHaveBeenCalledTimes(1);
   });
   it.each(["ADMIN_FULL", "BASIC_SCHEDULE"] as const)("keeps real admin/basic PDF bytes isolated when %s is generated first", async first => {
@@ -638,9 +638,9 @@ describe("export availability and authorization on cache reuse", () => {
   });
   it("starts each sector on its own page in one PDF and leaves XLSX unaffected", async () => {
     const url = "http://localhost/api/escalas/export?id=w1&mode=rest";
-    const grouped = await GET(new Request(url + "&format=pdf"));
-    const explicit = await GET(new Request(url + "&format=pdf&separateSectors=true"));
-    const compact = await GET(new Request(url + "&format=pdf&separateSectors=false"));
+    const grouped = await GET(new Request(`${url}&format=pdf`));
+    const explicit = await GET(new Request(`${url}&format=pdf&separateSectors=true`));
+    const compact = await GET(new Request(`${url}&format=pdf&separateSectors=false`));
     expect([grouped.status, explicit.status, compact.status]).toEqual([200, 200, 200]);
     const bytes = Buffer.from(await grouped.arrayBuffer());
     expect(Buffer.from(await explicit.arrayBuffer())).toEqual(bytes);
@@ -658,12 +658,12 @@ describe("export availability and authorization on cache reuse", () => {
     } finally { await task.destroy(); }
     expect((await PDFDocument.load(await compact.arrayBuffer())).getPageCount()).toBe(1);
     expect(mocks.capacity).toHaveBeenCalledTimes(2);
-    const xlsx = await GET(new Request(url + "&format=xlsx"));
-    const xlsxFlag = await GET(new Request(url + "&format=xlsx&separateSectors=false"));
+    const xlsx = await GET(new Request(`${url}&format=xlsx`));
+    const xlsxFlag = await GET(new Request(`${url}&format=xlsx&separateSectors=false`));
     expect([xlsx.status, xlsxFlag.status]).toEqual([200, 200]);
     expect(Buffer.from(await xlsx.arrayBuffer())).toEqual(Buffer.from(await xlsxFlag.arrayBuffer()));
     expect(mocks.capacity).toHaveBeenCalledTimes(3);
-    expect((await GET(new Request(url + "&format=pdf&separateSectors=1"))).status).toBe(400);
+    expect((await GET(new Request(`${url}&format=pdf&separateSectors=1`))).status).toBe(400);
     expect(mocks.get).toHaveBeenCalledTimes(5);
   });
   it("reuses real bytes only after authorizing every request", async () => {

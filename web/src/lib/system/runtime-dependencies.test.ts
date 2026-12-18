@@ -16,8 +16,8 @@ describe("production runtime dependency contracts", () => {
   const application = manifest("package.json");
 
   for (const runtime of ["ops/pdf-worker", "ops/migrator"]) {
-    it("keeps " + runtime + " dependencies aligned with the application", () => {
-      const current = manifest(runtime + "/package.json");
+    it(`keeps ${runtime} dependencies aligned with the application`, () => {
+      const current = manifest(`${runtime}/package.json`);
       for (const [name, version] of Object.entries(current.dependencies)) {
         const expected = application.dependencies[name];
         if (expected) expect(version, name).toBe(expected);
@@ -26,7 +26,7 @@ describe("production runtime dependency contracts", () => {
   }
 
   for (const runtime of [".", "ops/pdf-worker", "ops/migrator"]) {
-    it("keeps " + runtime + " free of obsolete telemetry packages", () => {
+    it(`keeps ${runtime} free of obsolete telemetry packages`, () => {
       const lock: Lockfile = JSON.parse(
         readFileSync(path.join(process.cwd(), runtime, "package-lock.json"), "utf8"),
       );

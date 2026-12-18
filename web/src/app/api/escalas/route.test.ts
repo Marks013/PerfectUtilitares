@@ -18,7 +18,7 @@ vi.mock("@/lib/prisma", () => {
     auditLog: { create: candidateDb.appendAudit }, escalaBranchAccess: { findMany: candidateDb.grants }, escalaWorkforce: { findUnique: candidateDb.workforce },
     user: { findFirst: candidateDb.user }, escalaModuleAccessPolicy: { findUnique: candidateDb.policy }, escalaBranchPolicyVersion: { findFirst: candidateDb.approval },
     escalaModuleSession: { findFirst: candidateDb.moduleSession }, escalaMunicipalHolidaySettings: { findUnique: vi.fn(async () => null) },
-    escalaHolidayWorkHours: { findFirst: candidateDb.holidayWork },
+    escalaHolidayWorkHours: { findFirst: candidateDb.holidayWork, findMany: vi.fn(async () => []) },
     escalaSolveOperation: { findFirst: candidateDb.findOperation, findUniqueOrThrow: candidateDb.findOperation, updateMany: candidateDb.updateOperation,
       create: candidateDb.createOperation, count: candidateDb.countOperation, findMany: vi.fn(async () => []), deleteMany: vi.fn() },
     $executeRaw: vi.fn(), $queryRaw: vi.fn() };
@@ -49,8 +49,8 @@ vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof im
 vi.mock("@/lib/escalas/service", () => ({ listEscalas: mocks.list, getEscala: mocks.get, getEscalaForRead: mocks.read, createEscala: mocks.create, createEscalaApproved: mocks.create, createEscalaMonth: mocks.create, upgradeEscalaCalendar: mocks.upgrade,
   addEscalaEmployee: mocks.addEmployee, removeEscalaEmployee: mocks.removeEmployee, changeEscalaAbsence: mocks.changeAbsence, rebaseEscalaApproval: vi.fn(), validateEscalaOperational: vi.fn(), saveEscala: mocks.save, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck, deleteEscala: mocks.remove, parseEscalaInput: (value: unknown) => value }));
 
-const standingRest = vi.hoisted(() => ({ set: vi.fn() }));
-vi.mock("@/lib/escalas/holiday-rest-standing.server", () => ({ setStandingHolidayRest: standingRest.set }));
+const standingRest = vi.hoisted(() => ({ set: vi.fn(), all: vi.fn() }));
+vi.mock("@/lib/escalas/holiday-rest-standing.server", () => ({ setStandingHolidayRest: standingRest.set, setStandingHolidayRestAll: standingRest.all }));
 
 const input = { branchCode: "2", branchName: "Filial 2", startDate: "2026-10-26", endDate: "2026-11-01" };
 const workspace = { id: "w1", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: true };
@@ -77,6 +77,16 @@ describe("/api/escalas", () => {
     expect(await saved.json()).toMatchObject({ workspace: { revision: 4 }, skippedDates: ["2026-12-25"] });
     expect(standingRest.set).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", admin: true }), "w1", 1, { employeeId: "one", enabled: true });
     const invalid = await POST(command({ action: "SET_STANDING_HOLIDAY_REST", id: "w1", expectedRevision: 1, employeeId: "one" }));
+    expect(invalid.status).toBe(400);
+  });
+
+  it("libera ou retira a folga em feriado de toda a equipe de uma vez e informa os dias contados", async () => {
+    standingRest.all.mockResolvedValue({ workspace: { ...workspace, revision: 6 }, people: 12, confirmedDays: 24, skippedDays: 2 });
+    const saved = await POST(command({ action: "SET_STANDING_HOLIDAY_REST_ALL", id: "w1", expectedRevision: 4, enabled: true }));
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    expect(await saved.json()).toMatchObject({ workspace: { revision: 6 }, people: 12, confirmedDays: 24, skippedDays: 2 });
+    expect(standingRest.all).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", admin: true }), "w1", 4, true);
+    const invalid = await POST(command({ action: "SET_STANDING_HOLIDAY_REST_ALL", id: "w1", expectedRevision: 4, employeeId: "one", enabled: true }));
     expect(invalid.status).toBe(400);
   });
 
@@ -127,6 +137,39 @@ describe("/api/escalas", () => {
       expect((await POST(command(edit))).status).toBe(403);
       expect(candidateDb.appendRevision).toHaveBeenCalledOnce();
     } finally { mocks.save.mockReset(); }
+  });
+
+  it("grava em uma revisão só as confirmações de feriado de várias pessoas e registra a quantidade", async () => {
+    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    let value = newInput("18", "Filial sintética", "2026-12", 42);
+    const date = "2026-12-25";
+    value.policy = { ...value.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date], paidHolidayDates: [date] };
+    value.employees = ["one", "two"].map((id, i) => ({ ...newEmployee(42), id, name: `Pessoa ${i + 1}`, registration: String(i + 1), activeFrom: value.startDate }));
+    value.assignments = value.employees.map(person => ({ employeeId: person.id, date, kind: "HOLIDAY", locked: true }));
+    value = real.parseEscalaInput(value);
+    const now = new Date("2026-12-11");
+    const current = { ...workspace, branchCode: value.branchCode, branchName: value.branchName, startDate: value.startDate,
+      endDate: value.endDate, tenantId: "t1", input: value, updatedAt: now };
+    mocks.get.mockResolvedValue(current);
+    candidateDb.row.mockResolvedValue(current);
+    candidateDb.peers.mockResolvedValue([]);
+    candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: now, approvedPolicyVersionId: null });
+    candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" });
+    candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
+    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    candidateDb.holidayWork.mockResolvedValue(null);
+    const actor = { userId: "u1", tenantId: "t1", admin: true };
+    const commands = [{ employeeId: "one", date, approved: true }, { employeeId: "two", date, approved: true }];
+    const approved = value.assignments.map(day => ({ ...day, holidayRestApproved: true as const }));
+    const forgedInput = { ...value, assignments: [approved[0], value.assignments[1]] };
+    await expect(real.saveEscala(actor, current.id, 1, forgedInput, false, { holidayRest: commands })).rejects.toMatchObject({ status: 422 });
+    expect(candidateDb.appendRevision).not.toHaveBeenCalled();
+    const saved = await real.saveEscala(actor, current.id, 1, { ...value, assignments: approved }, false, { holidayRest: commands });
+    expect(saved.revision).toBe(2);
+    expect(candidateDb.appendRevision).toHaveBeenCalledOnce();
+    expect(candidateDb.appendAudit).toHaveBeenCalledWith({ data: expect.objectContaining({
+      metadata: expect.objectContaining({ closedHolidayRest: { bulk: 2, approved: 2 } }),
+    }) });
   });
 
   it("persists admission, declared sex and the new employee's closed holiday without altering saved days", async () => {

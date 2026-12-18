@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
 import { useEffect, useId, useMemo, useRef, useState, type SetStateAction } from "react";
 import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, reportDateRequired, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
@@ -94,7 +95,7 @@ export function OperationalReports({ workspace, blockedReason, canUpdateTeam = f
       const anchor = document.createElement("a"); anchor.href = url; anchor.download = operationalReportFilename(input.branchCode, parsed.data, payroll); anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setStage("done"); setMessage("PDF preparado para download.");
-    } catch (cause) { if (valid()) { setStage("error"); setMessage(cause instanceof Error ? cause.message : "Não foi possível preparar o relatório."); } }
+    } catch (cause) { if (valid()) { setStage("error"); setMessage(clientErrorMessage(cause, "Não foi possível preparar o relatório.")); } }
     finally { if (activeRequest.current === controller) { activeRequest.current = null; inFlight.current = false; } }
   }
   const labels = { ready: "Pronto", processing: "Processando", done: "Concluído", warning: "Aviso", error: "Falha" };
