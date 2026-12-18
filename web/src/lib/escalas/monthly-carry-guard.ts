@@ -75,7 +75,13 @@ export function prepareWithMonthlyCarry<T extends { input: EscalaInput }>(input:
     restored.add(key);
     return old;
   });
-  if (restored.size !== pinned.size) throw new EscalaError(422, "ESCALA_MONTHLY_CARRY_CONFLICT",
-    "As folgas ou horários herdados conflitam com as regras atuais. Ajuste o rascunho antes de gerar; nada foi alterado.");
+  if (restored.size !== pinned.size) {
+    // Name the first day that cannot be kept so the person can fix it in the grid instead of searching the month.
+    const [employeeId, date] = [...pinned.keys()].find(key => !restored.has(key))?.split("\0") ?? [];
+    const person = input.employees.find(candidate => candidate.id === employeeId);
+    const where = person && date ? ` Primeiro dia: ${person.name} (matrícula ${person.registration}) em ${date.split("-").reverse().join("/")}.` : "";
+    throw new EscalaError(422, "ESCALA_MONTHLY_CARRY_CONFLICT",
+      `As folgas ou horários herdados conflitam com as regras atuais. Ajuste o rascunho antes de gerar; nada foi alterado.${where}`);
+  }
   return { ...result, input: { ...result.input, assignments } };
 }

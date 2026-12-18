@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { dateRange } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
@@ -239,6 +239,36 @@ describe("stable endpoint selection in clock generation", () => {
       } }));
   });
 
+  it("aceita só folgas quando a escolha manual datada já tem a duração exigida, mesmo com fins de semana e feriado sem escolha", () => {
+    const source = fixture();
+    const input = { ...newInput("02", "Teste", "2027-01", 42), shifts: source.shifts, employees: source.employees };
+    input.generationMode = "REST_ONLY";
+    const weekdays = dateRange(input.startDate, input.endDate).filter(date => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay()) && date !== "2027-01-01");
+    const choice = { shiftId: "manual-504", catalogCode: 1500, markings: ["07:36", "12:00", "13:00", "17:00"] as [string, string, string, string],
+      effectiveFrom: weekdays[0], effectiveUntil: weekdays.at(-1) as string };
+    // Without the dated choice the base 08:00 clock really is short of the 42h daily duration.
+    expect(() => prepareGeneration(escalaInputSchema.parse(input)))
+      .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    input.shifts.push(manualCatalogShift(choice));
+    input.employees = [withManualShiftOverride(input.employees[0], choice)];
+    const prepared = prepareGeneration(escalaInputSchema.parse(input)).input;
+    expect(prepared.employees[0].shiftIds).toContain("manual-504");
+    expect(prepared.employees[0].manualShiftOverrides).toEqual([choice]);
+  });
+
+  it("informa de uma vez todas as pessoas sem horário compatível, não só a primeira", () => {
+    const input = fixture();
+    const first = input.employees[0];
+    input.employees = ["a", "b", "c"].map((id, index) => ({ ...structuredClone(first), id: `pessoa-${id}`, registration: `${3000 + index}` }));
+    input.generationMode = "REST_ONLY";
+    let error: unknown;
+    try { prepareGeneration(input); } catch (cause) { error = cause; }
+    const context = (error as { code?: string; context?: { registration: string; others?: { registration: string }[] } }).context;
+    expect((error as { code?: string }).code).toBe("ESCALA_REST_ONLY_CLOCK_REQUIRED");
+    expect(context?.registration).toBe("3000");
+    expect(context?.others?.map(item => item.registration)).toEqual(["3001", "3002"]);
+  });
+
   it.each(["turno manual", "afastamento"] as const)("dispensa horário base quando %s cobre o recorte de dezembro", coverage => {
     const source = fixture();
     const input = { ...newInput("01", "Matriz", "2026-12", 42), employees: source.employees, shifts: source.shifts };
@@ -292,3 +322,6 @@ describe("stable endpoint selection in clock generation", () => {
     expect(result.shifts.find(shift => shift.id === prepared.fixedImportedShiftId)?.segments).toEqual(standardSegments);
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

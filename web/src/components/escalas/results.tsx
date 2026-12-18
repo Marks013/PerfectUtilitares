@@ -304,6 +304,16 @@ export const Proposals = memo(function Proposals({ input: nextInput, generated: 
   </section>;
 }, inactiveViewPropsEqual);
 
+/** One card per cause: per-person repeats of the same code collapse into a single disclosure. */
+function groupNoticesByCode(notices: EscalaDiagnosticNotice[]) {
+  const groups = new Map<string, EscalaDiagnosticNotice[]>();
+  for (const notice of notices) {
+    const key = notice.global ? JSON.stringify([notice.severity, notice.code, notice.message]) : `${notice.severity}:${notice.code}`;
+    groups.set(key, [...(groups.get(key) ?? []), notice]);
+  }
+  return [...groups.values()];
+}
+
 export type ReviewSection = "errors" | "reviews" | "coverage" | "information";
 
 export const ValidationResults = memo(function ValidationResults({ input: nextInput, validation: nextValidation, onResolve, section, onSectionChange, active = true }: { input: EscalaInput; validation: EscalaValidation | null; onResolve?: ResolveReview; section?: ReviewSection; onSectionChange?: (section: ReviewSection) => void; active?: boolean }) {
@@ -331,18 +341,29 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
   return <section className={panelClass} aria-labelledby="escala-validation-title">
     <div className={styles.header}><h2 id="escala-validation-title" className={styles.sectionTitle}>Pendências e orientações</h2><span className={styles.muted}>{errors.length} erro(s) · {reviews.length} pendência(s)</span></div>
     <p className="text-sm">{errors.length ? "Corrija os itens em Erros e confira a revisão novamente." : reviews.length ? "Confira as pendências desta revisão. A disponibilidade de publicação aparece em Publicação interna." : "Nenhum erro ou pendência encontrado nesta conferência."}</p>
-    <RestDistributionSummary input={input} />
+    <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Distribuição das folgas</summary><RestDistributionSummary input={input} /></details>
     <fieldset className={styles.reviewTabs}><legend className="sr-only">Tipo de revisão</legend>{menus.map(menu => <button type="button" key={menu.id} className={buttonClass} aria-pressed={view === menu.id} aria-controls="escala-review-content" onClick={() => { setView(menu.id); onSectionChange?.(menu.id); }}>{menu.label} ({menu.count})</button>)}</fieldset>
     {expiry && <p className={styles.muted}>{expiry}</p>}
-    <section id="escala-review-content" className={styles.reviewScroller} aria-label={(menus.find(menu => menu.id === view)?.label ?? "Revisão") + " da escala"}
+    <section id="escala-review-content" className={styles.reviewScroller} aria-label={`${menus.find(menu => menu.id === view)?.label ?? "Revisão"} da escala`}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users must be able to scroll the review region.
       tabIndex={0}>
       {view === "coverage" ? <CoverageGaps input={input} rows={diagnostics.coverageGroups} emptySectors={emptySectors} onResolve={onResolve} /> : <>
-        <h3 className="font-semibold">{view === "errors" ? "Exige correção (" + errors.length + ")" : view === "reviews" ? "Pendências a conferir (" + reviews.length + ")" : "Informações desta revisão (" + information.length + ")"}</h3>
+        <h3 className="font-semibold">{view === "errors" ? `Exige correção (${errors.length})` : view === "reviews" ? `Pendências a conferir (${reviews.length})` : `Informações desta revisão (${information.length})`}</h3>
         {!notices.length && <p className={styles.muted}>Nenhuma ocorrência nesta categoria.</p>}
-        <ul className={styles.coverageGapList}>{notices.map(notice => <ReviewNotice key={JSON.stringify([notice.code, notice.message, notice.employeeIds])} notice={notice} input={input} onResolve={onResolve} canManageRules={canManageRules} />)}</ul>
+        <ul className={styles.coverageGapList}>{groupNoticesByCode(notices).map(group => group.length === 1
+          ? <ReviewNotice key={JSON.stringify([group[0].code, group[0].message, group[0].employeeIds])} notice={group[0]} input={input} onResolve={onResolve} canManageRules={canManageRules} />
+          : <li key={group[0].severity + group[0].code} className={styles.reviewNotice} data-severity={group[0].severity}>
+            <h4 className="font-semibold">{reviewNoticeText(group[0].code)?.title ?? group[0].label}</h4>
+            {group.every(notice => notice.message === group[0].message) && <p>{reviewNoticeText(group[0].code)?.message ?? group[0].message}</p>}
+            <p className={styles.muted}>{group.length} ocorrências, {new Set(group.flatMap(notice => notice.employeeIds)).size} pessoa(s).</p>
+            <details><summary className={styles.disclosureTrigger}>Ver as {group.length} ocorrências</summary>
+              <ul className={styles.coverageGapList}>{group.map(notice => <ReviewNotice key={JSON.stringify([notice.code, notice.message, notice.employeeIds])} notice={notice} input={input} onResolve={onResolve} canManageRules={canManageRules} />)}</ul>
+            </details>
+          </li>)}</ul>
       </>}
-      {view === "information" && <div className={styles.stackSmall}>
+      {view === "information" && <details className={styles.disclosure}>
+        <summary className={styles.disclosureTrigger}>Apuração por colaborador e observações ({employees.length})</summary>
+        <div className={styles.stackSmall}>
         <p className={styles.muted}>A simulação apoia o planejamento. A cobertura automática é estimativa; horários não informados e histórico indisponível limitam as conclusões correspondentes.</p>
         {reservations.length > 0 && <section><h3 className="font-semibold">Folgas fixas reservadas para continuidade</h3><ul>{employees.map(person => {
           const dates = reservations.filter(day => day.employeeId === person.id).map(day => day.date).sort();
@@ -354,7 +375,8 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
           const sunday = sundayCounts.get(person.id);
           return summary ? <tr key={person.id}><th scope="row" className="p-2 font-normal">{person.sector} / {person.role}<span className="block font-semibold">{person.name} · {person.registration}</span></th><td className="p-2">{person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING" ? "Sem horário fixo" : clock(summary.workedMinutes)}</td><td className="p-2">{summary.workDays} / {summary.offDays}{!!summary.holidayOffDays && <span className="block text-xs">{summary.offDays - summary.holidayOffDays} comuns · {summary.holidayOffDays} em feriado</span>}</td><td className="p-2">{summary.maxStreak} dias</td><td className="p-2">{sunday?.off ?? 0} folga(s) / {sunday?.available ?? 0} disponíveis<span className="block text-xs text-[color:var(--app-muted)]">{sunday?.worked ?? 0} trabalhado(s) · {sunday?.absent ?? 0} afastado(s){sunday?.unknown ? ` · ${sunday.unknown} sem definição` : ""}</span></td></tr> : null;
         })}</tbody></table>
-      </div>}
+        </div>
+      </details>}
     </section>
   </section>;
 }, inactiveViewPropsEqual);

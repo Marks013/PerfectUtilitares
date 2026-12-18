@@ -23,7 +23,11 @@ export async function assertCanDeleteTrainingDraft(tx: Prisma.TransactionClient,
   const snapshot = current?.input;
   if (snapshot && typeof snapshot === "object" && "trainingTransfers" in snapshot && Array.isArray(snapshot.trainingTransfers)
     && snapshot.trainingTransfers.length)
-    throw new EscalaError(409, "ESCALA_TRAINING_PROTECTED", "O planejamento participa de uma realocação. Desfaça o treinamento antes de excluir.");
+  {
+    const peer = snapshot.trainingTransfers[0] as { peerBranchCode?: unknown };
+    const branch = typeof peer?.peerBranchCode === "string" ? ` com a filial ${peer.peerBranchCode}` : "";
+    throw new EscalaError(409, "ESCALA_TRAINING_PROTECTED", `O planejamento participa de uma realocação${branch}. Em Base de pessoal, abra a pessoa realocada e use “Desfazer realocação”; depois exclua o rascunho.`);
+  }
 }
 
 function trainingPolicy(input: EscalaInput, link: EscalaTrainingTransfer) {

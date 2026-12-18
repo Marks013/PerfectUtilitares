@@ -20,7 +20,7 @@ function crowded(): EscalaWorkspace {
   input.shifts = [{ id: "day", name: "Dia", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] }];
   input.employees = Array.from({ length: 32 }, (_, index) => ({ ...newEmployee(42, "day"), id: `p${index}`, registration: String(index + 1), name: `Pessoa ${index}`, role: `Cargo ${String(index).padStart(2, "0")} `.padEnd(80, "W"), sector: "Setor", scheduleMode: "TIMED" as const, activeFrom: "" }));
   input.assignments = input.employees.flatMap(person => dateRange(input.startDate, input.endDate).map(date => {
-    const working = ![0, 6].includes(new Date(date + "T12:00:00Z").getUTCDay());
+    const working = ![0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
     return { employeeId: person.id, date, ...(working ? { kind: "WORK" as const, shiftId: "day" } : { kind: "OFF" as const }) };
   }));
   input.demands = input.employees.map((person, index) => ({ id: `d${index}`, date: "2026-11-01", sector: person.sector, role: person.role, start: 480, end: 720, minimum: 1, estimated: true }));
@@ -31,7 +31,8 @@ function crowded(): EscalaWorkspace {
   return { id: "overflow", revision: 1, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-10-30", input, validation };
 }
 
-describe("large but valid operational reports", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("large but valid operational reports", { timeout: 30_000 }, () => {
   it("keeps grouped table headings with data near the bottom of A4 pages", async () => {
     const workspace = crowded();
     const drawn: { text: string; y: number; page: PDFPage }[] = [];
@@ -78,7 +79,7 @@ describe("large but valid operational reports", () => {
       await exportEscalaPdf(workspace, "hours");
       for (const person of workspace.input.employees) {
         const heading = drawn.find(item => item.text === person.sector);
-        const employee = drawn.find(item => item.text === person.registration + " - " + person.name);
+        const employee = drawn.find(item => item.text === `${person.registration} - ${person.name}`);
         expect(heading, person.sector).toBeDefined();
         expect(employee, person.name).toBeDefined();
         expect(heading?.page, person.sector).toBe(employee?.page);
@@ -89,7 +90,7 @@ describe("large but valid operational reports", () => {
   it("keeps 6,000 demands compact in PDF while XLSX contains only the retained hourly view", async () => {
     const workspace = crowded();
     const days = dateRange("2026-11-01", "2026-11-30");
-    const requiredSectors = Array.from({ length: 8 }, (_, index) => "Obrigatório " + index);
+    const requiredSectors = Array.from({ length: 8 }, (_, index) => `Obrigatório ${index}`);
     workspace.input.demands = days.flatMap(date => [
       ...workspace.input.employees.flatMap(person => Array.from({ length: 6 }, (_, index) => ({
         id: `estimate-${date}-${person.id}-${index}`, date, sector: person.sector, role: person.role,

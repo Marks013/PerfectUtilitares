@@ -55,6 +55,9 @@ export type EscalaOperationalCommand =
   | ({ action: "ADMIN_REBASE"; approvedPolicyVersionId: string } & EscalaVersionTarget)
   | ({ action: "VALIDATE" | "SAVE"; input: EscalaInput } & EscalaVersionTarget);
 export type EscalaWorkspaceAccessMetadata = { approvedPolicyVersionId: string | null; approvedPolicyRevoked?: true };
+/** A clock of the previous month that was not carried over; the person keeps the default and needs a manual choice. */
+export type EscalaNotInheritedClock = { registration: string; name: string;
+  reason: "VALIDATOR_CHANGED" | "VALIDATOR_CONTINUITY" | "LOCAL_ID_CONFLICT" | "CATALOG_CHANGED" | "NOT_CONFIRMED" | "NOT_APPROVED" | "SHIFT_LIMIT" | "RULES" };
 export type EscalaMonthlyInheritance = {
   sourceMonth: string;
   sourceStatus: "DRAFT" | "PUBLISHED";
@@ -65,6 +68,7 @@ export type EscalaMonthlyInheritance = {
   reviewReason?: "UNPUBLISHED" | "ACCESS" | "HOURS_ONLY" | "RATE_LIMIT" | "INTERRUPTED" | "CONFLICT" | "INCOMPLETE" | "TECHNICAL";
   retryAfterSeconds?: number;
   continuityConflicts?: EscalaGenerationConflict[];
+  notInherited?: EscalaNotInheritedClock[];
 };
 export type EscalaApprovedCreationMetadata = {
   teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION";

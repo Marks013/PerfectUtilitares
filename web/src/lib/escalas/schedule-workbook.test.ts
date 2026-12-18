@@ -6,6 +6,7 @@ import { dayOfWeek, operationalDates, visibleDates } from "./dates";
 import { exportEscalaXlsx } from "./export";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbookClockKeys } from "./schedule-workbook";
 import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS } from "./schedule-workbook-contracts";
+import { markingKey } from "./shift-catalog/domain";
 import { manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { escalaInputSchema } from "./schema";
 import { validateEscala, validateSavedEscala } from "./validation";
@@ -45,7 +46,7 @@ function visibleLegacyReference(grid: string) {
 }
 
 function legacyGrid(bytes: Uint8Array) {
-  return changeGrid(bytes, xml => visibleLegacyReference(xml).replace(" | " + SCHEDULE_WORKBOOK_FORMAT, ""));
+  return changeGrid(bytes, xml => visibleLegacyReference(xml).replace(` | ${SCHEDULE_WORKBOOK_FORMAT}`, ""));
 }
 
 function changeCell(bytes: Uint8Array, date: number, previous: RegExp, next: string, registration = "0001") {
@@ -675,15 +676,15 @@ describe("round trip do XLSX de planejamento", () => {
       return `<row r="${line}">${cells.map((cell, col) =>
         `<c r="${String.fromCharCode(65 + col)}${line}" t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`;
     }).join("");
-    const book = changeGrid(exportEscalaXlsx(source, "both"), xml => xml.replace("</sheetData>", legacyRows + "</sheetData>"));
+    const book = changeGrid(exportEscalaXlsx(source, "both"), xml => xml.replace("</sheetData>", `${legacyRows}</sheetData>`));
     const parsed = await readScheduleWorkbook(Buffer.from(book), source.input);
     expect(parsed.map(row => row.registration)).toEqual(["0001"]);
     const altered = changeGrid(book, xml => {
       expect(xml).toContain(title);
       const gridRow = xml.match(/<row r="5"[\s\S]*?<\/row>/)?.[0];
       if (!gridRow) throw new Error("Fixture sem registros na grade da Escala");
-      const moved = gridRow.replace(/r="([A-Z]*)5"/g, (_, column) => 'r="' + column + '9"');
-      return xml.replace(gridRow, "").replace("</sheetData>", moved + "</sheetData>");
+      const moved = gridRow.replace(/r="([A-Z]*)5"/g, (_, column) => `r="${column}9"`);
+      return xml.replace(gridRow, "").replace("</sheetData>", `${moved}</sheetData>`);
     });
     await expect(readScheduleWorkbook(altered, source.input)).rejects.toThrow(/horários somente para consulta/);
   });
@@ -867,6 +868,34 @@ describe("round trip do XLSX de planejamento", () => {
     expect(() => planScheduleWorkbook(source.input, [invalid], new Map())).toThrow(expect.objectContaining({
       status: 422,
       details: { issues: [expect.objectContaining({ line: row.line, clock: marks, periods })] },
+    }));
+  });
+
+  it("importa jornada reduzida contínua com a permissão de intervalo ativa e recusa sem ela", async () => {
+    const source = fixture();
+    source.input.assignments = source.input.assignments.map(day => day.kind === "WORK" ? { ...day, locked: false } : day);
+    const [row] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
+    const marks = ["08:00", "13:00", "00:00", "00:00"] as const;
+    const reduced = { ...row, clocks: new Map(row.dates.map(date => [date, marks])) };
+    expect(() => planScheduleWorkbook(source.input, [reduced], new Map())).toThrow(expect.objectContaining({
+      status: 422, details: { issues: [expect.objectContaining({ line: row.line, message: expect.stringMatching(/00:15 de intervalo/) })] },
+    }));
+    const allowed = { ...source.input, simulation: true, policy: { ...source.input.policy, allowShortMealSimulation: true } };
+    const coded = new Map([[markingKey(marks), { code: 1600, archived: false }]]);
+    const plan = planScheduleWorkbook(allowed, [reduced], coded);
+    expect(plan.usedClocks.size).toBeGreaterThan(0);
+    expect(plan.missing).toEqual([]);
+  });
+
+  it("recusa já na prévia o horário novo sem intervalo, porque o catálogo global continua estrito na aplicação", async () => {
+    const source = fixture();
+    source.input.assignments = source.input.assignments.map(day => day.kind === "WORK" ? { ...day, locked: false } : day);
+    const [row] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
+    const marks = ["08:00", "13:00", "00:00", "00:00"] as const;
+    const reduced = { ...row, clocks: new Map(row.dates.map(date => [date, marks])) };
+    const allowed = { ...source.input, simulation: true, policy: { ...source.input.policy, allowShortMealSimulation: true } };
+    expect(() => planScheduleWorkbook(allowed, [reduced], new Map())).toThrow(expect.objectContaining({
+      status: 422, details: { issues: [expect.objectContaining({ line: row.line, message: expect.stringMatching(/catálogo global/) })] },
     }));
   });
 
@@ -1186,7 +1215,7 @@ describe("round trip do XLSX de planejamento", () => {
     source.input.scheduleWorkbookDates = visibleDates(source.input).filter(date => date > left && date <= right);
     const exported = exportEscalaXlsx(source, "both");
     const bytes = changeGrid(legacy ? legacyGrid(exported) : exported,
-      xml => xml.replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => before + "09:00-13:00 / 14:00-18:24" + after));
+      xml => xml.replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => `${before}09:00-13:00 / 14:00-18:24${after}`));
     const rows = await readScheduleWorkbook(bytes, target.input);
     const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1511, archived: false }]));
     const plan = planScheduleWorkbook(target.input, rows, catalog);
@@ -1453,6 +1482,8 @@ describe("round trip do XLSX de planejamento", () => {
     { modern: false, reference: "" },
     { modern: true, reference: "ENC" },
     { modern: true, reference: "" },
+    { modern: true, reference: "00:00 00:00 00:00 00:00" },
+    { modern: false, reference: "00:00-00:00/00:00-00:00" },
   ])("substitui folgas antigas por T sem horário na Hiper (formato moderno=$modern, referência='$reference')", async ({ modern, reference }) => {
     const target = fixture("07"), person = target.input.employees[0];
     target.input.employees = [{ ...person, shiftIds: [], scheduleMode: "UNTIMED" }];

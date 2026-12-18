@@ -1,5 +1,6 @@
-# Optional App-only runtime override for a revision qualified to read the field.
+# Optional App-only override kept for configurations that already include it.
+# The main Compose turns holiday rest writes on by default; only 0 pauses new approvals.
 services:
   app:
     environment:
-      ESCALAS_HOLIDAY_REST_WRITES: ${ESCALAS_HOLIDAY_REST_WRITES:-0}
+      ESCALAS_HOLIDAY_REST_WRITES: ${ESCALAS_HOLIDAY_REST_WRITES:-1}

@@ -1,4 +1,4 @@
-import { canonicalBranchCode } from "./branch-code";
+import { branchProfileOf } from "./branch-profile";
 import { addDays, dayOfWeek } from "./dates";
 import type { MunicipalHolidaySettings } from "./municipal-holiday-settings";
 import type { EscalaAssignment, EscalaInput } from "./types";
@@ -26,8 +26,8 @@ function easter(year: number): string {
 }
 
 /** Recurring civil rules, not a forecast of future decrees or a certificate to open. */
-export function holidayCalendarFor(input: Pick<EscalaInput, "branchCode" | "startDate" | "endDate">) {
-  const municipality = canonicalBranchCode(input.branchCode) === "02" ? "ICARAIMA" as const : "UMUARAMA" as const;
+export function holidayCalendarFor(input: Pick<EscalaInput, "branchCode" | "branchProfile" | "startDate" | "endDate">) {
+  const municipality = branchProfileOf(input).municipality;
   const label = municipality === "ICARAIMA" ? "Icaraíma-PR" : "Umuarama-PR";
   const holidays: Holiday[] = [];
   const startYear = Number(input.startDate.slice(0, 4)), endYear = Number(input.endDate.slice(0, 4));

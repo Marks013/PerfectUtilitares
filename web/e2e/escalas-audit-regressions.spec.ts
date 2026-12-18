@@ -12,7 +12,7 @@ function draft(branch: string): EscalaInput {
   const employee = { id: "audit-active", registration: "QA01", name: "Pessoa de verificação", sector: "Setor de teste", role: "Repositor", weeklyHours: 42 as const, shiftIds: ["day"], activeFrom: "2020-01-01", scheduleMode: "TIMED" as const, offMode: "VARIABLE" as const, fixedOffDays: [], offPattern: "ANY" as const, maxConsecutiveSundays: 2 as const, sundayRestRule: "COMMERCE" as const, preferredOffDays: [], historyKnown: false, history: [] };
   const support = { ...employee, id: "audit-support", registration: "QA03", name: "Pessoa de apoio" };
   return {
-    schemaVersion: 1, branchCode: branch, branchName: "Verificação técnica — não publicar", startDate: "2026-11-02", endDate: "2026-11-08", defaultWeeklyHours: 42, timeZone: "America/Sao_Paulo",
+    schemaVersion: 1, branchCode: branch, branchName: "Verificação técnica — não publicar", startDate: "2026-11-02", endDate: "2026-11-08", defaultWeeklyHours: 42, generationMode: "REST_ONLY" as const, timeZone: "America/Sao_Paulo",
     policy: { source: "Cenário técnico sintético; não publicar", validFrom: "2026-01-01", validUntil: "2026-12-31", reviewed: true, reviewedBy: "Verificação automatizada", normativeProfile: "CUSTOM", weeklyLimit: 44, dailyLimitMinutes: 528, compensationAuthorized: true, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100, minMealMinutes: 60, maxConsecutiveWorkDays: 5, closedDates: [], holidayDates: [], authorizedHolidayDates: [], holidayRestAllowed: false, nightWorkReviewed: false, coverageReview: "CONFIRMED", limitContinuousWorkBlocks: false },
     employees: [employee, support, { ...employee, id: "audit-disabled", registration: "QA02", name: "Pessoa excluída de verificação", planningEnabled: false, planningExclusionReason: "Exclusão explícita do cenário técnico" }],
     shifts: [{ id: "day", name: "Dia", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] }],
@@ -39,7 +39,8 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     console.log("ESCALA_TECHNICAL_DRAFT", workspace.id, branch);
     expect(workspace.input.branchCode).toBe(branch);
     expect(workspace.validation.valid, JSON.stringify(workspace.validation.issues.map(issue => issue.code))).toBe(true);
-    expect(workspace.validation.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "WARNING", date: "2026-11-08" }));
+    // Coverage estimates are advisory and off by default (A04): no pending notice, and readiness must not depend on them.
+    expect(workspace.validation.issues).not.toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING" }));
     expect(workspace.validation.readyToPublish, JSON.stringify(workspace.validation.issues.map(issue => issue.code))).toBe(true);
 
     const duplicate = await command({ action: "CREATE", input: { ...draft(branch), branchCode: "00" + branch } });

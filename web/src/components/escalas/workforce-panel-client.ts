@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
-import { escalaAbsenceReasons } from "@/lib/escalas/types";
+import { escalaAbsenceReasons, type EscalaAbsenceReason } from "@/lib/escalas/types";
 
 const endpoint = "/api/escalas/workforce";
 const revision = z.number().int().nonnegative();
@@ -59,6 +59,9 @@ const previewSchema = z.object({
     rowCount: z.number().int().nonnegative(),
     openRowCount: z.number().int().nonnegative().optional(),
     ignoredAttendanceRows: revision.optional(),
+    unknownRegistrationRows: z.array(z.object({ line: revision, registration: z.string().min(1) })).optional(),
+    ignoredRows: z.array(z.object({ line: revision, message: z.string() })).max(50).optional(),
+    ignoredRowCount: revision.optional(),
     branchCodes: z.array(z.string().min(1)).optional(),
     recordsByBranch: z.array(z.object({
       branchCode: z.string().min(1), rowCount: revision, openRowCount: revision,
@@ -68,6 +71,16 @@ const previewSchema = z.object({
       transferredOut: revision, replacedAbsences: revision,
     })).optional(),
     requiresRemovalConfirmation: z.boolean().optional(),
+    roleSectorChanges: z.array(z.object({
+      branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(),
+      before: z.object({ sector: z.string(), role: z.string() }), after: z.object({ sector: z.string(), role: z.string() }),
+    })).optional(),
+    partialFileBranches: z.array(z.object({
+      branchCode: z.string().min(1), removed: revision, listedBefore: revision,
+    })).optional(),
+    removedPeople: z.array(z.object({
+      branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(), activeFrom: z.string(), suggestedLastDay: z.string(),
+    })).optional(),
     missingRegistrations: z.array(z.object({
       line: z.number().int().positive(), name: z.string().optional(), branchCode: z.string().optional(), resolved: z.boolean().optional(),
     })).optional(),
@@ -120,14 +133,16 @@ export type WorkforceChange =
   | { action: "ADD_BRANCH_SHIFT"; catalogCode: number; expectedMarkings: TurnoClockMarks; confirm: true }
   | { action: "CREATE_BRANCH_SHIFT"; markings: TurnoClockMarks; confirm: true }
   | ({ action: "UPDATE_PERSON"; registration: string } & Partial<PersonFields>)
-  | { action: "SET_ABSENCE"; registration: string; startDate: string; endDate: string | null; previousStartDate?: string }
+  | { action: "SET_ABSENCE"; registration: string; startDate: string; endDate: string | null; previousStartDate?: string; reason?: EscalaAbsenceReason }
   | { action: "REMOVE_ABSENCE"; registration: string; startDate: string }
   | { action: "SET_RETURN_DATE"; registration: string; startDate: string; returnDate: string }
   | { action: "SET_PERSON_SHIFT"; registration: string; shiftId: string }
   | { action: "SET_PERSON_SHIFT"; registration: string; catalogCode: number; expectedMarkings: TurnoClockMarks }
   | { action: "DISMISS_PERSON"; registration: string; dismissedFrom: string };
 
-type EmployeeImportSelection = { sourceCompanyCode?: string; employeeDetails?: WorkforceEmployeeDetails[] };
+type EmployeeImportSelection = { sourceCompanyCode?: string; employeeDetails?: WorkforceEmployeeDetails[];
+  /** Last day in the company for each person the new file no longer lists. Missing entries use the suggested day. */
+  dismissals?: { registration: string; lastDay: string }[] };
 type ImportCommand = EmployeeImportSelection & { purpose: WorkforceImportPurpose; registrationCorrections?: WorkforceRegistrationCorrection[] } & (
   | { action: "IMPORT_PREVIEW" }
   | { action: "IMPORT_APPLY"; expectedRevision: number; impactHash: string; confirmRemovals?: true }
@@ -209,5 +224,8 @@ export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose
     ...(purpose === "EMPLOYEES" && selection.sourceCompanyCode ? { sourceCompanyCode: selection.sourceCompanyCode } : {}),
     ...(purpose === "EMPLOYEES" && selection.employeeDetails?.length ? { employeeDetails: selection.employeeDetails } : {}),
     ...(preview.requiresRemovalConfirmation && selection.confirmRemovals ? { confirmRemovals: true } : {}),
+    ...(purpose === "EMPLOYEES" && preview.requiresRemovalConfirmation && selection.confirmRemovals && preview.removedPeople?.length
+      ? { dismissals: preview.removedPeople.map(person => ({ registration: person.registration,
+        lastDay: selection.dismissals?.find(item => item.registration === person.registration)?.lastDay || person.suggestedLastDay })) } : {}),
   }));
 }

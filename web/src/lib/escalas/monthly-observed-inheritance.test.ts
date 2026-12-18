@@ -1,11 +1,12 @@
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { publishedPlanningContext } from "./continuity";
 import { dateRange, dayOfWeek } from "./dates";
 import { withFixedRestSlots } from "./fixed-rest";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
 import { prepareGeneration } from "./generation";
+import { assertGenerationRosterReady } from "./generation-readiness";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { inheritMonthlyPattern } from "./monthly-pattern";
 import { planningPeriodForMonth } from "./planning-calendar";
@@ -247,6 +248,20 @@ describe("observed monthly draft inheritance", () => {
     expect(prepared.assignments).toContainEqual(target.assignments[0]);
   });
 
+  it("na jornada de 42h, o novo planejamento sugere só folgas e herda o horário do planejamento anterior", () => {
+    vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", undefined);
+    const { target, source } = setup();
+    expect(target.generationMode).toBe("REST_ONLY");
+    const inherited = inheritObservedMonthlySetup(target, source).input;
+    expect(() => assertGenerationRosterReady(inherited, ["current"])).not.toThrow();
+    const prepared = prepareGeneration(inherited, { officialFpre136EmployeeIds: ["current"] }).input;
+    const person = prepared.employees[0];
+    expect(prepared.generationMode).toBe("REST_ONLY");
+    expect(prepared.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(observed.segments);
+    expect(() => assertGenerationRosterReady({ ...inherited, generationMode: "DAYS_AND_HOURS" }, ["current"]))
+      .toThrowError(expect.objectContaining({ code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
+  });
+
   it("performs no inheritance without a current predecessor and unique matching registration", () => {
     const { target, source } = setup();
     expect(inheritObservedMonthlySetup(target, { ...source, needsRegeneration: true }).input).toBe(target);
@@ -307,7 +322,7 @@ describe("observed monthly draft inheritance", () => {
     const { target, source, person, old } = setup();
     const interrupted = { ...source, employees: [{ ...old, activeUntil: "2027-01-10" }] };
     expect(inheritObservedMonthlySetup(target, interrupted).input).toBe(target);
-    const fullCatalog = { ...target, shifts: [payroll, ...Array.from({ length: 119 }, (_, i) => ({ ...payroll, id: "existing-" + i }))] };
+    const fullCatalog = { ...target, shifts: [payroll, ...Array.from({ length: 119 }, (_, i) => ({ ...payroll, id: `existing-${i}` }))] };
     expect(inheritObservedMonthlySetup(fullCatalog, source).inherited.clocks).toBe(0);
     const fullEmployee = { ...fullCatalog, shifts: fullCatalog.shifts.slice(0, 12),
       employees: [{ ...person, shiftIds: fullCatalog.shifts.slice(0, 12).map(shift => shift.id) }] };
@@ -400,3 +415,6 @@ describe("observed monthly draft inheritance", () => {
     }
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rules";
@@ -20,9 +21,11 @@ import { ExcludedEmployees } from "./excluded-employees";
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { savedEmployeeClocks, SavedEmployeeClocks } from "./saved-employee-clocks";
 import { HistoryEditor } from "./employee-history-editor";
+import { PersonCard } from "./person-card";
 import { LeadershipFields } from "./leadership-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
-import { displayDate, HOURS, newEmployee } from "./workspace-model";
+import { displayDate, newEmployee, weeklyHoursOptions } from "./workspace-model";
+import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 
 export function EmployeeEditor({
   employee,
@@ -74,7 +77,7 @@ export function EmployeeEditor({
     setAttempt(previous => previous + 1);
     if (!canManage || !administrative || !checked.employee) return;
     try { onSave(checked.employee); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Confira o cadastro."); }
+    catch (cause) { setError(clientErrorMessage(cause, "Confira o cadastro.")); }
   }
   if (!canManage) return null;
   if (!administrative) {
@@ -105,7 +108,7 @@ export function EmployeeEditor({
               } : {}),
             });
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Não foi possível aplicar o cadastro. Confira os dados e tente novamente.");
+            setError(clientErrorMessage(cause, "Não foi possível aplicar o cadastro. Confira os dados e tente novamente."));
           }
         }}>
         <h3 id="escala-employee-editor-title" className="font-semibold">Editar colaborador</h3>
@@ -168,7 +171,7 @@ export function EmployeeEditor({
               onChange={(event) => change("weeklyHours", Number(event.target.value) as WeeklyHours)}
               className={controlClass}
             >
-              {HOURS.map((hours) => (
+              {weeklyHoursOptions(hasFpre136FortyHourWeek(draft) ? 40 : draft.weeklyHours).map((hours) => (
                 <option key={hours} value={hours}>
                   {hours} horas
                 </option>
@@ -374,7 +377,7 @@ export function EmployeeEditor({
         />
       </details>
       {(error || (attempt > 0 && !checked.employee)) && (
-        <div role="alert" tabIndex={-1} className="text-sm text-[color:var(--app-coral)]">
+        <div role="alert" tabIndex={-1} className="text-sm text-[color:var(--app-danger-text)]">
           <p>{error || "Confira os campos indicados. O cadastro ainda não foi aplicado."}</p>
           {Object.entries(fieldErrors).filter(([field]) => !["registration", "name", "sector", "role", "activeFrom", "activeUntil", "sex"].includes(field))
             .map(([field, message]) => <p key={field}>{message}</p>)}
@@ -402,6 +405,9 @@ export function Employees({
   onRemoveEmployee,
   managedTeam = false,
   swapDisabled = false,
+  onStandingHolidayRest,
+  onStandingHolidayRestAll,
+  standingHolidayRestDisabled = true,
 }: {
   input: EscalaInput;
   disabled: boolean;
@@ -412,6 +418,11 @@ export function Employees({
   onRemoveEmployee?: (employeeId: string) => Promise<boolean>;
   managedTeam?: boolean;
   swapDisabled?: boolean;
+  /** Administrator-only standing decision: closed holidays stay confirmed as rest for this person until turned off. */
+  onStandingHolidayRest?: (command: { employeeId: string; enabled: boolean }) => void;
+  /** Same decision for the whole team after the import, in one step. */
+  onStandingHolidayRestAll?: (enabled: boolean) => void;
+  standingHolidayRestDisabled?: boolean;
 }) {
   const access = useEscalaClientAccess();
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
@@ -534,6 +545,10 @@ export function Employees({
         <h2 id="escala-employees-title" className="text-lg font-bold">
           1. Equipe da filial
         </h2>
+        {onStandingHolidayRestAll && administrative && input.employees.some(isEscalaPlanningParticipant) && <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(true)}>Liberar folga em feriado para toda a equipe</button>
+          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(false)}>Retirar de toda a equipe</button>
+        </div>}
         {administrative && !managedTeam && <button
           type="button"
           className={buttonClass}
@@ -606,6 +621,7 @@ export function Employees({
                 <SavedEmployeeClocks {...savedEmployeeClocks(employee, shiftsById)} />
                 <p className={styles.muted}>O horário salvo vale se houver trabalho na data.</p>
               </div>}
+              <PersonCard input={input} person={employee} />
             </div>
             <div className="flex flex-wrap gap-2">
               {openManagedEmployee && <button type="button" className={buttonClass} aria-controls="escala-workforce" disabled={!canManage} onClick={() => openManagedEmployee(employee)}>
@@ -616,6 +632,11 @@ export function Employees({
               </button>}
               {onSwap && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} disabled={swapDisabled} onClick={() => onSwap(employee)}>
                 Alterar horário<span className="sr-only"> de {employee.name}</span>
+              </button>}
+              {onStandingHolidayRest && administrative && isEscalaPlanningParticipant(employee) && <button type="button" className={buttonClass}
+                disabled={standingHolidayRestDisabled} aria-pressed={employee.holidayRestStanding === true}
+                onClick={() => onStandingHolidayRest({ employeeId: employee.id, enabled: employee.holidayRestStanding !== true })}>
+                {employee.holidayRestStanding === true ? "Retirar folga permanente em feriado" : "Liberar folga permanente em feriado"}<span className="sr-only"> de {employee.name}</span>
               </button>}
               {showRemoval && <button
                 type="button"
@@ -661,6 +682,9 @@ export function Employees({
             onCancel={closeEditor}
             onSave={(employee) => {
               if (!canManage) return;
+              const saved = input.employees.find((item) => item.id === employee.id);
+              // Reapplying the form without a change must not create a revision or mark the proposal as outdated.
+              if (saved && stableEscalaJson(saved) === stableEscalaJson(employee)) { closeEditor(); return; }
               onChange({
                 ...input,
                 employees: administrative

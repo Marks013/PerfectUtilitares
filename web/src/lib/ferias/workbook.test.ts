@@ -70,7 +70,8 @@ const makeResults = async (buffer: Buffer) =>
 		loanText: "Consig.R$ 100,00",
 	}));
 
-describe("Ferias workbook", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("Ferias workbook", { timeout: 30_000 }, () => {
 	it("rejects duplicate vacation periods and accepts different splits for the same employee", async () => {
 		const samePerson = (period: string) => employee(5, period).replace("10005", "010004");
 		const duplicate = fixture(employee(4) + samePerson("03/08/2026 a 01/09/2026"));

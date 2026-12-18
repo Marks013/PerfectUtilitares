@@ -14,7 +14,7 @@ vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
 function state(workspace: EscalaWorkspace | null = null) {
   const action = vi.fn();
   return {
-    workforcePreview: null, previewWorkforceUpdate: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action,
+    workforcePreview: null, previewWorkforceUpdate: action, previewAbsencesUpdate: action, keepWorkforceDraft: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action,
     saveState: "saved" as const, conflict: null, compareLatest: action, useServerRevision: action,
     rebaseDraft: action, closeConflict: action, localBackup: true, saveAndOpen: action,
     indexFailed: false, retryIndex: action, deferredRecovery: false,
@@ -24,8 +24,8 @@ function state(workspace: EscalaWorkspace | null = null) {
     dirty: false, outdated: false, busy: "", error: "", problem: null, notice: "", generated: null,
     pendingOpen: null, setPendingOpen: action, update: action, open: action, create: action, createApproved: action, createMonth: action,
     addEmployee: vi.fn(async () => false), removeEmployee: vi.fn(async () => false), changeAbsence: vi.fn(async () => false),
-    acceptShiftSwap: vi.fn(() => false), acceptWorkbookImport: vi.fn(() => false), acceptHolidayUpdate: vi.fn(() => false), replaceImport: vi.fn(async () => null), rebaseApproved: action,
-    changeClosedHolidayRest: action, upgradeCalendar: action, save: action,
+    acceptShiftSwap: vi.fn(() => false), acceptWorkbookImport: vi.fn(() => false), acceptHolidayUpdate: vi.fn(() => false), replaceImport: vi.fn(async () => null), rebaseApproved: action, restoreRevision: action,
+    changeClosedHolidayRest: action, changeStandingHolidayRest: action, changeStandingHolidayRestAll: action, upgradeCalendar: action, save: action,
     validate: action, generate: action, canGenerate: Boolean(workspace?.canEdit), generationBlockedReason: null, readOnlyDraft: false, applyGenerated: action,
     undoRoster: vi.fn(async () => false), publish: action,
     discard: action, deleteWorkspace: action, resetKey: 0, cancellable: false, cancelLabel: "Cancelar análise",
@@ -255,3 +255,6 @@ describe("guided scheduling workspace", () => {
     expect(model.generate).not.toHaveBeenCalled();
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

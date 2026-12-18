@@ -21,7 +21,6 @@ const managedReleasesRoot = "/home/ubuntu/perfectutilitares-releases";
 const retentionScript = "/usr/local/libexec/perfectutilitares-release-retention/server-release-retention.py";
 const operationsLock = "/run/lock/server-operations.lock";
 const operationsLockDescriptor = 9;
-const extendedSnapshotWritesFlag = "ESCALAS_EXTENDED_SNAPSHOT_WRITES";
 const usage = "Uso: node scripts/docker-production.mjs <build|deploy> ou deploy-emergency <sha> <motivo>.";
 
 function run(command, args, options = {}) {
@@ -246,44 +245,6 @@ function assertPayrollCutoverWindow(config, revision, env, execute) {
   }
 }
 
-function extendedSnapshotWrites(config) {
-  const flag = config.services?.app?.environment?.[extendedSnapshotWritesFlag];
-  if (flag === undefined || flag === "0") return false;
-  if (flag === "1") return true;
-  throw new Error(`${extendedSnapshotWritesFlag} aceita somente 0 ou 1.`);
-}
-
-function verifiedSnapshotOrigin(revision, env, execute) {
-  try {
-    const ids = execute("docker", ["compose", "ps", "--all", "--quiet", "app"], { env, capture: true }).split(/\r?\n/).filter(Boolean);
-    if (ids.length !== 1 || runningAppRevision(env, execute, ids) !== revision) throw new Error("Revisão ativa não comprovada.");
-    const id = ids[0];
-    const [running, health, image, extra] = execute("docker", ["inspect", "--type", "container", "--format",
-      "{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}} {{.Image}}", id], { env, capture: true }).split(" ");
-    if (running !== "true" || health !== "healthy" || !imageIdPattern.test(image) || extra !== undefined) {
-      throw new Error("Imagem ou saúde do app não comprovada.");
-    }
-    const tag = `perfectutilitares-release/app:${image.slice("sha256:".length)}`;
-    const retained = execute("docker", ["image", "inspect", tag, "--format",
-      '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}'], { env, capture: true });
-    if (retained !== `${image} ${revision}`) throw new Error("A imagem em execução não é a imagem retida do release.");
-    return `${id} ${image}`;
-  } catch (cause) {
-    throw new Error(`${extendedSnapshotWritesFlag}=1 exige a mesma revisão já em execução, com app saudável e imagem retida. Use 0 na promoção inicial.`, { cause });
-  }
-}
-
-function extendedSnapshotWindow(config, revision, env, execute) {
-  const writes = extendedSnapshotWrites(config);
-  const origin = writes ? verifiedSnapshotOrigin(revision, env, execute) : undefined;
-  return pinned => {
-    if (extendedSnapshotWrites(composeConfiguration(pinned, execute)) !== writes
-      || (writes && verifiedSnapshotOrigin(revision, pinned, execute) !== origin)) {
-      throw new Error(`A configuração de ${extendedSnapshotWritesFlag} ou a origem do app mudou durante a implantação.`);
-    }
-  };
-}
-
 export function releaseProduction(mode, { execute = run, environment = process.env, quality = assertReleaseQuality, record = recordRetention } = {}) {
   if (mode !== "build" && mode !== "deploy") throw new Error(usage);
   const revision = execute("git", ["rev-parse", "HEAD"], { capture: true });
@@ -300,7 +261,6 @@ export function releaseProduction(mode, { execute = run, environment = process.e
   validateOfficeComposition(config, env);
   const dbImage = config.services?.db?.image ?? "";
   const localDatabase = imageIdPattern.test(dbImage);
-  const verifySnapshotWindow = mode === "deploy" ? extendedSnapshotWindow(config, revision, env, execute) : undefined;
   let databaseIdentity;
   if (mode === "deploy") {
     assertPayrollCutoverWindow(config, revision, env, execute);
@@ -351,7 +311,6 @@ export function releaseProduction(mode, { execute = run, environment = process.e
     };
     checkOffice();
     verifySource();
-    verifySnapshotWindow(pinned);
     execute("docker", ["compose", "up", "-d", ...(localDatabase ? ["--no-deps"] : []),
       "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
     for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[service]);
@@ -469,7 +428,6 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   const env = releaseEnvironment(environment, revision, execute);
   const config = composeConfiguration(env, execute);
   validateOfficeComposition(config, env);
-  const verifySnapshotWindow = extendedSnapshotWindow(config, revision, env, execute);
   const database = healthyDatabase(env, execute);
   const deployed = runningAppRevision(env, execute);
   try {
@@ -509,7 +467,6 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   }
   verifyOffice();
   assertCleanRevision(revision, execute);
-  verifySnapshotWindow(pinned);
   execute("docker", ["compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
   for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[service]);
   if (healthyDatabase(pinned, execute) !== database) throw new Error("O contêiner do banco mudou durante a implantação emergencial.");

@@ -97,6 +97,66 @@ describe("regular variable rest spacing", () => {
     expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "CONSECUTIVE_REST_LIMIT", severity: "ERROR" }));
   });
 
+  it("prefers current workbook workdays over stale overlapping future OFF records", () => {
+    const { input, person: basePerson } = fixture();
+    const shiftId = input.shifts[0]?.id;
+    if (!shiftId) throw new Error("Horário de teste ausente.");
+    const person = { ...basePerson, scheduleMode: "TIMED" as const, shiftIds: [shiftId] };
+    input.employees = [person];
+    input.assignments = [
+      { employeeId: person.id, date: "2026-11-08", kind: "OFF" },
+      { employeeId: person.id, date: "2026-11-09", kind: "OFF" },
+      { employeeId: person.id, date: "2026-11-10", kind: "WORK", shiftId },
+      { employeeId: person.id, date: "2026-11-11", kind: "WORK", shiftId },
+    ];
+    person.planningFuture = [
+      { employeeId: person.id, date: "2026-11-10", kind: "OFF" },
+      { employeeId: person.id, date: "2026-11-11", kind: "OFF" },
+    ];
+    expect(regularRestQuality(input, person)).toMatchObject({ longWindows: [], boundaryTriples: [] });
+    expect(validateEscala(input).issues.some(issue =>
+      ["CONSECUTIVE_REST_LIMIT", "OFF_OCCUPIED"].includes(issue.code))).toBe(false);
+  });
+
+  it("counts the current 5x2 grid instead of overlapping future OFF records", () => {
+    const { input, person } = fixture();
+    person.scheduleMode = "UNTIMED";
+    person.shiftIds = [];
+    input.startDate = "2026-11-08";
+    input.endDate = "2026-11-14";
+    input.assignments = [
+      ...["2026-11-08", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"]
+        .map(date => ({ employeeId: person.id, date, kind: "DUTY" as const })),
+      ...["2026-11-13", "2026-11-14"]
+        .map(date => ({ employeeId: person.id, date, kind: "OFF" as const })),
+    ];
+    person.planningFuture = ["2026-11-08", "2026-11-09"].map(date =>
+      ({ employeeId: person.id, date, kind: "OFF" as const }));
+    expect(validateEscala(input).issues.some(issue => issue.code === "FIVE_BY_TWO")).toBe(false);
+  });
+
+  it("keeps a current closed-holiday mark when future continuity overlaps that date", () => {
+    const { input, person: basePerson } = fixture();
+    const shiftId = input.shifts[0]?.id;
+    if (!shiftId) throw new Error("Horário de teste ausente.");
+    const person = { ...basePerson, scheduleMode: "TIMED" as const, shiftIds: [shiftId] };
+    input.employees = [person];
+    input.startDate = "2026-12-20";
+    input.endDate = "2026-12-26";
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: ["2026-12-25"],
+      closedDates: ["2026-12-25"], authorizedHolidayDates: [], paidHolidayDates: [] };
+    input.assignments = [
+      { employeeId: person.id, date: "2026-12-20", kind: "OFF" },
+      ...["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]
+        .map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId })),
+      { employeeId: person.id, date: "2026-12-25", kind: "HOLIDAY" },
+      { employeeId: person.id, date: "2026-12-26", kind: "OFF" },
+    ];
+    person.planningFuture = [{ employeeId: person.id, date: "2026-12-25", kind: "OFF" }];
+    expect(validateEscala(input).issues.some(issue =>
+      ["FIVE_BY_TWO", "WEEKLY_MINUTES"].includes(issue.code))).toBe(false);
+  });
+
   it("uses the actual week convention instead of treating every Sunday as a boundary", () => {
     const { input, person } = fixture();
     input.planningWeekStartsOn = "MONDAY";

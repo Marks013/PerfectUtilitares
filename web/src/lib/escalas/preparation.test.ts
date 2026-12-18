@@ -1,5 +1,5 @@
 import { readSheet } from "read-excel-file/node";
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { certificateAuthorizes, collectiveExtensionAuthorized, effectiveSundayLimit, effectiveWeeklyHours, legalWeeklyHours, transitionWeeks } from "./labor-rules";
@@ -32,6 +32,9 @@ const paid = (input: EscalaInput, id: string) => {
   if (!shift) throw new Error("Horário esperado ausente");
   return shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
 };
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
 
 describe("automatic clock repairs", () => {
   it.each(["EXCLUDE", "BRANCH_DEFAULT"] as const)("keeps a legacy four-zero FPRE136 reference untimed with %s", missingSchedule => {

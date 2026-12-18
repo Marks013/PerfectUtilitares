@@ -2,6 +2,7 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escal
 import { describe, expect, it, vi } from "vitest";
 import { GenerationOperation } from "./generation-operation";
 import { newEmployee, newInput } from "./workspace-model";
+import { EscalaRequestError } from "./workspace-feedback-model";
 import { prepareOpenedPlanning, previewSavedPlanning } from "./workspace-opening";
 
 const date = "2027-01-01";
@@ -115,6 +116,16 @@ describe("preparação automática ao abrir o planejamento", () => {
     expect(accept).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revision: 2, proposal }), false);
   });
 
+  it("abre sem gravar quando não há prévia a gerar, mesmo com feriado fechado sem marcação", async () => {
+    const workspace = draft();
+    workspace.input.needsRegeneration = false;
+    const { post, options } = harness();
+    expect(await prepareOpenedPlanning(workspace, options)).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    expect(options.onSaved).not.toHaveBeenCalled();
+    expect(options.setNotice).toHaveBeenCalledWith(expect.stringContaining("próxima alteração"));
+  });
+
   it("não gera novamente se a revisão não precisa de nova proposta", async () => {
     const saved = confirmed(draft());
     saved.input.needsRegeneration = false;
@@ -198,5 +209,33 @@ describe("preparação automática ao abrir o planejamento", () => {
     expect(await prepareOpenedPlanning(workspace, options)).toBe(true);
     expect(options.onSaved).not.toHaveBeenCalled();
     expect(options.onPreview).not.toHaveBeenCalled();
+  });
+});
+
+describe("prévia automática de folgas quando falta o horário de uma pessoa", () => {
+  const clock = { employeeId: "working", registration: "2714", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: false };
+  function preview(automatic: boolean) {
+    const saved = confirmed(draft());
+    const { post, options } = harness();
+    post.mockRejectedValue(new EscalaRequestError("ESCALA_REST_ONLY_CLOCK_REQUIRED", 422, "x", undefined, undefined, clock));
+    const onProblem = vi.fn(), onCandidate = vi.fn();
+    const run = previewSavedPlanning({
+      saved, signal: options.signal, isCurrent: options.isCurrent, sameContext: value => value.workspaceId === saved.id && value.revision === saved.revision,
+      post: options.post, operation: new GenerationOperation(options.post), onSolving: vi.fn(), onCandidate, onProblem, automatic,
+    });
+    return { run, onProblem, onCandidate };
+  }
+
+  it("na abertura automática vira aviso da matrícula e não derruba a abertura", async () => {
+    const { run, onProblem, onCandidate } = preview(true);
+    await expect(run).resolves.toBeUndefined();
+    expect(onCandidate).not.toHaveBeenCalled();
+    expect(onProblem).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ diagnostic: expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED", restOnlyClock: clock }) }));
+  });
+
+  it("ao gerar de propósito o erro continua sendo lançado", async () => {
+    const { run, onProblem } = preview(false);
+    await expect(run).rejects.toMatchObject({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" });
+    expect(onProblem).not.toHaveBeenCalled();
   });
 });

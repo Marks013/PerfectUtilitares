@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 import { newEmployee } from "../../components/escalas/workspace-model";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { alignPersistedCoverageTarget, selectVerifiedRoster, coverageQuality, compareRosterCoverage, frozenCoverageComparison, isOperationallyReusable, isReusableRoster } from "./roster-quality";
@@ -42,7 +42,7 @@ const twoSundays = ["2026-11-08", "2026-11-15"] as const;
 function sundayCoverageFixture(schedules: ReadonlyArray<readonly [boolean, boolean]>): EscalaInput {
   const input = fixture();
   input.endDate = twoSundays[1];
-  input.employees = schedules.map((_, index) => ({ ...input.employees[0], id: "person-" + index, registration: String(index),
+  input.employees = schedules.map((_, index) => ({ ...input.employees[0], id: `person-${index}`, registration: String(index),
     maxConsecutiveSundays: 2, sundayRestRule: "COMMERCE" }));
   input.assignments = input.employees.flatMap((person, index) => dateRange(input.startDate, input.endDate).map((date, day): EscalaAssignment => {
     const weekday = day % 7;
@@ -54,6 +54,9 @@ function sundayCoverageFixture(schedules: ReadonlyArray<readonly [boolean, boole
     start: 480, end: 540, minimum: schedules.length, estimated: true }));
   return input;
 }
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
 
 describe("authoritative frozen staffing target", () => {
   it("optimizes on the saved estimates even with an incomplete preparation, without changing its stale basis", () => {

@@ -3,6 +3,7 @@ import { fixedRestConfigurationError } from "./fixed-rest";
 import { isPlanningClosedHoliday } from "./calendar";
 import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
 import { canonicalBranchCode } from "./branch-code";
+import { branchProfileSchema } from "./branch-profile";
 import { hasLegacyReducedExclusion } from "./eligibility";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 import { escalaAbsenceReasons } from "./types";
@@ -105,6 +106,7 @@ export const escalaEmployeeSchema = z.strictObject({
   offPattern: z.enum(["ANY", "CONSECUTIVE", "PREFER_CONSECUTIVE"]),
   maxConsecutiveSundays: z.union([z.literal(1), z.literal(2)]), preferredOffDays: days,
   allowTwoConsecutiveSundays: z.boolean().optional(),
+  holidayRestStanding: z.boolean().optional(),
   sundayRestRule: z.enum(["PROTECTIVE", "UNREVIEWED", "CLT_386", "COMMERCE"]).optional(),
   historyKnown: z.boolean(), history: z.array(assignment).max(56),
   planningHistory: z.array(assignment).max(56).optional(),
@@ -180,7 +182,7 @@ export const escalaInputSchema = z.strictObject({
   generationBasis: z.string().regex(/^generation-v1:[a-f0-9]{16}$/).optional(),
   coverageBasis: z.string().regex(/^coverage-v\d+:[a-f0-9]{16}$/).max(48).optional(),
   storeClosingMinutes: z.number().int().min(1).max(1440).optional(),
-  schemaVersion: z.literal(1), branchCode: label.transform(canonicalBranchCode), branchName: label, startDate: planningDate, endDate: planningDate,
+  schemaVersion: z.literal(1), branchCode: label.transform(canonicalBranchCode), branchName: label, branchProfile: branchProfileSchema.optional(), startDate: planningDate, endDate: planningDate,
   restRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   visibleMonth: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),
   periodMode: z.literal("PAYROLL_21_20").optional(),

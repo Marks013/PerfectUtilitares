@@ -33,7 +33,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
   const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR", detail?: Pick<EscalaIssue, "periodStart" | "periodEnd" | "actualMinutes" | "referenceMinutes">) =>
     issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}), ...detail });
-  const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
+  const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? []), ...current].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const publishedHistory = new Map((person.planningHistory ?? []).map(entry => [entry.date, entry]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
@@ -354,7 +354,12 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const totalWork = work + (completeBoundary ? boundaryWork.length : 0);
     // An approved holiday is already one of the weekly rests, never an optional third rest.
     const totalOff = offs.length + priorOff + approvedRests;
-    const validDistribution = (totalWork === expectedWork && totalOff === expectedOff)
+    // An administrator-approved holiday rest may sit beside the regular rests of a week that crosses months
+    // (for example a December rest meeting the January 1 closure). The extra rest never
+    // breaks a legal limit, so it is accepted once per approval and reported as a notice.
+    const extraRest = completeBoundary && !fixedWeekend && !absence && approvedRests > 0 && totalOff > expectedOff
+      && totalOff - expectedOff <= approvedRests && totalWork === expectedWork - (totalOff - expectedOff);
+    const validDistribution = (totalWork === expectedWork && totalOff === expectedOff) || extraRest
       || (singleRestAllowed && work === 6 && offs.length === 1);
     const wrongDistribution = (!fixedWeekend || approvedRests > 0) && enforceRestCount && !validDistribution;
     if (work + savedWork + boundaryWork.length > workCeiling || wrongDistribution) {
@@ -371,8 +376,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const fullWorkWeek = fixedWeekend
       ? (completeBoundary || active.length === 7) && !weeklyEntries.some(entry => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
       : !limitedAvailability;
-    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
-    if (closedWeekdays || approvedRests) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal. A ferramenta não calcula folha de pagamento.", start, "WARNING");
+    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !extraRest && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
+    if (closedWeekdays || approvedRests) issue("HOLIDAY_WEEK", `Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal.${extraRest ? " Há uma folga a mais, permitida porque a folga no feriado foi aprovada pelo administrador." : ""} A ferramenta não calcula folha de pagamento.`, start, "WARNING");
     if (fixedWeekend || person.offPattern !== "CONSECUTIVE") continue;
     const examinedDays = [...activeWeek, ...(completeBoundary ? boundaryDays : [])];
     const regularRests = examinedDays.filter(day => {
@@ -390,6 +395,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     }
   }
   for (const future of person.planningFuture ?? []) {
+    // Future commitments are relevant only after this plan; stale overlaps must not contradict its current grid.
+    if (future.date <= input.endDate) continue;
     if (future.kind === "OFF" && allWork.some((journey) => journey.assignment.date <= input.endDate && journey.occupiedDates.includes(future.date)))
       issue("OFF_OCCUPIED", "Uma jornada deste período ocupa uma folga já publicada no próximo período.", future.date);
   }

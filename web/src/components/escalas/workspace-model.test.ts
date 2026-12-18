@@ -67,6 +67,14 @@ describe("Escalas workspace model", () => {
     expect(scenarioDefinitionChanged(on, off)).toBe(true);
     expect(coverageDefinitionChanged(on, off)).toBe(true);
   });
+  it("não marca a proposta como desatualizada quando só a ordem das chaves ou das pessoas muda", () => {
+    const input = newInput("08", "Filial sintética", "2027-01", 42);
+    input.employees = [employee("0001"), employee("0002")];
+    const reordered = { ...input, employees: [input.employees[1], Object.fromEntries(Object.entries(input.employees[0]).reverse()) as EscalaEmployee] };
+    expect(scenarioDefinitionChanged(input, reordered)).toBe(false);
+    const edited = { ...input, employees: [input.employees[0], { ...input.employees[1], sector: "Padaria" }] };
+    expect(scenarioDefinitionChanged(input, edited)).toBe(true);
+  });
   it("uses one scenario journey and discards stale estimates without changing original references or explicit constraints", () => {
     const input = newInput("02", "Centro", "2026-11", 44);
     input.employees = [
@@ -115,6 +123,9 @@ describe("Escalas workspace model", () => {
     expect(hasOutdatedResults(previous, validation)).toBe(true);
     expect(hasOutdatedResults({ ...previous, defaultWeeklyHours: 44, employees: [{ ...previous.employees[0], weeklyHours: 44 }] }, validation)).toBe(false);
     expect(hasOutdatedResults(input, null)).toBe(false);
+    // A grade applied from a workbook is the source of truth: weekly-minute drift alone never marks it stale.
+    expect(hasOutdatedResults({ ...previous, scheduleWorkbookDates: ["2026-10-05"] }, validation)).toBe(false);
+    expect(hasOutdatedResults({ ...previous, scheduleWorkbookDates: ["2026-10-05"], needsRegeneration: true }, validation)).toBe(true);
   });
 
   it("keeps the saved roster and coverage review current when only estimates change", () => {

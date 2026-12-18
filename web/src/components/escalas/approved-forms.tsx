@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
 import type { EscalaApprovedPolicyView, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
@@ -24,7 +25,7 @@ export function useApprovedPolicies(branchCode: string, startDate: string, endDa
     setState({ key, policies: [], loading: true, error: "" });
     void approvedPoliciesFor({ branchCode, startDate, endDate, periodMode }, abort.signal)
       .then(policies => { if (!abort.signal.aborted) setState({ key, policies, loading: false, error: "" }); })
-      .catch(cause => { if (!abort.signal.aborted) setState({ key, policies: [], loading: false, error: cause instanceof Error ? cause.message : "Não foi possível consultar as configurações. Tente novamente." }); });
+      .catch(cause => { if (!abort.signal.aborted) setState({ key, policies: [], loading: false, error: clientErrorMessage(cause, "Não foi possível consultar as configurações. Tente novamente.") }); });
     return () => abort.abort();
   }, [branchCode, startDate, endDate, periodMode, enabled, key]);
   return { policies: state.key === key ? state.policies : [], loading: enabled && (state.key !== key || state.loading), error: state.key === key ? state.error : "", refresh: () => setRetry(value => value + 1) };

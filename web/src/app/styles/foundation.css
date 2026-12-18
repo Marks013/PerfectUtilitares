@@ -13,7 +13,7 @@ html[data-theme="dark"] {
   --app-muted: #cfc1ae;
   --app-subtle: #9d8f7f;
   --app-border: #463d35;
-  --app-border-strong: #66574a;
+  --app-border-strong: #7d6a5a;
   --app-on-canvas: #e2d8cc;
   --app-canvas: #0f0d0c;
   --app-teal: #14b8a6;
@@ -36,10 +36,18 @@ html[data-theme="dark"] {
   --app-warning-soft: #3b3018;
   --app-warning-border: #b48725;
   --app-action-text: #071312;
+  --app-teal-soft: rgb(20 184 166 / 0.16);
+  --app-success: var(--app-success-text);
+  --app-amber: var(--app-warning-text);
   --app-shadow: 0 22px 60px rgb(0 0 0 / 0.34);
+  --app-card-shadow: var(--app-shadow);
   --app-shell-shadow: 0 18px 70px rgb(0 0 0 / 0.3);
   --app-radius-md: 0.9rem;
   --app-radius-lg: 1.4rem;
+  --app-control-radius: 0.625rem;
+  --app-control-height: 2.75rem;
+  --app-control-weight: 700;
+  --app-on-danger: #2a0a10;
 }
 
 .legal-content {
@@ -156,7 +164,7 @@ html[data-theme="light"] {
   --app-muted: #615044;
   --app-subtle: #715e50;
   --app-border: #ddcbb7;
-  --app-border-strong: #bca790;
+  --app-border-strong: #9a8468;
   --app-canvas: #231d18;
   --app-teal: #0f9f92;
   --app-coral: #e95f43;
@@ -178,6 +186,8 @@ html[data-theme="light"] {
   --app-warning-soft: #fef3c7;
   --app-warning-border: #fde68a;
   --app-action-text: #ffffff;
+  --app-on-danger: #ffffff;
+  --app-teal-soft: #d6f1ed;
   --app-shadow: 0 18px 48px rgb(81 61 38 / 0.15);
   --app-shell-shadow: 0 18px 50px rgb(117 88 52 / 0.16);
 }
@@ -195,8 +205,6 @@ html[data-theme="light"] {
 .app-shell-bar > a { min-width: 0; }
 .app-navigation { margin-left: auto; }
 .app-menu-toggle { min-height: 44px; }
-.app-primary-button { background: var(--app-action-blue); color: var(--app-action-text); }
-.app-primary-button:hover { background: var(--app-action-blue-hover); }
 .app-navigation-panel { display: none; }
 .app-navigation[data-open="true"] .app-navigation-panel {
   display: block;
@@ -318,6 +326,17 @@ select {
   accent-color: var(--app-action-blue);
 }
 
+.app-input {
+  min-height: 2.75rem;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 0.625rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.app-input[aria-invalid="true"] {
+  border-color: var(--app-danger);
+}
+
 select option {
   background: var(--app-card);
   color: var(--app-fg);
@@ -334,44 +353,6 @@ table {
 
 .overflow-hidden:has(table) {
   overflow-x: auto;
-}
-
-.app-frame {
-  position: relative;
-  overflow-x: hidden;
-}
-
-
-.app-ambient {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    repeating-linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--app-fg) 5%, transparent) 0 1px,
-      transparent 1px 92px
-    ),
-    repeating-linear-gradient(
-      0deg,
-      color-mix(in srgb, var(--app-fg) 4%, transparent) 0 1px,
-      transparent 1px 92px
-    ),
-    linear-gradient(
-      115deg,
-      transparent 0 20%,
-      color-mix(in srgb, var(--app-teal) 12%, transparent) 20% 32%,
-      transparent 32% 62%,
-      color-mix(in srgb, var(--app-coral) 13%, transparent) 62% 72%,
-      transparent 72%
-    );
-  background-size:
-    auto,
-    auto,
-    180% 180%;
-  mask-image: linear-gradient(180deg, black, transparent 82%);
-  animation: ambient-drift 16s ease-in-out infinite alternate;
 }
 
 .app-nav-link {

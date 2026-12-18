@@ -1,10 +1,10 @@
 /** Versioned, tenant-scoped inputs. All durations are integer minutes. */
 export type WeeklyHours = 40 | 42 | 44;
 type SundayRestRule = "PROTECTIVE" | "UNREVIEWED" | "CLT_386" | "COMMERCE";
-export const escalaAbsenceReasons = ["VACATION", "ABSENCE", "MEDICAL_CERTIFICATE"] as const;
+export const escalaAbsenceReasons = ["VACATION", "ABSENCE", "MEDICAL_CERTIFICATE", "WORK_ACCIDENT"] as const;
 export type EscalaAbsenceReason = (typeof escalaAbsenceReasons)[number];
 export const escalaAbsenceReasonLabels: Record<EscalaAbsenceReason, string> = {
-  VACATION: "Férias", ABSENCE: "Falta", MEDICAL_CERTIFICATE: "Atestado",
+  VACATION: "Férias", ABSENCE: "Falta", MEDICAL_CERTIFICATE: "Atestado", WORK_ACCIDENT: "Acidente de trabalho",
 };
 export type EscalaAssignment = {
   employeeId: string;
@@ -79,6 +79,8 @@ export type EscalaEmployee = {
   offPattern: "ANY" | "CONSECUTIVE" | "PREFER_CONSECUTIVE";
   maxConsecutiveSundays: 1 | 2;
   allowTwoConsecutiveSundays?: boolean;
+  /** Administrator's standing decision: closed holidays of this person are confirmed as rest until it is turned off. */
+  holidayRestStanding?: boolean;
   /** Explicit legal classification, never inferred from names or the numeric cap. */
   sundayRestRule?: SundayRestRule;
   preferredOffDays: number[];
@@ -181,6 +183,8 @@ export type EscalaInput = {
   coverageBasis?: string;
   branchCode: string;
   branchName: string;
+  /** Administrative city and Sunday closing stamped at creation; absent keeps the legacy code-02 rule. */
+  branchProfile?: import("./branch-profile").BranchProfile;
   /** Latest end of automatic proposals; absent uses 20:00, except branch 18 at 22:00. */
   storeClosingMinutes?: number;
   startDate: string;

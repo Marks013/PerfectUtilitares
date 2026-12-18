@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useId, useRef, useState } from "react";
 import { readShiftSegments, segmentsFromShiftName, type ShiftFieldError } from "./shift-editor-validation";
 import { useEscalaClientAccess } from "./access-context";
@@ -14,7 +15,7 @@ import { clock } from "./workspace-model";
 import { DecemberTransitionRestOption, LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
 import { HolidayCalendarFields } from "./holiday-calendar-fields";
 import { ShiftSummary } from "./shift-summary";
-import { exceedsShiftWorkBlock, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
+import { exceedsShiftWorkBlock, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, type TurnoMealContext } from "@/lib/escalas/shift-catalog/domain";
 import { assertLocalShiftCatalogIntegrity, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
 
 export function Rules({ input, disabled, draft = false, onChange, onManageHolidays }: {
@@ -28,7 +29,7 @@ export function Rules({ input, disabled, draft = false, onChange, onManageHolida
     <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
       {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Regime</dt><dd className="font-semibold">{fixedWeekend ? "Trabalho de segunda a sexta"
         : transition && input.policy.allowSingleRestDec2026Transition ? "5×2 · 1 ou 2 folgas de 13 a 19/12" : "5 dias + 2 folgas"}</dd></div>}
-      <div><dt className="text-[color:var(--app-muted)]">Jornada escolhida</dt><dd className="font-semibold">{input.defaultWeeklyHours}h · {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? "distribuição mista por setor" : clock(input.defaultWeeklyHours * 12) + " por dia no modelo uniforme"}</dd></div>
+      <div><dt className="text-[color:var(--app-muted)]">Jornada escolhida</dt><dd className="font-semibold">{input.defaultWeeklyHours}h · {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? "distribuição mista por setor" : `${clock(input.defaultWeeklyHours * 12)} por dia no modelo uniforme`}</dd></div>
       <div><dt className="text-[color:var(--app-muted)]">Entre jornadas</dt><dd className="font-semibold">{clock(input.policy.minInterShiftMinutes)} mínimas</dd></div>
       {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Sequência máxima</dt><dd className="font-semibold">{effectiveWorkDayLimit(input.policy)} dias</dd></div>}
     </dl>
@@ -54,10 +55,12 @@ type SegmentDraft = {
 
 function ShiftEditor({
   shift,
+  mealContext,
   onSave,
   onCancel,
 }: {
   shift: EscalaShift;
+  mealContext?: TurnoMealContext;
   onSave: (shift: EscalaShift) => void;
   onCancel: () => void;
 }) {
@@ -99,7 +102,7 @@ function ShiftEditor({
           const label = name.trim() && !segmentsFromShiftName(name) ? name.trim() : autoName;
           onSave({ ...shift, name: label, segments: parsed.segments });
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Confira os horários.");
+          setError(clientErrorMessage(cause, "Confira os horários."));
         }
       }}
     >
@@ -193,7 +196,7 @@ function ShiftEditor({
       {workBlocks.length > 0 && <p role="status">Tempo trabalhado: <strong>{workBlocks.map(clock).join(" + ")}{workBlocks.length > 1
         ? ` = ${clock(workBlocks.reduce((total, minutes) => total + minutes, 0))}` : ""}</strong>.</p>}
       {"segments" in preview && exceedsShiftWorkBlock(preview) && <p className={styles.errorText}>Novos períodos de trabalho podem ter no máximo {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>}
-      {"segments" in preview && localShiftMealIssue(preview) && <p className={styles.errorText}>{localShiftMealIssue(preview)}</p>}
+      {"segments" in preview && localShiftMealIssue(preview, mealContext) && <p className={styles.errorText}>{localShiftMealIssue(preview, mealContext)}</p>}
       {error && !fieldError && (
         <p role="alert" className={styles.errorText}>
           {error}
@@ -282,6 +285,7 @@ export function Shifts({
           <ShiftEditor
             key={editing.id}
             shift={editing}
+            mealContext={planningMealContext(input)}
             onCancel={() => setEditing(null)}
             onSave={(shift) => {
               const next = {

@@ -28,7 +28,8 @@ function fixture(count = 1): EventAdjustmentReport {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("event adjustment PDF", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("event adjustment PDF", { timeout: 30_000 }, () => {
   it("keeps the largest accepted identities inside controlled pages", async () => {
     const text = vi.spyOn(PDFDocument.prototype, "text");
     const report = fixture(3);
@@ -89,7 +90,7 @@ describe("event adjustment PDF", () => {
     expect(calls.some((call) => String(call[0]).includes("(continuação)"))).toBe(true);
     expect(calls.every((call) => !(call[3] as { ellipsis?: boolean } | undefined)?.ellipsis)).toBe(true);
     expect(calls.some((call) => call[0] === `Página ${pdf.getPageCount()} de ${pdf.getPageCount()}`)).toBe(true);
-  }, 20_000);
+  });
 
   it("shows blocked monthly events and retains the amounts originally paid for audit", async () => {
     const text = vi.spyOn(PDFDocument.prototype, "text");
@@ -145,5 +146,5 @@ describe("event adjustment PDF", () => {
     expect(calls.filter((call) => String(call[0]).startsWith("Total do colaborador:"))).toHaveLength(787);
     expect(calls.filter((call) => /^Página \d+ de \d+$/.test(String(call[0])))).toHaveLength(pdf.getPageCount());
     expect(pdf.getPageCount()).toBeGreaterThan(100);
-  }, 20_000);
+  });
 });

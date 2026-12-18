@@ -61,7 +61,7 @@ vi.mock("@/lib/prisma", () => {
   };
   const tables = { ...access, escalaWorkspace: workspace, escalaRevision: revision,
     escalaMunicipalHolidaySettings: { findUnique: async () => null },
-    auditLog: { create: db.audits, findFirst: db.deletion } };
+    escalaBranchProfile: { findUnique: vi.fn(async () => null) }, auditLog: { create: db.audits, findFirst: db.deletion } };
   const workforce = { escalaWorkforce: { findUnique: async () => null } };
   const tx = { ...tables, ...workforce, $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => []) };
   return { prisma: { ...tables, ...workforce, $transaction: async (callback: (connection: typeof tx) => unknown) => callback(tx) } };
@@ -92,6 +92,10 @@ beforeEach(() => {
   db.rows.set("source", { id: "source", tenantId: actor.tenantId, branchCode: "06", branchName: "Filial sintética", startDate: "2026-11-30", endDate: "2027-01-03", revision: 7, status: "DRAFT", updatedAt: new Date("2026-11-18T00:00:00Z") });
   db.versions.set(JSON.stringify([actor.tenantId, "source", 7]), { revision: 7, status: "DRAFT", input: source(), createdAt: new Date("2026-11-18T00:00:00Z") });
 });
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+// Assigned directly: the per-test vi.unstubAllEnvs() cleanup must not switch it off.
+process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES = "1";
 
 describe("December origin ruler", () => {
   const versionKey = (id: string, revision: number) => JSON.stringify([actor.tenantId, id, revision]);
@@ -414,3 +418,6 @@ describe("calendar upgrade persistence", () => {
     expect(db.updates).not.toHaveBeenCalled();
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

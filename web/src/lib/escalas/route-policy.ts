@@ -6,7 +6,8 @@ export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas/export", "/api/escalas/operational-report", "/api/escalas/vacation-report", "/api/escalas/period-report",
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
-  "/api/escalas/workforce", "/api/escalas/workforce/training-preview", "/api/escalas/feriados", "/api/escalas/feriados/rascunho", "/api/escalas/holiday-work-hours",
+  "/api/escalas/workforce", "/api/escalas/workforce/training-preview", "/api/escalas/feriados", "/api/escalas/feriados/rascunho", "/api/escalas/filiais/perfil", "/api/escalas/holiday-work-hours",
+  "/api/escalas/fixed-rest-changes", "/api/escalas/revisoes",
 ] as const);
 
 type Scope = "branch-collection" | "workspace" | "approved-configuration" | "operation"
@@ -62,6 +63,10 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
   ["SET_CLOSED_HOLIDAY_REST", resource("workspace.set-closed-holiday-rest", ["workspace.save", "settings.manage"], "workspace",
     ["administrator", "canonical-resource", "current-revision", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
+  ["SET_STANDING_HOLIDAY_REST", resource("workspace.set-standing-holiday-rest", ["workspace.save", "settings.manage"], "workspace",
+    ["administrator", "canonical-resource", "current-revision", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
+  ["SET_STANDING_HOLIDAY_REST_ALL", resource("workspace.set-standing-holiday-rest-all", ["workspace.save", "settings.manage"], "workspace",
+    ["administrator", "canonical-resource", "current-revision", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
   ["ADMIN_REBASE", resource("workspace.admin-rebase", ["settings.manage", "workspace.save"], "workspace",
     ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
   ["UPGRADE_CALENDAR", resource("workspace.upgrade-calendar", ["workspace.read", "workspace.save", "workspace.create", "settings.manage"], "workspace",
@@ -85,6 +90,8 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "current-revision", "authorization-recheck"])],
   ["PREVIEW_WORKFORCE_SYNC", resource("workspace.preview-workforce-sync", ["workspace.read", "workspace.save"], "workspace",
     ["current-session", "canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
+  ["KEEP_WORKFORCE_DRAFT", resource("workspace.keep-workforce-draft", ["workspace.read", "workspace.save"], "workspace",
+    ["current-session", "canonical-resource", "current-revision", "authorization-recheck"])],
   ["SYNC_WORKFORCE", resource("workspace.sync-workforce", ["workspace.read", "workspace.save"], "workspace",
     ["current-session", "canonical-resource", "current-revision", "approved-period-policy", "preview-hash", "authorization-recheck"])],
 ]);
@@ -121,6 +128,7 @@ function expectedSelectors(request: EscalaRouteRequest): readonly typeof selecto
   if (request.route === "/api/escalas/turnos/export" && request.method === "GET") return ["format"];
   if (request.route === "/api/escalas/turnos/export/manifest" && request.method === "POST") return ["action"];
   if (request.route === "/api/escalas/feriados/rascunho" && request.method === "POST") return ["action"];
+  if (request.route === "/api/escalas/revisoes" && request.method === "POST") return ["action"];
   return [];
 }
 
@@ -210,6 +218,19 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
       ["administrator", "current-revision", "authorization-recheck", "atomic-transaction"]);
     return denied("UNKNOWN_METHOD");
   }
+  if (request.route === "/api/escalas/filiais/perfil") {
+    if (request.method === "GET") return resource("branch-profile.read", ["settings.manage"], "tenant", ["administrator", "current-session"]);
+    if (request.method === "PUT") return resource("branch-profile.write", ["settings.manage"], "tenant",
+      ["administrator", "authorization-recheck", "atomic-transaction"]);
+    return denied("UNKNOWN_METHOD");
+  }
+  if (request.route === "/api/escalas/revisoes") {
+    if (request.method === "GET") return resource("revision-history.read", ["workspace.reopen"], "workspace",
+      ["administrator", "current-session", "canonical-resource"]);
+    if (request.method === "POST" && request.action === "RESTORE") return resource("revision-history.restore", ["workspace.reopen"], "workspace",
+      ["administrator", "current-session", "canonical-resource", "current-revision", "authorization-recheck", "atomic-transaction"]);
+    return denied(request.method === "POST" ? "UNKNOWN_ACTION" : "UNKNOWN_METHOD");
+  }
   if (request.route === "/api/escalas/holiday-work-hours") {
     if (request.method === "GET") return resource("holiday-work.read", ["workspace.read"], "workspace",
       ["canonical-resource", "current-revision"]);
@@ -217,6 +238,8 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
       ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck", "atomic-transaction"]);
     return denied("UNKNOWN_METHOD");
   }
+  if (request.route === "/api/escalas/fixed-rest-changes") return request.method === "GET"
+    ? resource("fixed-rest.read", ["workspace.read"], "workspace", ["canonical-resource", "current-revision"]) : denied("UNKNOWN_METHOD");
   if (request.route === "/api/escalas/feriados/rascunho") {
     if (request.method !== "POST") return denied("UNKNOWN_METHOD");
     if (request.action === "PREVIEW") return resource("holiday-draft.preview", ["workspace.read"], "workspace", ["canonical-resource", "current-revision"]);

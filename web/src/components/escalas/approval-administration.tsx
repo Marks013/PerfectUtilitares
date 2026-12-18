@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
 import type { EscalaApprovedPolicyView, EscalaApprovePolicyCommand } from "@/lib/escalas/access-contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -44,7 +45,7 @@ export function ApprovalAdministration({ workspace, disabled, prepare, rebase }:
       if (!result.policy?.id) throw new Error("O servidor não confirmou a versão aprovada. Consulte as versões antes de repetir.");
       setSelected(result.policy.id); setReviewed(false); policies.refresh();
       setNotice("Configuração aprovada. Para este planejamento usar a nova versão, confira e vincule-a abaixo. A aprovação não aplicou uma proposta à grade.");
-    } catch (cause) { if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível aprovar."); }
+    } catch (cause) { if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível aprovar.")); }
     finally { if (active.current === abort && !abort.signal.aborted) { running.current = false; setBusy(false); } }
   }
   async function revoke() {
@@ -54,7 +55,7 @@ export function ApprovalAdministration({ workspace, disabled, prepare, rebase }:
     try {
       await accessRequest("/api/escalas/approved-policy", { action: "REVOKE", id: selectedPolicy.id }, abort.signal);
       if (!abort.signal.aborted) { setSelected(""); policies.refresh(); setNotice("Versão revogada. O histórico foi preservado; novos usos operacionais dessa versão ficam bloqueados."); }
-    } catch (cause) { if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível revogar."); }
+    } catch (cause) { if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível revogar.")); }
     finally { if (active.current === abort && !abort.signal.aborted) { running.current = false; setBusy(false); } }
   }
   return <details className={panelClass}>

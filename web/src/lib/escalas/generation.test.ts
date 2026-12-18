@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it, beforeEach } from "vitest";
 import { addDays, dateRange, monthBounds } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { assertGenerationRosterReady } from "./generation-readiness";
@@ -38,6 +38,9 @@ function official42(): EscalaInput {
 
 const officialFpre136EmployeeIds = ["p1"] as const;
 const officialWorkforce = { officialFpre136EmployeeIds };
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
 
 describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
   it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("mantém geometria, proteção e modo %s", mode => {
@@ -1003,3 +1006,6 @@ describe("whole-branch generation preparation", () => {
     expect(prepareGeneration(value).input).toEqual({ ...value, restRulesVersion: 3, simulation: true });
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

@@ -95,7 +95,7 @@ export function UserUsagePanel() {
       <div className="flex flex-col gap-4 border-b app-border p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Activity className="size-5 text-blue-600" aria-hidden="true" />
+            <Activity className="size-5 text-[color:var(--app-teal)]" aria-hidden="true" />
             <h2 className="font-semibold app-text">Uso por usuário</h2>
           </div>
           <p className="mt-1 text-sm app-text-muted">
@@ -117,7 +117,7 @@ export function UserUsagePanel() {
               className={`rounded px-3 py-1.5 text-sm font-medium transition ${
                 period === item.value
                   ? "app-action-fill text-white app-shadow"
-                  : "app-text-muted hover:bg-neutral-200 hover:text-neutral-950"
+                  : "app-text-muted hover:bg-[color:var(--app-surface-strong)] hover:text-[color:var(--app-fg)]"
               }`}
             >
               {item.label}

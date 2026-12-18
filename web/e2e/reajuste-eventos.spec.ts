@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page, type Response } from "./fixtures";
+import { waitForHydration } from "./hydration";
 import { strToU8, zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 test.use({ screenshot: "off", trace: "off", video: "off" });
@@ -87,6 +88,7 @@ test.beforeEach(async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.88" });
   const password = process.env.E2E_UNIMED_STANDARD_PASSWORD; expect(password).toBeTruthy();
   await page.goto("/reajuste-salarial/acesso", { timeout: 30_000 });
+  await waitForHydration(page.getByLabel("Senha padrão"));
   await page.getByLabel("Senha padrão").fill(password!);
   const unlockResponse = page.waitForResponse(response => response.url().endsWith("/api/reajuste-salarial/access/session") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Desbloquear módulo", exact: true }).click();

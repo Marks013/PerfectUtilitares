@@ -61,7 +61,7 @@ describe("leitura do XLSX de Escalas pelos dados visíveis", () => {
   it.each([
     "8 12", "0800 1200", "8.00 12.00", "8:0 12:00", "8h60 12h", "8h 24h",
     "8h 12h 14h", "8h 12h/14h", "8h/12h 14h 18h24", "8h 12h//14h 18h24",
-    "8h 12h/0h 18h24", "8h 12h/11h 16h", "12h 8h", "0h 0h 0h 0h",
+    "8h 12h/0h 18h24", "8h 12h/11h 16h", "12h 8h", "0h 0h 0h", "0h 0h 0h 0h 0h",
     "8h 12h turno A", "08:00-12:00 — texto livre",
   ])("recusa horário inválido ou ambíguo e aponta a linha: %s", async (clock) => {
     const { input, bytes } = fixture();
@@ -70,6 +70,13 @@ describe("leitura do XLSX de Escalas pelos dados visíveis", () => {
       code: "ESCALA_WORKBOOK_CONTENT",
       details: { issues: [expect.objectContaining({ line: 5, message: expect.stringContaining("Horário proposto") })] },
     });
+  });
+
+  it.each(["0h 0h 0h 0h", "00:00 00:00 00:00 00:00", "00:00-00:00/00:00-00:00"])("lê quatro marcações zeradas como ENC: %s", async (clock) => {
+    const { input, bytes } = fixture();
+    const read = (value: string) => readScheduleWorkbook(withGrid(bytes, xml => setCell(xml, "E5", `<is><t>${value}</t></is>`)), input)
+      .then(rows => ({ rows }), (error: unknown) => ({ error: JSON.stringify(error) }));
+    expect(await read(clock)).toEqual(await read("ENC"));
   });
 
   it("mantém as datas explícitas e recusa dois pares para o mesmo dia", async () => {
@@ -98,11 +105,15 @@ describe("leitura do XLSX de Escalas pelos dados visíveis", () => {
     ] } });
   });
 
-  it("mantém matrículas textuais distintas e recusa a versão convertida para número", async () => {
+  it("mantém matrículas textuais distintas e só aceita a versão convertida para número quando o nome decide", async () => {
     const { input, bytes } = fixture();
     const rows = await readScheduleWorkbook(Buffer.from(bytes), input);
     expect(rows.map(row => row.registration)).toEqual(["0017", "17"]);
-    const changed = withGrid(bytes, xml => setCell(xml, "B5", "<v>17</v>", "n"));
+    // O nome da linha (Pessoa 0) desempata entre 0017 e 17: a matrícula é corrigida sem pedir nada à pessoa.
+    const byName = withGrid(bytes, xml => setCell(xml, "B5", "<v>17</v>", "n"));
+    expect((await readScheduleWorkbook(byName, input)).map(row => row.registration)).toEqual(["0017", "17"]);
+    // Sem o nome para decidir, continua bloqueando e indica como corrigir.
+    const changed = withGrid(bytes, xml => setCell(setCell(xml, "B5", "<v>17</v>", "n"), "C5", "<is><t>Outra pessoa</t></is>"));
     await expect(readScheduleWorkbook(changed, input)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", details: { issues: [
       expect.objectContaining({ line: 5, message: expect.stringMatching(/Matrícula.+formate a célula como Texto.+zeros do cadastro/) }),
     ] } });

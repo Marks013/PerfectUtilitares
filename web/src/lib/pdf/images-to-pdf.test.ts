@@ -40,7 +40,8 @@ async function createImage(storageKey: string, width: number, height: number) {
   );
 }
 
-describe("images to PDF", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("images to PDF", { timeout: 30_000 }, () => {
   it("embeds identical images only once while preserving page order and count", async () => {
     temporaryDirectory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-"));
     process.env.PDF_STORAGE_DIR = temporaryDirectory;

@@ -42,7 +42,7 @@ export function candidateReferenceSignature(payload: string): string {
 
 /** Capability is derived only on the server; never stored in browser or operation rows. */
 export function solverCapability(operationId: string, ownerKey: string): string {
-  return createHmac("sha256", secret()).update("escalas-solve\0" + operationId + "\0" + ownerKey).digest("hex");
+  return createHmac("sha256", secret()).update(`escalas-solve\0${operationId}\0${ownerKey}`).digest("hex");
 }
 
 function endpoint(path: "/solve" | "/cancel"): URL {
@@ -83,7 +83,7 @@ export async function cancelSolverOperation(operation: SolverOperation) {
   let response: Response;
   try {
     response = await fetch(endpoint("/cancel"), {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret() },
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret()}` },
       body: JSON.stringify({ requestId: operation.operationId, cancelToken: operation.cancelToken }),
       signal: AbortSignal.timeout(3500), cache: "no-store",
     });
@@ -140,7 +140,7 @@ export async function requestSolver(input: EscalaInput, options: SolverOptions &
   let response: Response;
   try {
     response = await fetch(endpoint("/solve"), {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret(),
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret()}`,
         "X-Request-ID": operation.operationId, "X-Cancel-Token": operation.cancelToken },
       body, signal, cache: "no-store",
     });

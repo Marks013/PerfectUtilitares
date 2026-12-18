@@ -1,6 +1,6 @@
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { GenerationModeOption, hasHourReferences } from "./generation-mode-option";
 import { HoursProposal } from "./hours-proposal";
@@ -122,3 +122,6 @@ describe("hours-only scope and relevant controls", () => {
     expect(html).toContain("Manual · Manter entrada"); expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

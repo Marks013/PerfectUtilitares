@@ -9,7 +9,7 @@ import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scena
 import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/operational-input-policy";
 import type { GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
-import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, pendingAutomaticClock, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
@@ -20,6 +20,7 @@ import { workspaceImportAction } from "./workspace-import-action";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";
 import { sameWorkforceTarget, workforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
+import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
 import { prepareOpenedPlanning, previewSavedPlanning, type PreviewContext, type StoredPreview } from "./workspace-opening";
 
 export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
@@ -253,6 +254,9 @@ export function useEscalasWorkspace() {
         draft = { ...draft, policy: { ...draft.policy, coverageReview: "SUGGESTED" } };
       }
     }
+    // Opening no longer writes closed-holiday marks; the first ordinary edit carries them (server: closedHolidayCompletionBaseline).
+    const holidays = canDisplayEscalaAction(access, "schedule.apply", draft.branchCode) ? missingClosedHolidayAssignments(draft) : [];
+    if (holidays.length) draft = { ...draft, assignments: [...draft.assignments, ...holidays] };
     latestInput.current = draft; latestDirty.current = true;
     saveQueue.edit(draft);
     setInput(draft);
@@ -311,7 +315,7 @@ export function useEscalasWorkspace() {
     const current = latestWorkspace.current;
     if (!current) return;
     void run("Consultando a revisão atual sem descartar seu rascunho…", async (signal, isCurrent) => {
-      const saved = parseSavedWorkspace(await requestWorkspaceJson<unknown>("/api/escalas?id=" + encodeURIComponent(current.id), { signal }));
+      const saved = parseSavedWorkspace(await requestWorkspaceJson<unknown>(`/api/escalas?id=${encodeURIComponent(current.id)}`, { signal }));
       if (!isCurrent()) return;
       if (latestInput.current && sameDraft(saved.input, latestInput.current)) { clearRecovery(saved.id); acceptWorkspace(saved); setNotice("Seu conteúdo já está confirmado na revisão salva."); }
       else setConflict(saved);
@@ -347,9 +351,9 @@ export function useEscalasWorkspace() {
   }
 
   const workforceActions = workforceSyncActions({
-    eligibleTarget: () => {
+    eligibleTarget: scope => {
       const saved = latestWorkspace.current;
-      return saved?.status === "DRAFT" && saved.workforce?.needsSync && saved.canEdit && !latestDirty.current
+      return saved?.status === "DRAFT" && (scope === "ABSENCES" || saved.workforce?.needsSync) && saved.canEdit && !latestDirty.current
         && !unresolvedRecovery.current && !generatedReference.current && !conflict && !pendingOpen && !accessLocked.current
         && canDisplayEscalaAction(latestAccess.current, "workspace.save", saved.input.branchCode) ? saved : null;
     },
@@ -477,7 +481,7 @@ export function useEscalasWorkspace() {
     generationOperation.current = operation;
     setBusy("Preparando o cálculo da filial…"); setCancellable(true);
     await previewSavedPlanning({ saved, signal, isCurrent: () => isCurrent() && selectionEpoch.current === epoch,
-      sameContext: samePreviewContext, previous, post, operation,
+      sameContext: samePreviewContext, previous, post, operation, automatic,
       onSolving: () => setBusy(saved.input.generationMode === "HOURS_ONLY" ? "Conferindo os horários da filial…" : "Gerando a prévia de folgas e conferindo a cobertura…"),
       onCandidate: (candidate, restored) => {
         const next = automatic && !restored ? { ...candidate, proposal: { ...candidate.proposal, automatic: true } } : candidate;
@@ -485,7 +489,7 @@ export function useEscalasWorkspace() {
         if (!restored) setNotice(generationSuccessNotice(candidate.proposal, saved.canEdit && (["workspace.save", "schedule.apply"] as const).every(action =>
           canDisplayEscalaAction(latestAccess.current, action, saved.input.branchCode))));
       },
-      onProblem: issue => { setProblem(issue); setNotice(issue?.message ?? ""); },
+      onProblem: issue => { const shown = (automatic && issue && pendingAutomaticClock(issue)) || issue; setProblem(shown); setNotice(shown?.message ?? ""); },
     });
   }
 
@@ -514,7 +518,7 @@ export function useEscalasWorkspace() {
       void run("Aplicando e salvando a proposta conferida…", async (signal, isCurrent) => {
         const result = await operationalCommand({ action: "APPLY_PROPOSAL", id: target.id, expectedRevision: target.revision,
           input: candidate.proposalInput, proposalProof: proof }, signal);
-        if (isCurrent()) { acceptWorkspace(result); setNotice("Proposta aplicada e salva na revisão " + result.revision + ". Nenhuma publicação foi realizada."); }
+        if (isCurrent()) { acceptWorkspace(result); setNotice(`Proposta aplicada e salva na revisão ${result.revision}. Nenhuma publicação foi realizada.`); }
       });
       return;
     }
@@ -540,9 +544,9 @@ export function useEscalasWorkspace() {
       saver.current?.retry();
       const saved = await flushDraft();
       if (!saved || !isCurrent() || !isCurrentRosterChange(applied, saved.input)) throw new EscalaRequestError("ESCALA_UNDO_STALE", 409, "A revisão salva mudou. Nenhum desfazer foi aplicado.");
-      const before = new Map(previous.assignments.map(day => [day.employeeId + ":" + day.date, day]));
+      const before = new Map(previous.assignments.map(day => [`${day.employeeId}:${day.date}`, day]));
       const unlocked = saved.input.assignments.map(day => {
-        const original = before.get(day.employeeId + ":" + day.date);
+        const original = before.get(`${day.employeeId}:${day.date}`);
         return day.locked && !original?.locked ? { ...day, locked: false } : day;
       });
       const needsUnlock = unlocked.some((day, index) => day !== saved.input.assignments[index]);
@@ -603,7 +607,7 @@ export function useEscalasWorkspace() {
   function discard() {
     if (!workspace || saveState === "saving") return;
     void run("Conferindo a última revisão salva…", async (signal, isCurrent) => {
-      const latest = await requestWorkspaceJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(workspace.id), { signal });
+      const latest = await requestWorkspaceJson<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(workspace.id)}`, { signal });
       if (isCurrent()) { clearRecovery(workspace.id); acceptWorkspace(latest); setNotice("Alterações locais descartadas. Última revisão confirmada no servidor."); }
     });
   }

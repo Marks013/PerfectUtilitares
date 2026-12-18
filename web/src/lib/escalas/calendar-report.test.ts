@@ -132,9 +132,9 @@ describe("concise holiday identification in real reports", () => {
     expect(pdf).toContain("Nominal semanal: 440h; 10 com origem.");
     expect(pdf).toContain("Cadastro importado: 44h (10)");
     expect(pdf).toContain("42h: 420h; 40h: 400h");
-    const current = minimum === maximum ? minimum.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : number(minimum) + "–" + number(maximum);
-    expect(pdf).toContain("Atual: " + current + " h/sem.");
-    expect(pdf).toContain("Diferença nominal: " + selected.lostHours + " h/sem.");
+    const current = minimum === maximum ? minimum.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : `${number(minimum)}–${number(maximum)}`;
+    expect(pdf).toContain(`Atual: ${current} h/sem.`);
+    expect(pdf).toContain(`Diferença nominal: ${selected.lostHours} h/sem.`);
     expect(pdf).toContain("WORK conhecido no período: 00:00");
     const restPdf = (await readPdf(await exportEscalaPdf(workspace, "rest"))).join(" ");
     expect(restPdf).not.toContain("Nominal semanal:");

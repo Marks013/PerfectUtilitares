@@ -158,7 +158,7 @@ describe("Escalas readable operational review", () => {
     expect(html).toContain("Rever mínimo informado");
     expect(html).toContain("Desfalques (2)");
     expect(html.match(/Consultar dias e horários/g)).toHaveLength(2);
-    expect(html.match(/<h4 class=\"font-semibold\">Caixas<\/h4>/g)).toHaveLength(1);
+    expect(html.match(/<h4 class="font-semibold">Caixas<\/h4>/g)).toHaveLength(1);
     expect(html).toContain("Ajustar este setor");
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("Conferir funções nesta faixa");
@@ -172,5 +172,15 @@ describe("Escalas readable operational review", () => {
     expect(groups[1].guidance.instruction).toContain("não a jornada contratual");
     expect(groups[0].guidance.target).toBe("intervals");
     expect(groups[1].guidance.target).toBe("team");
+  });
+
+  it("groups per-person repeats of the same cause into one collapsed card", () => {
+    const { input, date } = sample();
+    const issues = ["a", "b"].map(employeeId => ({ code: "WORK_STREAK", severity: "ERROR" as const, employeeId, date, message: `Sequência longa ${employeeId}` }));
+    const validation = { valid: false, readyToPublish: false, issues, summaries: [] } as unknown as EscalaValidation;
+    const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
+    expect(html).toContain("2 ocorrências, 2 pessoa(s)");
+    expect(html).toContain("Ver as 2 ocorrências");
+    expect((html.match(/<h4/g) ?? []).length).toBe(3);
   });
 });

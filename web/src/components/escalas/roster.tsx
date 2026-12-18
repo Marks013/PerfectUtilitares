@@ -1,5 +1,7 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
@@ -88,7 +90,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const missingHolidays = useMemo(() => active && canCompleteHolidays ? missingClosedHolidayAssignments(input) : [], [active, canCompleteHolidays, input]);
   const canEditDay = (day: EscalaAssignment | undefined, date?: string) => canEditRosterDays
     && !protectedDates.has(date ?? day?.date ?? "") && canChangeRosterDay(day, administrative, managedTeam);
-  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => hoursOnly ? "hours" : input.generationMode === "REST_ONLY" ? "rest" : "both");
+  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => defaultEscalaExportMode(input, hoursOnly));
   const view = mode ?? (hoursOnly ? "hours" : localMode);
   const [localHoursDate, setLocalHoursDate] = useState("");
   const consultedDate = hoursDate ?? localHoursDate;
@@ -191,6 +193,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     else setLocalHoursDate(date);
     setSelected(null);
   }
+  const hoursDateField = <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>;
   const assignments = useMemo(() => new Map(input.assignments.map((day) => [`${day.employeeId}:${day.date}`, day])), [input.assignments]);
   const codes = useMemo(() => escalaShiftCodes(input), [input]);
   const trainingDays = useMemo(() => new Map((input.trainingTransfers ?? []).filter(link => link.direction === "OUTBOUND")
@@ -328,11 +331,21 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }
   function toggleBulkDay(person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
     if (!bulk || bulk.review || bulk.employeeId && bulk.employeeId !== person.id
-      || !canSelectRosterBulkDay({ input, person, date, assignment, mode: bulk.mode, visible, protectedDates })) return;
+      || !canSelectRosterBulkDay({ input, person, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam })) return;
     setBulkSelection(current => {
       if (!current || current.source !== input || current.mode !== bulk.mode || current.review
         || current.employeeId && current.employeeId !== person.id) return current;
       const dates = current.dates.includes(date) ? current.dates.filter(day => day !== date) : [...current.dates, date].sort();
+      if (current.mode === "ABSENCE" && !current.dates.includes(date) && current.dates.length) {
+        // An absence is one continuous period: a second click fills the days in between when all of them may be marked.
+        const last = current.dates[current.dates.length - 1];
+        const [from, to] = [current.dates[0] < date ? current.dates[0] : date, last > date ? last : date];
+        const own = new Map(input.assignments.filter(day => day.employeeId === person.id).map(day => [day.date, day]));
+        const range = dateRange(from, to);
+        if (range.every(day => canSelectRosterBulkDay({ input, person, date: day, assignment: own.get(day), mode: "ABSENCE", visible, protectedDates, managed: managedTeam }))) {
+          return { ...current, employeeId: person.id, dates: range, error: undefined };
+        }
+      }
       return { ...current, employeeId: dates.length ? person.id : undefined, dates, error: undefined };
     });
   }
@@ -346,7 +359,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       setBulkSelection({ ...bulk, work, review: true, error: undefined });
       focusBulkStep(bulkReviewHeading);
     } catch (cause) {
-      setBulkSelection({ ...bulk, error: cause instanceof Error ? cause.message : "Não foi possível conferir os dias selecionados." });
+      setBulkSelection({ ...bulk, error: clientErrorMessage(cause, "Não foi possível conferir os dias selecionados.") });
     }
   }
   let lastSector = "";
@@ -381,8 +394,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         {canBulkAbsence && <button ref={bulkAbsenceToggle} type="button" className={buttonClass} disabled={bulkBusy} aria-pressed={bulk?.mode === "ABSENCE"} onClick={() => startBulk("ABSENCE")}>Selecionar dias de afastamento</button>}
       </div>
       {bulk && <>
-        <p className={styles.muted}>{bulk.mode === "WORK" ? "Escolha células ainda sem marcação para usar o horário vigente do colaborador."
-          : "Escolha datas consecutivas do mesmo colaborador. Nenhum dia fora da seleção será incluído."} Folgas e dias protegidos ficam fora da alteração.</p>
+        <p className={styles.muted}>{bulk.mode === "WORK" ? "Escolha dias sem marcação ou com folga ainda não fixada para usar o horário vigente do colaborador. Dias protegidos ficam fora da alteração."
+          : "Clique no primeiro e no último dia do afastamento do mesmo colaborador: os dias entre eles, inclusive folgas e feriados, entram no período."}</p>
         <p role="status" aria-atomic="true">{bulkPerson ? `${bulkPerson.name} · ${bulk.dates.length} ${bulk.dates.length === 1 ? "dia selecionado" : "dias selecionados"}: ${bulk.dates.map(displayDate).join(", ")}.`
           : "Selecione pelo menos dois dias para um colaborador na grade."}</p>
         {bulk.error && <p role="alert" className={styles.errorText}>{bulk.error}</p>}
@@ -446,7 +459,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
             setPage(0);
           }}><option value="schedule">Setor, cargo, horário, nome</option><option value="name">Setor, nome</option></select>}</Field>}
         </div>
-        {mode === "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
+        {mode === "hours" && hoursDateField}
         {mode === "rest" && weeks.length > 1 && <Field label="Semana">{(id) => <select id={id} className={controlClass} value={restDates === dates ? "" : week} onChange={event => { setWeek(event.target.value); setSelected(null); }}>
           <option value="">Período inteiro</option>
           {weeks.map(group => <option key={group[0]} value={group[0]}>{displayDate(group[0])} a {displayDate(group.at(-1) ?? group[0])}</option>)}
@@ -493,14 +506,14 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 <details className={styles.rosterFacts}><summary aria-label={`Horários e opções de ${employee.name}`}>Horários e opções</summary>
                 <strong className="block whitespace-normal">{employee.name}</strong>
                 <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.role}</span>
-                <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? clock(employee.simulationDailyMinutes) + " por dia · horário reduzido mantido" : employee.weeklyHours + "h por semana"}</span>
+                <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido` : `${employee.weeklyHours}h por semana`}</span>
                 <p className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.length && (scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 ? "Varia no mês; consulte os horários" : scheduleByEmployee.get(employee.id)?.proposedSchedule}</p>
-                {(scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 && <details className="font-normal"><summary className="min-h-8 cursor-pointer py-1 text-xs">Ver variação dos horários</summary><ul className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.map((variant) => <li key={variant.shiftId}>{variant.code} · {variant.schedule} · dias {variant.dates.map((date) => date.slice(8)).join(", ")}</li>)}</ul></details>}
-                {employee.sourceSchedule && <details className="font-normal"><summary className="min-h-8 cursor-pointer py-1 text-xs">Horário importado</summary><p className="max-w-64 whitespace-normal text-xs">{employee.sourceSchedule.code} · {employee.sourceSchedule.description}<br />{employee.sourceSchedule.weekday}</p></details>}
+                {(scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 && <details className="font-normal"><summary className="min-h-11 cursor-pointer py-1 text-xs">Ver variação dos horários</summary><ul className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.map((variant) => <li key={variant.shiftId}>{variant.code} · {variant.schedule} · dias {variant.dates.map((date) => date.slice(8)).join(", ")}</li>)}</ul></details>}
+                {employee.sourceSchedule && <details className="font-normal"><summary className="min-h-11 cursor-pointer py-1 text-xs">Horário importado</summary><p className="max-w-64 whitespace-normal text-xs">{employee.sourceSchedule.code} · {employee.sourceSchedule.description}<br />{employee.sourceSchedule.weekday}</p></details>}
                 {summary && <span className="block text-xs font-normal">{summary.workDays} dias trabalhados · {summary.offDays} folgas
                   {!!summary.holidayOffDays && <span className="block">{summary.offDays - summary.holidayOffDays} comuns · {summary.holidayOffDays} em feriado</span>}
                 </span>}
-                {employee.planningEnabled === false && <span className="block text-xs font-normal text-[color:var(--app-coral)]">Não incluído · {employee.planningExclusionReason || "Conferência necessária"}</span>}
+                {employee.planningEnabled === false && <span className="block text-xs font-normal text-[color:var(--app-danger-text)]">Não incluído · {employee.planningExclusionReason || "Conferência necessária"}</span>}
                 {scheduleAction(employee)}
                 {canConsultVacation && <button type="button" className={styles.vacationAction} aria-haspopup="dialog"
                   aria-label={`Consultar início de férias de ${employee.name}`}
@@ -530,7 +543,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
                 const pressed = Boolean(bulk && bulk.employeeId === employee.id && bulk.dates.includes(date));
                 const unavailableInBulk = Boolean(bulk && (bulk.review || bulk.employeeId && bulk.employeeId !== employee.id
-                  || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates })));
+                  || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam })));
                 const action = bulk ? unavailableInBulk ? "Indisponível nesta seleção" : "Selecionar para marcação em lote"
                   : holidayRest ? "Conferir feriado e exceção de folga"
                     : holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, date)), date, holidayRecord)
@@ -552,7 +565,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                       aria-label={`${employee.name}, ${displayDate(date)}: ${displayedDescription}${holidayRecord ? `, ${category} ${holidayDuration ?? "trabalho registrado"}` : ""}${assignment?.locked ? ", bloqueado" : ""}. ${action}`}>
                       <span>{pressed ? "✓ " : ""}{displayedCode}</span>
                       {holidayRecord ? <span className="block text-xs">{category}{holidayDuration ? ` · ${holidayDuration}` : ""}</span>
-                        : assignment?.locked && <span className="block text-[10px]" aria-hidden="true">fixo</span>}
+                        : assignment?.locked && <span className="block text-xs" aria-hidden="true">fixo</span>}
                     </button>}
                 </td>;
               })}
@@ -564,7 +577,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     {view !== "rest" && !bulk && <details aria-labelledby="escala-hours-title" className={styles.disclosure} open={view === "hours" || undefined}>
       <summary id="escala-hours-title" className={styles.disclosureTrigger}>Escala de horários</summary>
       <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-      {mode !== "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
+      {mode !== "hours" && hoursDateField}
       <p className={styles.muted}>Horários deste planejamento na data escolhida. Pausas, folgas, afastamentos, treinamentos e pessoas sem horário fixo não entram na contagem por hora.</p>
       {displayedHours.length > 0 && <section className={styles.tableScroll}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll the hours table independently.
@@ -580,7 +593,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           const holidayRest = canInspectHolidayRest(assignments.get(`${employee.id}:${currentDate}`));
           const record = holidayEntry(employee.id, currentDate);
           const action = canEditDay(assignments.get(`${employee.id}:${currentDate}`), currentDate) ? "Editar dia" : "Consultar dia";
-            return [...(heading ? [<tr key={"hours-sector-" + employee.sector}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
+            return [...(heading ? [<tr key={`hours-sector-${employee.sector}`}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
               {scheduleAction(employee, currentDate)}
               {(!unavailable || holiday || holidayRest) && <button type="button" className={buttonClass} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
                 {holidayRest ? "Conferir feriado e exceção de folga" : holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, currentDate)), currentDate, record) : action}<span className="sr-only"> · {employee.name}, {displayDate(currentDate)}</span>

@@ -82,20 +82,50 @@ describe("seleção em lote na grade", () => {
     expect(allowed(input, second)).toBe(false);
   });
 
-  it("seleciona ausência só em dias vazios ou trabalho/presença explicitamente desbloqueados", () => {
+  it("seleciona ausência em dias vazios, trabalho/presença ou folga desbloqueados", () => {
     const { input, person } = fixture();
-    const allowed = (assignment?: EscalaAssignment) => canSelectRosterBulkDay({
-      input, person, date: first, assignment, mode: "ABSENCE", visible: new Set([first]), protectedDates: manualCalendarProtection(input),
+    const allowed = (assignment?: EscalaAssignment, managed = false) => canSelectRosterBulkDay({
+      input, person, date: first, assignment, mode: "ABSENCE", visible: new Set([first]), protectedDates: manualCalendarProtection(input), managed,
     });
     const day = work(first);
     expect(allowed()).toBe(true);
     expect(allowed(day)).toBe(true);
     expect(allowed({ ...day, kind: "DUTY", shiftId: undefined })).toBe(true);
-    for (const kind of ["OFF", "ABSENCE", "HOLIDAY"] as const) expect(allowed({ ...day, kind })).toBe(false);
+    expect(allowed({ ...day, kind: "OFF", shiftId: undefined })).toBe(true);
+    for (const kind of ["ABSENCE", "HOLIDAY"] as const) expect(allowed({ ...day, kind })).toBe(false);
     expect(allowed({ ...day, locked: true })).toBe(false);
     expect(allowed({ ...day, locked: undefined })).toBe(false);
+    expect(allowed({ ...day, kind: "OFF", shiftId: undefined, locked: true })).toBe(false);
     person.manualShiftByDate = { [first]: "day" };
     expect(allowed(day)).toBe(false);
+  });
+
+  it("deixa a Base Global receber afastamento sobre folga fixa, folga travada e feriado dentro do período", () => {
+    const { input, person } = fixture();
+    person.fixedOffDays = [0]; // Segunda-feira (first)
+    input.policy.closedDates = [first];
+    const allowed = (assignment?: EscalaAssignment, managed = true) => canSelectRosterBulkDay({
+      input, person, date: first, assignment, mode: "ABSENCE", visible: new Set([first]), protectedDates: manualCalendarProtection(input), managed,
+    });
+    const off = { employeeId: "person", date: first, kind: "OFF" as const, locked: true };
+    expect(allowed()).toBe(true);
+    expect(allowed(off)).toBe(true);
+    expect(allowed({ ...off, kind: "HOLIDAY" })).toBe(true);
+    expect(allowed(work(first))).toBe(true);
+    expect(allowed({ ...work(first), locked: true })).toBe(false);
+    expect(allowed(off, false)).toBe(false);
+    expect(allowed({ ...off, kind: "ABSENCE" })).toBe(false);
+  });
+
+  it("marca trabalho sobre folga ainda não fixada, nunca sobre folga travada", () => {
+    const { input, person } = fixture();
+    person.shiftIds = ["day"];
+    const unlocked = { employeeId: "person", date: first, kind: "OFF" as const, locked: false };
+    input.assignments = [unlocked, { ...unlocked, date: second }];
+    const next = prepareRosterBulkWork(input, person.id, [first, second]);
+    expect(next.input.assignments).toEqual([work(first), work(second)]);
+    input.assignments = [{ ...unlocked, locked: true }, { ...unlocked, date: second }];
+    expect(() => prepareRosterBulkWork(input, person.id, [first, second])).toThrow(/preenchido/);
   });
 
   it("encontra conflito de descanso criado apenas pela combinação dos dois dias", () => {

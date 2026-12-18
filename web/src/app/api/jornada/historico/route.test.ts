@@ -69,7 +69,7 @@ describe("/api/jornada/historico route", () => {
     });
     const history = [{ id: "validation-1" }];
     mocks.findMany.mockResolvedValue(history);
-    const read = () => GET(new Request("https://example.test" + routePath));
+    const read = () => GET(new Request(`https://example.test${routePath}`));
 
     try {
       const responses = await Promise.all([read(), read()]);

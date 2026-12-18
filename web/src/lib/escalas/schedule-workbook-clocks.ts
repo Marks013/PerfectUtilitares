@@ -6,6 +6,7 @@ import { rowError, workbookError } from "./schedule-workbook-errors";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, readTurnoClockMarks } from "./shift-catalog/domain";
 import type { EscalaInput } from "./types";
+import { resolveNumericRegistrations } from "./schedule-workbook-registration";
 
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
@@ -20,6 +21,15 @@ const datedRanges = String.raw`${datedRange}(?:;\s*${datedRange})*`;
 const clockAnnotation = new RegExp(String.raw` — (?:Aplicado: ${datedRanges}(?: \(escolha manual\))?|Referência (?:manual|base): ${datedRanges}(?: \| Referência base: ${datedRanges})?)$`);
 
 const canonicalClock = (value: string) => value.replace(/h$/i, ":00").replace(/[h：∶-]/i, ":").padStart(5, "0");
+
+const zeroMarks = new RegExp(String.raw`^(?:${workbookClock}(?:\s*[-‐‑‒–—−/／]\s*|\s+|$)){4}$`);
+const clockToken = new RegExp(workbookClock, "g");
+
+/** Four zero marks are the payroll spelling of ENC (work without a fixed clock). */
+export function isZeroMarksReference(value: string): boolean {
+  const schedule = value.replace(clockAnnotation, "").trim().replace(/^T\d+\s+/, "");
+  return zeroMarks.test(schedule) && (schedule.match(clockToken) ?? []).every(clock => canonicalClock(clock) === "00:00");
+}
 
 function parseMarks(value: string): TurnoClockMarks | null {
   const schedule = value.replace(clockAnnotation, "").trim().replace(/^T\d+\s+/, "");
@@ -61,7 +71,7 @@ export async function clockValues(value: string, dates: string[], line: number, 
     if (application !== undefined) clockRanges(application, dates, line, simple);
     return { clocks: new Map(dates.map(date => [date, simple])), paidBreakDates };
   }
-  if (!value || /^(?:(?:ENC|NP|AF|FV)(?:\s+—\s+.+)?|Sem trabalho com horário(?: neste período)?)$/i.test(value)) return { clocks, paidBreakDates };
+  if (!value || isZeroMarksReference(value) || /^(?:(?:ENC|NP|AF|FV)(?:\s+—\s+.+)?|Sem trabalho com horário(?: neste período)?)$/i.test(value)) return { clocks, paidBreakDates };
   if (!value.startsWith("Varia no mês: ")) throw rowError(line, "Corrija o “Horário proposto”. Informe entrada e saída em ordem, por exemplo 08:00 12:00/14:00 18:24.");
   const variants = value.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/).map(variant => {
     const paidBreak = variant.includes(WORKBOOK_PAID_BREAK_MARKER);
@@ -103,7 +113,8 @@ export async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, 
   const layout = scheduleWorksheetLayout(bytes, "Horarios");
   if (layout.formulas.get(4)?.has(application)) throw workbookError("Na aba Horarios, cole os títulos como valores, sem fórmulas.");
   const byPerson = new Map<string, { row: unknown[]; line: number }[]>();
-  for (const [index, row] of hours.slice(4).entries()) {
+  const numeric = resolveNumericRegistrations(hours.slice(4), 5, input.employees.map(person => ({ registration: person.registration })));
+  for (const [index, row] of numeric.rows.entries()) {
     if (layout.hiddenRows.has(index + 5)) continue;
     const registration = text(row[1]);
     if (!registration) continue;
@@ -122,7 +133,7 @@ export async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, 
         if (!parsed) continue;
         const days = parsed[2].split(/,\s*/).map(part => /\s(\d{2})$/.exec(part)?.[1]);
         for (const date of dates.filter(date => label(weekStart(date, input)).slice(0, 5) === parsed[1] && days.includes(date.slice(8)))) {
-          if (typeof row[1] !== "string") throw workbookError(`Na aba Horarios, linha ${line}, preencha a matrícula como texto, com todos os zeros do cadastro.`);
+          if (typeof row[1] !== "string") throw workbookError(`Na aba Horarios, linha ${line}: ${numeric.problems.get(line) ?? "preencha a matrícula como texto, com todos os zeros do cadastro."}`);
           if ([1, 5, application].some(column => layout.formulas.get(line)?.has(column))) {
             throw workbookError(`Na aba Horarios, linha ${line}, cole a matrícula, o horário e as datas como valores, sem fórmulas.`);
           }

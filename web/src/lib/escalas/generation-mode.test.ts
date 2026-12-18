@@ -125,6 +125,21 @@ describe("REST_ONLY generation references", () => {
     expect(matchesRestOnlyReferences(prepared, [{ employeeId: "p1", date: "2026-11-03", kind: "WORK", shiftId: "early" }])).toBe(false);
   });
 
+  it("não exige horário compatível de quem passa o mês afastado, mesmo com feriado fechado no meio", () => {
+    const input = fixture(); input.generationMode = "REST_ONLY"; input.mixed42Sectors = ["Caixa"];
+    input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",
+      weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    const days = dateRange(input.startDate, input.endDate);
+    input.assignments = days.map((date, index) => index === 7
+      ? { employeeId: "p1", date, kind: "HOLIDAY" as const, locked: true }
+      : { employeeId: "p1", date, kind: "ABSENCE" as const, locked: true });
+    expect(() => prepareGeneration(input)).not.toThrow();
+    // Um dia de trabalho possível volta a exigir o horário.
+    input.assignments = input.assignments.filter((_, index) => index !== 10);
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+  });
+
   it("retains separate 8h and 9h references for the 42h mixed weekly distribution", () => {
     const input = fixture(); input.generationMode = "REST_ONLY"; input.mixed42Sectors = ["Caixa"];
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",

@@ -1,5 +1,6 @@
 "use client";
 
+import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { useEffect, useRef, useState } from "react";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export-labels";
@@ -16,6 +17,7 @@ import { ProcessingBar } from "./workspace-feedback";
 import { DRAFT_SAVE_REQUIRES_ACCESS, WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
 import { isReviewedRevisionCurrent, type ReviewedRevision } from "./publication-review";
 import { hasHourReferences } from "./generation-mode-option";
+import { FixedRestPublicationNotice } from "./fixed-rest-publication-notice";
 import styles from "./escalas.module.css";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
@@ -85,7 +87,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   const history = workbookHistoryDates(workspace.input);
   const hasAssignments = workspace.input.assignments.some(day => !history.has(day.date));
-  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => mode ?? (hoursOnly ? "hours" : workspace.input.generationMode === "REST_ONLY" ? "rest" : "both"));
+  const [localMode, setLocalMode] = useState<EscalaExportMode>(() => mode ?? defaultEscalaExportMode(workspace.input, hoursOnly));
   const selectedMode = hoursOnly ? "hours" : mode ?? localMode;
   const access = useEscalaClientAccess();
   const branchCode = workspace.input.branchCode;
@@ -146,7 +148,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
     : referencesOnly ? "Os horários foram salvos, mas ainda não há uma escala diária para publicar."
     : outdated ? "A grade está desatualizada. Gere e aplique uma proposta atualizada antes de publicar."
     : dirty ? "Há alterações ainda não salvas. Salve a grade antes de confirmar esta revisão."
-    : busy || Boolean(exporting) ? "Conclua a operação em andamento antes de confirmar esta revisão."
+    : busy || exporting ? "Conclua a operação em andamento antes de confirmar esta revisão."
     : hoursOnly && !hasReferences ? "Cadastre referências de horários válidas antes de publicar."
     : !hasAssignments ? "Gere e aplique uma grade antes de confirmar a publicação."
     : !validation?.readyToPublish ? "Confira as pendências da validação. Esta revisão ainda não está pronta para publicar."
@@ -172,7 +174,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
       const params = new URLSearchParams({ id: snapshot.id, revision: String(snapshot.revision), format, mode: capturedMode, projection: "BASIC_SCHEDULE" });
       if (order) params.set("order", order);
       if (draftForReview) params.set("draft", "true");
-      const response = await fetch("/api/escalas/export?" + params.toString(), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
+      const response = await fetch(`/api/escalas/export?${params.toString()}`, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
       if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
       if (!response.ok) {
         const body = await response.json().catch(() => null);
@@ -193,7 +195,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
       const url = URL.createObjectURL(blob); urls.current.add(url);
       const old = files[format]; if (old) { URL.revokeObjectURL(old.url); urls.current.delete(old.url); }
       const period = isPayrollPeriod(snapshot.input) ? `${snapshot.input.startDate}-a-${snapshot.input.endDate}` : snapshot.input.visibleMonth ?? snapshot.input.startDate;
-      const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + period + "-r" + snapshot.revision + "-" + capturedMode + (draftForReview ? "-rascunho" : "") + "." + format;
+      const filename = `escala-${snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-")}-${period}-r${snapshot.revision}-${capturedMode}${draftForReview ? "-rascunho" : ""}.${format}`;
       setFiles(previous => ({ ...previous, [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order, draftForReview } }));
     } catch (cause) {
       if (!mounted.current) return;
@@ -210,13 +212,12 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   }
 
   const fileControls = view !== "review" && <>
-    <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
-      ? workforceUpdateInWorkspace ? "Os arquivos serão liberados após a atualização da equipe."
-        : <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
+    {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
+      ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
       : WORKFORCE_UPDATE_REQUIRES_ACCESS)
       : unsavableChanges ? DRAFT_SAVE_REQUIRES_ACCESS
       : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
-      : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>
+      : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>}
     {candidatePending && <section className={styles.stackSmall} aria-label="Proposta candidata pendente">
       <p>Há uma proposta candidata ainda não aplicada. PDF e XLSX usam a revisão salva da grade atual. {canApplyCandidate
         ? "Para exportar a candidata, aplique-a à grade e depois gere o arquivo."
@@ -230,7 +231,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
         const file = files[format];
         const current = file && isDownloadCurrent(file, format);
         const label = isDraftPdf(format) ? "PDF do rascunho" : format.toUpperCase();
-        return <article key={format} className={styles.fileCard} aria-label={"Arquivo " + label}><div><h3 className="font-semibold">{label}</h3><p className={styles.muted}>{exporting === format ? "Processando…" : current ? "Pronto para baixar" : file ? "Desatualizado — gere novamente" : "Ainda não gerado"}</p></div>{current && <a href={file.url} download={file.filename} className={primaryClass}>Baixar {label}</a>}<button type="button" className={current ? buttonClass : primaryClass} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>{exporting === format ? "Gerando…" : "Gerar " + label}</button></article>;
+        return <article key={format} className={styles.fileCard} aria-label={`Arquivo ${label}`}><div><h3 className="font-semibold">{label}</h3><p className={styles.muted}>{exporting === format ? "Processando…" : current ? "Pronto para baixar" : file ? "Desatualizado — gere novamente" : "Ainda não gerado"}</p></div>{current && <a href={file.url} download={file.filename} className={primaryClass}>Baixar {label}</a>}<button type="button" className={current ? buttonClass : primaryClass} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>{exporting === format ? "Gerando…" : `Gerar ${label}`}</button></article>;
       })}</div>
     </>}
     {!needsSync && draftPdfAvailable ? <p className="text-sm">Rascunho para conferência. O PDF usa as marcações da revisão salva e avisa que há pendências. Confira a validação antes de aprovar a grade.</p>
@@ -240,7 +241,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
         : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}</p>
       {canRegenerate && <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>Ir para montar escala</button>}
     </div> : !needsSync && dirty && canSaveDraft && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
-    {exporting && <ProcessingBar label={"Preparando " + exporting.toUpperCase() + " da revisão correta"} />}
+    {exporting && <ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} />}
     <p role="status" aria-live="polite" className="sr-only">{exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}</p>
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
   </>;
@@ -249,11 +250,12 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
       {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace} />}
       {estimates.length > 0 && <ApprovalCoverageWarnings issues={estimates} />}
+      {!published && <FixedRestPublicationNotice workspace={workspace} />}
       {published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>
       </> : <>
-        <Check label={"Conferi esta revisão da filial " + branchCode} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
+        <Check label={`Conferi esta revisão da filial ${branchCode}`} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby={["escala-publication-guidance", blockers.length && "escala-publication-blockers", estimates.length && "escala-publication-estimates"].filter(Boolean).join(" ")} disabled={!ready || !confirmed} onClick={() => { if (ready && confirmed) onPublish(); }}>Publicar proposta</button>
       </>}
   </>;

@@ -10,6 +10,6 @@ describe("canonical scheduling branch identity", () => {
   });
   it("does not round or truncate identifiers beyond JavaScript's numeric precision", () => {
     const value = "900719925474099312345678901234567890";
-    expect(canonicalBranchCode("000" + value)).toBe(value);
+    expect(canonicalBranchCode(`000${value}`)).toBe(value);
   });
 });

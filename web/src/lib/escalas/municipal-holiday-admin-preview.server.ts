@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canonicalBranchCode } from "./branch-code";
+import { legacyBranchProfile } from "./branch-profile";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { EscalaError } from "./errors";
 import { municipalHolidayChanges, municipalHolidayEditedDates, type MunicipalHolidayPreview } from "./municipal-holiday-admin-preview";
@@ -9,7 +10,7 @@ import { readMunicipalHolidaySettings } from "./municipal-holiday-settings.serve
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 
-const municipalityOf = (code: string) => canonicalBranchCode(code) === "02" ? "ICARAIMA" : "UMUARAMA";
+const municipalityOf = (code: string, profiles: Map<string, string>) => profiles.get(canonicalBranchCode(code)) ?? legacyBranchProfile(code).municipality;
 const workspaceReviewRequired = () => new EscalaError(409, "ESCALA_HOLIDAY_PREVIEW_WORKSPACE", "Um rascunho não pôde ser conferido. Recarregue o calendário e tente novamente.");
 
 export async function previewMunicipalHolidaySettings(tenantId: string, expectedRevision: number,
@@ -35,11 +36,17 @@ export async function previewMunicipalHolidaySettings(tenantId: string, expected
     by: ["branchCode"],
     where: { ...scope, OR: [...new Set(changedDates.map(change => change.date))].map(rangeFor) },
   });
-  const eligible = (["ICARAIMA", "UMUARAMA"] as const).flatMap(municipality => {
+  const profiles = new Map((await prisma.escalaBranchProfile.findMany({ where: { tenantId } })).map(row => [row.branchCode, row.municipality]));
+  const allDates = [...new Set(changedDates.map(change => change.date))];
+  const eligible: Prisma.EscalaWorkspaceWhereInput[] = (["ICARAIMA", "UMUARAMA"] as const).flatMap(municipality => {
     const dates = changedDates.filter(change => change.municipality === municipality).map(change => change.date);
-    const codes = branches.filter(({ branchCode }) => municipalityOf(branchCode) === municipality).map(({ branchCode }) => branchCode);
+    const codes = branches.filter(({ branchCode }) => municipalityOf(branchCode, profiles) === municipality).map(({ branchCode }) => branchCode);
     return dates.length && codes.length ? [{ branchCode: { in: codes }, OR: dates.map(rangeFor) }] : [];
   });
+  // A draft keeps the profile stamped when it was created, which can differ from the branch's current
+  // parameter. So every draft in range is read and its own snapshot decides which dates apply to it.
+  // Published plans carry no snapshot here and follow the branch's current parameter.
+  if (branches.length) eligible.push({ status: "DRAFT", branchCode: { in: branches.map(({ branchCode }) => branchCode) }, OR: allDates.map(rangeFor) });
   if (!eligible.length) return preview;
   const plans = await prisma.escalaWorkspace.findMany({
     where: { ...scope, OR: eligible },
@@ -58,7 +65,7 @@ export async function previewMunicipalHolidaySettings(tenantId: string, expected
   const snapshotById = new Map(revisions.map(row => [row.workspaceId, row.input]));
   for (const { id, status, branchCode, branchName, startDate, endDate } of plans) {
     const code = canonicalBranchCode(branchCode);
-    const municipality = municipalityOf(code);
+    const municipality = municipalityOf(code, profiles);
     let dates: string[];
     if (status === "PUBLISHED") {
       dates = changedDates.filter(change => change.municipality === municipality && change.date >= startDate && change.date <= endDate)

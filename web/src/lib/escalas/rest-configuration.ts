@@ -1,13 +1,14 @@
 import { canonicalBranchCode } from "./branch-code";
+import { branchProfileOf } from "./branch-profile";
 import { addDays, dateRange, dayOfWeek, isDate, operationalDates, weekStart } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
-/** Operational instruction for branch 02, independent of holiday or employee settings. */
-export function branchClosesOnSunday(input: Pick<EscalaInput, "branchCode">): boolean {
-  return canonicalBranchCode(input.branchCode) === "02";
+/** Administrative branch parameter (legacy code 02 when absent), independent of holiday or employee settings. */
+export function branchClosesOnSunday(input: Pick<EscalaInput, "branchCode" | "branchProfile">): boolean {
+  return branchProfileOf(input).closesOnSunday;
 }
 
 export function hasFixedWeekendBranch(input: Pick<EscalaInput, "branchCode" | "branchName">): boolean {
@@ -51,12 +52,12 @@ export function applyFixedWeekendProfile(input: EscalaInput): EscalaInput {
 
 export function fixedWeekendEditIssue(previous: EscalaInput, next: EscalaInput) {
   if (!usesFixedWeekendProfile(previous)) return undefined;
-  const before = new Map(previous.assignments.map(day => [day.employeeId + "\0" + day.date, day]));
+  const before = new Map(previous.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
   const included = new Set(next.employees.filter(isEscalaPlanningParticipant).map(person => person.id));
   const closedDates = new Set(next.policy.closedDates);
   return next.assignments.find(day => {
     if (!included.has(day.employeeId)) return false;
-    const old = before.get(day.employeeId + "\0" + day.date);
+    const old = before.get(`${day.employeeId}\0${day.date}`);
     if (old?.kind === day.kind) return false;
     const weekend = dayOfWeek(day.date) >= 5;
     return (day.kind === "OFF" && !weekend && !closedDates.has(day.date))

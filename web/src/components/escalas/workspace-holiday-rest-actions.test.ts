@@ -56,3 +56,55 @@ describe("revisão da exceção de folga no feriado", () => {
     expect(state.setNotice).not.toHaveBeenCalled();
   });
 });
+
+describe("folga permanente em feriado", () => {
+  const standing = { employeeId: "p1", enabled: true };
+  it("adota a revisão devolvida mesmo várias à frente e informa as datas não confirmadas", async () => {
+    const state = setup();
+    const saved = { ...draft, revision: 11 };
+    state.post.mockResolvedValueOnce({ workspace: saved, skippedDates: ["2026-12-25"] } as unknown as EscalaWorkspace);
+    state.changeStandingHolidayRest(standing);
+    await state.run.mock.results[0].value;
+    expect(state.post).toHaveBeenCalledExactlyOnceWith({ ...standing, id: draft.id, expectedRevision: 8, action: "SET_STANDING_HOLIDAY_REST" }, state.signal);
+    expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(state.setNotice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("25/12/2026"));
+  });
+
+  it("não aplica a resposta se o rascunho mudou e recusa uma resposta sem revisão nova", async () => {
+    const changed = setup();
+    changed.post.mockImplementationOnce(async () => { changed.holidayRestTarget.mockReturnValue(null); return { workspace: { ...draft, revision: 9 } } as unknown as EscalaWorkspace; });
+    changed.changeStandingHolidayRest(standing);
+    await expect(changed.run.mock.results[0].value).rejects.toThrow("O servidor não confirmou a nova revisão.");
+    const same = setup();
+    same.post.mockResolvedValueOnce({ workspace: draft } as unknown as EscalaWorkspace);
+    same.changeStandingHolidayRest({ employeeId: "p1", enabled: false });
+    await expect(same.run.mock.results[0].value).rejects.toThrow("O servidor não confirmou a nova revisão.");
+    expect(same.acceptWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("folga em feriado para toda a equipe", () => {
+  it("envia uma só ação, adota a revisão devolvida e conta os dias confirmados e os de fora", async () => {
+    const state = setup();
+    const saved = { ...draft, revision: 10 };
+    state.post.mockResolvedValueOnce({ workspace: saved, people: 12, confirmedDays: 24, skippedDays: 2 } as unknown as EscalaWorkspace);
+    state.changeStandingHolidayRestAll(true);
+    await state.run.mock.results[0].value;
+    expect(state.post).toHaveBeenCalledExactlyOnceWith({ enabled: true, id: draft.id, expectedRevision: 8, action: "SET_STANDING_HOLIDAY_REST_ALL" }, state.signal);
+    expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(state.setNotice).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/24 dias confirmados.*2 dias ficaram de fora/));
+  });
+
+  it("avisa a retirada em massa e recusa uma resposta de outro planejamento", async () => {
+    const withdrawn = setup();
+    withdrawn.post.mockResolvedValueOnce({ workspace: { ...draft, revision: 9 }, people: 3, confirmedDays: 1, skippedDays: 0 } as unknown as EscalaWorkspace);
+    withdrawn.changeStandingHolidayRestAll(false);
+    await withdrawn.run.mock.results[0].value;
+    expect(withdrawn.setNotice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Liberação retirada de toda a equipe: 1 dia."));
+    const other = setup();
+    other.post.mockResolvedValueOnce({ workspace: { ...draft, id: "outro", revision: 9 } } as unknown as EscalaWorkspace);
+    other.changeStandingHolidayRestAll(true);
+    await expect(other.run.mock.results[0].value).rejects.toThrow("O servidor não confirmou a nova revisão");
+    expect(other.acceptWorkspace).not.toHaveBeenCalled();
+  });
+});

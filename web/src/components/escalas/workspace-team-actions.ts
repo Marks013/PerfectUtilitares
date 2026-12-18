@@ -3,8 +3,20 @@ import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approval";
 import { operationalCommand } from "./operational-client";
+import { requestWorkspaceJson } from "./workspace-client";
 
-function inheritedDraftNotice({ reviewReason, retryAfterSeconds }: EscalaMonthlyInheritance) {
+function notInheritedSuffix({ notInherited }: EscalaMonthlyInheritance) {
+  if (!notInherited?.length) return "";
+  const shown = notInherited.slice(0, 6).map(person => `${person.name} (${person.registration})`).join(", ");
+  const more = notInherited.length > 6 ? ` e mais ${notInherited.length - 6}` : "";
+  return ` ${notInherited.length === 1 ? "1 pessoa ficou" : `${notInherited.length} pessoas ficaram`} sem o horário do mês anterior e precisa(m) de escolha manual: ${shown}${more}.`;
+}
+
+function inheritedDraftNotice(inheritance: EscalaMonthlyInheritance) {
+  return `${inheritedDraftReason(inheritance)}${notInheritedSuffix(inheritance)}`;
+}
+
+function inheritedDraftReason({ reviewReason, retryAfterSeconds }: EscalaMonthlyInheritance) {
   switch (reviewReason) {
     case "UNPUBLISHED": return "Rascunho criado. O mês anterior não foi publicado. Confira as referências antes de gerar a proposta.";
     case "ACCESS": return "Rascunho criado. Peça ao administrador acesso para gerar, aplicar e salvar a proposta nesta filial.";
@@ -126,6 +138,20 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     });
   }
 
+  /** Administrator only: an earlier revision becomes the new draft revision; the replaced one stays in the history. */
+  function restoreRevision(revision: number) {
+    const target = rebaseTarget?.();
+    if (!target) return;
+    void run(`Restaurando a revisão ${revision}…`, async (signal, isCurrent) => {
+      const result = await requestWorkspaceJson<EscalaWorkspace>("/api/escalas/revisoes", { method: "POST", signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "RESTORE", id: target.id, expectedRevision: target.revision, revision }) });
+      if (!isCurrent()) return;
+      acceptWorkspace(result);
+      setNotice(`Revisão ${revision} restaurada como revisão ${result.revision}. A revisão anterior continua no histórico; confira a grade e gere ou publique de novo.`);
+    });
+  }
+
   function changeClosedHolidayRest(command: ClosedHolidayRestCommand) {
     const target = holidayRestTarget?.();
     if (!target || !post) return;
@@ -140,11 +166,53 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     });
   }
 
+  /** The server confirms each closed holiday in its own revision, so the acknowledged revision may be several ahead. */
+  function changeStandingHolidayRest(command: { employeeId: string; enabled: boolean }) {
+    const target = holidayRestTarget?.();
+    if (!target || !post) return;
+    void run(command.enabled ? "Liberando a folga nos feriados…" : "Retirando a liberação de folga…", async (signal, isCurrent) => {
+      const result = await post({ ...command, action: "SET_STANDING_HOLIDAY_REST", id: target.id, expectedRevision: target.revision }, signal) as unknown as
+        { workspace?: EscalaWorkspace; skippedDates?: string[] };
+      if (!isCurrent()) return;
+      const saved = result.workspace, current = holidayRestTarget?.();
+      if (!current || !saved || saved.id !== current.id || saved.revision <= current.revision || saved.status !== "DRAFT" || !saved.input
+        || saved.input.branchCode !== current.input.branchCode || saved.input.startDate !== current.input.startDate) {
+        throw new Error("O servidor não confirmou a nova revisão. Atualize a grade antes de tentar novamente.");
+      }
+      acceptWorkspace(saved);
+      const skipped = result.skippedDates?.length ? ` Datas que não puderam ser confirmadas: ${result.skippedDates.map(date => date.split("-").reverse().join("/")).join(", ")}.` : "";
+      setNotice(`${(command.enabled ? "Folga liberada nos feriados fechados desta pessoa." : "Liberação retirada.") + skipped} O planejamento continua em rascunho.`);
+    });
+  }
+
+  /** One save for the flags and one for the confirmations, whatever the team size. */
+  function changeStandingHolidayRestAll(enabled: boolean) {
+    const target = holidayRestTarget?.();
+    if (!target || !post) return;
+    void run(enabled ? "Liberando a folga nos feriados para a equipe…" : "Retirando a liberação de folga da equipe…", async (signal, isCurrent) => {
+      const result = await post({ enabled, action: "SET_STANDING_HOLIDAY_REST_ALL", id: target.id, expectedRevision: target.revision }, signal) as unknown as
+        { workspace?: EscalaWorkspace; people?: number; confirmedDays?: number; skippedDays?: number };
+      if (!isCurrent()) return;
+      const saved = result.workspace, current = holidayRestTarget?.();
+      if (!current || !saved || saved.id !== current.id || saved.status !== "DRAFT" || !saved.input
+        || saved.input.branchCode !== current.input.branchCode || saved.input.startDate !== current.input.startDate) {
+        throw new Error("O servidor não confirmou a nova revisão. Atualize a grade antes de tentar novamente.");
+      }
+      acceptWorkspace(saved);
+      const days = result.confirmedDays ?? 0, skipped = result.skippedDays ?? 0;
+      const skippedText = skipped ? ` ${skipped} ${skipped === 1 ? "dia ficou" : "dias ficaram"} de fora por afastamento ou trabalho lançado no feriado.` : "";
+      setNotice(`${enabled ? `Folga liberada nos feriados fechados: ${days} ${days === 1 ? "dia confirmado" : "dias confirmados"}.` : `Liberação retirada de toda a equipe: ${days} ${days === 1 ? "dia" : "dias"}.`}${skippedText} O planejamento continua em rascunho.`);
+    });
+  }
+
   return {
+    changeStandingHolidayRest,
+    changeStandingHolidayRestAll,
     createApproved,
     createMonth,
     changeAbsence,
     rebaseApproved,
+    restoreRevision,
     changeClosedHolidayRest,
     acceptShiftSwap: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
       "Horário salvo nesta revisão. A grade mostra o horário de cada dia conforme a vigência."),

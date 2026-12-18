@@ -114,8 +114,8 @@ describe("lean operational files", () => {
       const lastHeader = [...headers.matchAll(/<c r="([A-Z]+)4"/g)].at(-1)?.[1];
       expect(lastRow).toBeTruthy();
       expect(lastHeader).toBeTruthy();
-      expect(xml).toContain('<autoFilter ref="A4:' + lastHeader + lastRow + '"/>');
-      expect(strFromU8(archive["xl/workbook.xml"])).toContain("$A$1:$" + lastHeader + "$" + lastRow);
+      expect(xml).toContain(`<autoFilter ref="A4:${lastHeader}${lastRow}"/>`);
+      expect(strFromU8(archive["xl/workbook.xml"])).toContain(`$A$1:$${lastHeader}$${lastRow}`);
       expect(xml).toContain('<row r="4"');
     }
   });
@@ -214,7 +214,7 @@ describe("lean operational files", () => {
     const combined = await readSheet(combinedBytes, "Escala");
     expect(combined.some(row => row[0] === "Detalhes de horários (somente consulta)" || row[1] === "99")).toBe(false);
     const archive = unzipSync(combinedBytes);
-    expect(strFromU8(archive["xl/worksheets/sheet1.xml"])).toMatch(new RegExp('<autoFilter ref="A4:[A-Z]+' + combined.length + '"/>'));
+    expect(strFromU8(archive["xl/worksheets/sheet1.xml"])).toMatch(new RegExp(`<autoFilter ref="A4:[A-Z]+${combined.length}"/>`));
     expect(strFromU8(archive["xl/workbook.xml"])).not.toContain('name="Horarios"');
     const hours = await readSheet(Buffer.from(exportEscalaXlsx(source, "hours")), "Horarios");
     expect(rest.some(row => row[1] === "99")).toBe(false);
@@ -253,8 +253,8 @@ describe("lean operational files", () => {
       { id: "fruit", date: "2026-11-02", sector: "Hortifrúti", role: "Atendente", start: 480, end: 540, minimum: 1, estimated: true },
       { id: "later", date: "2026-11-02", sector: "Açougue", role: "Zelador", start: 840, end: 900, minimum: 1, estimated: true },
       ...["2026-11-09", "2026-11-03", "2026-11-02"].flatMap((date, index) => [
-        { id: "z-" + index, date, sector: "Açougue", role: "Zelador", start: 480, end: 540, minimum: 1, estimated: true },
-        { id: "a-" + index, date, sector: "Açougue", role: "Auxiliar", start: 480, end: 540, minimum: index === 0 ? 2 : 1, estimated: true },
+        { id: `z-${index}`, date, sector: "Açougue", role: "Zelador", start: 480, end: 540, minimum: 1, estimated: true },
+        { id: `a-${index}`, date, sector: "Açougue", role: "Auxiliar", start: 480, end: 540, minimum: index === 0 ? 2 : 1, estimated: true },
       ]),
       { id: "duplicate", date: "2026-11-02", sector: "Açougue", role: "Auxiliar", start: 480, end: 540, minimum: 1, estimated: true },
     ];

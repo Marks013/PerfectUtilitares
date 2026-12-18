@@ -1,3 +1,4 @@
+import { messageWithGuidance } from "@/lib/escalas/error-guidance";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
 import { EscalaError } from "@/lib/escalas/access";
@@ -8,7 +9,7 @@ export function escalaJson(value: unknown, status = 200) {
 }
 
 export function escalaFailure(error: unknown) {
-  if (error instanceof EscalaError) return jsonError(error.status, error.code, error.message);
+  if (error instanceof EscalaError) return jsonError(error.status, error.code, messageWithGuidance(error.code, error.message));
   if (error instanceof EscalaSolverError && error.code === "SOLVER_BUSY") {
     const response = jsonError(429, error.code, error.message);
     response.headers.set("Retry-After", "3");
@@ -20,5 +21,14 @@ export function escalaFailure(error: unknown) {
   if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
     return jsonError(409, "ESCALA_ALREADY_EXISTS", "Já existe uma escala para esta filial e período. Abra a proposta existente.");
   }
+  // P2028: a transação não começou ou estourou o tempo; P2034: conflito de escrita. Em ambos a gravação foi desfeita.
+  if (error && typeof error === "object" && "code" in error && (error.code === "P2028" || error.code === "P2034")) {
+    const response = jsonError(503, "ESCALA_BUSY", "Outra gravação do planejamento da empresa ainda estava em andamento. Nada foi salvo e o rascunho foi preservado. Aguarde alguns segundos e tente de novo.");
+    response.headers.set("Retry-After", "5");
+    return response;
+  }
+  // Only the error class and code are logged: messages can carry personal payload.
+  console.error(JSON.stringify({ event: "escalas_unexpected_failure", name: error instanceof Error ? error.name : typeof error,
+    code: error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined }));
   return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "O planejamento está temporariamente indisponível. Seu rascunho foi preservado; tente novamente.");
 }

@@ -16,9 +16,13 @@ import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-cata
 import { markingKey } from "./shift-catalog/domain";
 import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
+import { fixedRestChanges } from "./fixed-rest-summary";
 import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-workbook-absences";
 import { readWorkbookCatalog } from "./schedule-workbook-catalog";
+import { identityTargets, withWorkbookIdentity, workbookIdentityChanges } from "./schedule-workbook-identity";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
+import type { WorkbookIssue } from "./schedule-workbook-errors";
+import { withPartialRows } from "./schedule-workbook-partial";
 import { scheduleWorkbookConflictDetails, type WorkbookPreservedMark } from "./schedule-workbook-diagnostics";
 import { assertTrainingDraftUnchanged } from "./training-draft-guard";
 import type { EscalaInput, EscalaIssue } from "./types";
@@ -145,7 +149,7 @@ function workbookMarkingWarnings(input: EscalaInput, rows: Awaited<ReturnType<ty
   } as const))].sort((first, second) => first.line - second.line) };
 }
 
-export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {
+async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer, excluded: ReadonlySet<number>, ignored: WorkbookIssue[]) {
   const current = await getEscala(actor, command.workspaceId);
   const branch = current.input.branchCode;
   await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
@@ -157,9 +161,15 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   await requireEscalaCapability(actor, "schedule.apply", branch);
   await requireEscalaCapability(actor, "shift.manage", branch);
   await requireEscalaCapability(actor, "employee.manage", branch);
+  if (command.action === "APPLY" && command.confirmIdentityChanges && !actor.admin) {
+    throw new EscalaError(403, "ESCALA_WORKBOOK_IDENTITY_ADMIN_ONLY", "Somente administradores podem atualizar cargo e setor pela planilha.");
+  }
   const issues: ScheduleWorkbookDiagnostics["issues"] = [];
-  const rows = await readScheduleWorkbook(bytes, current.input, issues);
-  if (!rows.length) throw workbookIssuesError({ issues });
+  const fileRows = await readScheduleWorkbook(bytes, current.input, issues);
+  // Importação parcial: linhas com erro de passagens anteriores ficam de fora e intactas no rascunho.
+  for (let index = issues.length - 1; excluded.size && index >= 0; index--) if (excluded.has(issues[index].line)) issues.splice(index, 1);
+  const rows = fileRows.filter(row => !excluded.has(row.line));
+  if (!rows.length) throw workbookIssuesError({ issues: [...issues, ...ignored] });
   const dates = rows[0].dates;
   await requireCurrentMunicipalHolidays(actor.tenantId, current.input, undefined, dates);
   const configured = applyFixedWeekendProfile(current.input);
@@ -167,11 +177,15 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     ? await readWorkforceForDraft(prisma, actor.tenantId, branch) : null;
   const officialDates = base && projectEscalaWorkforceDraft(base.snapshot, branch, configured.startDate, configured.endDate).absenceDates;
   const { pending, absenceRequests, registeredDays, ...absenceNotices } = reviewWorkbookAbsences(configured, rows, officialDates ?? undefined);
+  // Cargo e setor da planilha diferentes do cadastro: aparecem na prévia e só mudam com a confirmação do administrador.
+  const identityPeople = workbookIdentityChanges(configured.employees, rows);
+  const confirmedIdentity = command.action === "APPLY" && command.confirmIdentityChanges === true && !issues.length
+    ? identityTargets(identityPeople) : [];
   const { complete, events } = resolveWorkbookAbsences(pending, issues.length ? [] : command.absenceConfirmations ?? [], configured);
   const confirmedEvents = complete && !issues.length ? events : [];
-  const prepared = !issues.length && (confirmedEvents.length || registeredDays.length)
-    ? await prepareWorkbookWorkforceAbsences(actor, current, confirmedEvents, dates, registeredDays) : undefined;
-  const localAbsences = prepared && !prepared.intent ? events : undefined;
+  const prepared = !issues.length && (confirmedEvents.length || registeredDays.length || confirmedIdentity.length)
+    ? await prepareWorkbookWorkforceAbsences(actor, current, confirmedEvents, dates, registeredDays, confirmedIdentity) : undefined;
+  const localAbsences = prepared && !prepared.intent && events.length ? events : undefined;
   const absenceInput = localAbsences
     ? prepareLocalWorkbookAbsences(configured, localAbsences, dates, actor.admin).input
     : prepared?.intent ? applyFixedWeekendProfile(prepared.input) : configured;
@@ -183,7 +197,9 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   }
   const catalog = await readWorkbookCatalog(workbookClockKeys(rows));
   const replaceManualClockLines = [...new Set(command.replaceManualClockLines)].sort((a, b) => a - b);
-  const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
+  const clockChoices = { ...(command.clockChangeFrom ? { clockChangeFrom: command.clockChangeFrom } : {}),
+    ...(command.removeSavedClocks ? { removeSavedClocks: true } : {}) };
+  const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines), clockChoices);
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = plan.onlyTraining ? current.input : parseEscalaInput(plan.input);
   // Check the same official neighbor revisions for both grids. Do not trust a
@@ -194,7 +210,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const continuityKey = split ? workbookContinuityKey(contextualNext) : null;
   // While AF is unconfirmed, report only conflicts independent of those dates.
   const conflict = newWorkbookConflict(split ? publishedPlanningContext(configured, peers, peers) : configured,
-    contextualNext, plan.acceptedRows, issues.length > 0, complete ? [] : pending);
+    contextualNext, plan.acceptedRows, issues.length > 0 || excluded.size > 0, complete ? [] : pending);
   if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
   assertTrainingDraftUnchanged(current.input, next);
@@ -212,17 +228,24 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     return { absenceRequests, ...absenceNotices };
   }
   const markingWarnings = workbookMarkingWarnings(next, plan.acceptedRows, plan.markingWarnings);
-  const ignoredHiddenRows = rows[0].ignoredHiddenRows;
+  const ignoredHiddenRows = fileRows[0].ignoredHiddenRows;
+  // A confirmação de cargo e setor não entra no código da prévia: ela vale para a mesma lista que a prévia mostrou.
+  const { identity: _identity, ...managedAbsences } = prepared?.intent ?? { identity: undefined };
+  const absenceIntent = prepared?.intent && (prepared.intent.events.length || prepared.intent.registeredDays?.length) ? managedAbsences : null;
   const previewId = createHash("sha256").update(bytes)
     .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
       current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
-      markingWarnings, ignoredHiddenRows, events, prepared?.intent ?? null, replaceManualClockLines,
-      continuityKey])).digest("hex");
+      markingWarnings, ignoredHiddenRows, events, absenceIntent, replaceManualClockLines, clockChoices,
+      continuityKey, identityPeople.length ? identityPeople : null, excluded.size ? [...excluded].sort((a, b) => a - b) : null])).digest("hex");
   if (command.action === "PREVIEW") {
+    const fixedRest = fixedRestChanges(current.input, next);
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
       ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
       ...absenceNotices,
+      ...(ignored.length ? { ignoredRows: { issues: [...ignored].sort((a, b) => a.line - b.line) } } : {}),
+      ...(fixedRest.people ? { fixedRestChanges: fixedRest } : {}),
+      ...(identityPeople.length ? { identityChanges: { canConfirm: actor.admin, people: identityPeople } } : {}),
       publicationIssues: workbookPublicationIssues(contextualNext, rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
@@ -233,8 +256,9 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   if (plan.onlyTraining) return { workspace: current };
   if (plan.missing.length && !actor.admin) throw workbookCatalogRequired(plan.missing);
   if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
-  const workspace = await saveEscala(actor, current.id, current.revision, next, false, {
+  const workspace = await saveEscala(actor, current.id, current.revision, withWorkbookIdentity(next, confirmedIdentity), false, {
     scheduleWorkbook: {
+      ...(confirmedIdentity.length ? { identity: confirmedIdentity } : {}),
       ...(plan.holidayRestRemovals.length ? { holidayRestRemovals: plan.holidayRestRemovals } : {}),
       ...(prepared?.intent ? { workforceAbsences: prepared.intent } : {}),
       ...(localAbsences ? { localAbsences } : {}),
@@ -267,8 +291,13 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
       },
       audit: { people: plan.stats.people, restChanges: plan.stats.restChanges, clockChanges: plan.stats.clockChanges,
         ...(plan.stats.holidayRestRemovals ? { holidayRestRemovals: plan.stats.holidayRestRemovals } : {}),
+        ...(confirmedIdentity.length ? { identityChanges: confirmedIdentity.length } : {}),
+        ...(excluded.size ? { ignoredRows: excluded.size } : {}),
         ...(plan.stats.legacyPrefix ? { legacyPrefix: plan.stats.legacyPrefix } : {}) },
     },
   });
   return { workspace };
 }
+
+export const processScheduleWorkbook = (actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) =>
+  withPartialRows(command.allowPartial, (excluded, ignored) => workbookPass(actor, command, bytes, excluded, ignored));

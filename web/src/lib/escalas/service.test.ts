@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(), municipalHolidays: vi.fn(),
   solverSecretPath: undefined as string | undefined, solverSecretDescriptor: undefined as number | undefined,
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
+vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchProfile: { findUnique: vi.fn() }, escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
   escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user },
   escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, findMany: mocks.periodApprovals } } }));
 vi.mock("node:fs", async original => {
@@ -133,12 +133,16 @@ beforeEach(() => {
   const findPeers = (query: { where?: { branchCode?: string | { not?: string } } }) =>
     typeof query.where?.branchCode === "object" && query.where.branchCode.not
       ? mocks.interbranchPeers(query) : mocks.peers(query);
-  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
+  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaBranchProfile: { findUnique: vi.fn() }, escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
     escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
     escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, create: mocks.createApproval }, $queryRaw: vi.fn() }));
   mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
 });
 afterEach(() => vi.unstubAllEnvs());
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+// Assigned directly: the per-test vi.unstubAllEnvs() cleanup must not switch it off.
+process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES = "1";
 
 describe("canonical scheduling branch service", () => {
   it("rechecks a signed split-week proposal when the adjacent month is published before application", async () => {
@@ -513,7 +517,7 @@ describe("canonical scheduling branch service", () => {
     expect(validateEscala(third).issues).toContainEqual(expect.objectContaining({ code: "SUNDAY_ROTATION", severity: "ERROR", date: "2027-01-17" }));
   });
   it("recusa a exceção de domingo durante o corte sem interromper o salvamento legado", async () => {
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", undefined);
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
     const value = input();
     useCurrent(value);
     const newOptIn = { ...value, employees: value.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
@@ -851,7 +855,7 @@ describe("Escalas publication continuity", () => {
     expect(result.proposalInput.shifts.find((shift) => shift.id === work?.shiftId)?.segments).toEqual(previous.shifts[0].segments);
     expect(mocks.solve.mock.calls[0][0]).toEqual(result.proposalInput);
     expect(mocks.workspace.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: actor.tenantId, branchCode: "02", id: { not: "w1" } }),
-      select: { revisions: expect.objectContaining({ where: { tenantId: actor.tenantId, status: "PUBLISHED" }, take: 1, orderBy: { revision: "desc" } }) } }));
+      select: { startDate: true, endDate: true, revisions: expect.objectContaining({ where: { tenantId: actor.tenantId, status: "PUBLISHED" }, take: 1, orderBy: { revision: "desc" } }) } }));
     expect(publishedPlanningContext(current, [previous]).shifts).toEqual(result.proposalInput.shifts);
   });
 
@@ -863,8 +867,22 @@ describe("Escalas publication continuity", () => {
     previous.assignments = previous.assignments.map((item, index) => ({ employeeId: "e1", date: item.date, kind: index === 0 ? "OFF" : "WORK", ...(index === 0 ? {} : { shiftId: "day" }) }));
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("02/11/2026") });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("ignores a neighbor that was reopened as draft, even if it keeps an older published revision", async () => {
+    const current = period("2026-11-02");
+    current.employees[0].history = [];
+    current.employees[0].historyKnown = false;
+    const previous = period("2026-10-26");
+    previous.assignments = previous.assignments.map((item, index) => ({ employeeId: "e1", date: item.date, kind: index === 0 ? "OFF" : "WORK", ...(index === 0 ? {} : { shiftId: "day" }) }));
+    useCurrent(current);
+    // The real query filters by workspace status; a reopened neighbor is a DRAFT workspace and is never returned.
+    mocks.peers.mockImplementation(async (query: { where: { status?: string } }) => query.where.status === "PUBLISHED" ? [] : [{ revisions: [{ input: previous }] }]);
+    await expect(saveEscala(actor, "w1", 1, current, true)).resolves.toBeDefined();
+    expect(mocks.peers).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: "PUBLISHED" }) }));
+    expect(mocks.workspace.updateMany).toHaveBeenCalled();
   });
 
   it("checks a later published period when inserting its preceding week", async () => {
@@ -875,7 +893,7 @@ describe("Escalas publication continuity", () => {
     later.employees[0].historyKnown = false;
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: later }] }]);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("02/11/2026") });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
   });
 
@@ -899,7 +917,7 @@ describe("Escalas publication continuity", () => {
     const previous = period("2026-10-26");
     const conflict = structuredClone(previous);
     conflict.assignments[0] = { employeeId: "e1", date: previous.startDate, kind: "OFF" };
-    expect(() => publishedPlanningContext(current, [previous, conflict])).toThrow(/divergentes/);
+    expect(() => publishedPlanningContext(current, [previous, conflict])).toThrow(/divergem/);
     current.employees[0].registration = "1";
     expect(publishedPlanningContext(current, [previous]).employees[0].planningHistory).toBeUndefined();
     current.employees[0].registration = "0001";
@@ -1001,10 +1019,10 @@ describe("Escalas publication continuity", () => {
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
     const original = JSON.stringify(current);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("02/11/2026") });
     try { await saveEscala(actor, "w1", 1, current, true); } catch (error) {
       expect(String(error)).not.toContain("Ana");
-      expect(String(error)).not.toContain("0001");
+      expect(String(error)).toContain("matrícula 0001");
     }
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
     expect(mocks.revision.create).not.toHaveBeenCalled();
@@ -1045,17 +1063,17 @@ describe("Escalas publication continuity", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
-  it("checks the latest published revision even when the other workspace currently has a draft", async () => {
+  it("asks only for neighbors that are published now, using their latest published revision", async () => {
     const current = period("2026-10-26", 2);
     const previous = period("2026-11-02", 2);
     previous.assignments[0] = { employeeId: "e1", date: "2026-11-02", kind: "OFF" };
     useCurrent(current);
-    mocks.peers.mockResolvedValue([{ status: "DRAFT", revision: 8, revisions: [{ input: previous, revision: 5, status: "PUBLISHED" }] }]);
+    mocks.peers.mockResolvedValue([{ status: "PUBLISHED", revision: 8, revisions: [{ input: previous, revision: 8, status: "PUBLISHED" }] }]);
     await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP" });
     expect(mocks.peers).toHaveBeenCalledWith({
-      where: { tenantId: "company-a", branchCode: "02", id: { not: "w1" }, startDate: { lte: "2026-11-29" }, endDate: { gte: "2026-10-05" } },
+      where: { tenantId: "company-a", branchCode: "02", id: { not: "w1" }, status: "PUBLISHED", startDate: { lte: "2026-11-29" }, endDate: { gte: "2026-10-05" } },
       orderBy: [{ startDate: "asc" }, { id: "asc" }],
-      select: { revisions: { where: { tenantId: "company-a", status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
+      select: { startDate: true, endDate: true, revisions: { where: { tenantId: "company-a", status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
     });
   });
 
@@ -1068,7 +1086,7 @@ describe("Escalas publication continuity", () => {
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
     const history = JSON.stringify(current.employees[0].history);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-10-30") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("30/10/2026") });
     expect(JSON.stringify(current.employees[0].history)).toBe(history);
   });
 
@@ -1079,7 +1097,7 @@ describe("Escalas publication continuity", () => {
     if (record) { record.kind = "OFF"; delete record.shiftId; }
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ revisions: [{ input: previous }] }]);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-10-26") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("26/10/2026") });
   });
 
   it("protects the fixed Monday reservation paired with a published final Sunday off, across different imported IDs", async () => {
@@ -1107,7 +1125,7 @@ describe("Escalas publication continuity", () => {
     useCurrent(current);
     mocks.peers.mockResolvedValue([{ status: "DRAFT", revisions: [{ input: previous }] }]);
     const historical = JSON.stringify(current.employees[0].history);
-    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("2026-11-02") });
+    await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ status: 409, code: "ESCALA_PUBLISHED_OVERLAP", message: expect.stringContaining("02/11/2026") });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
     expect(JSON.stringify(current.employees[0].history)).toBe(historical);
     expect(previous.assignments).toHaveLength(7);
@@ -1197,7 +1215,7 @@ describe("Escalas revision service", () => {
     const result = await createEscala(actor, input());
     expect(result.revision).toBe(1);
     expect(result.validation.readyToPublish).toBe(true);
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "company-a", workspaceId: "w1", revision: 1, status: "DRAFT", input: input(), createdById: "user-a" }) });
+    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "company-a", workspaceId: "w1", revision: 1, status: "DRAFT", input: { ...input(), branchProfile: { municipality: "ICARAIMA", closesOnSunday: true } }, createdById: "user-a" }) });
     const audit = mocks.audit.create.mock.calls[0][0];
     expect(audit.data.metadata).toEqual({ tenantId: "company-a", revision: 1, employeeCount: 1 });
     expect(JSON.stringify(audit)).not.toContain("Ana");
@@ -1815,7 +1833,7 @@ describe("Generation conflict explanations", () => {
   it("explains an infeasible mandatory coverage budget without blaming nonexistent locks or changing the workspace", async () => {
     const value = input();
     value.assignments = [];
-    value.demands = dateRange(value.startDate, value.endDate).flatMap((date) => value.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Reposição", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
+    value.demands = dateRange(value.startDate, value.endDate).flatMap((date) => value.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: `${date}-${index}`, date, sector: "Reposição", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
     useCurrent(value);
     const before = JSON.stringify(value);
     mocks.solve.mockResolvedValue({ status: "INFEASIBLE", assignments: [], wallTimeSeconds: 0.1, message: "Nenhuma solução" });
@@ -3382,3 +3400,6 @@ describe("approved operational write boundary", () => {
     await expect(requireEscalaCapability(legacy, "settings.manage")).rejects.toMatchObject({ status: 403 });
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

@@ -12,12 +12,12 @@ import { isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from 
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { WeeklyHours } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
+import { AbsencesSyncPanel } from "./absences-sync-panel";
 import { ManualAbsences } from "./manual-absences";
 import { Rules, Shifts } from "./configuration";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { CoverageTimeline } from "./coverage-timeline";
 import { Coverage, ImportEmployees } from "./coverage-import";
-import { DeletePlan } from "./delete-plan";
 import { DraftHolidayUpdate } from "./draft-holiday-update";
 import { SAVE_LABEL } from "./draft-persistence";
 import { Employees } from "./employees";
@@ -27,32 +27,26 @@ import { HoursReferencePreview } from "./hours-reference-preview";
 import { ContinuousWorkOption, HoursProposal } from "./hours-proposal";
 import { Mixed42Option } from "./mixed-42-option";
 import { StoreClosingOption } from "./store-closing-option";
-import { OperationalReports } from "./operational-reports";
-import { PeriodReport } from "./period-report";
 import { Proposals, Publication, ValidationResults, type ReviewSection } from "./results";
 import { WorkspacePlanPicker } from "./workspace-plan-picker";
 import { Roster } from "./roster";
 import { TrainingRosterNotice } from "./training-roster-notice";
 import type { WorkforceTrainingStatus } from "./workforce-training-preview";
 import { ShiftSwap } from "./shift-catalog/shift-swap";
-import { ScheduleWorkbookImport } from "./schedule-workbook-import";
-import { TurnoExport } from "./shift-catalog/turno-export";
-import { CatalogManagement } from "./shift-catalog/catalog-management";
 import { CatalogScope } from "./shift-catalog/use-catalog-task";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
-import { VacationReportDownload } from "./vacation-report-download";
 import type { ReviewTarget } from "./validation-guidance";
 import { WorkspaceFeedback } from "./workspace-feedback";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
-import { changeBranchWeeklyHours, clock, displayDate, HOURS, pruneMixed42Sectors } from "./workspace-model";
+import { changeBranchWeeklyHours, clock, displayDate, pruneMixed42Sectors, weeklyHoursOptions } from "./workspace-model";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { ApprovedEmployeeForm } from "./approved-forms";
-import { ApprovalAdministration } from "./approval-administration";
-import { OperatorAdministration } from "./operator-administration";
 import { MUNICIPAL_HOLIDAYS_ID, MunicipalHolidaySettingsPanel } from "./municipal-holiday-settings";
 import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { WorkforceSkippedPeople } from "./workforce-skipped-people";
+import { ApprovalAdministration, CatalogManagement, DeletePlan, OperationalReports, OperatorAdministration, PeriodReport, RevisionHistory, ScheduleWorkbookImport, TurnoExport, VacationReportDownload } from "./lazy-panels";
 
 type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments" | "company";
 const AREAS: { id: Area; label: string }[] = [
@@ -63,12 +57,11 @@ const AREAS: { id: Area; label: string }[] = [
   { id: "files", label: "Arquivos" },
 ];
 
-export function EscalasStatus({ busy, notice, cancellable, onCancel, cancelLabel = "Cancelar análise", failed = false, error = "", problem, onAction, pendingSave = false, hasWorkspace = false, administrator, canManageRules, context }: {
+export function EscalasStatus({ busy, notice, cancellable, onCancel, cancelLabel = "Cancelar análise", failed = false, error = "", problem, onAction, hasWorkspace = false, administrator, canManageRules, context }: {
   busy: string; notice: string; cancellable: boolean; onCancel: () => void; cancelLabel?: string; failed?: boolean;
-  error?: string; problem?: EscalaProblem | null; pendingSave?: boolean; hasWorkspace?: boolean; onAction?: (action: EscalaRecoveryAction, context?: EscalaRecoveryContext) => void;
+  error?: string; problem?: EscalaProblem | null; hasWorkspace?: boolean; onAction?: (action: EscalaRecoveryAction, context?: EscalaRecoveryContext) => void;
   administrator?: boolean; canManageRules?: boolean; context?: { branch: string; revision: number };
 }) {
-  if (pendingSave && !busy && !error && !problem) return <p role="status" className={styles.muted}>Alterações no rascunho. Aguardando confirmação do salvamento automático.</p>;
   if (hasWorkspace && !busy && !notice && !error && !problem && !failed) return null;
   const stage = busy ? /cancelamento|Cancelando/.test(busy) ? "Cancelando" : "Processando" : notice.startsWith("Cálculo cancelado.") ? "Cancelado" : problem?.outcome === "not-generated" ? "Proposta não gerada" : failed || error || problem?.tone === "error" ? "Falha" : problem?.tone === "warning" || /avisos|alterado|cancelada|pendências/i.test(notice) ? "Concluído com avisos" : notice ? "Concluído" : "Pronto";
   return <div className={styles.stackSmall}>
@@ -411,7 +404,7 @@ export function EscalasWorkspace() {
         const panel = item.id === "roster"
           ? visited.has("roster") || visited.has("hours") ? "roster" : undefined
           : visited.has(item.id) || item.id === "review" && visited.has("coverage") || item.id === "generate" ? item.id : undefined;
-        return <button key={item.id} type="button" aria-current={selectedArea === item.id ? "step" : undefined} aria-pressed={selectedArea === item.id} aria-controls={panel && `escala-area-${panel}`} className={styles.guidedStep} onClick={() => selectArea(item.id)}>{item.label}</button>;
+        return <button key={item.id} type="button" aria-current={selectedArea === item.id ? "step" : undefined} aria-controls={panel && `escala-area-${panel}`} className={styles.guidedStep} onClick={() => selectArea(item.id)}>{item.label}</button>;
       })}
     </nav></div>}
     {readable && <div className={styles.mobileSectionPicker}><Field label="Área do planejamento">{id =>
@@ -479,7 +472,7 @@ export function EscalasWorkspace() {
       </div>
     </section>}
     {readable && <>
-    {conflict && input && canDisplayEscalaAction(access, "workspace.read", conflict.input.branchCode) && <section className={panelClass} role="alert" aria-label="Comparar conflito de revisão"><h2 className={styles.sectionTitle}>Escolha como continuar sem sobrescrever em silêncio</h2><p>Servidor: revisão {conflict.revision}, {conflict.input.employees.length} colaboradores, {conflict.input.defaultWeeklyHours}h. Sua edição: {input.employees.length} colaboradores, {input.defaultWeeklyHours}h.</p><p>Usar sua edição substituirá o conteúdo do rascunho salvo na próxima revisão. A versão anterior permanece no histórico; bloqueios continuam protegidos pelo servidor.</p><details><summary className={styles.disclosureTrigger}>Conferir equipe e horários da revisão salva</summary><div className={styles.reviewScroller}><ul>{conflict.input.employees.map(person => <li key={person.id}>{person.registration} · {person.name} · {person.sector} / {person.role} · {person.weeklyHours}h · {person.planningEnabled === false ? "não incluído" : "incluído"}<span className="block">Horários: {person.shiftIds.map(id => conflict?.input.shifts.find(shift => shift.id === id)?.segments.map(segment => clock(segment.start) + "–" + clock(segment.end) + (segment.kind === "BREAK" ? " (intervalo)" : "")).join(" / ")).join("; ") || "Sem horário fixo"}. Folgas fixas: {person.fixedOffDays.length ? person.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") : "nenhuma"}. {conflict.input.assignments.filter(day => day.employeeId === person.id && day.kind === "ABSENCE").length} dias de ausência; {conflict.input.assignments.filter(day => day.employeeId === person.id && day.locked).length} dias bloqueados.</span></li>)}</ul></div></details><div className={styles.actions}><button type="button" className={buttonClass} onClick={model.closeConflict}>Manter edição aberta sem substituir</button><button type="button" className={buttonClass} onClick={model.useServerRevision}>Usar revisão do servidor e descartar edição local</button><button type="button" className={primaryClass} disabled={!conflict.canEdit} onClick={model.rebaseDraft}>Usar minha edição sobre a revisão {conflict.revision}</button></div></section>}
+    {conflict && input && canDisplayEscalaAction(access, "workspace.read", conflict.input.branchCode) && <section className={panelClass} role="alert" aria-label="Comparar conflito de revisão"><h2 className={styles.sectionTitle}>Escolha como continuar sem sobrescrever em silêncio</h2><p>Servidor: revisão {conflict.revision}, {conflict.input.employees.length} colaboradores, {conflict.input.defaultWeeklyHours}h. Sua edição: {input.employees.length} colaboradores, {input.defaultWeeklyHours}h.</p><p>Usar sua edição substituirá o conteúdo do rascunho salvo na próxima revisão. A versão anterior permanece no histórico; bloqueios continuam protegidos pelo servidor.</p><details><summary className={styles.disclosureTrigger}>Conferir equipe e horários da revisão salva</summary><div className={styles.reviewScroller}><ul>{conflict.input.employees.map(person => <li key={person.id}>{person.registration} · {person.name} · {person.sector} / {person.role} · {person.weeklyHours}h · {person.planningEnabled === false ? "não incluído" : "incluído"}<span className="block">Horários: {person.shiftIds.map(id => conflict?.input.shifts.find(shift => shift.id === id)?.segments.map(segment => `${clock(segment.start)}–${clock(segment.end)}${segment.kind === "BREAK" ? " (intervalo)" : ""}`).join(" / ")).join("; ") || "Sem horário fixo"}. Folgas fixas: {person.fixedOffDays.length ? person.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") : "nenhuma"}. {conflict.input.assignments.filter(day => day.employeeId === person.id && day.kind === "ABSENCE").length} dias de ausência; {conflict.input.assignments.filter(day => day.employeeId === person.id && day.locked).length} dias bloqueados.</span></li>)}</ul></div></details><div className={styles.actions}><button type="button" className={buttonClass} onClick={model.closeConflict}>Manter edição aberta sem substituir</button><button type="button" className={buttonClass} onClick={model.useServerRevision}>Usar revisão do servidor e descartar edição local</button><button type="button" className={primaryClass} disabled={!conflict.canEdit} onClick={model.rebaseDraft}>Usar minha edição sobre a revisão {conflict.revision}</button></div></section>}
     {!model.localBackup && model.dirty && <p role="alert" className={styles.errorText}>O navegador não conseguiu guardar uma cópia temporária. Não recarregue nem feche esta aba antes da confirmação do salvamento.</p>}
     {model.deferredRecovery && workspace && <p role="status" className={styles.feedback}>
       Uma edição local foi preservada nesta aba. {workspace.status === "PUBLISHED"
@@ -488,7 +481,7 @@ export function EscalasWorkspace() {
     </p>}
     {model.recovery && workspace && canSaveDraft && !needsWorkforceSync && <section className={panelClass} role="alert" aria-label="Rascunho recuperável"><h2 className={styles.sectionTitle}>Há um rascunho preservado neste navegador</h2><p>Originado na revisão {model.recovery.baseRevision}; a revisão salva atual é {workspace.revision}. {model.recovery.baseRevision !== workspace.revision ? "Restaurar usará seu rascunho como conteúdo da próxima revisão, substituindo o conteúdo atual após o salvamento. Confira antes de escolher. O histórico será mantido." : "Você pode retomar a edição sem refazer a importação."}</p><div className={styles.actions}><button type="button" className={primaryClass} disabled={Boolean(model.busy)} onClick={model.recoverDraft}>Restaurar meu rascunho sobre a revisão {workspace.revision}</button><button type="button" className={buttonClass} onClick={model.ignoreRecovery}>Manter somente a revisão salva</button></div></section>}
     </>}
-    <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>{(!workspace || readable) && <EscalasStatus hasWorkspace={Boolean(workspace)} pendingSave={model.dirty} busy={model.busy} notice={model.notice} error={model.error} problem={model.problem} onAction={recover} failed={Boolean(model.error)} cancellable={model.cancellable} onCancel={model.cancelAnalysis} cancelLabel={model.cancelLabel} administrator={unrestricted} canManageRules={manageSettings} context={workspace && input ? { branch: input.branchCode, revision: workspace.revision } : undefined} />}</div>
+    <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>{(!workspace || readable) && <EscalasStatus hasWorkspace={Boolean(workspace)} busy={model.busy} notice={model.notice} error={model.error} problem={model.problem} onAction={recover} failed={Boolean(model.error)} cancellable={model.cancellable} onCancel={model.cancelAnalysis} cancelLabel={model.cancelLabel} administrator={unrestricted} canManageRules={manageSettings} context={workspace && input ? { branch: input.branchCode, revision: workspace.revision } : undefined} />}</div>
     {readable && model.generated?.automatic && !rosterActive && <section aria-label="Prévia automática do planejamento" className={styles.nextStep}>
       <button type="button" className={buttonClass} onClick={() => setArea(hoursOnly ? "hours" : "roster")}>Ver prévia na Grade</button>
       <button type="button" className={buttonClass} disabled={Boolean(model.busy)} onClick={model.dismissProposals}>Descartar sugestão</button>
@@ -503,9 +496,10 @@ export function EscalasWorkspace() {
         <h2 id="escala-workforce-sync-title" className={styles.sectionTitle}>Atualização da equipe</h2>
         {canSaveDraft ? <><p className={styles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>
           <div className={styles.actions}><button ref={workforceUpdateButton} type="button" className={buttonClass}
-            disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview)}
-            onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button></div>
-          {model.workforcePreview && <div className={styles.stackSmall}>
+            disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview)} onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button>
+            <button type="button" className={buttonClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
+              onClick={model.keepWorkforceDraft}>Manter equipe do rascunho como está</button></div>
+          {model.workforcePreview && model.workforcePreview.scope !== "ABSENCES" && <div className={styles.stackSmall}>
             <h3 ref={workforceReviewHeading} tabIndex={-1} className={styles.sectionTitle}>Confira antes de aplicar</h3>
             <p className={styles.muted}>Um novo horário padrão pode atualizar os dias de trabalho editáveis. Dias protegidos, seleções manuais e datas fora do recorte da planilha mantêm suas marcações.</p>
             <ul>
@@ -513,6 +507,7 @@ export function EscalasWorkspace() {
               <li>Dias de afastamento · {model.workforcePreview.addedAbsences} inclusões e {model.workforcePreview.removedAbsences} retiradas</li>
               <li>Marcações · {model.workforcePreview.changedDays} mudanças e {model.workforcePreview.pendingDays} novas pendências</li>
             </ul>
+            <WorkforceSkippedPeople people={model.workforcePreview.skippedPeople} />
             <div className={styles.actions}>
               <button type="button" className={primaryClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
                 onClick={model.applyWorkforceUpdate}>Aplicar atualização</button>
@@ -531,14 +526,14 @@ export function EscalasWorkspace() {
         <button type="button" className={buttonClass} disabled={!model.canEdit || model.saveState === "saving"} onClick={model.upgradeCalendar}>{needsCivilMonth ? "Criar rascunho só deste mês" : "Usar semana de domingo a sábado"}</button>
       </section>}
       <section hidden={area !== "generate"} inert={area !== "generate"} id="escala-area-generate" className={`${panelClass} ${styles.generationPanel}`} aria-labelledby="escala-generate-title">
-        <div><h2 id="escala-generate-title" ref={generateTitle} tabIndex={-1} className={styles.sectionTitle}>Monte uma proposta para conferir</h2>{!importedClocksActive && <p className={styles.muted}>{fixedWeekend ? "Folgas fixas aos sábados e domingos. As sugestões de horário ajustam só a entrada." : hoursOnly ? "Ajusta horários sem redistribuir os dias. Se ainda não há grade, prepara referências de horários para conferência." : generationMode === "REST_ONLY" ? "Distribui as folgas mantendo os horários já configurados. Você revisa antes de aplicar." : "Os horários, as folgas e a cobertura estimada são calculados juntos. Você revisa antes de aplicar."}</p>}</div>
+        <div><h2 id="escala-generate-title" ref={generateTitle} tabIndex={-1} className={styles.sectionTitle}>Monte uma proposta para conferir</h2></div>
         <p className={styles.muted}>Semana de {planningWeekStartsOn(input) === "SUNDAY" ? "domingo a sábado. O domingo inicia uma nova semana." : "segunda a domingo (planejamento anterior)."}
           {isDecember2026Cutover(input) && activeDates.some(day => day <= "2026-12-05") && " Programe duas folgas entre 1º e 5 de dezembro. A semana seguinte começa no dia 6."}</p>
         <GenerationModeOption input={input} officialFpre136EmployeeIds={officialFpre136EmployeeIds} readOnly={!canConfigureGeneration} disabled={!model.canEdit}
           onChange={model.update} onSelectImportedRest={() => { focusAfterModeSelection.current = true; }} />
         <div className={styles.contextBar}>
           {canConfigureGeneration && <fieldset disabled={!model.canEdit} className={styles.journeyField}>
-            <Field label="Jornada semanal">{(id) => <select id={id} value={input.defaultWeeklyHours} className={controlClass} onChange={(event) => model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))}>{HOURS.map((hours) => <option key={hours} value={hours}>{hours} horas</option>)}</select>}</Field>
+            <Field label="Jornada semanal">{(id) => <select id={id} value={input.defaultWeeklyHours} className={controlClass} onChange={(event) => model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))}>{weeklyHoursOptions(input.defaultWeeklyHours).map((hours) => <option key={hours} value={hours}>{hours} horas</option>)}</select>}</Field>
           </fieldset>}
           <p className={styles.muted}>{input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? <>Distribuição de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.<br />Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade, são apenas referências para conferir.</> : <><strong className="text-[color:var(--app-fg)]">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no modelo uniforme, em 5 dias.<br />O intervalo fica à parte.</>} Afastamentos, bloqueios e exceções individuais são preservados.</p>
           <div className={styles.mainActions}>
@@ -587,7 +582,8 @@ export function EscalasWorkspace() {
           <ImportEmployees workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
           <AbsenceImport workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
         </div></details>}
-        {(!globalTeam || Boolean(workspace.workforce?.legacyAbsenceDays?.length)) && workspace.canEdit && workspace.status === "DRAFT" && can("workspace.save") && can("employee.manage") && <ManualAbsences key={workspace.id + ":" + workspace.revision}
+        {globalTeam && !needsWorkforceSync && workspace.canEdit && workspace.status === "DRAFT" && can("workspace.save") && can("employee.manage") && <AbsencesSyncPanel preview={model.workforcePreview} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.saveState !== "saved")} onPreview={model.previewAbsencesUpdate} onApply={model.applyWorkforceUpdate} onCancel={model.dismissWorkforceUpdate} />}
+        {(!globalTeam || Boolean(workspace.workforce?.legacyAbsenceDays?.length)) && workspace.canEdit && workspace.status === "DRAFT" && can("workspace.save") && can("employee.manage") && <ManualAbsences key={`${workspace.id}:${workspace.revision}`}
           workspace={workspace} administrator={unrestricted} legacyOnly={globalTeam}
           disabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
           changeAbsence={model.changeAbsence} />}
@@ -596,6 +592,9 @@ export function EscalasWorkspace() {
             {reviewContext?.target === "team" && <p className={styles.muted}>Confira as folgas fixas e os horários permitidos do colaborador indicado. Dias bloqueados e ausências aparecem na área Escala. Nada será alterado apenas por abrir esta conferência.</p>}
           </div>
           <Employees input={input} disabled={!editTeam} managedTeam={globalTeam} swapDisabled={swapDisabled}
+            onStandingHolidayRest={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRest : undefined}
+            onStandingHolidayRestAll={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRestAll : undefined}
+            standingHolidayRestDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             onEditManagedEmployee={globalTeam && editTeam ? person => openWorkforceEditor(person.registration) : undefined}
             onSwap={canSwapShift ? person => setSwap({ id: person.id, area: "team" }) : undefined} onRemoveEmployee={globalTeam ? undefined : model.removeEmployee} onChange={(next) => model.update(manageSettings ? pruneMixed42Sectors(next) : next)} review={reviewContext?.target === "team" ? reviewContext : undefined} />
           {swap?.area === "team" && shiftEditor}
@@ -615,7 +614,7 @@ export function EscalasWorkspace() {
           </fieldset>}
           {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => setArea("files")}>Importar planilha</button>}
         </header>
-        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-coral)] bg-[color:var(--app-danger-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> A grade salva continua disponível para conferência. Atualize a proposta antes da aprovação interna.</div>}
+        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta se for usar a aprovação interna, que é opcional.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
         <TrainingRosterNotice key={`${workspace.id}:${workspace.revision}`} input={input}
           canManage={unrestricted && workspace.status === "DRAFT"}
@@ -674,6 +673,9 @@ export function EscalasWorkspace() {
           <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} />
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="review" key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onReopen={() => model.publish("REOPEN_PUBLICATION")} onRegenerate={generate ? () => setArea("generate") : undefined} candidatePending={Boolean(model.generated)} />}
+          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
+            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
+              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
           {canReadReports && !referencesOnly && <details className={panelClass} id="escala-coverage" open={area === "coverage" || undefined}
             onToggle={event => { if (event.currentTarget.open) setCoverageVisited(true); }}>
             <summary className={styles.disclosureTrigger}>Pessoas por horário</summary>
@@ -695,14 +697,13 @@ export function EscalasWorkspace() {
 
       {manageSettings && visited.has("adjustments") && <section hidden={area !== "adjustments"} inert={area !== "adjustments"} id="escala-area-adjustments" className={styles.stack} aria-label="Configurações administrativas da filial">
         <h2 className={styles.sectionTitle}>Filial e planejamento</h2>
-        <ApprovalAdministration key={workspace.id + ":" + workspace.revision} workspace={workspace} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} prepare={model.flushDraft} rebase={model.rebaseApproved} />
+        <ApprovalAdministration key={`${workspace.id}:${workspace.revision}`} workspace={workspace} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} prepare={model.flushDraft} rebase={model.rebaseApproved} />
         {canReadReports && !referencesOnly && <details className={panelClass}>
           <summary className={styles.disclosureTrigger}>Cobertura obrigatória e prioridades</summary>
           <Coverage input={input} disabled={!model.canEdit} onChange={model.update} review={reviewContext?.coverageView === "minima" ? reviewContext : undefined} />
         </details>}
         <details className={panelClass}>
           <summary className={styles.disclosureTrigger}>Calendário da revisão, regras e exceções da filial</summary>
-          <p className={styles.muted}>Confira os feriados registrados neste planejamento ou ajuste os fechamentos específicos, limites, intervalos e turnos da filial.</p>
           <div id="escala-rules" tabIndex={-1}><Rules input={input} draft={workspace.status === "DRAFT"} disabled={!model.canEdit} onChange={model.update} onManageHolidays={unrestricted ? () => { setFocusArea("holidays"); setArea("company"); } : undefined} /></div>
           <details ref={definitions} id="escala-advanced" tabIndex={-1} className={styles.disclosure}><summary className={styles.disclosureTrigger}>Turnos específicos</summary><Shifts input={input} disabled={!model.canEdit} onChange={model.update} /></details>
         </details>

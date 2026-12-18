@@ -65,7 +65,8 @@ afterEach(async () => {
   );
 });
 
-describe("PDF raster compression", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("PDF raster compression", { timeout: 30_000 }, () => {
   beforeEach(() => {
     if (process.env.PDF_POPPLER_PATH) {
       delete process.env.PDF_RENDERER;

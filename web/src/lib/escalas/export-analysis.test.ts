@@ -20,8 +20,8 @@ function fixture(): EscalaWorkspace {
     { id: "day", name: "Diurno", segments: [{ start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" }, { start: 840, end: 1080, kind: "WORK" }] },
     { id: "early", name: "Cedo", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }] },
   ];
-  input.employees = ["a", "b"].map((id, index) => ({ ...newEmployee(42, "day"), id, registration: "000" + (index + 1),
-    name: "Pessoa sintética " + id, sector: "Setor A", role: index ? "Outra função" : "Repositor", weeklyHoursMode: "BRANCH", shiftIds: ["day", "early"],
+  input.employees = ["a", "b"].map((id, index) => ({ ...newEmployee(42, "day"), id, registration: `000${index + 1}`,
+    name: `Pessoa sintética ${id}`, sector: "Setor A", role: index ? "Outra função" : "Repositor", weeklyHoursMode: "BRANCH", shiftIds: ["day", "early"],
     sourceSchedule: { report: "FPRE136", code: "original", description: "Referência sintética", weekday: "08:00-12:00 / 13:00-17:00", saturday: "08:00-12:00 / 00:00-00:00" } }));
   input.assignments = input.employees.flatMap(person => [
     { employeeId: person.id, date: "2026-11-02", kind: "WORK" as const, shiftId: "day" },
@@ -125,7 +125,7 @@ describe("central coverage analysis in real operational files", () => {
     expect(text).toContain("Nominal semanal: 44h; 1 com origem.");
     expect(text).toContain("Sem origem: 1");
     for (const ruler of ["Confirmada", "Estimada"]) {
-      expect(text).toMatch(exportedPdfRowPattern(["Setor A", ruler + " · parcial", ...Array(8).fill("—")]));
+      expect(text).toMatch(exportedPdfRowPattern(["Setor A", `${ruler} · parcial`, ...Array(8).fill("—")]));
     }
     expect(text.match(/Duração somada das faixas com falta: —/g)).toHaveLength(2);
   });

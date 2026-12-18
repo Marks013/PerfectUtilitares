@@ -65,7 +65,8 @@ async function pageText(bytes: Uint8Array) {
   } finally { await task.destroy(); }
 }
 
-describe("/api/escalas/period-report", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
   it("shows both holiday work categories and preserves the ENC-only filter, source dates and sector", async () => {
     mocks.holidayHours.mockResolvedValue([
       { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-a", workedMinutes: 245, category: "ENC" },
@@ -98,8 +99,8 @@ describe("/api/escalas/period-report", () => {
     const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
     expect(strFromU8(files["xl/workbook.xml"])).toContain("Trabalho em feriados");
     const sheet = Object.values(files).map(data => strFromU8(data)).find(xml => xml.includes("Horas trabalhadas")) ?? "";
-    expect(sheet).toContain("<v>" + (245 / 1440) + "</v>");
-    expect(sheet).toContain("<v>" + (330 / 1440) + "</v>");
+    expect(sheet).toContain(`<v>${245 / 1440}</v>`);
+    expect(sheet).toContain(`<v>${330 / 1440}</v>`);
     expect(sheet).toMatch(/Beatriz Turno.*Colaborador.*Trabalho registrado/);
     expect(sheet).not.toMatch(/<v>0<\/v>|00:00|Zelia ENC|Maria Pendente/);
     expect(mocks.holidayHours).toHaveBeenCalledWith("tenant-a", [
@@ -157,7 +158,7 @@ describe("/api/escalas/period-report", () => {
     expect(response.headers.get("content-disposition")).toBeNull();
     expect((await response.json()).error).toMatchObject({
       code: "ESCALA_PERIOD_REPORT_SECTOR",
-      message: "Selecione setores com dados no dia selecionado.",
+      message: expect.stringMatching(/^Selecione setores com dados no dia selecionado\. Onde corrigir: Relatórios do planejamento/),
     });
   });
 

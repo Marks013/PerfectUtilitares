@@ -9,7 +9,7 @@ import type { EscalaWorkspace } from "./types";
 function fixture(): EscalaWorkspace {
   const input = newInput("06", "Loja sintética", "2026-12", 42); input.visibleMonth = "2026-12";
   input.shifts = [{ id: "day", name: "Dia", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 900, kind: "BREAK" }, { start: 900, end: 1200, kind: "WORK" }] }];
-  input.employees = Array.from({ length: 40 }, (_, i) => ({ ...newEmployee(42, "day"), id: String(i), registration: String(i), name: "Pessoa sintética com identificação completa " + i, sector: "Setor A", role: "Atendente" }));
+  input.employees = Array.from({ length: 40 }, (_, i) => ({ ...newEmployee(42, "day"), id: String(i), registration: String(i), name: `Pessoa sintética com identificação completa ${i}`, sector: "Setor A", role: "Atendente" }));
   input.assignments = input.employees.map(person => ({ employeeId: person.id, date: "2026-12-01", kind: "WORK" as const, shiftId: "day" }));
   return { id: "synthetic", revision: 19, status: "DRAFT", input, canEdit: true, canPublish: false, updatedAt: "2026-12-01", validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
@@ -28,7 +28,8 @@ async function extractPages(bytes: Uint8Array) {
     return pages;
   } finally { await loading.destroy(); }
 }
-describe("optional operational PDF", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("optional operational PDF", { timeout: 30_000 }, () => {
   it("uses Brazilian Portuguese without exposing programming labels or internal identifiers", async () => {
     const workspace = fixture();
     workspace.input.employees = workspace.input.employees.slice(0, 2);
@@ -52,7 +53,7 @@ describe("optional operational PDF", () => {
       shifts: previous.shifts, employees: previous.employees.slice(0, 2), assignments: [] };
     workspace.input.employees[0].name = "AlphaCalendar";
     workspace.input.employees[1].name = "BetaCalendar"; workspace.input.employees[1].sector = "Setor B";
-    workspace.input.assignments = workspace.input.employees.map(person => ({ employeeId: person.id, date: month + "-01", kind: "WORK", shiftId: "day" }));
+    workspace.input.assignments = workspace.input.employees.map(person => ({ employeeId: person.id, date: `${month}-01`, kind: "WORK", shiftId: "day" }));
     const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month, sections: ["calendar"] });
     const model = buildOperationalReport(workspace, options), before = structuredClone(model);
     const pages = await extractPages(await exportOperationalReportPdf(model));
@@ -77,7 +78,7 @@ describe("optional operational PDF", () => {
   it("repeats civil-week headers and retains a very long identification across real PDF pages", async () => {
     const workspace = fixture();
     workspace.input.employees = workspace.input.employees.slice(0, 1);
-    workspace.input.employees[0].name = "Identificação " + "completa ".repeat(140) + "FimIdentificacao";
+    workspace.input.employees[0].name = `Identificação ${"completa ".repeat(140)}FimIdentificacao`;
     const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["calendar"] });
     const pages = await extractPages(await exportOperationalReportPdf(buildOperationalReport(workspace, options)));
     expect(pages.length).toBeGreaterThan(1);
@@ -263,9 +264,9 @@ describe("optional operational PDF", () => {
       expect(drawn.filter(item => item.y < 16)).toEqual([]);
       const text = drawn.map(item => item.text).join(" ").replace(/\s+/g, " ");
       expect(text).toContain("Planejamento da equipe"); expect(text).toContain("08:00-12:00"); expect(text).toContain("12:00-15:00");
-      for (let i = 0; i < 40; i++) expect(text).toContain("completa " + i);
+      for (let i = 0; i < 40; i++) expect(text).toContain(`completa ${i}`);
     } finally { spy.mockRestore(); }
-  }, 15_000);
+  });
   it("does not draw a calendar or presence for references-only input", async () => {
     const workspace = fixture(); workspace.input.generationMode = "HOURS_ONLY"; workspace.input.assignments = [];
     const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["journeys"] });

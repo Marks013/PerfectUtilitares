@@ -34,7 +34,7 @@ beforeEach(() => {
   mocks.get.mockResolvedValue({ id: "synthetic", revision: 19, status: "DRAFT", input, canEdit: true, canPublish: false, updatedAt: "2026-12-01", validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } });
   mocks.limit.mockResolvedValue(null); mocks.capacity.mockResolvedValue(undefined);
 });
-const request = (extra = "") => new Request("http://localhost/api/escalas/operational-report?workspaceId=synthetic&revision=19&month=2026-12&format=pdf&section=journeys" + extra);
+const request = (extra = "") => new Request(`http://localhost/api/escalas/operational-report?workspaceId=synthetic&revision=19&month=2026-12&format=pdf&section=journeys${extra}`);
 function coverageMapRequest(date?: string, revision = 19) {
   const url = new URL(request().url);
   url.searchParams.set("section", "coverage-map");

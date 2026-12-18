@@ -5,7 +5,7 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escal
 import { parseSavedWorkspace } from "./draft-persistence";
 import type { GenerationOperation } from "./generation-operation";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
-import { EscalaRequestError, invalidatesCandidate, solverProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, invalidatesCandidate, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { sameWorkspacePeriod } from "./workspace-navigation";
 
 const markKey = (day: { employeeId: string; date: string }) => `${day.employeeId}\0${day.date}`;
@@ -14,7 +14,7 @@ const markSignature = (day: EscalaAssignment) => JSON.stringify([day.kind, day.s
 const needsPreview = ({ input, validation }: EscalaWorkspace) => input.employees.some(isEscalaPlanningParticipant)
   && (input.needsRegeneration || validation.issues.some(issue => issue.code === "DAY_PENDING" || issue.code === "SCENARIO_OUTDATED"));
 
-/** One explicit opening. Finish the revision-bound holiday write before asking for any preview. */
+/** One explicit opening. Writes only when a preview needs the revision-bound holidays first. */
 export async function prepareOpenedPlanning(workspace: EscalaWorkspace, {
   signal, isCurrent, canFill, canGenerate, post, onFilling, onSaved, onPreview, onContinuityProblem, setNotice,
 }: {
@@ -40,6 +40,11 @@ export async function prepareOpenedPlanning(workspace: EscalaWorkspace, {
   }
   const missing = missingClosedHolidayAssignments(workspace.input);
   let saved = workspace;
+  if (missing.length && !(needsPreview(workspace) && canGenerate(workspace))) {
+    // Opening alone never writes a revision. The ordinary edit flow adds these marks to the next save.
+    setNotice(`Há ${missing.length === 1 ? "1 marcação" : `${missing.length} marcações`} de feriado fechado a completar. Elas serão gravadas junto com a próxima alteração do rascunho.`);
+    return true;
+  }
   if (missing.length) {
     if (!canFill(workspace)) {
       setNotice("Há feriados fechados sem marcação. A prévia automática aguarda a confirmação por uma conta com permissão de edição da grade.");
@@ -74,7 +79,7 @@ export type PreviewContext = { workspaceId: string; revision: number; input: Esc
 export type StoredPreview = PreviewContext & { proposal: GeneratedProposal };
 
 /** The manual and opening flows use the same solver, cancellation, and stale-response checks. */
-export async function previewSavedPlanning({ saved, signal, isCurrent, sameContext, previous, post, operation, onSolving, onCandidate, onProblem }: {
+export async function previewSavedPlanning({ saved, signal, isCurrent, sameContext, previous, post, operation, onSolving, onCandidate, onProblem, automatic = false }: {
   saved: EscalaWorkspace;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -85,6 +90,8 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
   onSolving: () => void;
   onCandidate: (preview: StoredPreview, restored: boolean) => void;
   onProblem: (issue: EscalaProblem | null) => void;
+  /** Preview run right after opening a month: a clock missing for one person is reported as a notice, not thrown. */
+  automatic?: boolean;
 }) {
   const context = { workspaceId: saved.id, revision: saved.revision, input: structuredClone(saved.input) };
   const current = () => isCurrent() && sameContext(context);
@@ -107,6 +114,10 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
   } catch (cause) {
     if (!current()) return;
     if (!invalidatesCandidate(cause)) restorePrevious();
+    if (automatic && cause instanceof EscalaRequestError && cause.code === "ESCALA_REST_ONLY_CLOCK_REQUIRED") {
+      onProblem(toEscalaProblem(cause, "Abrindo o planejamento da filial…"));
+      return;
+    }
     throw cause;
   }
 }

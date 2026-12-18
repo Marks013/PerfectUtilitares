@@ -135,7 +135,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
     }
     const proposedVariants = [...variants.values()].sort((left, right) => compareProposedSchedules(left.schedule, right.schedule));
     const proposedSchedule = proposedVariants.length === 1 ? proposedVariants[0].schedule
-      : proposedVariants.length > 1 ? (referencesOnly ? "Referências: " : "Varia no mês: ") + proposedVariants.map((entry) => entry.code + " " + entry.schedule).join(" | ")
+      : proposedVariants.length > 1 ? (referencesOnly ? "Referências: " : "Varia no mês: ") + proposedVariants.map((entry) => `${entry.code} ${entry.schedule}`).join(" | ")
       : referencesOnly ? effectiveScheduleMode(employee) === "UNTIMED" ? "ENC — Sem horário fixo" : "NP — horário ainda não informado"
       : cells.some((cell) => cell.code === "ENC") ? "ENC — Sem horário fixo"
       : cells.some((cell) => cell.code === "NP") ? "NP — horário ainda não processado" : noTimedWork;
@@ -147,8 +147,8 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
     const hasUndatedWorkbookVariants = !hasDatedVariants && editableVariants.length > 1 && !referencesOnly;
     const hasPaidBreak = (shiftId: string) => byShift.get(shiftId)?.segments.some(segment => segment.kind === "PAID_BREAK");
     const workbookProposedSchedule = hasDatedVariants && editableVariants.length > 1
-      ? "Varia no mês: " + editableVariants.map(entry => entry.code + (hasPaidBreak(entry.shiftId) ? WORKBOOK_PAID_BREAK_MARKER : "")
-        + " " + labelsByShift.get(entry.shiftId)).join(" | ")
+      ? `Varia no mês: ${editableVariants.map(entry => entry.code + (hasPaidBreak(entry.shiftId) ? WORKBOOK_PAID_BREAK_MARKER : "")
+        + " " + labelsByShift.get(entry.shiftId)).join(" | ")}`
       : hasUndatedWorkbookVariants || (!editableVariants.length && proposedVariants.length > 0) ? noTimedWork
         : editableVariants.some(entry => hasPaidBreak(entry.shiftId)) ? workbookSchedule + WORKBOOK_PAID_BREAK_MARKER : workbookSchedule;
     const baseReferenceOnly = proposedVariants.length > 0 && choices.every(choice => choice.source === "BASE");

@@ -1,14 +1,22 @@
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation, WeeklyHours } from "@/lib/escalas/types";
 import { CCT_FROM, CCT_UNTIL, effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, SUPERMARKET_CCT, usesMixed42Week } from "@/lib/escalas/labor-rules";
 import { planningWeeklyHours } from "@/lib/escalas/preparation";
+import { withoutLocalClockChoices } from "@/lib/escalas/hours-reference";
+import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
 import { monthBounds, planningWeekDates } from "@/lib/escalas/dates";
 import { storeClosingMinutes } from "@/lib/escalas/store-hours";
 import { reconcileImport, type ImportChoices } from "./import-reconciliation";
 import { planningWeekStartsOn, planningWeeks } from "@/lib/escalas/planning-calendar";
 
 export const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-export const HOURS: WeeklyHours[] = [40, 42, 44];
+/** 44h is no longer offered (Samuel, 2026-12-17); a record that already uses it keeps showing its value. */
+const HOURS: WeeklyHours[] = [40, 42];
+export function weeklyHoursOptions(current?: WeeklyHours): WeeklyHours[] {
+  return current !== undefined && !HOURS.includes(current) ? [...HOURS, current] : HOURS;
+}
 
 export function addDate(date: string, days: number) {
   const value = new Date(`${date}T12:00:00Z`);
@@ -59,6 +67,7 @@ export function newInput(branchCode: string, branchName: string, month: string, 
     ...period,
     visibleMonth: month,
     defaultWeeklyHours: hours,
+    ...(clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? { generationMode: "REST_ONLY" as const } : {}),
     timeZone: "America/Sao_Paulo",
     policy: {
       source: "",
@@ -127,7 +136,11 @@ export function newEmployee(hours: WeeklyHours, shiftId?: string | string[]): Es
 /** Resolve legacy branch references before changing the selected branch target. */
 export function changeBranchWeeklyHours(input: EscalaInput, hours: WeeklyHours): EscalaInput {
   if (input.defaultWeeklyHours === hours) return input;
-  return { ...input, defaultWeeklyHours: hours, needsRegeneration: true,
+  // 42h keeps rest suggestions only. Leaving 42h restores the default mode, which suggests clocks again.
+  const { generationMode, ...rest } = input;
+  const mode = clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? "REST_ONLY" as const
+    : clockSuggestionDisabled(input) ? undefined : generationMode;
+  return { ...rest, ...(mode ? { generationMode: mode } : {}), defaultWeeklyHours: hours, needsRegeneration: true,
     employees: input.employees.map((person) => ({ ...person, ...planningWeeklyHours(person, input.defaultWeeklyHours, hours) })),
     demands: input.demands.filter((demand) => !demand.estimated),
   };
@@ -217,12 +230,19 @@ export function scenarioDefinitionChanged(previous: EscalaInput, next: EscalaInp
   if (storeClosingMinutes(previous) !== storeClosingMinutes(next)) return true;
   if (previous.defaultWeeklyHours !== next.defaultWeeklyHours || previous.startDate !== next.startDate || previous.endDate !== next.endDate) return true;
   if ((previous.generationMode ?? "DAYS_AND_HOURS") !== (next.generationMode ?? "DAYS_AND_HOURS")) return true;
-  return confirmedCoverageChanged(previous, next)
-    || (["employees", "shifts", "policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
+  if (confirmedCoverageChanged(previous, next)) return true;
+  // A single person's manual clock is a local adjustment: it never makes the generated scenario obsolete.
+  // Key and list order are presentation: reapplying an unchanged form or moving a person in the list changes nothing.
+  const byId = (items: readonly { id?: unknown }[]) => [...items].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const before = withoutLocalClockChoices(previous), after = withoutLocalClockChoices(next);
+  return (["employees", "shifts"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(byId(before[key])) !== stableEscalaJson(byId(after[key])))
+    || (["policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(previous[key]) !== stableEscalaJson(next[key]));
 }
 
 export function hasOutdatedResults(input: EscalaInput, validation: EscalaValidation | null): boolean {
   if (input.needsRegeneration || input.policy.maxConsecutiveWorkDays > 5) return true;
+  // Workbook-imported grades are the source of truth: reduced clocks (8h/40h, 5h50) must not read as a stale proposal.
+  if (input.scheduleWorkbookDates?.length) return false;
   if (!validation?.issues.some((issue) => ['WEEKLY_MINUTES', 'WEEKLY_LIMIT'].includes(issue.code))) return false;
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   return input.employees.some((person) => person.scheduleMode !== "MISSING" && person.scheduleMode !== "UNTIMED"
@@ -290,7 +310,7 @@ export function mergeImport(input: EscalaInput, employees: EscalaEmployee[], shi
 }
 
 export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
+  return clientErrorMessage(error, "Não foi possível concluir. Tente novamente.");
 }
 
 export function isCurrentResponse(signal: AbortSignal, responseVersion: number, currentVersion: number) {

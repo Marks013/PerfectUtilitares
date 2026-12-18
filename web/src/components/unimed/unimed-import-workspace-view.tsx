@@ -54,7 +54,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               className="mt-5 block text-sm font-bold text-[color:var(--app-fg)]"
             >
               Mês e ano
-              <span className="ml-1 text-[color:var(--app-coral)]">*</span>
+              <span className="ml-1 text-[color:var(--app-danger-text)]">*</span>
             </label>
             <input
               id="unimed-import-competency"
@@ -214,7 +214,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 role="alert"
               >
                 <div className="flex items-center gap-2 font-black text-[color:var(--app-fg)]">
-                  <AlertCircle className="size-4 text-[color:var(--app-coral)]" />
+                  <AlertCircle className="size-4 text-[color:var(--app-danger-text)]" />
                   Consignados não importados
                 </div>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[color:var(--app-muted)]">
@@ -421,7 +421,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               role="alert"
             >
               <AlertCircle
-                className="size-6 text-[color:var(--app-coral)]"
+                className="size-6 text-[color:var(--app-danger-text)]"
                 aria-hidden="true"
               />
               <h2 className="mt-3 font-black text-[color:var(--app-fg)]">

@@ -1,9 +1,11 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import {
   ChartNoAxesColumn, ChevronDown, Copy, Gift, LoaderCircle, Mail, Plus, RefreshCw, Trash2, Users,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -47,6 +49,7 @@ function formatDate(value: string) {
 }
 
 export function PresenceAdmin() {
+  const { confirm, dialog } = useConfirm();
   const [events, setEvents] = useState<PresenceEventSummary[]>([]);
   const [selection, setSelection] = useState<{ id: string } | null>(null);
   const selectionRef = useRef(selection);
@@ -175,7 +178,7 @@ export function PresenceAdmin() {
       if (applied && selectionRef.current === target) setNotice("Eventos atualizados.");
     } catch (cause) {
       if (selectionRef.current === target) {
-        setError(cause instanceof Error ? cause.message : "Não foi possível atualizar os eventos. Tente novamente.");
+        setError(clientErrorMessage(cause, "Não foi possível atualizar os eventos. Tente novamente."));
       }
     } finally {
       setRefreshing(false);
@@ -204,7 +207,7 @@ export function PresenceAdmin() {
       );
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível enviar os convites.");
+      setError(clientErrorMessage(cause, "Não foi possível enviar os convites."));
     } finally {
       setBusy(null);
     }
@@ -221,7 +224,7 @@ export function PresenceAdmin() {
       setNotice("Convite reenviado.");
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível reenviar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível reenviar o convite."));
     } finally {
       setBusy(null);
     }
@@ -253,7 +256,7 @@ export function PresenceAdmin() {
       }
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Confira os dados e tente salvar outra vez.");
+      setError(clientErrorMessage(cause, "Confira os dados e tente salvar outra vez."));
       return false;
     } finally {
       setBusy(null);
@@ -272,7 +275,7 @@ export function PresenceAdmin() {
       await loadEvents();
       setNotice("Evento excluído.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível excluir o evento.");
+      setError(clientErrorMessage(cause, "Não foi possível excluir o evento."));
     } finally {
       setBusy(null);
     }
@@ -301,7 +304,7 @@ export function PresenceAdmin() {
       );
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível criar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível criar o convite."));
     } finally {
       setBusy(null);
     }
@@ -327,7 +330,7 @@ export function PresenceAdmin() {
       }
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível atualizar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível atualizar o convite."));
     } finally {
       setBusy(null);
     }
@@ -351,7 +354,7 @@ export function PresenceAdmin() {
       });
       await refreshAfterMutation(detail.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível salvar o convite.");
+      setError(clientErrorMessage(cause, "Não foi possível salvar o convite."));
     } finally {
       setBusy(null);
     }
@@ -360,8 +363,8 @@ export function PresenceAdmin() {
   const creating = mode !== "edit";
   const locked = busy !== null;
 
-  function navigate(next: typeof mode, id?: string) {
-    if (dirty && !window.confirm("Descartar as alterações que ainda não foram salvas?")) return;
+  async function navigate(next: typeof mode, id?: string) {
+    if (dirty && !(await confirm("Descartar as alterações que ainda não foram salvas?", { title: "Descartar alterações?", confirmLabel: "Descartar", danger: true }))) return;
     if (switcher.current) switcher.current.open = false;
     setNotice(null);
     setError(null);
@@ -374,6 +377,7 @@ export function PresenceAdmin() {
 
   return (
     <div className={styles.workspace}>
+      {dialog}
       <header className={styles.header}>
         <h1>Convites</h1>
         <div className={styles.actions}>
@@ -433,12 +437,12 @@ export function PresenceAdmin() {
                 <Copy aria-hidden="true" />Duplicar
               </button>
               <select aria-label="Situação do evento" value={detail.status} disabled={locked || dirty}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const status = e.target.value as PresenceStatus;
                   const warning = status === "PUBLISHED"
                     ? "Publicar o evento e liberar os links individuais? Os e-mails são enviados na aba Convidados."
                     : `Alterar a situação do evento para “${statusLabel[status]}”?`;
-                  if (window.confirm(warning)) void saveEvent({ status });
+                  if (await confirm(warning, { title: "Alterar situação do evento?", confirmLabel: status === "PUBLISHED" ? "Publicar" : "Alterar" })) void saveEvent({ status });
                 }}>
                 {availableStatuses[detail.status].map((status) => <option key={status} value={status}>{statusLabel[status]}</option>)}
               </select>

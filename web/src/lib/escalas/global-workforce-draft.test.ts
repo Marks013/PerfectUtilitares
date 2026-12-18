@@ -47,6 +47,14 @@ describe("estado global revisionado do rascunho", () => {
     await expect(readWorkforceForDraft(tx, "tenant-a", "07")).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_INVALID" });
   });
 
+  it("afastamento da base substitui folga travada de domingo sem conflito", () => {
+    const opened = base();
+    opened.snapshot.absences.push({ registration: "0007", startDate: "2026-12-30", endDate: null, source: "FPHI105" });
+    const off: EscalaAssignment = { date: "2026-12-30", employeeId: "local", kind: "OFF", locked: true };
+    const result = projectWorkforceForDraft(input([off]), null, opened);
+    expect(result.input.assignments).toEqual([absence("2026-12-30"), absence("2026-12-31")]);
+  });
+
   it("projeta um afastamento aberto em dois períodos e remove depois apenas as datas geridas pela base", () => {
     const opened = base();
     opened.snapshot.absences.push({ registration: "0007", startDate: "2026-12-30", endDate: null, source: "FPHI105" });

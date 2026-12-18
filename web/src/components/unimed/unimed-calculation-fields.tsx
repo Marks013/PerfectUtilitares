@@ -18,7 +18,7 @@ export function FieldLabel({
     >
       {children}
       {required ? (
-        <span className="ml-1 text-[color:var(--app-coral)]" aria-hidden="true">
+        <span className="ml-1 text-[color:var(--app-danger-text)]" aria-hidden="true">
           *
         </span>
       ) : null}
@@ -31,7 +31,7 @@ export function FieldError({ id, message }: { id: string; message?: string }) {
   return (
     <p
       id={id}
-      className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-[color:var(--app-coral)]"
+      className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-[color:var(--app-danger-text)]"
     >
       <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
       {message}

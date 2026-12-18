@@ -78,7 +78,7 @@ export function AccountDeletePanel({ email }: { email: string }) {
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => mutation.mutate()}
-              className="app-radius-md app-bg-danger px-4 py-2 text-sm font-medium text-white hover:bg-red-600"
+              className="app-radius-md app-bg-danger px-4 py-2 text-sm font-medium"
             >
               Excluir conta
             </AlertDialogAction>

@@ -27,9 +27,9 @@ const TYPED_STYLES = REPORT_STYLES
     + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
     + [0, 3].map(fillId => `<xf numFmtId="166" fontId="0" fillId="${fillId}" borderId="1" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>`).join("") + '</cellXfs>');
 const ROSTER_STYLES = TYPED_STYLES.replace('<fills count="7">', `<fills count="${7 + ROSTER_STATE_COLORS.length}">`)
-  .replace('</fills>', ROSTER_STATE_COLORS.map(color => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color.slice(1)}"/><bgColor indexed="64"/></patternFill></fill>`).join("") + '</fills>')
+  .replace('</fills>', `${ROSTER_STATE_COLORS.map(color => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color.slice(1)}"/><bgColor indexed="64"/></patternFill></fill>`).join("")}</fills>`)
   .replace('<cellXfs count="20">', `<cellXfs count="${20 + ROSTER_STATE_COLORS.length}">`)
-  .replace('</cellXfs>', ROSTER_STATE_COLORS.map((_, index) => `<xf numFmtId="0" fontId="0" fillId="${7 + index}" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`).join("") + '</cellXfs>');
+  .replace('</cellXfs>', `${ROSTER_STATE_COLORS.map((_, index) => `<xf numFmtId="0" fontId="0" fillId="${7 + index}" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`).join("")}</cellXfs>`);
 
 function column(index: number) {
   let name = "";
@@ -37,15 +37,17 @@ function column(index: number) {
   return name;
 }
 
+const XML_ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+
 function xml(value: unknown) {
   const text = [...String(value ?? "")].filter((character) => {
     const point = character.codePointAt(0) ?? 0;
     return [9, 10, 13].includes(point) || (point >= 32 && point <= 0xd7ff) || (point >= 0xe000 && point <= 0xfffd) || point >= 0x10000;
   }).join("");
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&apos;");
+  return text.replace(/[&<>"']/g, (character) => XML_ENTITIES[character] ?? character);
 }
 
-export const dateCell = (date: string): SpreadsheetCell => ({ value: Date.parse(date + "T00:00:00Z") / 86400000 + 25569, format: "date" });
+export const dateCell = (date: string): SpreadsheetCell => ({ value: Date.parse(`${date}T00:00:00Z`) / 86400000 + 25569, format: "date" });
 export const durationCell = (text: string): SpreadsheetCell => {
   const clock = /^(\d+):([0-5]\d)$/.exec(text);
   return clock ? { value: (Number(clock[1]) * 60 + Number(clock[2])) / 1440, format: "duration" } : text;

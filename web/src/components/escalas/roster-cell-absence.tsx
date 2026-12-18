@@ -1,20 +1,23 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holiday-rest";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
-import { escalaAbsenceReasonLabels, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
+import { escalaAbsenceReasonLabels, type EscalaAbsenceReason, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 import { absencePeriods } from "./absence-import";
-import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
+import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
+import { AbsenceReasonField } from "./absence-reason-field";
+import { buttonClass, Check, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { canSelectRosterBulkDay } from "./roster-bulk-model";
 import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceSnapshot } from "./workforce-panel-client";
 import { displayDate } from "./workspace-model";
 import type { AbsenceCommand } from "./workspace-team-actions";
 
-type Period = { startDate: string; endDate: string | null };
+type Period = { startDate: string; endDate: string | null; reason?: EscalaAbsenceReason };
 type ClosedPeriod = { startDate: string; endDate: string };
 type LocalChange = (command: AbsenceCommand) => Promise<boolean>;
 
@@ -27,11 +30,11 @@ function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: 
 }
 
 export function branchAbsenceChange(registration: string, next: Period, previous?: Period): WorkforceChange {
-  const { startDate, endDate } = next;
-  if (previous?.endDate === null && endDate && startDate === previous.startDate) {
+  const { startDate, endDate, reason } = next;
+  if (previous?.endDate === null && endDate && startDate === previous.startDate && (!reason || reason === previous.reason)) {
     return { action: "SET_RETURN_DATE", registration, startDate, returnDate: addDays(endDate, 1) };
   }
-  return { action: "SET_ABSENCE", registration, startDate, endDate, ...(previous ? { previousStartDate: previous.startDate } : {}) };
+  return { action: "SET_ABSENCE", registration, startDate, endDate, ...(reason ? { reason } : {}), ...(previous ? { previousStartDate: previous.startDate } : {}) };
 }
 
 export function RosterCellAbsence({ input, person, date, assignment, administrator, managed, legacyDays, onLocalChange, onGlobalChange }: {
@@ -59,7 +62,7 @@ export function RosterCellAbsence({ input, person, date, assignment, administrat
   </details>;
 }
 
-function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates: readonly string[]): ClosedPeriod | undefined {
+function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates: readonly string[], managed: boolean): ClosedPeriod | undefined {
   const current = input.employees.find(employee => employee.id === person.id && employee.registration === person.registration);
   if (!current || dates.length < 2 || dates.some(date => !isDate(date))) return;
   const selected = [...dates].sort();
@@ -67,7 +70,7 @@ function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates
   const visible = new Set(operationalDates(input));
   const protectedDates = manualCalendarProtection(input);
   if (selected.some((date, index) => index > 0 && addDays(selected[index - 1], 1) !== date
-    || !canSelectRosterBulkDay({ input, person: current, date, assignment: savedDays.get(date), mode: "ABSENCE", visible, protectedDates }))) return;
+    || !canSelectRosterBulkDay({ input, person: current, date, assignment: savedDays.get(date), mode: "ABSENCE", visible, protectedDates, managed }))) return;
   return { startDate: selected[0], endDate: selected[selected.length - 1] };
 }
 
@@ -78,7 +81,7 @@ export function RosterBulkAbsence({ input, person, dates, managed, onLocalChange
   const access = useEscalaClientAccess();
   if (!canDisplayEscalaAction(access, "workspace.save", input.branchCode)
     || !canDisplayEscalaAction(access, "employee.manage", input.branchCode)) return null;
-  const period = selectedAbsencePeriod(input, person, dates);
+  const period = selectedAbsencePeriod(input, person, dates, managed);
   if (!period) return <p role="alert">Selecione dias consecutivos e editáveis, sem incluir marcações protegidas.</p>;
   const key = JSON.stringify([input.branchCode, person.id, period.startDate, period.endDate]);
   if (managed && onGlobalChange) return <BranchAbsence key={key} branchCode={input.branchCode} person={person}
@@ -131,7 +134,7 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
     void readWorkforce(branchCode, reader.signal).then(value => {
       if (!reader.signal.aborted) setSnapshot(value);
     }).catch(cause => {
-      if (!reader.signal.aborted) setLoadError(cause instanceof Error ? cause.message : "Não foi possível consultar os afastamentos da filial.");
+      if (!reader.signal.aborted) setLoadError(clientErrorMessage(cause, "Não foi possível consultar os afastamentos da filial."));
     });
     return () => reader.abort();
   }, [branchCode, attempt]);
@@ -180,9 +183,9 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
     }
     return <ConfirmBulkAbsence person={person} period={period} days={days} managed
       onDone={() => { onDone(); onChanged(); }} onBusyChange={bulk.onBusyChange}
-      save={() => mutate(branchAbsenceChange(registration, period))} />;
+      save={reason => mutate(branchAbsenceChange(registration, { ...period, ...(reason ? { reason } : {}) }))} />;
   }
-  return <AbsencePeriodForm initial={period} date={date} allowOpen min={member.employee.activeFrom || person.activeFrom}
+  return <AbsencePeriodForm initial={period} date={date} allowOpen withReason min={member.employee.activeFrom || person.activeFrom}
     hint={period?.reason ? `${escalaAbsenceReasonLabels[period.reason]}. ${hint}` : hint}
     save={next => mutate(branchAbsenceChange(registration, next, period))}
     remove={period ? () => mutate({ action: "REMOVE_ABSENCE", registration, startDate: period.startDate }) : undefined} />;
@@ -190,8 +193,9 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
 
 function ConfirmBulkAbsence({ person, period, days, managed, save, onDone, onBusyChange }: {
   person: EscalaEmployee; period: ClosedPeriod; days: number; managed: boolean;
-  save: () => Promise<boolean>; onDone: () => void; onBusyChange?: (busy: boolean) => void;
+  save: (reason?: EscalaAbsenceReason) => Promise<boolean>; onDone: () => void; onBusyChange?: (busy: boolean) => void;
 }) {
+  const [reason, setReason] = useState<EscalaAbsenceReason | "">("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
@@ -203,18 +207,19 @@ function ConfirmBulkAbsence({ person, period, days, managed, save, onDone, onBus
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current) return;
+    if (managed && !reason) { setError("Escolha o motivo do afastamento."); return; }
     busy.current = true;
     setPending(true);
     setError("");
     let saved = false;
     try {
       onBusyChange?.(true);
-      saved = await save();
+      saved = await save(reason || undefined);
       if (!mounted.current) return;
       if (saved) onDone();
       else setError("O afastamento não foi confirmado. Confira o planejamento e tente novamente.");
     } catch (cause) {
-      if (mounted.current && !saved) setError(cause instanceof Error ? cause.message : "Não foi possível salvar o afastamento.");
+      if (mounted.current && !saved) setError(clientErrorMessage(cause, "Não foi possível salvar o afastamento."));
     } finally {
       onBusyChange?.(false);
       if (!saved) {
@@ -228,19 +233,21 @@ function ConfirmBulkAbsence({ person, period, days, managed, save, onDone, onBus
     <p className={styles.muted}>{managed
       ? "O afastamento será lançado na Base Global da filial e refletirá nos rascunhos vinculados. Escalas publicadas ficam preservadas."
       : "O afastamento será lançado somente neste rascunho. Escalas publicadas ficam preservadas."}</p>
+    {managed && <AbsenceReasonField value={reason} onChange={setReason} disabled={pending} />}
     <div className={styles.actions}><button type="submit" className={primaryClass} disabled={pending}>Confirmar afastamento</button></div>
     {pending && <p role="status">Salvando afastamento…</p>}
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
   </form>;
 }
 
-function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, hint, save, remove }: {
-  initial?: Period; date: string; min?: string; max?: string; allowOpen?: boolean; removeOnly?: boolean; hint: string;
+function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, withReason, hint, save, remove }: {
+  initial?: Period; date: string; min?: string; max?: string; allowOpen?: boolean; removeOnly?: boolean; withReason?: boolean; hint: string;
   save: (period: Period) => Promise<boolean>; remove?: () => Promise<boolean>;
 }) {
   const [start, setStart] = useState(initial?.startDate ?? date);
   const [end, setEnd] = useState(initial?.endDate ?? date);
   const [openEnded, setOpenEnded] = useState(initial?.endDate === null);
+  const [reason, setReason] = useState<EscalaAbsenceReason | "">(initial?.reason ?? "");
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -256,7 +263,7 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, hin
         setConfirm(false);
         setMessage(success);
       } else setError("A alteração não foi confirmada. Confira as mensagens do planejamento antes de tentar novamente.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível salvar o afastamento."); }
+    } catch (cause) { setError(clientErrorMessage(cause, "Não foi possível salvar o afastamento.")); }
     finally { busy.current = false; setPending(false); }
   }
 
@@ -268,7 +275,8 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, hin
       setError("Informe datas válidas dentro do período disponível para o colaborador.");
       return;
     }
-    void perform(() => save({ startDate: start, endDate: openEnded ? null : end }), "Afastamento salvo.");
+    if (withReason && !reason) { setError("Escolha o motivo do afastamento."); return; }
+    void perform(() => save({ startDate: start, endDate: openEnded ? null : end, ...(withReason && reason ? { reason } : {}) }), "Afastamento salvo.");
   }
 
   return <form className={styles.stackSmall} aria-label="Afastamento deste colaborador" onSubmit={submit}>
@@ -277,12 +285,11 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, hin
       : <fieldset disabled={pending || confirm} className={styles.stackSmall}>
         <legend className="sr-only">Datas do afastamento</legend>
         <div className={styles.formGrid}>
-          <Field label="Início do afastamento">{id => <input id={id} type="date" className={controlClass} value={start} min={initial?.startDate && min && initial.startDate < min ? initial.startDate : min}
-            max={max} required onChange={event => setStart(event.target.value)} />}</Field>
-          <Field label="Último dia do afastamento">{id => <input id={id} type="date" className={controlClass} value={openEnded ? "" : end}
-            min={start} max={max} disabled={openEnded} required={!openEnded} onChange={event => setEnd(event.target.value)} />}</Field>
+          <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} endState={openEnded ? "disabled" : "enabled"}
+            startMin={initial?.startDate && min && initial.startDate < min ? initial.startDate : min} startMax={max} endMin={start} endMax={max} />
         </div>
-        {allowOpen && <Check label="Sem data de retorno" checked={openEnded} onChange={setOpenEnded} />}
+        {withReason && <AbsenceReasonField value={reason} onChange={setReason} />}
+        {allowOpen && <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={openEnded} onChange={setOpenEnded} />}
       </fieldset>}
     {!confirm && <div className={styles.actions}>
       {!removeOnly && <button type="submit" className={primaryClass} disabled={pending}>Salvar afastamento</button>}

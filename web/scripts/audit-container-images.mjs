@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const scanner =
-  "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36";
+  "ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36";
 const defaultImages = ["web-app", "web-pdf-worker", "web-pdf-office-sandbox", "web-migrate", "web-escalas-solver"];
 // The families in use or under qualification for this project's pinned Trivy.
 const supportedFamilies = new Set(["alpine", "debian", "ubuntu", "wolfi", "chainguard"]);

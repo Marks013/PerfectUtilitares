@@ -68,7 +68,7 @@ export function TextInput({
       {error ? (
         <p
           id={`${id}-error`}
-          className="mt-1.5 text-xs font-bold text-[color:var(--app-coral)]"
+          className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
           role="alert"
         >
           {error}
@@ -122,7 +122,7 @@ export function DecimalInput({
       {error ? (
         <p
           id={`${id}-error`}
-          className="mt-1.5 text-xs font-bold text-[color:var(--app-coral)]"
+          className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
           role="alert"
         >
           {error}

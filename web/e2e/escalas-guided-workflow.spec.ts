@@ -22,9 +22,9 @@ function isSave(route: Route, id: string) {
   const request = route.request();
   return request.method() === "POST" && request.postDataJSON()?.action === "SAVE" && request.postDataJSON()?.id === id;
 }
-async function fixture(page: Page, suffix: string) {
-  const input = newInput("GUI-" + Date.now().toString(36) + suffix, "Fluxo sintético " + suffix, "2027-02", 42);
-  input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "person", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Repositor", weeklyHoursMode: "BRANCH", activeFrom: "" }];
+async function fixture(page: Page, suffix: string, hours: 40 | 42 = 42) {
+  const input = newInput("GUI-" + Date.now().toString(36) + suffix, "Fluxo sintético " + suffix, "2027-02", hours);
+  input.employees = [{ ...newEmployee(hours, input.shifts[0].id), id: "person", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Repositor", weeklyHoursMode: "BRANCH", activeFrom: "" }];
   input.assignments = dateRange(input.startDate, input.endDate).map(date => ({ employeeId: "person", date, kind: dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? "WORK" : "OFF", ...(dayOfWeek(date) >= 1 && dayOfWeek(date) <= 5 ? { shiftId: input.shifts[0].id } : {}) }));
   // Warm the dev route with a read so cold compilation cannot expire the first write.
   expect((await page.request.get("/api/escalas", { timeout: 30_000 })).status()).toBe(200);
@@ -56,7 +56,8 @@ async function cleanup(page: Page, id: string) {
 
 test("the three generation modes show relevant controls", async ({ page }) => {
   await loginAsAdmin(page);
-  const workspace = await fixture(page, "modes");
+  // 42h suggests rests only, so the three modes are offered at 40h.
+  const workspace = await fixture(page, "modes", 40);
   try {
     await open(page, workspace);
     const both = page.getByRole("radio", { name: "Folgas e horários", exact: true });
@@ -94,21 +95,21 @@ test("autosave serializes real writes and a delayed acknowledgement never replac
     await journey.selectOption("40");
     await committed.promise;
     await expect(journey).toBeEnabled();
-    await journey.selectOption("44");
+    await journey.selectOption("42");
     expect(writes).toEqual([{ revision: workspace.revision, hours: 40 }]);
     release.release();
-    await expect(journey).toHaveValue("44");
-    await expect.poll(async () => (await read(page, workspace.id)).input.defaultWeeklyHours).toBe(44);
+    await expect(journey).toHaveValue("42");
+    await expect.poll(async () => (await read(page, workspace.id)).input.defaultWeeklyHours).toBe(42);
     const saved = await read(page, workspace.id);
     expect(saved.revision).toBe(workspace.revision + 2);
     expect(saved.status).toBe("DRAFT");
-    expect(writes).toEqual([{ revision: workspace.revision, hours: 40 }, { revision: workspace.revision + 1, hours: 44 }]);
+    expect(writes).toEqual([{ revision: workspace.revision, hours: 40 }, { revision: workspace.revision + 1, hours: 42 }]);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
     await discardOpeningPreview(page);
     await selectStep(page, "generate");
-    await expect(journey).toHaveValue("44");
+    await expect(journey).toHaveValue("42");
   } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
 });
 

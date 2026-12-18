@@ -330,7 +330,8 @@ describe("December conversion coverage", () => {
   });
 });
 
-describe("isolated schedule processor client", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("isolated schedule processor client", { timeout: 30_000 }, () => {
   it.each([false, true])("protects hidden XLSX dates with nominal pins set to %s", async preserveImplicitLocks => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     const input = fixture();
@@ -1095,7 +1096,7 @@ describe("isolated schedule processor client", () => {
     expect(fetch.mock.calls[0]).toBeDefined();
     const init = (fetch.mock.calls as unknown[][])[0][1] as RequestInit;
     const headers = new Headers(init.headers);
-    expect(headers.get("Authorization")).toBe("Bearer " + "s".repeat(64));
+    expect(headers.get("Authorization")).toBe(`Bearer ${"s".repeat(64)}`);
     expect(headers.get("X-Request-ID")).toMatch(/^[0-9a-f-]{36}$/);
     expect(headers.get("X-Cancel-Token")).toMatch(/^[0-9a-f]{64}$/);
   });

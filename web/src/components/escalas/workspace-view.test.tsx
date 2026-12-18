@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { Rules } from "./configuration";
 import { visibleDates } from "@/lib/escalas/dates";
@@ -626,3 +626,6 @@ describe("short imported daily references", () => {
     expect(input.employees[0].simulationDailyMinutes).toBe(240);
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

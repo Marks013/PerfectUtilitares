@@ -1,3 +1,4 @@
+import { withoutCoverageAdvisories } from "./coverage-advisories";
 import type { EscalaInput, EscalaIssue, EscalaValidation } from "./types";
 import { applyBranchRestCalendar, variableRestIssues } from "./rest-configuration";
 import { isHoursReferenceOnly, validateHoursReferences } from "./hours-reference";
@@ -56,14 +57,16 @@ export function validateEscala(rawInput: EscalaInput, options: {
   };
   const raw = operationalEscalaInput(parsed.data);
   const shiftsById = new Map(raw.shifts.map(shift => [shift.id, shift]));
-  const operational = options.publishedSnapshot ? raw : { ...raw, employees: raw.employees.map(person => {
+  // A published snapshot is read with the same operational preparation used when it was published, so the
+  // screen can never show impediments that publication did not see. Only the checks added after publication stay off.
+  const operational = { ...raw, employees: raw.employees.map(person => {
     if (!isEscalaPlanningParticipant(person)) return person;
     const reference = withEffectiveFpre136Reference(person);
     const eligible = reference.planningEnabled === false ? applyRestEligibility(reference) : reference;
     const minutes = reducedClockMinutes(eligible, shiftsById);
     return minutes === undefined || minutes === eligible.simulationDailyMinutes ? eligible : { ...eligible, simulationDailyMinutes: minutes };
   }) };
-  const input = options.publishedSnapshot ? operational : applyBranchRestCalendar(operational);
+  const input = applyBranchRestCalendar(operational);
   if (isHoursReferenceOnly(input)) return validateHoursReferences(input);
   const visible = new Set(operationalDates(input));
   const excludedByWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
@@ -165,7 +168,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
   const coverage = validateCoverage(input, undefined, input.scheduleWorkbookDates);
   issues.push(...coverage.issues);
   issues.push(...referenceExpiryNotice(input));
-  const reviewedIssues = referenceNotices(issues);
+  const reviewedIssues = withoutCoverageAdvisories(referenceNotices(issues));
   return {
     valid: !reviewedIssues.some((issue) => issue.severity === "ERROR"), readyToPublish: !reviewedIssues.some((issue) => issue.severity !== "WARNING"),
     issues: reviewedIssues, summaries: results.map((result) => result.summary), minimumCoverageMargin: coverage.minimumCoverageMargin, boundaryReservations,

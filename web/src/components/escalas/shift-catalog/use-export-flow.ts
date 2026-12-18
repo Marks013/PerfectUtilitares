@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult } from "@/lib/escalas/shift-catalog/contracts";
@@ -82,7 +83,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
       const catalogue: TurnoCatalogEntryDto[] = [], codes = new Set<number>(), cursors = new Set<string>(); let cursor = "0";
       for (;;) {
         signal.throwIfAborted();
-        const result = await catalogRequest<TurnoCatalogPageDto>("/api/escalas/turnos?" + new URLSearchParams({ limit: "100", cursor }), { signal });
+        const result = await catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${new URLSearchParams({ limit: "100", cursor })}`, { signal });
         appendConsultedCatalogPage(catalogue, codes, result.entries, Number(cursor));
         if (result.nextCursor === null) break;
         if (!/^\d+$/.test(result.nextCursor) || Number(result.nextCursor) <= Number(cursor) || cursors.has(result.nextCursor)) throw new Error("A paginação do catálogo não foi confirmada.");
@@ -90,7 +91,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
       }
       const workspaces: EscalaWorkspace[] = [];
       if (relational) for (const plan of selectedPlans) {
-        const value = await catalogRequest<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(plan.id), { signal });
+        const value = await catalogRequest<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(plan.id)}`, { signal });
         if (value.id !== plan.id || value.revision !== plan.revision || planPeriod(value).branch !== planPeriod(plan).branch || planPeriod(value).key !== period) throw new Error("Uma fonte ou revisão mudou. Atualize os planejamentos e confira novamente.");
         workspaces.push(value);
       }
@@ -115,7 +116,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
     try {
       const request = selectionRequest(mode, scope, period, loaded, entries, filters, selected, choices);
       await task.run("Conferindo seleção e revisões…", async signal => confirmManifest(await catalogPost<TurnoSelectionManifestDto>("/api/escalas/turnos/export/manifest", request, signal), request, entries), value => { setManifest(value); if (value.blockers.length) task.reportError(value.blockers.map(blocker => blocker.message).join(" "), true); }, { focusOnError: true });
-    } catch (cause) { task.reportError(cause instanceof Error ? cause.message : "Confira a seleção.", true); }
+    } catch (cause) { task.reportError(clientErrorMessage(cause, "Confira a seleção."), true); }
   }
   function confirmReviewDeadline(reviewed: TurnoSelectionManifestDto) {
     if (isCurrentTurnoReview(reviewed)) return true;

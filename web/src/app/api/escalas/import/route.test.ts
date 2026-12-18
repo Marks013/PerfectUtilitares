@@ -13,7 +13,7 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escal
 import { validateEscala } from "@/lib/escalas/validation";
 import { DELETE, GET, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn(), catalogBatch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn(), catalogBatch: vi.fn(), payrollBatch: vi.fn() }));
 const workbookDb = vi.hoisted(() => ({
   escalaWorkspace: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   escalaRevision: { findUnique: vi.fn(), create: vi.fn() },
@@ -43,7 +43,8 @@ vi.mock("next/headers", async (original) => ({
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
 vi.mock("@/lib/prisma", () => {
   const db = { ...workbookDb, escalaBranchAccess: { findUnique: mocks.grant },
-    globalShiftCatalogEntry: { findUnique: mocks.catalog, findMany: mocks.catalogBatch } };
+    globalShiftCatalogEntry: { findUnique: mocks.catalog, findMany: mocks.catalogBatch },
+    escalaPayrollShiftReference: { findMany: mocks.payrollBatch } };
   return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
 });
 vi.mock("@/lib/escalas/service", async original => ({
@@ -60,6 +61,7 @@ beforeEach(() => {
   workbookDb.escalaWorkspace.findMany.mockResolvedValue([]);
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.rate.mockResolvedValue(null);
+  mocks.payrollBatch.mockResolvedValue([]);
   mocks.catalogBatch.mockImplementation(async ({ where: { OR } }: { where: { OR: Record<string, number>[] } }) =>
     (await Promise.all(OR.map(async geometry => {
       const row = await mocks.catalog({ where: { firstIn_firstOut_secondIn_secondOut: geometry } });
@@ -140,8 +142,35 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
   mocks.save.mockImplementation(real.saveEscala);
 }
 
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+// Assigned directly: the per-test vi.unstubAllEnvs() cleanup must not switch it off.
+process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES = "1";
+
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
+
+  it("aceita a data da mudança e a limpeza dos horários salvos na conferência e as inclui na prova da prévia", async () => {
+    const current = scheduleFixture();
+    const dates = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.scheduleWorkbookDates = dates;
+    current.input.employees = [{ ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa da equipe",
+      activeFrom: "2026-12-01", sector: "Caixa", role: "Operador", scheduleMode: "UNTIMED" }];
+    current.input.assignments = dates.map(date => ({ employeeId: "p1", date, kind: "DUTY", locked: false }));
+    const source = structuredClone(current);
+    source.input.assignments[1] = { ...source.input.assignments[1], kind: "OFF" };
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+    const plain = await POST(scheduleUpload(file, command));
+    expect(plain.status, await plain.clone().text()).toBe(200);
+    const withChoices = await POST(scheduleUpload(file, { ...command, clockChangeFrom: "2026-12-13", removeSavedClocks: true }));
+    expect(withChoices.status, await withChoices.clone().text()).toBe(200);
+    const [first, second] = [(await plain.json()).preview, (await withChoices.json()).preview];
+    expect(second).toMatchObject({ people: first.people, restChanges: first.restChanges });
+    expect(second.previewId).not.toBe(first.previewId);
+    const invalid = await POST(scheduleUpload(file, { ...command, clockChangeFrom: "13/12/2026" } as never));
+    expect(invalid.status).toBe(400);
+  });
 
   it("importa uma mudança da equipe e mantém a realocação da mesma planilha sem cadastrar AF", async () => {
     const current = scheduleFixture();
@@ -368,7 +397,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     entries[grid] = strToU8(strFromU8(entries[grid])
       .replace(" | Formato Escalas 2", "")
       .replace(/<c r="[A-Z]+5"[^>]*><is><t[^>]*>ESCALAS_CLOCK_V1:[^<]+<\/t><\/is><\/c>/u, "")
-      .replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => before + "09:00-13:00 / 14:00-18:24" + after));
+      .replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => `${before}09:00-13:00 / 14:00-18:24${after}`));
     const file = zipSync(entries);
     await useRealWorkbookSave(current);
     mocks.catalog.mockResolvedValue({ code: 1511, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1104, archivedAt: null });
@@ -875,6 +904,110 @@ describe("multipart SCHEDULE_XLSX", () => {
       workforceState: { baseRevision: 7, managedAbsenceKeys: dates.map(date => [employee.id, date]), managedEmploymentEnds: [] },
     }) }));
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
+  describe("cargo e setor diferentes do cadastro", () => {
+    const dates = ["2026-12-14", "2026-12-15"];
+    function identityFixture(branchCode = "06") {
+      const current = scheduleFixture(branchCode);
+      const employee = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
+        role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" as const };
+      current.input.scheduleWorkbookDates = dates;
+      current.input.policy.calendarMode = "MANUAL";
+      current.input.employees = [employee];
+      current.input.assignments = dates.map(date => ({ employeeId: employee.id, date, kind: "DUTY", locked: false }));
+      const source = structuredClone(current);
+      // A planilha chega com setor e cargo novos; o setor repete o cadastro com outras maiúsculas e não conta.
+      source.input.employees = [{ ...employee, sector: "Padaria", role: "Chefe de Padaria" }];
+      return { current, employee, file: Uint8Array.from(exportEscalaXlsx(source, "rest")) };
+    }
+    const apply = (file: BlobPart, previewId: string, confirmIdentityChanges?: boolean) => POST(scheduleUpload(file, { ...command, action: "APPLY",
+      previewId, confirmNewShifts: false, ...(confirmIdentityChanges === undefined ? {} : { confirmIdentityChanges }) }));
+
+    it("mostra a diferença na prévia e só atualiza o cadastro quando o administrador confirma", async () => {
+      const { current, file } = identityFixture();
+      await useRealWorkbookSave(current);
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      expect(preview.identityChanges).toEqual({ canConfirm: true, people: [{ line: 5, registration: "0001", name: "Pessoa sintética",
+        before: { sector: "Loja", role: "Operador" }, after: { sector: "Padaria", role: "Chefe de Padaria" } }] });
+      expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+
+      const unchanged = await apply(file, preview.previewId);
+      expect(unchanged.status, await unchanged.clone().text()).toBe(200);
+      const kept = (await unchanged.json()).workspace;
+      expect(kept.input.employees[0]).toMatchObject({ sector: "Loja", role: "Operador" });
+      expect(workbookDb.auditLog.create).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "IMPORT_WORKBOOK_IDENTITY" }) }));
+    });
+
+    it("grava cargo e setor da planilha com a confirmação, sem mexer nos afastamentos nem na filial", async () => {
+      const { current, file } = identityFixture();
+      current.input.assignments[0] = { ...current.input.assignments[0], kind: "ABSENCE", absenceSource: "MANUAL", absenceReason: "MEDICAL_CERTIFICATE", locked: true };
+      await useRealWorkbookSave(current);
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      const applied = await apply(file, preview.previewId, true);
+      expect(applied.status, await applied.clone().text()).toBe(200);
+      const { workspace } = await applied.json();
+      expect(workspace.revision).toBe(current.revision + 1);
+      expect(workspace.input.branchCode).toBe("06");
+      expect(workspace.input.employees[0]).toMatchObject({ registration: "0001", sector: "Padaria", role: "Chefe de Padaria" });
+      expect(workspace.input.assignments[0]).toMatchObject({ kind: "ABSENCE", absenceReason: "MEDICAL_CERTIFICATE" });
+      expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+      expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+    });
+
+    it("não deixa o operador confirmar a atualização e avisa que depende do administrador", async () => {
+      const { current, file } = identityFixture();
+      await useRealWorkbookSave(current);
+      mocks.session = { user: { id: "u1", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      expect(preview.identityChanges).toMatchObject({ canConfirm: false, people: [{ registration: "0001" }] });
+      const forbidden = await apply(file, preview.previewId, true);
+      expect(forbidden.status).toBe(403);
+      expect(await forbidden.json()).toMatchObject({ error: { code: "ESCALA_WORKBOOK_IDENTITY_ADMIN_ONLY" } });
+      expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+      const without = await apply(file, preview.previewId);
+      expect(without.status, await without.clone().text()).toBe(200);
+      expect((await without.json()).workspace.input.employees[0]).toMatchObject({ sector: "Loja", role: "Operador" });
+    });
+
+    it("na filial com Base Global grava o cargo e o setor na base e no rascunho na mesma transação", async () => {
+      const { current, employee, file } = identityFixture();
+      current.workforce = { needsSync: false };
+      await useRealWorkbookSave(current);
+      workbookDb.escalaWorkspace.findFirst.mockResolvedValue({ id: current.id, tenantId: "t1", branchCode: "06", branchName: current.input.branchName,
+        startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status,
+        updatedAt: new Date(current.updatedAt), workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
+      workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot: { version: 1,
+        people: [{ branchCode: "06", employee, dismissedFrom: null }], catalogs: [{ branchCode: "06", shifts: current.input.shifts }], absences: [] } });
+      workbookDb.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      expect(preview.identityChanges.canConfirm).toBe(true);
+      expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+
+      const applied = await apply(file, preview.previewId, true);
+      expect(applied.status, await applied.clone().text()).toBe(200);
+      expect(workbookDb.escalaWorkforce.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { tenantId: "t1", revision: 6 }, data: { revision: 7, snapshot: expect.objectContaining({ people: [
+          expect.objectContaining({ branchCode: "06", employee: expect.objectContaining({ registration: "0001", sector: "Padaria", role: "Chefe de Padaria" }) }),
+        ] }) },
+      });
+      expect(workbookDb.escalaWorkspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+        workforceState: { baseRevision: 7, managedAbsenceKeys: [], managedEmploymentEnds: [] },
+      }) }));
+      expect(workbookDb.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+        action: "IMPORT_WORKBOOK_IDENTITY", metadata: expect.objectContaining({ branchCode: "06", count: 1, previousRevision: 6, revision: 7 }),
+      }) }));
+      const { workspace } = await applied.json();
+      expect(workspace.input.employees[0]).toMatchObject({ sector: "Padaria", role: "Chefe de Padaria" });
+    });
   });
 
   it("mantém o feriado sem abrir lançamento de afastamento se o único AF cai em dia fechado", async () => {
@@ -1486,6 +1619,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
       ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
         $executeRaw: lock, globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
+        escalaPayrollShiftReference: { findMany: mocks.payrollBatch },
         escalaWorkspace: workbookDb.escalaWorkspace,
         escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
       }, input),
@@ -1497,6 +1631,43 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workspace.input.employees[0].manualShiftOverrides).toEqual([
       expect.objectContaining({ catalogCode: 1501, markings: ["09:00", "13:00", "14:00", "18:24"] }),
     ]);
+    expect(lock).toHaveBeenCalledOnce();
+  });
+
+  it("aplica no XLSX do operador um horário que já tem código da folha, sem pedir cadastro no catálogo", async () => {
+    if (mocks.session) mocks.session.user.role = "OPERATOR";
+    const current = scheduleFixture(), date = "2026-12-15", shiftId = current.input.shifts[0].id;
+    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: date, activeUntil: date, scheduleMode: "TIMED", weeklyHours: 40 }];
+    current.input.assignments = [{ employeeId: "p1", date, kind: "WORK", shiftId, locked: false }];
+    const source = structuredClone(current);
+    source.input.shifts[0].segments = [{ kind: "WORK", start: 480, end: 720 },
+      { kind: "BREAK", start: 720, end: 840 }, { kind: "WORK", start: 840, end: 1080 }];
+    const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.payrollBatch.mockImplementation(async ({ where: { markings: { in: markings } } }: { where: { markings: { in: string[] } } }) =>
+      markings.includes("08:00 12:00 14:00 18:00") ? [{ code: 1, markings: "08:00 12:00 14:00 18:00" }] : []);
+    const preview = await POST(scheduleUpload(file, command));
+    expect(preview.status, JSON.stringify(await preview.clone().json())).toBe(200);
+    const { preview: ready } = await preview.json();
+    expect(ready).toMatchObject({ newShifts: [], clockChanges: 1 });
+    const lock = vi.fn();
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
+      ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
+        $executeRaw: lock, globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
+        escalaPayrollShiftReference: { findMany: mocks.payrollBatch },
+        escalaWorkspace: workbookDb.escalaWorkspace,
+        escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
+      }, input),
+    }));
+    const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: ready.previewId, confirmNewShifts: false }));
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
+    const { workspace } = await response.json();
+    expect(workspace.input.employees[0].manualShiftOverrides).toEqual([
+      expect.objectContaining({ catalogCode: 1, markings: ["08:00", "12:00", "14:00", "18:00"] }),
+    ]);
+    // Preview, apply and the recheck under the catalog lock all read the payroll code.
+    expect(mocks.payrollBatch).toHaveBeenCalledTimes(3);
     expect(lock).toHaveBeenCalledOnce();
   });
 
@@ -1562,6 +1733,43 @@ describe("multipart SCHEDULE_XLSX", () => {
     const corrected = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(current, "both")), command));
     expect(corrected.status, JSON.stringify(await corrected.clone().json())).toBe(200);
     expect((await corrected.json()).preview).toMatchObject({ people: 2, newShifts: [], clockChanges: 0 });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("com allowPartial importa as linhas corretas, deixa a linha com erro de fora e a mostra na prévia", async () => {
+    const current = scheduleFixture();
+    const date = "2026-12-15";
+    const original = current.input.shifts[0];
+    original.segments = [
+      { kind: "WORK", start: 480, end: 780 },
+      { kind: "BREAK", start: 780, end: 840 },
+      { kind: "WORK", start: 840, end: 1044 },
+    ];
+    current.input.employees = ["0017", "0061"].map((registration, index) => ({
+      ...newEmployee(42, original.id), id: `p${index + 1}`, registration, name: `Pessoa sintética ${index + 1}`,
+      sector: "Caixa", role: "Operador", activeFrom: date, activeUntil: date, scheduleMode: "TIMED",
+    }));
+    current.input.assignments = current.input.employees.map(person => ({
+      employeeId: person.id, date, kind: "WORK", shiftId: original.id, locked: false,
+    }));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.catalog.mockResolvedValue({ code: 1510, archivedAt: null });
+    const parts = unzipSync(Uint8Array.from(exportEscalaXlsx(current, "both")));
+    const sheet = "xl/worksheets/sheet1.xml";
+    parts[sheet] = strToU8(strFromU8(parts[sheet]).replace(/(<c r="[A-Z]+5"[^>]*><is><t[^>]*>)T(<\/t>)/, "$1INCORRETO$2"));
+    const file = Uint8Array.from(zipSync(parts));
+
+    const blocked = await POST(scheduleUpload(file, command));
+    expect(blocked.status).toBe(422);
+    expect(scheduleWorkbookDiagnosticsSchema.parse((await blocked.json()).error.details).issues.map(issue => issue.line)).toEqual([5]);
+
+    const partial = await POST(scheduleUpload(file, { ...command, allowPartial: true }));
+    expect(partial.status, await partial.clone().text()).toBe(200);
+    const { preview } = await partial.json();
+    expect(preview.people).toBe(1);
+    const ignored = scheduleWorkbookDiagnosticsSchema.parse(preview.ignoredRows);
+    expect(ignored.issues).toEqual([expect.objectContaining({ line: 5, message: expect.stringContaining("Marcação não reconhecida") })]);
+    expect(JSON.stringify(preview.ignoredRows)).not.toMatch(/0017|Pessoa sintética/);
     expect(mocks.save).not.toHaveBeenCalled();
   });
 

@@ -7,7 +7,7 @@ import type { EscalaInput } from "./types";
 function fixture(): EscalaInput {
   const input = newInput("01", "Loja", "2026-11", 40);
   input.employees = [{ id: "p1", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Repositor", weeklyHours: 40, shiftIds: [input.shifts[0].id], activeFrom: "", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [] }];
-  input.demands = dateRange(input.startDate, addDays(input.startDate, 6)).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
+  input.demands = dateRange(input.startDate, addDays(input.startDate, 6)).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: `${date}-${index}`, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
   return input;
 }
 
@@ -92,7 +92,7 @@ describe("necessary generation conflicts", () => {
   it("uses the maximum concurrent minimum, not the sum of overlapping rows", () => {
     const input = fixture();
     input.demands = input.demands.filter(demand => demand.date <= addDays(input.startDate, 4));
-    input.demands.push(...input.demands.map(demand => ({ ...demand, id: demand.id + "-duplicate" })));
+    input.demands.push(...input.demands.map(demand => ({ ...demand, id: `${demand.id}-duplicate` })));
     expect(findGenerationConflicts(input)).toEqual([]);
   });
   it("never promotes estimates, zeros or a global legacy confirmation into a hard requirement", () => {
@@ -125,7 +125,7 @@ describe("necessary generation conflicts", () => {
   });
   it("consolidates repeating weeks and selects a visible-month date for recovery", () => {
     const input = fixture();
-    input.demands = dateRange(input.startDate, input.endDate).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1 })));
+    input.demands = dateRange(input.startDate, input.endDate).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: `${date}-${index}`, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1 })));
     const conflicts = findGenerationConflicts(input);
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0].date).toBe("2026-11-02");

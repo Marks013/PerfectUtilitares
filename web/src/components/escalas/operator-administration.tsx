@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
 import type { EscalaAdministrationView, EscalaOperatorAdminHttpCommand, EscalaOperatorView } from "@/lib/escalas/access-contracts";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
@@ -84,7 +85,7 @@ function OperatorEditor({ operator, mode, busy, submit, onDirty }: { operator?: 
   const [error, setError] = useState("");
   const validatedGrants = () => {
     try { return operatorBranchGrantsForCommand(branchGrants); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Confira as permissões antes de salvar."); return null; }
+    catch (cause) { setError(clientErrorMessage(cause, "Confira as permissões antes de salvar.")); return null; }
   };
   const version = operator && { operatorId: operator.id, expectedPermissionVersion: operator.permissionVersion };
   const validateProfile = () => {
@@ -160,7 +161,7 @@ function Administration() {
         if (created) setSelected(created.id);
       }
       setView(result); setNotice(command ? "Alteração confirmada. Confira a lista atualizada abaixo." : "Acessos carregados.");
-    } catch (cause) { if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível consultar os acessos."); }
+    } catch (cause) { if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível consultar os acessos.")); }
     finally { if (active.current === abort && !abort.signal.aborted) { running.current = false; setBusy(false); } }
   }
   const operator = view?.operators.find(item => item.id === selected);

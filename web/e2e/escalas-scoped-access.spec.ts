@@ -634,7 +634,7 @@ test("nominal operator records and removes only an authorized draft's manual abs
     await openPanel();
     await page.getByLabel("Colaborador", { exact: true }).selectOption(range.employeeId);
     await page.getByLabel("Início do afastamento", { exact: true }).fill(range.startDate);
-    await page.getByLabel("Fim do afastamento", { exact: true }).fill(range.endDate);
+    await page.getByLabel("Último dia do afastamento", { exact: true }).fill(range.endDate);
     const adding = waitForAction("ADD_ABSENCE");
     await page.getByRole("button", { name: "Salvar afastamento", exact: true }).click();
     const addedResponse = await adding;

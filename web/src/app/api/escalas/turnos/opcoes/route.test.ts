@@ -26,7 +26,7 @@ function fixture(): EscalaInput {
     shifts: [{ id: "s1", name: "Dia", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }] }], assignments: [], demands: [] };
 }
 const query = { workspaceId: "w1", expectedRevision: 1, employeeId: "e1", effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31", search: "", cursor: 0, limit: 1 };
-const request = (extra = "") => new Request("http://localhost/api/escalas/turnos/opcoes?workspaceId=w1&expectedRevision=1&employeeId=e1&effectiveFrom=2026-12-01&effectiveUntil=2026-12-31&limit=1" + extra);
+const request = (extra = "") => new Request(`http://localhost/api/escalas/turnos/opcoes?workspaceId=w1&expectedRevision=1&employeeId=e1&effectiveFrom=2026-12-01&effectiveUntil=2026-12-31&limit=1${extra}`);
 async function reducedRevision(start: number, first: string, last: string) {
   vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "0");
   vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "0");

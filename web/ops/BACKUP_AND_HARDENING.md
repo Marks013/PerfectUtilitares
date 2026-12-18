@@ -28,10 +28,23 @@ pois o snapshot contém dados e configurações privadas.
 
 A checagem diária sinaliza em systemd e no journal snapshot ausente ou fora da
 janela de `BACKUP_FRESHNESS_HOURS` (32 horas por padrão). Ela ordena pelo
-identificador UTC do snapshot. A verificação trimestral confere o arquivo e
+identificador UTC do snapshot. A verificação mensal (dia 1, 05:30) confere o arquivo e
 executa a restauração do dump em um banco temporário. Consulte as unidades
 `perfectutilitares-backup-freshness.service` e
 `perfectutilitares-backup-verify.service` para acompanhar falhas.
+
+Retenção local: no servidor de produção a política do repositório ServerOps
+(`server-backup-retention.py`, ativa desde 30/10/2026, timer a cada cinco minutos)
+mantém no máximo **dois** snapshots diários concluídos. Ela prevalece sobre
+`BACKUP_DAILY_KEEP_DAYS` e `BACKUP_MAX_AGE_DAYS`, que só descrevem a rotação do
+próprio script de backup. Por isso restam poucos snapshots locais mesmo com 14
+dias configurados; não é perda por falta de disco. A cópia off-site em GitHub
+Releases tem retenção própria. Para conferir sem alterar nada:
+
+```sh
+sudo ls -1d ~/perfectutilitares-backups/20* | tail
+sudo /usr/local/sbin/server-retention-cleanup --dry-run
+```
 
 Verificação manual:
 

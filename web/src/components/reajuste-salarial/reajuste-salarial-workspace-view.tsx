@@ -127,7 +127,7 @@ export function ReajusteSalarialWorkspaceView({
                       Competência {competencyFromFileName(file.name) ?? "não reconhecida"} · {bytesLabel(file.size)}
                     </p>
                   </div>
-                  <button type="button" disabled={model.busy} onClick={() => model.removeFile(fileKey(file))} className="grid size-9 place-items-center app-radius-lg text-[color:var(--app-coral)] hover:bg-[color:var(--app-danger-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--app-teal)]" aria-label={`Remover ${file.name}`}>
+                  <button type="button" disabled={model.busy} onClick={() => model.removeFile(fileKey(file))} className="grid size-9 place-items-center app-radius-lg text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--app-teal)]" aria-label={`Remover ${file.name}`}>
                     <Trash2 className="size-4" aria-hidden="true" />
                   </button>
                 </li>

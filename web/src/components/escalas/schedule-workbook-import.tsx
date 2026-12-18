@@ -3,18 +3,22 @@
 import { ChevronDown, FileSpreadsheet } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { parseRetryAfterSeconds, retryAfterInstruction } from "@/lib/api/retry-after";
-import { addDays, isDate } from "@/lib/escalas/dates";
+import { isDate } from "@/lib/escalas/dates";
 import {
-  scheduleWorkbookAbsenceConfirmationSchema, scheduleWorkbookAbsenceRequestSchema, scheduleWorkbookDiagnosticsSchema, workbookManualClockChoicesSchema,
-  type ScheduleWorkbookAbsenceConfirmation, type ScheduleWorkbookAbsenceRequest, type ScheduleWorkbookCommand,
+  scheduleWorkbookAbsenceRequestSchema, scheduleWorkbookDiagnosticsSchema, workbookManualClockChoicesSchema,
+  type ScheduleWorkbookAbsenceRequest, type ScheduleWorkbookCommand,
   type ScheduleWorkbookConflict, type ScheduleWorkbookDiagnostics, type ScheduleWorkbookPreview,
 } from "@/lib/escalas/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
+import { FixedRestNotice } from "./fixed-rest-notice";
+import { WorkbookIdentityReview } from "./schedule-workbook-identity-notice";
 import styles from "./escalas.module.css";
 import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
+import { absenceConfirmation, absenceDefaults, absenceKey, focusWorkbookHeading, WorkbookAbsenceReview, type AbsenceDraft } from "./schedule-workbook-absence-review";
+import { WorkbookIgnoredRows, WorkbookPartialChoice } from "./schedule-workbook-partial";
 
 type Props = {
   workspace: Pick<EscalaWorkspace, "id" | "revision">;
@@ -26,12 +30,6 @@ type Props = {
 
 type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
 type ImportError = { message: string; diagnostics?: ScheduleWorkbookDiagnostics; fileProblem?: boolean; focusAlert?: boolean; rateLimited?: boolean };
-type AbsenceDraft = {
-  startDate: string;
-  reason: ScheduleWorkbookAbsenceConfirmation["reason"] | "";
-  returnMode: "" | "DATED" | "OPEN";
-  returnDate: string;
-};
 type AbsenceReview = {
   requests: ScheduleWorkbookAbsenceRequest[];
   warnings?: ScheduleWorkbookDiagnostics;
@@ -256,93 +254,15 @@ function WorkbookRosterNotices({ absences, missingPeople }: { absences?: Schedul
     {absences && <WorkbookMarkingNotice diagnostics={absences} heading="Afastamentos para conferir."
       description="Os afastamentos já salvos serão preservados. Confira as diferenças abaixo." />}
     {missingPeople && <WorkbookMarkingNotice diagnostics={missingPeople} heading="Colaboradores que não vieram na planilha."
-      description="Essas pessoas continuam no rascunho com as marcações já salvas." />}
+      description="As folgas e os horários dessas pessoas não vêm do arquivo: ficam como estavam no rascunho, inclusive folgas sugeridas pelo sistema. Confira cada uma na grade." />}
   </>;
-}
-
-const absenceKey = (item: ScheduleWorkbookAbsenceRequest) => `${item.line}:${item.startDate}`;
-const absenceDefaults = (item: ScheduleWorkbookAbsenceRequest): AbsenceDraft =>
-  ({ startDate: item.startDate, reason: "", returnMode: "", returnDate: "" });
-
-function absenceConfirmation(item: ScheduleWorkbookAbsenceRequest, draft: AbsenceDraft): ScheduleWorkbookAbsenceConfirmation | undefined {
-  if (!isDate(draft.startDate) || draft.startDate > item.startDate || !draft.reason || !draft.returnMode) return;
-  if (draft.returnMode === "DATED" && (!isDate(draft.returnDate) || draft.returnDate <= item.lastMarkedDate)) return;
-  const validated = scheduleWorkbookAbsenceConfirmationSchema.safeParse({
-    line: item.line, markedStartDate: item.startDate, startDate: draft.startDate,
-    returnDate: draft.returnMode === "DATED" ? draft.returnDate : null, reason: draft.reason,
-  });
-  if (validated.success) return validated.data;
-}
-
-function focusWorkbookHeading(heading: HTMLHeadingElement | null) {
-  const panel = heading?.closest("details");
-  if (!heading || !panel?.open || heading.closest("[hidden], [inert]")) return;
-  const { activeElement, body } = heading.ownerDocument;
-  // Async previews must not interrupt a control the user moved to while waiting.
-  if (activeElement && activeElement !== body && !panel.contains(activeElement)) return;
-  heading.focus({ preventScroll: true });
-  heading.scrollIntoView({ block: "center" });
-}
-
-function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, onChange }: {
-  requests: ScheduleWorkbookAbsenceRequest[];
-  drafts: Record<string, AbsenceDraft>;
-  disabled: boolean;
-  reviewed: boolean;
-  onChange: (item: ScheduleWorkbookAbsenceRequest, patch: Partial<AbsenceDraft>) => void;
-}) {
-  const headingId = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { focusWorkbookHeading(heading.current); }, []);
-  return <section className={styles.workbookPreview} aria-labelledby={headingId}>
-    <div>
-      <h3 id={headingId} ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Novos afastamentos na planilha</h3>
-      <p className={styles.muted}>{reviewed
-        ? "Os dados conferidos serão salvos ao aplicar. Se mudar algum campo, confira a planilha novamente."
-        : "Preencha o motivo e a previsão de retorno de cada afastamento. A prévia será atualizada quando os dados estiverem completos."}</p>
-    </div>
-    <ul className={styles.workbookIssues}>
-      {requests.map(item => {
-        const draft = drafts[absenceKey(item)] ?? absenceDefaults(item);
-        const firstReturn = addDays(item.lastMarkedDate, 1);
-        const period = item.startDate === item.lastMarkedDate ? `em ${displayDate(item.startDate)}`
-          : `de ${displayDate(item.startDate)} a ${displayDate(item.lastMarkedDate)}`;
-        return <li key={absenceKey(item)}>
-          <fieldset className={styles.formGrid} disabled={disabled}>
-            <legend className={styles.fieldLabel}>Linha {item.line} · {item.registration} - {item.name}</legend>
-            <p className={styles.muted}>Afastamento marcado {period}.</p>
-            <Field label="Início do afastamento" hint={`Até ${displayDate(item.startDate)}, primeira data marcada na planilha.`}>{(fieldId, accessibility) =>
-              <input id={fieldId} {...accessibility} name="absence-start" type="date" className={controlClass} value={draft.startDate} max={item.startDate}
-                required onChange={event => onChange(item, { startDate: event.target.value })} />}
-            </Field>
-            <Field label="Motivo">{(fieldId, accessibility) =>
-              <select id={fieldId} {...accessibility} name="absence-reason" className={controlClass} value={draft.reason} required
-                onChange={event => onChange(item, { reason: event.target.value as AbsenceDraft["reason"] })}>
-                <option value="">Selecione o motivo</option><option value="VACATION">Férias</option><option value="ABSENCE">Falta</option>
-                <option value="MEDICAL_CERTIFICATE">Atestado</option>
-              </select>}
-            </Field>
-            <Field label="Previsão de retorno">{(fieldId, accessibility) =>
-              <select id={fieldId} {...accessibility} name="absence-return-mode" className={controlClass} value={draft.returnMode} required
-                onChange={event => onChange(item, { returnMode: event.target.value as AbsenceDraft["returnMode"] })}>
-                <option value="">Selecione a previsão</option><option value="DATED">Com data prevista</option><option value="OPEN">Sem data prevista</option>
-              </select>}
-            </Field>
-            {draft.returnMode === "DATED" && <Field label="Data prevista de retorno" hint={`A partir de ${displayDate(firstReturn)}, após o último dia marcado.`}>{(fieldId, accessibility) =>
-              <input id={fieldId} {...accessibility} name="absence-return-date" type="date" className={controlClass} min={firstReturn} value={draft.returnDate}
-                required onChange={event => onChange(item, { returnDate: event.target.value })} />}
-            </Field>}
-          </fieldset>
-        </li>;
-      })}
-    </ul>
-  </section>;
 }
 
 export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true, catalogVersion = 0 }: Props) {
   const id = useId();
   const request = useRef<{ action: "PREVIEW" | "APPLY"; controller: AbortController } | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const focusNextPreview = useRef(false);
   const inputVersion = useRef(0);
   const knownCatalogVersion = useRef(catalogVersion);
@@ -350,13 +270,18 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
   const [replaceManualClockLines, setReplaceManualClockLines] = useState<number[]>([]);
+  const [clockChangeFrom, setClockChangeFrom] = useState("");
+  const [removeSavedClocks, setRemoveSavedClocks] = useState(false);
+  const [partial, setPartial] = useState(false);
   const [reviewVersion, setReviewVersion] = useState(0);
   const [reviewPending, setReviewPending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [identityFor, setIdentityFor] = useState<string>();
   const [pending, setPending] = useState<"PREVIEW" | "APPLY">();
   const [error, setError] = useState<ImportError>();
   const [retryUntil, setRetryUntil] = useState<number>();
   const [completed, setCompleted] = useState(false);
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   const [absenceReview, setAbsenceReview] = useState<AbsenceReview>();
   const [absenceDrafts, setAbsenceDrafts] = useState<Record<string, AbsenceDraft>>({});
   const busy = pending !== undefined;
@@ -413,9 +338,11 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       || action === "APPLY" && (!preview || reviewPending || preview.newShifts.length && (preview.registersNewShifts === false || !confirmed))) return;
     const target = { workspaceId: workspace.id, expectedRevision: workspace.revision,
       ...(absenceConfirmations.length ? { absenceConfirmations } : {}),
-      ...(replaceManualClockLines.length ? { replaceManualClockLines } : {}) };
+      ...(replaceManualClockLines.length ? { replaceManualClockLines } : {}),
+      ...(isDate(clockChangeFrom) ? { clockChangeFrom } : {}), ...(removeSavedClocks ? { removeSavedClocks } : {}), ...(partial ? { allowPartial: true } : {}) };
     const command: ScheduleWorkbookCommand = action === "APPLY" && preview
-      ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed }
+      ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed,
+        ...(identityFor === preview.previewId && preview.identityChanges?.canConfirm ? { confirmIdentityChanges: true } : {}) }
       : { ...target, action: "PREVIEW" };
     const controller = new AbortController();
     const attempt = { action, controller };
@@ -495,7 +422,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         const holidayRests = optionalDiagnostics.safeParse(result.preview.holidayRestWarnings);
         const absences = optionalDiagnostics.safeParse(result.preview.absenceWarnings);
         const missingPeople = optionalDiagnostics.safeParse(result.preview.missingPeopleWarnings);
-        if (!issues.success || !markings.success || !holidayRests.success || !absences.success || !missingPeople.success) {
+        const ignored = optionalDiagnostics.safeParse(result.preview.ignoredRows);
+        if (!issues.success || !markings.success || !holidayRests.success || !absences.success || !missingPeople.success || !ignored.success) {
           setError({ message: "Não foi possível mostrar os avisos. Tente conferir a planilha novamente.", focusAlert: !automatic });
           return;
         }
@@ -511,9 +439,10 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setReviewPending(false);
         setPreview({ ...result.preview, publicationIssues: issues.data,
           markingWarnings: markings.data, holidayRestWarnings: holidayRests.data, absenceWarnings: absences.data,
-          missingPeopleWarnings: missingPeople.data,
+          missingPeopleWarnings: missingPeople.data, ignoredRows: ignored.data,
           manualClockChoices: [...new Map([...previouslySelected, ...clockChoices.data].map(item => [item.line, item])).values()] });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
+        setLeftOut((preview?.missingPeopleWarnings?.general ?? []).map(item => item.title));
         discardPreview();
         setAbsenceReview(undefined); setAbsenceDrafts({});
         if (!onApplied(result.workspace)) {
@@ -535,8 +464,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setPending(undefined);
       }
     }
-  }, [absenceConfirmations, active, busy, catalogVersion, completed, confirmed, disabled, file, incompleteAbsences, onApplied, preview,
-    replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
+  }, [absenceConfirmations, active, busy, catalogVersion, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
+    partial, removeSavedClocks, replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {
     if (!active || !reviewPending || disabled || busy || waitingForRetry || !file || incompleteAbsences || error) return;
@@ -545,6 +474,12 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
     const timer = setTimeout(() => void run("PREVIEW", true), Math.max(wait, REVIEW_DELAY_MS));
     return () => clearTimeout(timer);
   }, [active, busy, disabled, error, file, incompleteAbsences, reviewPending, run, waitingForRetry]);
+
+  function cancelImport() {
+    invalidatePreview(); setReviewPending(false); setFile(undefined); setPartial(false); setPreview(undefined); setConfirmed(false);
+    setAbsenceReview(undefined); setAbsenceDrafts({}); setReplaceManualClockLines([]);
+    if (fileInput.current) fileInput.current.value = "";
+  }
 
   const checkButton = <button type="button" className={buttonClass} disabled={disabled || busy || waitingForRetry || !file || completed || incompleteAbsences}
     onClick={() => void run("PREVIEW")}>Conferir mudanças</button>;
@@ -560,7 +495,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       <div className={styles.workbookFileRow}>
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={fileId}>Planilha de folgas (.xlsx)</label>
-          <input id={fileId} type="file" className={`${controlClass} ${importLayout.nativeFile}`}
+          <input id={fileId} ref={fileInput} type="file" className={`${controlClass} ${importLayout.nativeFile}`}
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-invalid={error?.fileProblem || undefined} aria-describedby={error?.fileProblem ? `${helpId} ${errorId}` : helpId}
             disabled={disabled || applying} onChange={event => {
@@ -573,9 +508,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
               }
               const next = event.target.files?.[0];
               invalidatePreview();
-              setPreview(undefined); setConfirmed(false); setCompleted(false);
+              setPreview(undefined); setConfirmed(false); setCompleted(false); setLeftOut([]);
               setAbsenceReview(undefined); setAbsenceDrafts({});
-              setReplaceManualClockLines([]);
+              setReplaceManualClockLines([]); setPartial(false);
               const fileMessage = !next ? undefined : !next.name.toLowerCase().endsWith(".xlsx")
                 ? "Esse arquivo não é uma planilha XLSX. Selecione a planilha baixada em Escalas."
                 : !next.size ? "A planilha está vazia. Salve a planilha preenchida e selecione o novo arquivo."
@@ -597,12 +532,22 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       </p>}
       {waitingForRetry && !error && <p className={styles.feedbackText} role="status">Aguardando a liberação da próxima conferência.</p>}
       {error && <WorkbookError id={errorId} {...error} message={error.rateLimited && !waitingForRetry ? "Você já pode tentar novamente." : error.message} />}
+      {error?.diagnostics && !error.fileProblem ? <WorkbookPartialChoice partial={partial} disabled={disabled || busy}
+        problemLines={new Set(error.diagnostics.issues.map(issue => issue.line)).size} onCancel={cancelImport}
+        onPartial={() => { setPartial(true); invalidatePreview(); }} /> : null}
       {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
+      {completed && leftOut.length > 0 && <div className={styles.stackSmall} role="status">
+        <p><strong>{leftOut.length === 1 ? "1 colaborador não veio na planilha." : `${leftOut.length} colaboradores não vieram na planilha.`}</strong>{" "}
+          As folgas e os horários dessas pessoas ficaram como estavam, inclusive folgas sugeridas pelo sistema. Confira cada uma na grade.</p>
+        <ul className={styles.workbookList}>{leftOut.slice(0, 30).map(title => <li key={title}>{title}</li>)}</ul>
+        {leftOut.length > 30 && <p className={styles.muted}>E mais {leftOut.length - 30}.</p>}
+      </div>}
       {absenceReview && <WorkbookAbsenceReview requests={absenceReview.requests} drafts={absenceDrafts}
         disabled={disabled || applying} reviewed={Boolean(preview) && !reviewPending} onChange={editAbsence} />}
-      {!preview && absenceReview && (absenceReview.warnings || absenceReview.missingPeople) && <details className={styles.disclosure}>
+      {!preview && absenceReview?.missingPeople && <WorkbookRosterNotices missingPeople={absenceReview.missingPeople} />}
+      {!preview && absenceReview?.warnings && <details className={styles.disclosure}>
         <summary className={styles.disclosureTrigger}>Consultar marcações preservadas</summary>
-        <WorkbookRosterNotices absences={absenceReview.warnings} missingPeople={absenceReview.missingPeople} />
+        <WorkbookRosterNotices absences={absenceReview.warnings} />
       </details>}
       {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
         <div>
@@ -620,6 +565,17 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         {!reviewPending && preview.clockChanges === 0 && !preview.manualClockChoices?.length && <p className={styles.muted}>
           Nenhum horário será alterado. Se esperava uma mudança, confira a coluna “Horário proposto” na planilha.
         </p>}
+        {(preview.clockChanges > 0 || removeSavedClocks || isDate(clockChangeFrom)) && <div className={styles.stackSmall}>
+          <h4 className={styles.sectionTitle}>Mudança de horário</h4>
+          <Field label="Data da mudança de horário" hint="O novo horário vale a partir desta data, mesmo em folga ou feriado. Em branco, cada horário começa no primeiro dia em que muda.">
+            {fieldId => <input id={fieldId} name="clock-change-from" type="date" className={controlClass} value={clockChangeFrom} disabled={disabled || applying}
+              min={preview.dateRanges[0]?.from} max={preview.dateRanges.at(-1)?.to}
+              onChange={event => { invalidatePreview(); setClockChangeFrom(event.target.value); }} />}
+          </Field>
+          <Check label="Remover os horários já salvos na grade nos dias da planilha antes de importar, para não duplicar horários da mesma pessoa no mês"
+            checked={removeSavedClocks} disabled={disabled || applying}
+            onChange={enabled => { invalidatePreview(); setRemoveSavedClocks(enabled); }} />
+        </div>}
         {Boolean(preview.manualClockChoices?.length) && <div className={styles.stackSmall}>
           <h4 className={styles.sectionTitle}>Horários diferentes das escolhas do rascunho</h4>
           <p className={styles.muted}>Na planilha antiga, escolha as linhas em que deseja usar o “Horário proposto” no lugar do horário salvo. Isso só vale para dias já trabalhados e que podem ser editados.</p>
@@ -639,13 +595,19 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             : <Check label="Cadastrar esses horários no catálogo global e usar na escala"
               checked={confirmed} disabled={disabled || busy || reviewPending} onChange={setConfirmed} />}
         </div>}
+        {preview.identityChanges && <WorkbookIdentityReview identity={preview.identityChanges} confirmed={identityFor === preview.previewId}
+          disabled={disabled || busy || reviewPending} onChange={enabled => setIdentityFor(enabled ? preview.previewId : undefined)} />}
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
           <button type="button" className={primaryClass} disabled={disabled || busy || waitingForRetry || reviewPending || incompleteAbsences || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
         </div>
+        {preview.ignoredRows && <WorkbookIgnoredRows lines={new Set(preview.ignoredRows.issues.map(issue => issue.line)).size}>
+          <WorkbookDiagnosticsDetails diagnostics={preview.ignoredRows} /></WorkbookIgnoredRows>}
+        {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
+        {preview.missingPeopleWarnings && <WorkbookRosterNotices missingPeople={preview.missingPeopleWarnings} />}
         {(preview.ignoredHiddenRows || preview.preserved || preview.fixed.length || preview.markingWarnings ||
-          preview.holidayRestWarnings || preview.absenceWarnings || preview.missingPeopleWarnings) ? <details className={styles.disclosure}>
+          preview.holidayRestWarnings || preview.absenceWarnings) ? <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Ver marcações e linhas preservadas</summary>
           {preview.ignoredHiddenRows ? <p className={styles.muted}>
             {preview.ignoredHiddenRows === 1 ? "1 linha oculta ficou fora da importação." : `${preview.ignoredHiddenRows} linhas ocultas ficaram fora da importação.`}
@@ -657,7 +619,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           </details>}
           {preview.markingWarnings && <WorkbookMarkingNotice diagnostics={preview.markingWarnings} />}
           {preview.holidayRestWarnings && <WorkbookMarkingNotice diagnostics={preview.holidayRestWarnings} heading="Folgas preservadas na semana do feriado." />}
-          <WorkbookRosterNotices absences={preview.absenceWarnings} missingPeople={preview.missingPeopleWarnings} />
+          <WorkbookRosterNotices absences={preview.absenceWarnings} />
         </details> : null}
       </section>}
     </div>

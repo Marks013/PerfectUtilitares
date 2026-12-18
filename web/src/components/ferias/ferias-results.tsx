@@ -74,7 +74,7 @@ export function FeriasResults({ analysis, choices, busy, stale, onChoose }: {
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {analysis.sources.map((source) => (
           <span key={source.name} className="inline-flex items-center gap-2">
-            {source.ready ? <Check className="size-4 shrink-0 text-[color:var(--app-teal)]" aria-hidden="true" /> : <AlertTriangle className="size-4 shrink-0 text-[color:var(--app-coral)]" aria-hidden="true" />}
+            {source.ready ? <Check className="size-4 shrink-0 text-[color:var(--app-teal)]" aria-hidden="true" /> : <AlertTriangle className="size-4 shrink-0 text-[color:var(--app-danger-text)]" aria-hidden="true" />}
             {source.name} · {formatCompetency(source.competency)}: {source.ready ? "disponível" : "pendente"}
           </span>
         ))}
@@ -114,7 +114,7 @@ export function FeriasResults({ analysis, choices, busy, stale, onChoose }: {
             </div>
             {(row.issues.length > 0 || row.warnings.length > 0) && (
               <ul className="mt-3 space-y-1 text-sm">
-                {row.issues.map((issue) => <li key={`issue-${issue}`} className="text-[color:var(--app-coral)]">{issue}</li>)}
+                {row.issues.map((issue) => <li key={`issue-${issue}`} className="text-[color:var(--app-danger-text)]">{issue}</li>)}
                 {row.warnings.map((warning) => <li key={`warning-${warning}`} className="text-[color:var(--app-muted)]">{warning}</li>)}
               </ul>
             )}

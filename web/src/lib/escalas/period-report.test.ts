@@ -15,7 +15,7 @@ function month(month: string, status: EscalaWorkspace["status"], revision: numbe
   input.policy.closedDates = [];
   input.employees = [];
   input.assignments = [];
-  return { id: month, revision, status, input, canEdit: false, canPublish: false, updatedAt: month + "-01",
+  return { id: month, revision, status, input, canEdit: false, canPublish: false, updatedAt: `${month}-01`,
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
 
@@ -75,7 +75,8 @@ function sequentialBindings() {
   return { december, january, later };
 }
 
-describe("relatório de 21 a 20", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("relatório de 21 a 20", { timeout: 30_000 }, () => {
   it.each([
     ["2026-12", "2027-01", 31, "2026-12-31"],
     ["2028-02", "2028-03", 29, "2028-02-29"],
@@ -83,11 +84,11 @@ describe("relatório de 21 a 20", () => {
     const selection = selectPeriodReportSources(month(second, "DRAFT", 1), month(first, "PUBLISHED", 2));
     expect(selection.dates).toHaveLength(count);
     expect(new Set(selection.dates).size).toBe(count);
-    expect(selection.dates[0]).toBe(first + "-21");
-    expect(selection.dates.at(-1)).toBe(second + "-20");
+    expect(selection.dates[0]).toBe(`${first}-21`);
+    expect(selection.dates.at(-1)).toBe(`${second}-20`);
     expect(selection.dates).toContain(boundary);
-    expect(selection.dates).not.toContain(first + "-20");
-    expect(selection.dates).not.toContain(second + "-21");
+    expect(selection.dates).not.toContain(`${first}-20`);
+    expect(selection.dates).not.toContain(`${second}-21`);
   });
 
   it("gera XLSX com matrícula textual, datas de ambas as fontes, estados e nomes em ordem alfabética", async () => {
@@ -215,7 +216,7 @@ describe("relatório de 21 a 20", () => {
 
   it("emite Somente ENC em um PDF paginado por setor, incluindo o legado reconhecido", async () => {
     const { november, december } = fixture();
-    for (let i = 45; i >= 1; i--) employee(december, "P" + String(i).padStart(2, "0"),
+    for (let i = 45; i >= 1; i--) employee(december, `P${String(i).padStart(2, "0")}`,
       `Pessoa Padaria ${String(i).padStart(2, "0")}`, "Padaria", "UNTIMED");
     const legacy = employee(december, "0009", "Eva Legado", "Caixa", "MISSING");
     legacy.sourceSchedule = { report: "FPRE136", code: "0000", description: "Não subordinado a horário",
@@ -241,7 +242,7 @@ describe("relatório de 21 a 20", () => {
       expect(text).not.toMatch(/Zélia Teste|Caio Incompleto/);
       expect(text.indexOf("Pessoa Padaria 01")).toBeLessThan(text.indexOf("Pessoa Padaria 45"));
     } finally { await task.destroy(); }
-  }, 20_000);
+  });
 
   it("recusa dias faltantes no recorte importado e uma seleção sem ENC", async () => {
     const { november, december } = fixture();

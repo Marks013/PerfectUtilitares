@@ -50,8 +50,8 @@ A opção de uma folga de 13 a 19/12/2026 fica desligada por padrão e é salva 
 
 ### Corte de Escalas: realocação e exceção individual de domingo
 
-1. Faça a primeira promoção com `ESCALAS_EXTENDED_SNAPSHOT_WRITES=0` (padrão). A pausa não altera o conteúdo de rascunhos ou publicações já gravados. Ela impede novos vínculos e mudanças da exceção individual, inclusive por requisição direta. O deploy recusa habilitar essa escrita durante a promoção de outro SHA.
-2. No ambiente isolado, grave dados sintéticos dos dois formatos com a opção em `1`. Reabra os mesmos dados com a opção em `0` no alvo de retorno. Confira consulta, exportação, os dois lados do treinamento, a validação da jornada e a imutabilidade das publicações. Registre IDs imutáveis das imagens, o mesmo banco descartável e o resultado. Só habilite a escrita após essa prova, recebendo autorização para a ativação na revisão já saudável e mantendo um retorno qualificado com as escritas desativadas.
+1. A gravação de realocações e da exceção individual de domingo fica **sempre ligada**: `ESCALAS_EXTENDED_SNAPSHOT_WRITES` assume `1` quando não definida. Só o valor `0` pausa novas gravações (uso de contingência), sem alterar rascunhos ou publicações já gravados. O deploy não exige mais prova isolada nem a mesma revisão já em execução para essa chave.
+2. Uma pausa de contingência (`=0`) impede novos vínculos e mudanças da exceção individual, inclusive por requisição direta, mas continua lendo e preservando os valores já salvos.
 3. Depois da primeira gravação nova, **não volte para `3c1d6c39`**: ele não lê `employees[].allowTwoConsecutiveSundays` ou `trainingTransfers`. Se houver um incidente na funcionalidade, pause novas gravações usando o runtime compatível de retorno, sem apagar dados nem restaurar o banco para antes das edições. Caso o runtime compatível também falhe, corrija para frente. Restaurar um backup anterior pode descartar novas edições e não substitui a reversão de código.
 
 O migrador da publicação aplica o esquema. Execute a carga inicial somente na
@@ -59,9 +59,11 @@ O migrador da publicação aplica o esquema. Execute a carga inicial somente na
 
 ### Corte de Escalas: folga individual em feriado fechado
 
-`ESCALAS_HOLIDAY_REST_WRITES=0` é o padrão. Primeiro promova uma revisão que leia `assignments[].holidayRestApproved` com novas aprovações pausadas. Antes de ativar, qualifique num banco isolado a aprovação, reabertura, exportação e publicação de um rascunho sintético com o campo; com a configuração em `0`, confirme que o alvo de retorno lê os dados, não concede novas exceções e permite retirar uma aprovação. Só então habilite `ESCALAS_HOLIDAY_REST_WRITES=1` na revisão já saudável. Não retorne para imagens que rejeitem o campo depois da primeira gravação.
+A liberação individual de folga em feriado fechado fica **sempre ligada**: `ESCALAS_HOLIDAY_REST_WRITES` assume `1` quando não definida, no código e no Compose principal. Só o valor `0` pausa novas aprovações (uso de contingência), sem remover as já gravadas, e a retirada de uma aprovação continua permitida. O deploy não exige prova isolada nem um segundo passo para essa chave. O override `web/ops/escalas-holiday-rest.compose.yml` continua aceito em configurações que já o incluem e também assume `1`. Não retorne para imagens que rejeitem `assignments[].holidayRestApproved` depois da primeira gravação.
 
-Para esse segundo passo, inclua `web/ops/escalas-holiday-rest.compose.yml` entre os arquivos Compose da configuração ativa, informe a flag explicitamente e reaplique somente o serviço App, sem reconstrução nem dependências, usando a imagem já validada. O mesmo override com valor `0` pausa novas aprovações sem remover as gravadas. Mantenha o Compose principal e a configuração do Office intactos na implantação emergencial.
+### Escalas: jornada de 42 horas sem sugestão de horários
+
+Na jornada de 42 horas a geração sugere só folgas e mantém os horários cadastrados (os códigos a partir de 1500 já fixam os horários de 42h). Os modos "Folgas e horários" e "Só horários" são recusados nessa jornada (`ESCALA_CLOCK_SUGGESTION_DISABLED`), e um novo mês herdado de um planejamento de 42h já nasce em "Só folgas". Em 40h e 44h nada muda. A chave `ESCALAS_42H_CLOCK_SUGGESTIONS=1` reativa a sugestão só no servidor, como contingência; a tela continua oferecendo apenas folgas em 42h. Planilha e PDF exportados não mudam.
 
 Na operação, `F` no feriado fechado solicita conferência; a cor da célula não autoriza nada. O administrador aprova ou retira na célula da Grade de folgas. A decisão vale apenas para aquela pessoa e data, não lança trabalho nem publica automaticamente. Se a data ainda estiver sem marcação, primeiro preencha os feriados da grade.
 
@@ -101,7 +103,7 @@ systemctl status perfectutilitares-backup.timer perfectutilitares-backup-verify.
 journalctl -u perfectutilitares-backup.service -u perfectutilitares-backup-verify.service -n 80 --no-pager
 ```
 
-O script diário gera `pg_dump` custom, SHA256 e, se configurado, `rclone check`. O verificador trimestral restaura em banco de **verificação**. Não execute restauração em produção para testes; não ative remoto nem rotacione segredos sem política aprovada.
+O script diário gera `pg_dump` custom, SHA256 e, se configurado, `rclone check`. O verificador mensal restaura em banco de **verificação**. Não execute restauração em produção para testes; não ative remoto nem rotacione segredos sem política aprovada.
 
 Registrar última execução válida, última restauração isolada, existência de cópia off-site e objetivos RPO/RTO definidos pelo proprietário. Caso desconhecidos, indicar **não verificado**, nunca "backup garantido".
 

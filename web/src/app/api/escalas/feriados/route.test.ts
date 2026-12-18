@@ -16,6 +16,7 @@ vi.mock("@/lib/api/security", async original => ({
 }));
 vi.mock("@/lib/prisma", () => {
   const database = {
+    escalaBranchProfile: { findMany: vi.fn(async () => []) },
     escalaMunicipalHolidaySettings: { findUnique: mocks.find, createMany: mocks.createMany, updateMany: mocks.updateMany },
     escalaHolidayWorkDenial: { findMany: mocks.findDenials, createMany: mocks.createDenials, deleteMany: mocks.deleteDenials },
     escalaWorkspace: { groupBy: mocks.groupBranches, findMany: mocks.findPlans },
@@ -81,8 +82,11 @@ describe("configuração compartilhada de feriados municipais", () => {
       publications: [{ ...published, dates: ["2027-07-25"] }],
     });
     expect(mocks.findPlans).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      where: { tenantId, status: { in: ["DRAFT", "PUBLISHED"] }, OR: [{ branchCode: { in: ["02"] },
-        OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] }] },
+      where: { tenantId, status: { in: ["DRAFT", "PUBLISHED"] }, OR: [
+        { branchCode: { in: ["02"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
+        // Drafts keep the profile stamped at creation, so each snapshot decides for itself.
+        { status: "DRAFT", branchCode: { in: ["01", "02"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
+      ] },
       select: { id: true, revision: true, branchCode: true, branchName: true, startDate: true, endDate: true, status: true },
     }));
     expect(mocks.findRevisions).toHaveBeenCalledExactlyOnceWith({
@@ -102,7 +106,8 @@ describe("configuração compartilhada de feriados municipais", () => {
     const plans = [...unrelated, { ...scope, id: "local", branchName: "Icaraíma", branchCode: " 0002 " }];
     mocks.groupBranches.mockResolvedValue([{ branchCode: "01" }, { branchCode: " 0002 " }]);
     mocks.findPlans.mockImplementation(async ({ where, take }) => plans.filter(plan =>
-      where.OR.some((condition: { branchCode?: { in: string[] } }) => !condition.branchCode || condition.branchCode.in.includes(plan.branchCode))).slice(0, take));
+      where.OR.some((condition: { branchCode?: { in: string[] }; status?: string }) => (!condition.status || condition.status === plan.status)
+        && (!condition.branchCode || condition.branchCode.in.includes(plan.branchCode)))).slice(0, take));
     const response = await POST(preview({ expectedRevision: 0, settings }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ drafts: [], publications: [{ branchCode: "02", dates: ["2027-07-25"] }] });
@@ -118,15 +123,17 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(mocks.findRevisions).not.toHaveBeenCalled();
   });
 
-  it("skips the plan scan when there is no branch in the edited municipality", async () => {
+  it("scans only drafts when no branch currently belongs to the edited municipality", async () => {
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA.holidayDates.push("2027-07-25");
     settings.ICARAIMA.closedDates.push("2027-07-25");
     mocks.groupBranches.mockResolvedValue([{ branchCode: "01" }]);
+    mocks.findPlans.mockResolvedValue([]);
     const response = await POST(preview({ expectedRevision: 0, settings }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ changes: [{ date: "2027-07-25" }], drafts: [], publications: [] });
-    expect(mocks.findPlans).not.toHaveBeenCalled();
+    expect(mocks.findPlans).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: expect.objectContaining({ OR: [expect.objectContaining({ status: "DRAFT", branchCode: { in: ["01"] } })] }) }));
   });
 
   it("keeps the automatic holiday on removing an equivalent adjustment and skips unchanged settings", async () => {
@@ -200,7 +207,13 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(mocks.find.mock.calls.every(([query]) => query.where.tenantId === tenantId)).toBe(true);
   });
 
-  it.each([undefined, "0"])("keeps existing calendars readable and rejects updates before writes when the gate is %s", async flag => {
+  it("enables municipal calendar writes by default, like the other kill switches", async () => {
+    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", undefined);
+    mocks.find.mockResolvedValue({ revision: 1, snapshot: emptyMunicipalHolidaySettings() });
+    expect((await (await GET()).json()).writesEnabled).toBe(true);
+  });
+
+  it.each(["0"])("keeps existing calendars readable and rejects updates before writes when the gate is %s", async flag => {
     vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", flag);
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA.holidayDates.push("2027-07-25");

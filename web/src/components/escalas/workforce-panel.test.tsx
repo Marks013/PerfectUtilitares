@@ -369,4 +369,24 @@ describe("workforce panel", () => {
     expect(JSON.parse(String(second.get("command")))).toMatchObject({ sourceCompanyCode: "0007", action: "IMPORT_APPLY",
       confirmRemovals: true, expectedRevision: 3, impactHash: preview.impactHash });
   });
+
+  it("sends the adjusted last day of each person missing from the new file and the suggested day for the rest", async () => {
+    const removedPeople = [
+      { branchCode: "02", registration: "0007", name: "Pessoa A", activeFrom: "2020-01-01", suggestedLastDay: "2026-11-30" },
+      { branchCode: "02", registration: "0008", name: "Pessoa B", activeFrom: "2020-01-01", suggestedLastDay: "2026-11-30" },
+    ];
+    const impact = { ...preview, requiresRemovalConfirmation: true, removedPeople, impactByBranch: [
+      { branchCode: "02", added: 0, removed: 2, transferredIn: 0, transferredOut: 0, replacedAbsences: 0 },
+    ] };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: impact })).mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
+    vi.stubGlobal("fetch", fetch);
+    const approved = await previewWorkforceImport(file, "EMPLOYEES", [], signal, { sourceCompanyCode: "0007" });
+    expect(approved.removedPeople).toEqual(removedPeople);
+    await applyWorkforceImport(file, "EMPLOYEES", [], approved, signal,
+      { sourceCompanyCode: "0007", confirmRemovals: true, dismissals: [{ registration: "0007", lastDay: "2026-12-05" }] });
+    expect(JSON.parse(String((fetch.mock.calls[1][1].body as FormData).get("command")))).toMatchObject({
+      action: "IMPORT_APPLY", confirmRemovals: true,
+      dismissals: [{ registration: "0007", lastDay: "2026-12-05" }, { registration: "0008", lastDay: "2026-11-30" }],
+    });
+  });
 });

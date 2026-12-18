@@ -41,7 +41,7 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     await pause.uncheck();
     await openEscalasArea(page, "generate");
     const generated = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
-    await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar nova proposta)$/ }).click();
+    await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar folgas|Gerar nova proposta)$/ }).click();
     const response = await generated;
     expect(response.status()).toBe(200);
     const result = await response.json();

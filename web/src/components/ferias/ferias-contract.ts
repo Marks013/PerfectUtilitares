@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { z } from "zod";
 import type { FeriasAnalysis, FeriasChoice as ServerFeriasChoice, FeriasResultRow } from "@/lib/ferias/contracts";
 
@@ -80,7 +81,7 @@ export async function readResponseError(response: Response) {
 }
 
 export function operationErrorMessage(error: unknown, operation: "analisar" | "exportar") {
-  const code = error instanceof Error ? error.message : "";
+  const code = clientErrorMessage(error, "");
   if (code === "invalid-response") {
     return "O servidor respondeu em um formato inesperado. Atualize a página e analise a planilha novamente.";
   }

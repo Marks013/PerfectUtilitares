@@ -178,11 +178,12 @@ async function writeCatalogMarkings(
   const all = isInitial ? allocateInitialCatalog([...candidates.values()])
     : appendCatalogEntries(existing, [...candidates.values()], nextCode);
   const created = all.filter(entry => !existingByKey.has(markingKey(entry.markings)));
-  if (created.some(entry => !fitsTurnoWorkBlockLimit(entry.markings))) {
-    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho de um novo horário pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
+  const overLimit = created.find(entry => !fitsTurnoWorkBlockLimit(entry.markings));
+  if (overLimit) {
+    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `O horário ${overLimit.markings.join(" ")} tem um período de trabalho acima do máximo de ${TURNO_WORK_BLOCK_LIMIT_CLOCK}. Divida o período com uma pausa ou reduza o horário.`);
   }
-  const mealIssue = created.map(entry => turnoClockMealIssue(entry.markings)).find(Boolean);
-  if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);
+  const mealFailure = created.map(entry => ({ entry, issue: turnoClockMealIssue(entry.markings) })).find(item => item.issue);
+  if (mealFailure) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", `Horário ${mealFailure.entry.markings.join(" ")}: ${mealFailure.issue}`);
   const nextSequence = created.reduce((next, entry) => Math.max(next, entry.code + 1), nextCode);
   if (nextSequence > 2_000_000_001) throw new EscalaError(409, "TURNO_CODE_LIMIT", "O catálogo atingiu o limite de códigos de turno.");
   for (const entry of created) {
@@ -275,8 +276,10 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
     throw new EscalaError(400, "TURNO_CONFIRMATION_REQUIRED", "Confirme a inclusão explícita dos horários selecionados no catálogo da empresa.");
   }
   const workspaceIds = [...new Set(request.sources.map((source: TurnoCatalogSyncSource) => source.workspaceId))].sort();
+  const workspaces = new Map(await Promise.all(workspaceIds.map(async id => [id, await getEscala(actor, id)] as const)));
   for (const source of request.sources) {
-    const workspace = await getEscala(actor, source.workspaceId);
+    const workspace = workspaces.get(source.workspaceId);
+    if (!workspace) throw new EscalaError(404, "ESCALA_NOT_FOUND", "Uma das referências selecionadas não existe nesta empresa.");
     if (workspace.revision !== source.expectedRevision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize as referências antes de cadastrar os turnos.");
     if (!workspace.canEdit) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Você não possui permissão para cadastrar turnos desta filial.");
   }
@@ -296,6 +299,12 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
       throw new EscalaError(404, "ESCALA_NOT_FOUND", "Uma das referências selecionadas não existe nesta empresa.");
     }
 
+    const versions = await tx.escalaRevision.findMany({
+      where: { tenantId: actor.tenantId, OR: request.sources.map(source => ({ workspaceId: source.workspaceId, revision: source.expectedRevision })) },
+      select: { workspaceId: true, revision: true, input: true },
+    });
+    const inputByRevision = new Map(versions.map(version => [`${version.workspaceId}:${version.revision}`, version.input]));
+
     const candidates = new Map<string, TurnoCatalogEntryDto["markings"]>();
     const sourceMonths: string[] = [];
     let payrollSource = false;
@@ -303,14 +312,9 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
       if (revisionByWorkspace.get(source.workspaceId) !== source.expectedRevision) {
         throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize as referências antes de cadastrar os turnos.");
       }
-      const version = await tx.escalaRevision.findUnique({
-        where: { tenantId_workspaceId_revision: {
-          tenantId: actor.tenantId, workspaceId: source.workspaceId, revision: source.expectedRevision,
-        } },
-        select: { input: true },
-      });
-      if (!version) throw new EscalaError(404, "ESCALA_REVISION_NOT_FOUND", "A revisão selecionada não existe nesta empresa.");
-      const input = parseEscalaInput(version.input);
+      const stored = inputByRevision.get(`${source.workspaceId}:${source.expectedRevision}`);
+      if (stored === undefined) throw new EscalaError(404, "ESCALA_REVISION_NOT_FOUND", "A revisão selecionada não existe nesta empresa.");
+      const input = parseEscalaInput(stored);
       const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
       const selected = new Set(source.localShiftIds);
       if (selected.size !== source.localShiftIds.length) throw new EscalaError(400, "TURNO_INVALID_SELECTION", "A seleção contém um turno repetido.");
@@ -325,7 +329,7 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
         const shift = shifts.get(id);
         if (!shift) throw new EscalaError(404, "TURNO_REFERENCE_NOT_FOUND", "Um dos horários selecionados não pertence à revisão.");
         const result = markingsFromShift(shift);
-        if (!result.ok) throw new EscalaError(422, "TURNO_" + result.reason, "Um dos horários não pode ser representado pelas quatro marcações do TXT.");
+        if (!result.ok) throw new EscalaError(422, `TURNO_${result.reason}`, "Um dos horários não pode ser representado pelas quatro marcações do TXT.");
         candidates.set(markingKey(result.markings), result.markings);
       }
     }

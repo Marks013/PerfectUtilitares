@@ -138,7 +138,7 @@ describe("username navigation session HTTP", () => {
     expect(unavailable.status).toBe(503);
     expect(await unavailable.json()).not.toHaveProperty("access");
     const refusedLogout = await DELETE(new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: {
-      origin: "http://localhost", cookie: "perfectutilitares.escalas-access=" + cookie } }));
+      origin: "http://localhost", cookie: `perfectutilitares.escalas-access=${cookie}` } }));
     expect(refusedLogout.status).toBe(503);
     expect(await refusedLogout.json()).not.toHaveProperty("revoked");
     expect(refusedLogout.headers.get("set-cookie")).toBeNull();
@@ -147,7 +147,7 @@ describe("username navigation session HTTP", () => {
     vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", syntheticSigningKey);
     expect((await GET()).status).toBe(200);
     const confirmedLogout = await DELETE(new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: {
-      origin: "http://localhost", cookie: "perfectutilitares.escalas-access=" + cookie } }));
+      origin: "http://localhost", cookie: `perfectutilitares.escalas-access=${cookie}` } }));
     expect(confirmedLogout.status).toBe(200);
     expect(await confirmedLogout.json()).toEqual({ revoked: true });
     expect(fixture.session().revokedAt).toBeInstanceOf(Date);
@@ -167,7 +167,7 @@ describe("username navigation session HTTP", () => {
     mocks.cookieValue = cookie;
     expect((await GET()).status).toBe(401);
     const response = await DELETE(new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: {
-      origin: "http://localhost", ...(cookie ? { cookie: "perfectutilitares.escalas-access=" + cookie } : {}) } }));
+      origin: "http://localhost", ...(cookie ? { cookie: `perfectutilitares.escalas-access=${cookie}` } : {}) } }));
     expect(response.status).toBe(200); expect(await response.json()).toEqual({ revoked: true });
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(storage.transaction).not.toHaveBeenCalled(); expect(storage.insert).not.toHaveBeenCalled();
@@ -180,12 +180,12 @@ describe("username navigation session HTTP", () => {
     const cookie = admitted.headers.get("set-cookie")?.split(";")[0].split("=")[1];
     if (!cookie) throw new Error("Expected a real signed cookie");
     const [token, signed] = cookie.split(".");
-    const invalid = token + "." + (signed[0] === "A" ? "B" : "A") + signed.slice(1);
+    const invalid = `${token}.${signed[0] === "A" ? "B" : "A"}${signed.slice(1)}`;
     mocks.cookieValue = invalid;
     storage.transaction.mockClear(); storage.read.mockClear(); storage.update.mockClear(); storage.insert.mockClear();
     expect((await GET()).status).toBe(401);
     const response = await DELETE(new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: {
-      origin: "http://localhost", cookie: "perfectutilitares.escalas-access=" + invalid } }));
+      origin: "http://localhost", cookie: `perfectutilitares.escalas-access=${invalid}` } }));
     expect(response.status).toBe(200); expect(await response.json()).toEqual({ revoked: true });
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(fixture.session().revokedAt).toBeNull();
@@ -199,7 +199,7 @@ describe("username navigation session HTTP", () => {
     const cookie = admitted.headers.get("set-cookie")?.split(";")[0].split("=")[1];
     if (!cookie) throw new Error("Expected a real signed cookie");
     const logout = () => DELETE(new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: {
-      origin: "http://localhost", cookie: "perfectutilitares.escalas-access=" + cookie } }));
+      origin: "http://localhost", cookie: `perfectutilitares.escalas-access=${cookie}` } }));
     expect((await logout()).status).toBe(200);
     const revokedAt = fixture.session().revokedAt;
     expect(revokedAt).toBeInstanceOf(Date);
@@ -248,7 +248,7 @@ describe("username navigation session HTTP", () => {
     expect(admitted.status).toBe(200);
     const cookie = admitted.headers.get("set-cookie")?.split(";")[0].split("=")[1];
     if (!cookie) throw new Error("Expected a signed cookie");
-    mocks.cookieValue = cookie + "x"; storage.read.mockClear();
+    mocks.cookieValue = `${cookie}x`; storage.read.mockClear();
     expect((await GET()).status).toBe(401); expect(storage.read).not.toHaveBeenCalled();
   });
   it("issues, verifies, reads and revokes a real signed nominal session through the HTTP handlers", async () => {
@@ -277,7 +277,7 @@ describe("username navigation session HTTP", () => {
     mocks.cookieValue = cookie;
     expect((await GET()).status).toBe(200);
     const locked = await DELETE(new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: {
-      origin: "http://localhost", cookie: "perfectutilitares.unimed-access=preserve; perfectutilitares.escalas-access=" + cookie } }));
+      origin: "http://localhost", cookie: `perfectutilitares.unimed-access=preserve; perfectutilitares.escalas-access=${cookie}` } }));
     expect(locked.status).toBe(200);
     expect(fixture.session().revokedAt).toBeInstanceOf(Date);
     expect(locked.headers.get("set-cookie")).toContain("Max-Age=0");

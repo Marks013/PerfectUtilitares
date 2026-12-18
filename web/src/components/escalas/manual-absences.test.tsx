@@ -23,7 +23,7 @@ describe("manual absence panel", () => {
   it("labels date controls, limits the dates to the visible month and does not group imported or locked days into a manual selection", () => {
     const html = render();
     expect(html).toContain("Início do afastamento");
-    expect(html).toContain("Fim do afastamento");
+    expect(html).toContain("Último dia do afastamento");
     expect(html).toContain('min="2026-12-01"');
     expect(html).toContain('max="2026-12-31"');
     expect(html).not.toContain("30/11/2026");

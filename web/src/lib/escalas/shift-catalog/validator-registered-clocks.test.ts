@@ -13,6 +13,14 @@ beforeEach(() => vi.resetAllMocks());
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Escalas-owned payroll references", () => {
+  it("lista os códigos de 8h só para a semana de 40h e nenhum outro dia longo", async () => {
+    const matriz = [{ code: 1, markings: "08:00 12:00 14:00 18:00" }, { code: 995, markings: "08:00 12:00 13:00 17:00" }, { code: 2, markings: "07:00 11:00 12:15 17:15" }];
+    state.findMany.mockResolvedValueOnce(matriz);
+    expect((await listValidatorTurnoClocks(480)).map(entry => entry.code)).toEqual([1, 995]);
+    expect(await listValidatorTurnoClocks(500)).toEqual([]);
+    expect(state.findMany).toHaveBeenCalledTimes(1);
+  });
+
   it("listas, consulta por código e exportação funcionam sem ler o Validador", async () => {
     state.findMany.mockResolvedValueOnce([short, morning, afternoon]);
     expect(await listValidatorTurnoClocks(360)).toMatchObject([{ code: 993, validatorCodeText: "0993" }, { code: 3, validatorCodeText: "0003" }]);

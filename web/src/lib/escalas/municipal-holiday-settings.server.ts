@@ -12,7 +12,7 @@ type SavedAdminSettings = SavedSettings & { holidayWorkDenials: HolidayWorkDenia
 const stale = () => new EscalaError(409, "ESCALA_HOLIDAY_SETTINGS_STALE", "O calendário municipal mudou. Consulte a versão atual antes de salvar.");
 
 export function municipalHolidaySettingsWritesEnabled() {
-  return process.env.ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES === "1";
+  return process.env.ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES !== "0";
 }
 
 export function requireMunicipalHolidaySettingsWrites() {

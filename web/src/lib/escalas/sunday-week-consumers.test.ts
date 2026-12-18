@@ -164,7 +164,7 @@ describe("versioned Sunday weeks in production TypeScript consumers", () => {
   it("allocates automatic estimated staffing within each selected seven-day budget", () => {
     const input = fixture(40); input.assignments = [];
     input.employees = Array.from({ length: 14 }, (_, index) => ({
-      ...structuredClone(input.employees[0]), id: "person-" + index, registration: "SYNTHETIC-" + index,
+      ...structuredClone(input.employees[0]), id: `person-${index}`, registration: `SYNTHETIC-${index}`,
     }));
     const original = structuredClone(input), result = proposeAutomaticCoverage(input);
     for (const start of ["2026-12-06", "2026-12-13"]) {
@@ -179,7 +179,7 @@ describe("versioned Sunday weeks in production TypeScript consumers", () => {
   it("does not combine a Saturday demand with the following Sunday's weekly budget", () => {
     const input = fixture(40); input.assignments = [];
     input.demands = ["2026-12-12", "2026-12-13"].map((date, index) => ({
-      id: "demand-" + index, date, sector: "Caixa", role: "Operador", start: 480, end: 1380, minimum: 2,
+      id: `demand-${index}`, date, sector: "Caixa", role: "Operador", start: 480, end: 1380, minimum: 2,
     }));
     expect(findGenerationConflicts(input).filter(conflict => conflict.code === "COVERAGE_WEEKLY_CAPACITY")).toEqual([]);
     const legacy = { ...input, planningWeekStartsOn: undefined, startDate: "2026-12-07", endDate: "2026-12-20" };

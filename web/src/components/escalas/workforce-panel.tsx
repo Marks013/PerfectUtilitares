@@ -1,9 +1,13 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
-import { escalaAbsenceReasonLabels } from "@/lib/escalas/types";
+import { addDays } from "@/lib/escalas/dates";
+import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
+import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
+import { AbsenceReasonField } from "./absence-reason-field";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
@@ -27,7 +31,7 @@ type Mutate = (command: WorkforceChange) => Promise<boolean>;
 type ImportReview = { sequence: number; file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
   employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
 type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
-const describeError = (error: unknown) => error instanceof Error ? error.message : "Não foi possível acessar a base de pessoal.";
+const describeError = (error: unknown) => clientErrorMessage(error, "Não foi possível acessar a base de pessoal.");
 const labelDate = (iso: string) => iso.split("-").reverse().join("/");
 const value = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
 const parseSex = (value: string): WorkforceEmployeeSex | undefined => value === "M" || value === "F" ? value : undefined;
@@ -333,28 +337,28 @@ function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
   const [start, setStart] = useState(absence?.startDate ?? "");
   const [open, setOpen] = useState(absence?.endDate === null);
   const [end, setEnd] = useState(absence?.endDate ?? "");
+  const [reason, setReason] = useState<EscalaAbsenceReason | "">(absence?.reason ?? "");
   const wrongEnd = Boolean(!open && end && start && end < start);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || !start || !open && (!end || wrongEnd)) return;
+    if (disabled || !start || !reason || !open && (!end || wrongEnd)) return;
     if (await mutate({
-      action: "SET_ABSENCE", registration, startDate: start, endDate: open ? null : end,
+      action: "SET_ABSENCE", registration, startDate: start, endDate: open ? null : end, reason,
       ...(absence ? { previousStartDate: absence.startDate } : {}),
     })) {
-      setStart(""); setEnd(""); setOpen(false); onCancel();
+      setStart(""); setEnd(""); setReason(""); setOpen(false); onCancel();
     }
   }
   return <form className={styles.stackSmall} onSubmit={submit}>
     <h3 className={styles.sectionTitle}>{absence ? `Editar afastamento de ${labelDate(absence.startDate)}` : "Novo afastamento"}</h3>
     <div className={styles.formGrid}>
-      <Field label="Início do afastamento">{id => <input id={id} className={controlClass} required type="date" value={start} onChange={event => setStart(event.target.value)} disabled={disabled} />}</Field>
-      {!open && <Field label="Último dia de afastamento" error={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined}>
-        {id => <input id={id} className={controlClass} required min={start || undefined} type="date" value={end} onChange={event => setEnd(event.target.value)} disabled={disabled} />}
-      </Field>}
+      <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} disabled={disabled} endState={open ? "hidden" : "enabled"}
+        endMin={start || undefined} endError={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined} />
     </div>
-    <Check label="Sem data de retorno" checked={open} onChange={setOpen} disabled={disabled} />
+    <AbsenceReasonField value={reason} onChange={setReason} disabled={disabled} />
+    <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={open} onChange={setOpen} disabled={disabled} />
     <div className={styles.actions}>
-      <button type="submit" className={primaryClass} disabled={disabled || !start || !open && (!end || wrongEnd)}>Salvar afastamento</button>
+      <button type="submit" className={primaryClass} disabled={disabled || !start || !reason || !open && (!end || wrongEnd)}>Salvar afastamento</button>
       {absence && <button type="button" className={buttonClass} disabled={disabled} onClick={onCancel}>Cancelar edição</button>}
     </div>
   </form>;
@@ -367,7 +371,7 @@ function ReturnForm({ absence, disabled, mutate }: { absence: WorkforceAbsence; 
     if (!disabled && returnDate) void mutate({ action: "SET_RETURN_DATE", registration: absence.registration, startDate: absence.startDate, returnDate });
   }}>
     <Field label={`Data de retorno · afastamento de ${labelDate(absence.startDate)}`} hint="Informe o primeiro dia disponível para trabalhar.">
-      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={absence.startDate} required disabled={disabled} />}
+      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={addDays(absence.startDate, 1)} required disabled={disabled} />}
     </Field>
     <button type="submit" className={buttonClass} disabled={disabled}>Registrar retorno</button>
   </form>;
@@ -397,6 +401,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const [detailRows, setDetailRows] = useState<NonNullable<WorkforceImportPreview["missingEmployeeDetails"]>>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [confirmedRemovals, setConfirmedRemovals] = useState(false);
+  const [dismissalDays, setDismissalDays] = useState<Record<string, string>>({});
   const [typedCompanyCode, setTypedCompanyCode] = useState("");
   const [needsReview, setNeedsReview] = useState(false);
   const [busy, setBusy] = useState("");
@@ -443,6 +448,9 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const missingJourneyCodes = matchedReview?.preview.missingJourneyCodes ?? [];
   const detailsForReview = matchedReview ? detailRows : [];
   const ignoredAttendanceRows = review?.purpose === "ABSENCES" ? review.preview.ignoredAttendanceRows ?? 0 : 0;
+  const unknownRows = review?.purpose === "ABSENCES" ? review.preview.unknownRegistrationRows ?? [] : [];
+  const ignoredRowCount = review?.purpose === "ABSENCES" ? review.preview.ignoredRowCount ?? 0 : 0;
+  const ignoredRows = review?.purpose === "ABSENCES" ? review.preview.ignoredRows ?? [] : [];
   const demographicsWithoutMatch = review?.purpose === "DEMOGRAPHICS" && review.preview.matchedCount === 0;
   const requiresRemovals = Boolean(currentReview?.preview.requiresRemovalConfirmation);
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
@@ -453,7 +461,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     if (review) (previewRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-import-blockers]") ?? previewRef.current)?.focus();
   }, [review]);
 
-  function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); }
+  function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); setDismissalDays({}); }
   function resetDetails() { setEmployeeDetails({}); setDetailRows([]); }
   function reset() { setReview(undefined); setCorrections({}); resetDetails(); resetConfirmations(); setNeedsReview(false); setError(undefined); setNotice(""); }
   function cancelPreview() {
@@ -494,10 +502,12 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   async function apply() {
     if (disabled || !confirmed || !canApply || !currentReview || requiresRemovals && !confirmedRemovals) return;
     const { file, purpose, corrections, preview, sourceCompanyCode, employeeDetails } = currentReview;
+    const chosenDismissalDays = dismissalDays;
     resetConfirmations();
     setReview(undefined);
     const result = await run("Aplicando importação da empresa…", "Não foi possível confirmar se a importação foi salva. Atualize a base para conferir antes de tentar novamente.", signal => applyWorkforceImport(file, purpose, corrections, preview, signal,
-      { sourceCompanyCode, employeeDetails, confirmRemovals: confirmedRemovals }));
+      { sourceCompanyCode, employeeDetails, confirmRemovals: confirmedRemovals,
+        dismissals: Object.entries(chosenDismissalDays).map(([registration, lastDay]) => ({ registration, lastDay })) }));
     if (!result) return;
     resetDetails();
     setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
@@ -547,6 +557,8 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
           { message: "Nenhuma matrícula do relatório foi encontrada na mesma filial. Confira as filiais e matrículas na base de pessoal e exporte o FPRE129 novamente." },
         ]} />}
         <ImportDiagnostics diagnostics={[
+          ...(unknownRows.length ? [{ message: `${unknownRows.length} ${unknownRows.length === 1 ? "linha ficou" : "linhas ficaram"} fora da importação porque a matrícula não está na Base Global: ${unknownRows.slice(0, 20).map(row => `linha ${row.line} (matrícula ${row.registration})`).join(", ")}${unknownRows.length > 20 ? "…" : ""}. Cadastre a pessoa e importe o arquivo de novo se esses afastamentos forem necessários.` }] : []),
+          ...(ignoredRowCount ? [{ message: `${ignoredRowCount} ${ignoredRowCount === 1 ? "linha ficou" : "linhas ficaram"} fora da importação por problema no arquivo: ${ignoredRows.slice(0, 10).map(row => `linha ${row.line} (${row.message})`).join("; ")}${ignoredRowCount > 10 ? "…" : ""}. As demais linhas serão aplicadas. Corrija o arquivo e importe de novo se esses afastamentos forem necessários.` }] : []),
           ...(ignoredAttendanceRows ? [{ message: `${ignoredAttendanceRows} ${ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não indica afastamento de dia inteiro nessas linhas.` }] : []),
           ...(review.purpose === "DEMOGRAPHICS" && !demographicsWithoutMatch && review.preview.unmatchedCount ? [{ message: `${review.preview.unmatchedCount} ${review.preview.unmatchedCount === 1 ? "registro não encontrou" : "registros não encontraram"} matrícula na mesma filial. Confira o cadastro se esperava atualizar essas pessoas.` }] : []),
         ]} />
@@ -606,6 +618,25 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     </form>
     {canApply && <div className={styles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />
+      {Boolean(currentReview?.preview.roleSectorChanges?.length) && <div className={styles.stackSmall}>
+        <p>Mudaram de cargo ou setor (valem a partir desta importação):</p>
+        <ul>{currentReview?.preview.roleSectorChanges?.map(change => <li key={`${change.branchCode}:${change.registration}`}>
+          {change.registration} - {change.name} (filial {change.branchCode}): {change.before.sector || "sem setor"} / {change.before.role || "sem cargo"} → {change.after.sector} / {change.after.role}
+        </li>)}</ul>
+      </div>}
+      {Boolean(currentReview?.preview.partialFileBranches?.length) && <p role="alert">
+        Atenção: o arquivo parece trazer só parte {currentReview?.preview.partialFileBranches?.length === 1 ? "da filial" : "das filiais"}{" "}
+        {currentReview?.preview.partialFileBranches?.map(branch => `${branch.branchCode} (${branch.removed} de ${branch.listedBefore} pessoas ficariam de fora)`).join("; ")}.
+        Confira se o FPRE136 foi exportado com todos os setores antes de confirmar as saídas.</p>}
+      {requiresRemovals && Boolean(currentReview?.preview.removedPeople?.length) && <div className={styles.stackSmall}>
+        <p>Estas pessoas não estão no arquivo novo. Elas serão desligadas e saem das próximas escalas; o histórico é mantido. Ajuste o último dia de cada uma, se precisar.</p>
+        <ul>{currentReview?.preview.removedPeople?.map(person => <li key={`${person.branchCode}:${person.registration}`}>
+          <label>{person.registration} - {person.name} (filial {person.branchCode}) · último dia{" "}
+            <input type="date" name="dismissal-last-day" min={person.activeFrom} disabled={disabled}
+              value={dismissalDays[person.registration] ?? person.suggestedLastDay}
+              onChange={event => setDismissalDays(days => ({ ...days, [person.registration]: event.target.value }))} /></label>
+        </li>)}</ul>
+      </div>}
       {requiresRemovals && <Check label="Confirmo também as saídas da equipe indicadas por filial." checked={confirmedRemovals} onChange={setConfirmedRemovals} disabled={disabled} />}
       <div className={styles.actions}><button type="button" className={primaryClass} disabled={disabled || !confirmed || requiresRemovals && !confirmedRemovals} onClick={() => void apply()}>{purpose === "EMPLOYEES" ? "Importar todas as filiais do arquivo" : "Confirmar importação"}</button></div>
     </div>}

@@ -77,7 +77,7 @@ export async function GET(request: Request) {
   try {
     const { actor } = guard;
     const owner = createHash("sha256").update(JSON.stringify([actor.tenantId, actor.userId, actor.moduleSessionId, actor.accountSessionId])).digest("hex").slice(0, 24);
-    const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-period-report:" + owner, limit: 10, windowMs: 60_000 });
+    const limited = await enforcePersistentRateLimit(request, { keyPrefix: `escalas-period-report:${owner}`, limit: 10, windowMs: 60_000 });
     if (limited) return limited;
     const loadPair = () => Promise.all([
       loadAuthorizedWorkspace(actor, options.id, options.revision, options),

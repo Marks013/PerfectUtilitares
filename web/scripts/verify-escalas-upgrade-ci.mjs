@@ -11,7 +11,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.CI !== "true"
   throw new Error("This check requires the dedicated GitHub Actions PostgreSQL service.");
 }
 const [service] = JSON.parse(execFileSync("docker", ["inspect", container], { encoding: "utf8" }));
-if (service.Id !== container || service.Config.Image !== "postgres:17"
+if (service.Id !== container || !["postgres:17", "public.ecr.aws/docker/library/postgres:17"].includes(service.Config.Image)
   || !service.Config.Env.includes("POSTGRES_DB=perfectutilitares_ci")
   || !Object.keys(service.NetworkSettings.Networks).some(name => /^github_network_[a-f0-9]+$/.test(name))
   || service.State.Health?.Status !== "healthy") {
@@ -170,7 +170,7 @@ const fingerprint = db => {
   const result = psql(db, String.raw`
 SELECT jsonb_build_array(
   to_jsonb(s) - ARRAY['operatorId', 'accessPolicyVersion', 'permissionVersion'],
-  to_jsonb(w) - 'workforceState', to_jsonb(r) - ARRAY['approvedPolicyVersionId', 'restHiddenEmployeeIds'])
+  to_jsonb(w) - 'workforceState', to_jsonb(r) - ARRAY['approvedPolicyVersionId', 'restHiddenEmployeeIds', 'autosave'])
 FROM "EscalaModuleSession" s, "EscalaWorkspace" w, "EscalaRevision" r
 WHERE s.id='escala-access-fixture-legacy' AND w.id='upgrade-test-workspace' AND r.id='upgrade-test-revision';
 `);
@@ -216,7 +216,7 @@ SELECT NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name='Esca
         psql(db, removeOperatorGrantFixtures);
       }
     }
-    if (fingerprint(db) !== before || psql(db, 'SELECT "approvedPolicyVersionId" IS NULL FROM "EscalaRevision" WHERE id = \'upgrade-test-revision\';') !== "t") {
+    if (fingerprint(db) !== before || psql(db, 'SELECT "approvedPolicyVersionId" IS NULL AND NOT "autosave" FROM "EscalaRevision" WHERE id = \'upgrade-test-revision\';') !== "t") {
       throw new Error("The upgrade changed protected legacy data.");
     }
     // Verify additive columns separately from the legacy fingerprint.

@@ -1,4 +1,5 @@
 import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } from "@/lib/escalas/types";
+import { escalaDuration } from "@/lib/escalas/dates";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
@@ -12,6 +13,19 @@ export type EscalaProblem = {
   action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated";
   diagnostic?: { operation: string; code?: string; status?: number; stage?: string; workforce?: WorkforceConflictContext; restOnlyClock?: RestOnlyClockContext };
 };
+
+/** The month stays saved; only this person's clock keeps the automatic folga suggestion from running. */
+export function pendingAutomaticClock(problem: EscalaProblem): EscalaProblem | undefined {
+  if (problem.diagnostic?.code !== "ESCALA_REST_ONLY_CLOCK_REQUIRED") return undefined;
+  const clock = problem.diagnostic.restOnlyClock;
+  const required = clock?.requiredMinutes.map(escalaDuration).join(" ou ");
+  const available = clock?.availableMinutes.length ? clock.availableMinutes.map(escalaDuration).join(", ") : "nenhum";
+  const others = clock?.others?.length ? ` Também sem horário compatível: ${clock.others.slice(0, 12).map(item => `${item.registration} (exige ${item.requiredMinutes.map(escalaDuration).join(" ou ")}, cadastrado ${item.availableMinutes.map(escalaDuration).join(", ") || "nenhum"})`).join("; ")}${clock.others.length > 12 ? ` e mais ${clock.others.length - 12}` : ""}.` : "";
+  const who = clock ? ` da matrícula ${clock.registration}` : "";
+  return { ...problem, tone: "warning", message: "O planejamento foi criado, mas as folgas ainda não foram sugeridas.",
+    explanation: `Falta um horário compatível${who}${required ? `: a jornada diária exige ${required} e os horários cadastrados somam ${available}` : ""}.${others} `
+      + `O mês já está salvo com os dados do anterior. Confira o horário ${clock?.others?.length ? "dessas pessoas" : "dessa pessoa"} em Equipe e gere as folgas depois.` };
+}
 
 export const WORKFORCE_UPDATE_REQUIRES_ACCESS = "Peça a alguém com permissão para atualizar a equipe deste rascunho.";
 export const DRAFT_SAVE_REQUIRES_ACCESS = "Seu acesso não permite salvar estas alterações. Descarte as alterações locais para voltar à última revisão salva ou peça acesso de edição.";
@@ -87,9 +101,29 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (code === "ESCALA_SAVE_UNCERTAIN") return problem("A gravação ainda não pôde ser confirmada.", "O rascunho foi preservado. Reconecte e use Tentar salvar; primeiro consultaremos a revisão salva, sem repetir uma gravação às cegas.");
   if (code === "ESCALA_ABSENCE_IMPORT_PROTECTED") return problem("O operador só pode excluir lançamentos manuais.", "Peça ao administrador para conferir os afastamentos importados ou legados.");
   if (status === 403) return problem("Esta ação não está disponível para sua conta.", "Os dados foram preservados. Confira sua sessão ou peça acesso de edição a esta filial.");
-  if (code === "ESCALA_DELETE_DEPENDENCY") return problem("A continuidade ou o histórico impede esta exclusão.", "Confira o calendário, os dias compartilhados, as realocações e as aprovações vinculadas a este planejamento. Nenhum registro foi removido.");
-  if (code === "ESCALA_DELETE_HOLIDAY_HOURS") return problem("Há horas de feriado registradas neste planejamento.", "Confira os lançamentos de feriado antes de excluir. Nenhum registro foi removido.");
-  if (code === "ESCALA_DELETE_SOLVE_ACTIVE") return problem("Há um cálculo em andamento neste planejamento.", "Aguarde o fim do cálculo ou cancele a geração antes de excluir. Nenhum registro foi removido.");
+  if (code?.startsWith("ESCALA_DELETE_") || code === "ESCALA_TRAINING_PROTECTED") {
+    // The server names the planning that holds the deletion and the way out; keep it instead of a generic text.
+    const detail = cause instanceof EscalaRequestError && cause.message.trim() ? cause.message.trim() : "";
+    const titles: Record<string, string> = {
+      ESCALA_DELETE_DEPENDENCY: "A continuidade ou o histórico impede esta exclusão.",
+      ESCALA_DELETE_HOLIDAY_HOURS: "Há horas de feriado registradas neste planejamento.",
+      ESCALA_DELETE_SOLVE_ACTIVE: "Há um cálculo em andamento neste planejamento.",
+      ESCALA_TRAINING_PROTECTED: "Este planejamento participa de uma realocação.",
+    };
+    const fallback: Record<string, string> = {
+      ESCALA_DELETE_DEPENDENCY: "Confira o calendário, os dias compartilhados, as realocações e as aprovações vinculadas a este planejamento.",
+      ESCALA_DELETE_HOLIDAY_HOURS: "Confira os lançamentos de feriado antes de excluir.",
+      ESCALA_DELETE_SOLVE_ACTIVE: "Aguarde o fim do cálculo ou cancele a geração antes de excluir.",
+      ESCALA_TRAINING_PROTECTED: "Desfaça a realocação em Base de pessoal antes de excluir.",
+    };
+    if (code in titles) return problem(titles[code], `${detail || fallback[code]} Nenhum registro foi removido.`);
+  }
+  if (code === "ESCALA_PUBLISHED_CONTINUITY" || code === "ESCALA_PUBLISHED_OVERLAP" || code === "ESCALA_CONTINUITY_SHIFT_LIMIT") {
+    // The server names the neighbor month, the registrations, the days and the fix; a generic text would hide all of it.
+    const detail = cause instanceof EscalaRequestError && cause.message.trim() ? cause.message.trim() : "";
+    return problem("A continuidade com a escala publicada vizinha precisa de ajuste.",
+      `${detail || "Confira os dias do rascunho que encostam no mês vizinho já publicado."} Nada foi publicado e o rascunho foi preservado.`);
+  }
   if (code === "ESCALA_STALE_REVISION" || status === 409 && !code) return problem("Este planejamento foi atualizado em outra aba.", "Confira a revisão mais recente. Suas alterações locais só serão descartadas após sua confirmação.", "reload", "Conferir revisão atual");
   if (code === "ESCALA_ABSENCE_PERIOD" || code === "ESCALA_ABSENCE_EMPLOYEE") return problem(
     "Confira o colaborador e as datas do afastamento.", "Informe um período válido dentro das datas visíveis do rascunho. Para incluir um afastamento, o colaborador precisa estar ativo nesse período.");
@@ -98,6 +132,9 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (code === "ESCALA_REDUCED_CLOCK_REFRESH_REQUIRED") return problem(
     "O horário reduzido da equipe foi atualizado.",
     "A grade salva foi preservada. Em “O que gerar?”, escolha a opção que inclui folgas e horários. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
+  if (code === "ESCALA_CLOCK_SUGGESTION_DISABLED") return problem(
+    "Na jornada de 42 horas a sugestão de horários está desativada.",
+    "Em “O que gerar?”, escolha “Só folgas”. A geração sugere as folgas e mantém os horários cadastrados. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
   if (code === "ESCALA_IMPORTED_CLOCKS_ACTIVE") return problem(
     "Os horários da Base Global já correspondem à jornada.",
     "Escolha a geração de folgas para usar os horários da Base Global e os horários padrão definidos na equipe. Se a opção estiver bloqueada, peça ajuda à administração da filial.");

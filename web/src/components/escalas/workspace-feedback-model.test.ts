@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratedProposal } from "./mass-generation";
-import { EscalaRequestError, generationSuccessNotice, reportSaveBlockReason, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationSuccessNotice, pendingAutomaticClock, reportSaveBlockReason, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
 import { newInput } from "./workspace-model";
 
 it("explains the actionable conflict with a saved imported clock", () => {
@@ -151,6 +151,25 @@ describe("plain language planning recovery", () => {
     expect(problem.message).toContain("continuidade");
     expect(problem.action).not.toBe("reload");
   });
+  it("mantém o planejamento e o caminho informados pelo servidor numa exclusão bloqueada", () => {
+    const message = "Este planejamento é a origem do calendário de outro planejamento: o planejamento rascunho da filial 08 de 01/12/2026 a 31/12/2026. Exclua primeiro esse planejamento derivado.";
+    const problem = toEscalaProblem(new EscalaRequestError("ESCALA_DELETE_DEPENDENCY", 409, message));
+    expect(problem.explanation).toContain("filial 08 de 01/12/2026 a 31/12/2026");
+    expect(problem.explanation).toContain("Nenhum registro foi removido.");
+    expect(toEscalaProblem(new EscalaRequestError("ESCALA_DELETE_SOLVE_ACTIVE", 409, "")).explanation).toContain("cancele a geração");
+  });
+  it("mostra a mensagem do servidor quando a continuidade com o mês publicado vizinho falha", () => {
+    const message = "Este planejamento não encaixa com novembro de 2026 já publicado. Matrícula 123 em 02/11/2026: sequência de trabalho acima do limite.";
+    for (const code of ["ESCALA_PUBLISHED_CONTINUITY", "ESCALA_PUBLISHED_OVERLAP", "ESCALA_CONTINUITY_SHIFT_LIMIT"]) {
+      const problem = toEscalaProblem(new EscalaRequestError(code, code === "ESCALA_CONTINUITY_SHIFT_LIMIT" ? 422 : 409, message), "Publicando revisão conferida…");
+      expect(problem.message).toContain("continuidade");
+      expect(problem.explanation).toContain("Matrícula 123 em 02/11/2026");
+      expect(problem.explanation).toContain("Nada foi publicado");
+      expect(problem.action).not.toBe("reload");
+      expect(problem.diagnostic).toMatchObject({ code });
+    }
+    expect(toEscalaProblem(new EscalaRequestError("ESCALA_PUBLISHED_CONTINUITY", 409, "")).explanation).toContain("mês vizinho");
+  });
   it("does not blame the team when the processor returned an independently invalid result", () => {
     const problem = toEscalaProblem(new EscalaRequestError("SOLVER_INVALID_RESPONSE", 503, "raw"));
     expect(problem.action).toBe("generate");
@@ -230,5 +249,28 @@ describe("plain language planning recovery", () => {
     const limited = toEscalaProblem(new EscalaRequestError("RATE_LIMITED", 429, "raw"));
     expect(limited.message).toContain("tentativas");
     expect(limited.explanation).not.toMatch(/\d+ segundos/);
+  });
+});
+
+describe("sugestão automática de folgas de um mês novo", () => {
+  it("vira um aviso da pessoa sem horário compatível, sem tratar o mês criado como erro", () => {
+    const clock = { employeeId: "p1", registration: "5545", requiredMinutes: [504], availableMinutes: [440], fixedWeekend: false };
+    const blocking = toEscalaProblem(new EscalaRequestError("ESCALA_REST_ONLY_CLOCK_REQUIRED", 422, "x", undefined, undefined, clock), "Abrindo o planejamento da filial…");
+    expect(blocking.tone).toBe("error");
+    const pending = pendingAutomaticClock(blocking);
+    expect(pending).toMatchObject({ tone: "warning", message: "O planejamento foi criado, mas as folgas ainda não foram sugeridas." });
+    expect(pending?.explanation).toContain("matrícula 5545");
+    expect(pending?.explanation).toContain("08:24");
+    expect(pending?.explanation).toContain("07:20");
+    expect(pendingAutomaticClock(toEscalaProblem(new EscalaRequestError("SOLVER_TIMED_OUT", 504, "x")))).toBeUndefined();
+  });
+  it("lista no aviso todas as pessoas com a mesma falta de horário", () => {
+    const clock = { employeeId: "p1", registration: "2714", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: false,
+      others: [{ registration: "1033", requiredMinutes: [504], availableMinutes: [480] }, { registration: "0647", requiredMinutes: [504], availableMinutes: [] }] };
+    const pending = pendingAutomaticClock(toEscalaProblem(new EscalaRequestError("ESCALA_REST_ONLY_CLOCK_REQUIRED", 422, "x", undefined, undefined, clock), "Abrindo o planejamento da filial…"));
+    expect(pending?.explanation).toContain("2714");
+    expect(pending?.explanation).toContain("1033 (exige 08:24, cadastrado 08:00)");
+    expect(pending?.explanation).toContain("0647 (exige 08:24, cadastrado nenhum)");
+    expect(pending?.explanation).toContain("dessas pessoas");
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { matchesHoursOnlyAssignments } from "./hours-reference";
@@ -114,3 +114,6 @@ describe("stable automatic imported clock references", () => {
     expect(choices(prepareRoster(input, 42))).toHaveLength(1);
   });
 });
+
+// These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
+beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });

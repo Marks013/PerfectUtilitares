@@ -1,5 +1,6 @@
 "use client";
 
+import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
 import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
@@ -24,6 +25,13 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
   const fixedWeekend = usesFixedWeekendProfile(input);
   const entryOnly = usesEntryOnlyClockProfile(input);
   const { preserveAll, matchingEmployeeIds } = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
+  if (clockSuggestionDisabled(input)) return <div className={styles.nextStep}>
+    <p role="status"><strong>Jornada de 42 horas: só folgas.</strong> A sugestão de horários está desativada nesta jornada. A geração sugere as folgas e mantém os horários cadastrados.</p>
+    {mode !== "REST_ONLY" && (readOnly
+      ? <p className={styles.muted}>Este rascunho ainda está configurado para sugerir horários. Peça à administração para selecionar a geração de folgas.</p>
+      : <button type="button" className={buttonClass} disabled={disabled}
+          onClick={() => onChange(changeGenerationMode(input, "REST_ONLY"))}>Selecionar geração de folgas</button>)}
+  </div>;
   if (preserveAll) return <div className={styles.nextStep}>
     <p role="status"><strong>Horários da Base Global em uso.</strong> O FPRE136 corresponde às {input.defaultWeeklyHours}h do rascunho. A escala usa os horários da Base Global, incluindo os padrões definidos na ficha da equipe.</p>
     {mode === "HOURS_ONLY" && (readOnly
@@ -50,7 +58,7 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
     <strong>Modo definido pela administração:</strong> {options.find(option => option.value === mode)?.label} · {input.defaultWeeklyHours} horas semanais.
     {matchingNotice}
   </section>;
-  return <fieldset disabled={disabled} aria-describedby={id + "-help"} className={styles.stackSmall}>
+  return <fieldset disabled={disabled} aria-describedby={`${id}-help`} className={styles.stackSmall}>
     <legend className={styles.fieldLabel}>O que gerar?</legend>
     <div className={styles.actions}>
       {options.map(option => <label key={option.value} className={styles.check}>
@@ -58,7 +66,7 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
         <span>{option.label}</span>
       </label>)}
     </div>
-    <p id={id + "-help"} className={styles.muted}>{entryOnly ? branchDescription[mode] : mode === "HOURS_ONLY"
+    <p id={`${id}-help`} className={styles.muted}>{entryOnly ? branchDescription[mode] : mode === "HOURS_ONLY"
       ? "Ajusta somente os horários. Folgas, afastamentos e dias de trabalho já definidos são mantidos. Sem grade, gera referências de horário para conferir e exportar, sem criar presenças ou folgas."
       : mode === "REST_ONLY"
       ? "Sugere apenas folgas e mantém os horários configurados, sem otimizar entradas e saídas. Quando a regra de 8h/9h está ativa, distribui os dias de 8h e 9h entre os horários permitidos. Horários bloqueados são preservados."

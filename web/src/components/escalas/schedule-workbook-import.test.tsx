@@ -149,6 +149,56 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
   });
 
+  it("oferece importar só as linhas corretas ou cancelar, e mostra as linhas que ficam de fora", async () => {
+    const onApplied = vi.fn(() => true);
+    const failure = () => Response.json({ error: { code: "ESCALA_WORKBOOK_CONTENT", message: "Importação não concluída. Confira a linha 7 da planilha.",
+      details: { issues: [{ line: 7, message: "A marcação de 14/12 não corresponde ao horário proposto." }] } } }, { status: 422 });
+    const partialPreview = () => Response.json({ preview: {
+      previewId: "parcial", people: 3, restChanges: 1, clockChanges: 0, preserved: 0, fixed: [], newShifts: [],
+      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+      ignoredRows: { issues: [{ line: 7, message: "A marcação de 14/12 não corresponde ao horário proposto." }] },
+    } });
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>()
+      .mockImplementationOnce(async () => failure()).mockImplementationOnce(async () => partialPreview()).mockImplementation(async () => failure());
+    const commands = () => fetch.mock.calls.map(([, request]) => JSON.parse(String((request.body as FormData).get("command"))));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+    const blocked = render(onApplied);
+    expect(blocked).toContain("linha 7");
+    expect(blocked).toContain("1 linha tem erro");
+    expect(ui.controls.get("Cancelar importação")).toBeDefined();
+    click("Importar só as linhas corretas");
+    render(onApplied);
+    await advancePreview();
+    const html = render(onApplied);
+    expect(commands()).toEqual([expect.not.objectContaining({ allowPartial: true }), expect.objectContaining({ action: "PREVIEW", allowPartial: true })]);
+    expect(html).toContain("1 linha não será importada.");
+    expect(html).toContain("não corresponde ao horário proposto");
+    expect(html).not.toContain("Importar só as linhas corretas");
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands()[2]).toMatchObject({ action: "APPLY", previewId: "parcial", allowPartial: true });
+  });
+
+  it("cancela a importação com erro e limpa o arquivo e a escolha parcial", async () => {
+    const onApplied = vi.fn(() => true);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "ESCALA_WORKBOOK_CONTENT", message: "Linha 7: erro.",
+      details: { issues: [{ line: 7, message: "erro." }] } } }, { status: 422 })));
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+    render(onApplied);
+    click("Cancelar importação");
+    const html = render(onApplied);
+    expect(html).not.toContain("Cancelar importação");
+    expect(html).not.toContain("escala.xlsx");
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+  });
+
   it("reconfere automaticamente os afastamentos válidos e aplica apenas o último conjunto confirmado", async () => {
     const onApplied = vi.fn(() => true);
     const commands: unknown[] = [];
@@ -201,6 +251,9 @@ describe("prévia automática antes de aplicar o XLSX", () => {
       { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: "2027-01-03", reason: "VACATION" },
     ] });
     expect(render(onApplied)).toContain("Os afastamentos já salvos serão preservados.");
+    // Quem não veio na planilha aparece na prévia, fora do bloco recolhido, dizendo que as folgas não vêm do arquivo.
+    expect(render(onApplied)).toContain("inclusive folgas sugeridas pelo sistema");
+    expect(render(onApplied)).toContain("Colaborador ausente do arquivo");
 
     fill("absence-return-mode", "OPEN");
     render(onApplied);
@@ -218,9 +271,40 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(commands[3]).toMatchObject({ action: "APPLY", previewId: "open", expectedRevision: 5, absenceConfirmations: [
       { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: null, reason: "VACATION" },
     ] });
-    expect(render(onApplied)).toContain("Planilha aplicada ao rascunho.");
+    const applied = render(onApplied);
+    expect(applied).toContain("Planilha aplicada ao rascunho.");
+    // O resultado repete a lista, para a pessoa ausente não ficar oculta depois de aplicar.
+    expect(applied).toContain("1 colaborador não veio na planilha.");
+    expect(applied).toContain("Colaborador ausente do arquivo");
     await advancePreview();
     expect(commands).toHaveLength(4);
+  });
+
+  it("aplica o motivo a todos os afastamentos novos e já sugere a volta no dia seguinte ao último AF", async () => {
+    const onApplied = vi.fn(() => true);
+    const commands: { action: string; absenceConfirmations?: unknown[] }[] = [];
+    const preview = { previewId: "batch", people: 2, restChanges: 0, clockChanges: 0, preserved: 0,
+      fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-29", to: "2026-12-31" }], ...warnings() };
+    vi.stubGlobal("fetch", vi.fn(async (_endpoint: string, request: RequestInit) => {
+      const command = JSON.parse(String((request.body as FormData).get("command")));
+      commands.push(command);
+      if (!command.absenceConfirmations) return Response.json({ ...challenge(), absenceRequests: [
+        { line: 12, startDate: "2026-12-29", lastMarkedDate: "2026-12-31", name: "Pessoa A", registration: "0007" },
+        { line: 13, startDate: "2026-12-30", lastMarkedDate: "2027-01-02", name: "Pessoa B", registration: "0008" }] });
+      return Response.json({ preview });
+    }));
+    render(onApplied);
+    selectFile("planilha.xlsx");
+    render(onApplied);
+    await advancePreview();
+    expect(render(onApplied)).toContain("Motivo para todos os afastamentos");
+    fill("absence-batch-reason", "MEDICAL_CERTIFICATE");
+    render(onApplied);
+    await advancePreview();
+    expect(commands.at(-1)).toMatchObject({ action: "PREVIEW", absenceConfirmations: [
+      { line: 12, startDate: "2026-12-29", returnDate: "2027-01-01", reason: "MEDICAL_CERTIFICATE" },
+      { line: 13, startDate: "2026-12-30", returnDate: "2027-01-03", reason: "MEDICAL_CERTIFICATE" },
+    ] });
   });
 
   it("limpa os afastamentos pendentes ao selecionar outra planilha", async () => {
@@ -277,6 +361,34 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(render(onApplied)).toContain("Usar o horário da linha 54");
     expect(commands[3]).toMatchObject({ action: "PREVIEW" });
     expect(commands[3]).not.toHaveProperty("replaceManualClockLines");
+  });
+
+  it("pede a data da mudança de horário e reconfere a planilha com a data escolhida", async () => {
+    const onApplied = vi.fn(() => true);
+    const commands: { action: string; clockChangeFrom?: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_endpoint: string, request: RequestInit) => {
+      const command = JSON.parse(String((request.body as FormData).get("command")));
+      commands.push(command);
+      if (command.action === "APPLY") return Response.json({ workspace: { ...workspace, revision: 6 } });
+      return Response.json({ preview: { previewId: command.clockChangeFrom ? "dated" : "open", people: 1, restChanges: 0,
+        clockChanges: 4, preserved: 0, fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }] } });
+    }));
+    render(onApplied);
+    selectFile("origem.xlsx");
+    render(onApplied);
+    await advancePreview();
+    const html = render(onApplied);
+    expect(html).toContain("Data da mudança de horário");
+    expect(html).toContain("Remover os horários já salvos na grade");
+    ui.controls.get("clock-change-from")?.onChange?.({ target: { value: "2026-12-13" }, currentTarget: { value: "2026-12-13" } });
+    render(onApplied);
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
+    await advancePreview();
+    render(onApplied);
+    expect(commands.at(-1)).toMatchObject({ action: "PREVIEW", clockChangeFrom: "2026-12-13" });
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands.at(-1)).toMatchObject({ action: "APPLY", previewId: "dated", clockChangeFrom: "2026-12-13" });
   });
 
   it("ignora a resposta de horário que ficou pendente quando a escolha mudou", async () => {

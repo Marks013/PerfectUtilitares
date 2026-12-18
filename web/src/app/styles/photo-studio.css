@@ -121,7 +121,7 @@ html[data-theme="light"] .photo-studio {
   justify-content: center;
   gap: 0.45rem;
   border: 1px solid var(--photo-border);
-  border-radius: 0.5rem;
+  border-radius: var(--app-control-radius);
   background: var(--app-card);
   padding: 0.42rem 0.75rem;
   color: var(--app-fg);

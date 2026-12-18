@@ -24,17 +24,12 @@ Sentry.init({
     process.env.SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE,
     1.0,
   ),
-  integrations: [
-    Sentry.replayIntegration({
-      maskAllText: true,
-      maskAllInputs: true,
-      blockAllMedia: true,
-    }),
-    Sentry.feedbackIntegration({
-      colorScheme: "system",
-    }),
-  ],
   beforeSend: beforeSendScrubber,
 });
+
+// Sem DSN o Sentry fica desligado e nem baixa o código de replay e feedback.
+if (dsn) {
+  void import("./sentry.client-integrations").then(module => module.addSentryBrowserIntegrations()).catch(() => undefined);
+}
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

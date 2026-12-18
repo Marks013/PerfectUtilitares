@@ -101,6 +101,20 @@ describe("clock validation hardening", () => {
     expect(message()?.message).not.toContain("0789");
   });
 
+  it("keeps the recorded Matriz 6h telephone clock publishable outside simulation", () => {
+    const input = fixture("2027-01"), date = "2027-01-12";
+    input.branchCode = "01";
+    input.policy.allowShortMealSimulation = true;
+    const shift = { ...input.shifts[0], segments: [{ kind: "WORK" as const, start: 420, end: 780 }] };
+    const person = { ...input.employees[0], role: "TELEFONISTA",
+      sourceSchedule: { report: "FPRE136" as const, code: "0993", description: "", weekday: "07:00-13:00", saturday: "07:00-13:00" } };
+    const day = { employeeId: person.id, date, kind: "WORK" as const, shiftId: shift.id };
+    const issues = validateJourney(input, workJourney(day, shift), undefined, false, { person, fixedClock: shift });
+    expect(issues).toEqual([expect.objectContaining({ code: "MATRIZ_CONTINUOUS_PHONE_SHIFT", severity: "WARNING" })]);
+    expect(validateJourney(input, workJourney(day, shift), undefined, false, { person: { ...person, role: "Operador" }, fixedClock: shift }).map(issue => issue.code))
+      .toEqual(expect.arrayContaining(["TURNO_WORK_BLOCK_LIMIT", "MEAL_INTERVAL"]));
+  });
+
   it.each([["0993", "07:00-13:00", 420], ["0003", "13:00-19:00", 780]])(
     "keeps Matriz telephone clock %s as a warning only in the approved scope", (code, clock, start) => {
       const input = fixture("2026-12"), date = "2026-12-19";

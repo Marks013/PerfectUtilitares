@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import {
   ChevronDown,
   ChevronUp,
@@ -351,7 +352,7 @@ export function PresenceGiftManager({
       setNotice(message);
       return true;
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Não foi possível atualizar a lista de presentes.");
+      onError(clientErrorMessage(error, "Não foi possível atualizar a lista de presentes."));
       return false;
     } finally {
       setBusy(null);

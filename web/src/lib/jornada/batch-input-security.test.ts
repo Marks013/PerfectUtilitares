@@ -8,11 +8,12 @@ async function workbook(sheet: string) {
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
-describe("Jornada XLSX resource limits", () => {
+// Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
+describe("Jornada XLSX resource limits", { timeout: 30_000 }, () => {
   // Creating and inflating a 16 MiB DEFLATE fixture can exceed Vitest's
   // default timeout under parallel coverage; keep the security assertion unchanged.
-  it("aborts an XML stream that inflates past the allowed size", { timeout: 15_000 }, async () => {
-    const zip = await workbook("<worksheet>" + " ".repeat(16 * 1024 * 1024) + "</worksheet>");
+  it("aborts an XML stream that inflates past the allowed size", async () => {
+    const zip = await workbook(`<worksheet>${" ".repeat(16 * 1024 * 1024)}</worksheet>`);
     expect(zip.length).toBeLessThan(32 * 1024);
     await expect(parseJornadaBatchXlsx(zip)).rejects.toThrow("16 MB descompactados");
   });
