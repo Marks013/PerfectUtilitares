@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "./fixtures";
+import { waitForHydration } from "./hydration";
 import { strToU8, zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 
@@ -63,6 +64,7 @@ test.beforeEach(async ({ page }) => {
   const password = process.env.E2E_UNIMED_STANDARD_PASSWORD;
   expect(password).toBeTruthy();
   await page.goto("/reajuste-salarial/acesso");
+  await waitForHydration(page.getByLabel("Senha padrão"));
   await page.getByLabel("Senha padrão").fill(password!);
   await page.getByRole("button", { name: "Desbloquear módulo", exact: true }).click();
   await expect(page).toHaveURL(/\/reajuste-salarial$/, { timeout: 30_000 });

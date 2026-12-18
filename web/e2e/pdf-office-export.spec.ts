@@ -4,6 +4,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { expect, test, type Page } from "./fixtures";
 import { PDFDocument } from "pdf-lib";
 import { loginAsAdmin } from "./admin-session";
+import { waitForHydration } from "./hydration";
 import { officeFile, officeFixtureText, officeFormats } from "./office-synthetic-fixture";
 
 test.beforeEach(async ({ page }) => {
@@ -146,8 +147,12 @@ test("PDF para JPG: salva resolução e qualidade e restaura o padrão ao limpar
   const quality = page.getByRole("slider", { name: /Qualidade JPG/ });
   await expect(resolution).toHaveValue("200");
   await expect(quality).toHaveValue("90");
+  // Selecting before React hydrates is lost: the controlled select snaps back to 200.
+  await waitForHydration(resolution, quality);
   await resolution.selectOption("300");
   await quality.fill("95");
+  await expect(resolution).toHaveValue("300");
+  await expect(quality).toHaveValue("95");
   const saved = page.waitForResponse((response) => response.request().method() === "PATCH"
     && /\/api\/pdf\/jobs\/[^/]+$/.test(new URL(response.url()).pathname));
   await page.locator('input[type="file"]').setInputFiles(await pdfFile("imagem.pdf"));

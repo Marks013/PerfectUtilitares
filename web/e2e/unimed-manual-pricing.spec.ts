@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./fixtures";
+import { waitForHydration } from "./hydration";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 
@@ -48,6 +49,7 @@ test("manual dependent calculates through the real API without a beneficiary bas
       headers: { origin: new URL(page.url()).origin }, data: { password },
     })).status()).toBe(200);
     await page.goto("/unimed");
+    await waitForHydration(page.locator("#unimed-reason"), page.getByLabel("Pesquisar beneficiário"));
     await page.locator("#unimed-reason").selectOption("1");
     await page.locator("#unimed-exclusion").fill("2026-08-26");
     await page.getByLabel("Pesquisar beneficiário").fill("Titular sintético manual");

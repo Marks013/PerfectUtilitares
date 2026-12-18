@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
+import { waitForHydration } from "./hydration";
 import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { calculateUnimed } from "../src/lib/unimed/calculation";
@@ -607,6 +608,7 @@ test("Unimed calculates a manual dependent from birth and inclusion dates", asyn
   });
 
   await page.goto("/unimed");
+  await waitForHydration(page.locator("#unimed-reason"), page.getByLabel("Pesquisar beneficiário"));
   await page.locator("#unimed-reason").selectOption("1");
   await page.locator("#unimed-enrollment").fill("2026-08-01");
   await page.locator("#unimed-exclusion").fill("2026-08-20");
