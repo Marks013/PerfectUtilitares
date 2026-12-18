@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, openSync, readlinkSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertReleaseQuality } from "./release-quality.mjs";
@@ -18,6 +18,9 @@ export const productionServices = [...applicationServices, officeService];
 const revisionPattern = /^[0-9a-f]{40}$/;
 const imageIdPattern = /^sha256:[0-9a-f]{64}$/;
 const managedReleasesRoot = "/home/ubuntu/perfectutilitares-releases";
+const retentionScript = "/usr/local/libexec/perfectutilitares-release-retention/server-release-retention.py";
+const operationsLock = "/run/lock/server-operations.lock";
+const operationsLockDescriptor = 9;
 const usage = "Uso: node scripts/docker-production.mjs <build|deploy> ou deploy-emergency <sha> <motivo>.";
 
 function run(command, args, options = {}) {
@@ -33,6 +36,45 @@ function run(command, args, options = {}) {
     throw new Error(`${command} ${args.join(" ")} falhou${detail ? `: ${detail}` : ""}`);
   }
   return options.capture ? result.stdout.trim() : "";
+}
+
+/**
+ * Registra a produção saudável e seus predecessores na retenção de releases.
+ * Roda depois que o deploy já está saudável, então nunca derruba o comando: toda falha
+ * vira aviso visível no log com o comando para repetir o registro à mão.
+ */
+export function recordRetention(revision, {
+  environment = process.env,
+  report = console.warn,
+  spawn = spawnSync,
+  scriptExists = () => existsSync(retentionScript),
+  readLink = readlinkSync,
+  uid = () => process.getuid?.(),
+} = {}) {
+  const manual = `Repita sob o lock de operações: python3 -I -B ${retentionScript} --record-only ${revision}`;
+  if (environment.PERFECTUTILITARES_RETENTION_RECORDED_BY_WRAPPER === "1") return "wrapper";
+  if (!scriptExists()) {
+    report(`Aviso: a retenção de releases não está instalada neste host; nada foi registrado. ${manual}`);
+    return "absent";
+  }
+  let lock = "";
+  try {
+    lock = readLink(`/proc/self/fd/${operationsLockDescriptor}`);
+  } catch {
+    // Sem o descritor, a retenção recusaria o registro.
+  }
+  if (lock !== operationsLock || uid() !== 0) {
+    report(`Aviso: o registro da retenção exige root com a trava de operações no descritor ${operationsLockDescriptor} ` +
+      `(use perfectutilitares-recorded-deploy). ${manual}`);
+    return "unlocked";
+  }
+  const stdio = ["ignore", "inherit", "inherit", ...Array(operationsLockDescriptor - 3).fill("ignore"), operationsLockDescriptor];
+  const result = spawn("/usr/bin/python3", ["-I", "-B", retentionScript, "--record-only", revision], { stdio, env: { PATH: "/usr/bin:/bin" } });
+  if (result.error || result.status !== 0) {
+    report(`Aviso: a retenção não registrou a revisão ${revision} (${result.error?.message ?? `saída ${result.status}`}). ${manual}`);
+    return "failed";
+  }
+  return "recorded";
 }
 
 export function assertRunningRevision(service, revision, env, execute = run, imageId) {
@@ -203,7 +245,7 @@ function assertPayrollCutoverWindow(config, revision, env, execute) {
   }
 }
 
-export function releaseProduction(mode, { execute = run, environment = process.env, quality = assertReleaseQuality } = {}) {
+export function releaseProduction(mode, { execute = run, environment = process.env, quality = assertReleaseQuality, record = recordRetention } = {}) {
   if (mode !== "build" && mode !== "deploy") throw new Error(usage);
   const revision = execute("git", ["rev-parse", "HEAD"], { capture: true });
   function verifySource() {
@@ -277,6 +319,7 @@ export function releaseProduction(mode, { execute = run, environment = process.e
     checkOffice();
     execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
     execute("docker", ["compose", "ps"], { env: pinned });
+    record(revision, { environment });
   }
 
   // O cache do builder pode ser compartilhado por outros projetos do servidor.
@@ -374,7 +417,7 @@ function healthyDatabase(env, execute) {
   return ids[0];
 }
 
-export function releaseEmergency(revision, reason, { execute = run, environment = process.env, report = console.info } = {}) {
+export function releaseEmergency(revision, reason, { execute = run, environment = process.env, report = console.info, record = recordRetention } = {}) {
   if (typeof revision !== "string" || !revisionPattern.test(revision)) {
     throw new Error("Informe o SHA completo (40 caracteres) da revisão emergencial.");
   }
@@ -430,6 +473,7 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   verifyOffice();
   execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
   execute("docker", ["compose", "ps"], { env: pinned });
+  record(revision, { environment });
   report(`Implantação emergencial concluída: revisão=${revision}.`);
 }
 
