@@ -15,7 +15,7 @@ function month(month: string, status: EscalaWorkspace["status"], revision: numbe
   input.policy.closedDates = [];
   input.employees = [];
   input.assignments = [];
-  return { id: month, revision, status, input, canEdit: false, canPublish: false, updatedAt: month + "-01",
+  return { id: month, revision, status, input, canEdit: false, canPublish: false, updatedAt: `${month}-01`,
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
 
@@ -84,11 +84,11 @@ describe("relatório de 21 a 20", { timeout: 30_000 }, () => {
     const selection = selectPeriodReportSources(month(second, "DRAFT", 1), month(first, "PUBLISHED", 2));
     expect(selection.dates).toHaveLength(count);
     expect(new Set(selection.dates).size).toBe(count);
-    expect(selection.dates[0]).toBe(first + "-21");
-    expect(selection.dates.at(-1)).toBe(second + "-20");
+    expect(selection.dates[0]).toBe(`${first}-21`);
+    expect(selection.dates.at(-1)).toBe(`${second}-20`);
     expect(selection.dates).toContain(boundary);
-    expect(selection.dates).not.toContain(first + "-20");
-    expect(selection.dates).not.toContain(second + "-21");
+    expect(selection.dates).not.toContain(`${first}-20`);
+    expect(selection.dates).not.toContain(`${second}-21`);
   });
 
   it("gera XLSX com matrícula textual, datas de ambas as fontes, estados e nomes em ordem alfabética", async () => {
@@ -216,7 +216,7 @@ describe("relatório de 21 a 20", { timeout: 30_000 }, () => {
 
   it("emite Somente ENC em um PDF paginado por setor, incluindo o legado reconhecido", async () => {
     const { november, december } = fixture();
-    for (let i = 45; i >= 1; i--) employee(december, "P" + String(i).padStart(2, "0"),
+    for (let i = 45; i >= 1; i--) employee(december, `P${String(i).padStart(2, "0")}`,
       `Pessoa Padaria ${String(i).padStart(2, "0")}`, "Padaria", "UNTIMED");
     const legacy = employee(december, "0009", "Eva Legado", "Caixa", "MISSING");
     legacy.sourceSchedule = { report: "FPRE136", code: "0000", description: "Não subordinado a horário",

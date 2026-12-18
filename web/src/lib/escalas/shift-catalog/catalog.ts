@@ -326,7 +326,7 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
         const shift = shifts.get(id);
         if (!shift) throw new EscalaError(404, "TURNO_REFERENCE_NOT_FOUND", "Um dos horários selecionados não pertence à revisão.");
         const result = markingsFromShift(shift);
-        if (!result.ok) throw new EscalaError(422, "TURNO_" + result.reason, "Um dos horários não pode ser representado pelas quatro marcações do TXT.");
+        if (!result.ok) throw new EscalaError(422, `TURNO_${result.reason}`, "Um dos horários não pode ser representado pelas quatro marcações do TXT.");
         candidates.set(markingKey(result.markings), result.markings);
       }
     }

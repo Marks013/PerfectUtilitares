@@ -397,7 +397,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     entries[grid] = strToU8(strFromU8(entries[grid])
       .replace(" | Formato Escalas 2", "")
       .replace(/<c r="[A-Z]+5"[^>]*><is><t[^>]*>ESCALAS_CLOCK_V1:[^<]+<\/t><\/is><\/c>/u, "")
-      .replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => before + "09:00-13:00 / 14:00-18:24" + after));
+      .replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => `${before}09:00-13:00 / 14:00-18:24${after}`));
     const file = zipSync(entries);
     await useRealWorkbookSave(current);
     mocks.catalog.mockResolvedValue({ code: 1511, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1104, archivedAt: null });

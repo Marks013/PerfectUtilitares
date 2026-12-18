@@ -46,7 +46,7 @@ function visibleLegacyReference(grid: string) {
 }
 
 function legacyGrid(bytes: Uint8Array) {
-  return changeGrid(bytes, xml => visibleLegacyReference(xml).replace(" | " + SCHEDULE_WORKBOOK_FORMAT, ""));
+  return changeGrid(bytes, xml => visibleLegacyReference(xml).replace(` | ${SCHEDULE_WORKBOOK_FORMAT}`, ""));
 }
 
 function changeCell(bytes: Uint8Array, date: number, previous: RegExp, next: string, registration = "0001") {
@@ -676,15 +676,15 @@ describe("round trip do XLSX de planejamento", () => {
       return `<row r="${line}">${cells.map((cell, col) =>
         `<c r="${String.fromCharCode(65 + col)}${line}" t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`;
     }).join("");
-    const book = changeGrid(exportEscalaXlsx(source, "both"), xml => xml.replace("</sheetData>", legacyRows + "</sheetData>"));
+    const book = changeGrid(exportEscalaXlsx(source, "both"), xml => xml.replace("</sheetData>", `${legacyRows}</sheetData>`));
     const parsed = await readScheduleWorkbook(Buffer.from(book), source.input);
     expect(parsed.map(row => row.registration)).toEqual(["0001"]);
     const altered = changeGrid(book, xml => {
       expect(xml).toContain(title);
       const gridRow = xml.match(/<row r="5"[\s\S]*?<\/row>/)?.[0];
       if (!gridRow) throw new Error("Fixture sem registros na grade da Escala");
-      const moved = gridRow.replace(/r="([A-Z]*)5"/g, (_, column) => 'r="' + column + '9"');
-      return xml.replace(gridRow, "").replace("</sheetData>", moved + "</sheetData>");
+      const moved = gridRow.replace(/r="([A-Z]*)5"/g, (_, column) => `r="${column}9"`);
+      return xml.replace(gridRow, "").replace("</sheetData>", `${moved}</sheetData>`);
     });
     await expect(readScheduleWorkbook(altered, source.input)).rejects.toThrow(/horários somente para consulta/);
   });
@@ -1215,7 +1215,7 @@ describe("round trip do XLSX de planejamento", () => {
     source.input.scheduleWorkbookDates = visibleDates(source.input).filter(date => date > left && date <= right);
     const exported = exportEscalaXlsx(source, "both");
     const bytes = changeGrid(legacy ? legacyGrid(exported) : exported,
-      xml => xml.replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => before + "09:00-13:00 / 14:00-18:24" + after));
+      xml => xml.replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => `${before}09:00-13:00 / 14:00-18:24${after}`));
     const rows = await readScheduleWorkbook(bytes, target.input);
     const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1511, archived: false }]));
     const plan = planScheduleWorkbook(target.input, rows, catalog);

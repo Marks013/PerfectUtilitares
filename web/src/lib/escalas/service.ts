@@ -696,7 +696,7 @@ export async function deleteEscala(actor: EscalaActor, id: string, expectedRevis
   await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, "workspace.delete", undefined, tx);
-    const lockKey = "escalas-publication:" + JSON.stringify([actor.tenantId, row.branchCode]);
+    const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, row.branchCode])}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     const current = await tx.escalaWorkspace.findFirst({ where: { id, tenantId: actor.tenantId } });
     if (!current || current.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou durante a exclusão. Recarregue a lista.");

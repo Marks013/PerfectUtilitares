@@ -41,7 +41,7 @@ describe("approved policy HTTP transport", () => {
   });
   it("rejects invalid dates and unknown query scope without calling the service", async () => {
     for (const query of ["branchCode=02&startDate=2026-02-30&endDate=2026-03-01", "branchCode=02&startDate=2026-11-30&endDate=2027-01-03&tenantId=foreign"])
-      expect((await GET(new Request("http://localhost/api/escalas/approved-policy?" + query))).status).toBe(400);
+      expect((await GET(new Request(`http://localhost/api/escalas/approved-policy?${query}`))).status).toBe(400);
     expect(mocks.list).not.toHaveBeenCalled();
   });
 });

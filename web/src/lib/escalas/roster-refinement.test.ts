@@ -142,8 +142,8 @@ describe("bounded roster refinement against fixed staffing references", () => {
     }))];
     if (includeSunday) {
       const sunday = twoWeekSundayFixture();
-      input.employees.push(...sunday.employees.map(person => ({ ...person, id: "sunday-" + person.id, registration: "sunday-" + person.registration, sector: "Padaria" })));
-      input.assignments.push(...sunday.assignments.map(day => ({ ...day, employeeId: "sunday-" + day.employeeId })));
+      input.employees.push(...sunday.employees.map(person => ({ ...person, id: `sunday-${person.id}`, registration: `sunday-${person.registration}`, sector: "Padaria" })));
+      input.assignments.push(...sunday.assignments.map(day => ({ ...day, employeeId: `sunday-${day.employeeId}` })));
       input.demands.push(...sunday.demands.map(demand => ({ ...demand, sector: "Padaria" })));
     }
     expect(validateEscala(input).issues.filter(issue => issue.severity === "ERROR").map(issue => issue.code))

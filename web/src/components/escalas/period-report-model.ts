@@ -38,7 +38,7 @@ export function periodReportPreview(workspace: EscalaWorkspace, other: EscalaWor
   const first = ascending ? workspace : other, second = ascending ? other : workspace;
   const firstMonth = ascending ? current.key : candidate.period.key;
   const secondMonth = ascending ? candidate.period.key : current.key;
-  const startDate = firstMonth + "-21", endDate = secondMonth + "-20";
+  const startDate = `${firstMonth}-21`, endDate = `${secondMonth}-20`;
   const sources = [first, second].map((source, index) => {
     const month = index === 0 ? firstMonth : secondMonth, input = operationalEscalaInput(source.input);
     const expected = index === 0 ? dateRange(startDate, monthBounds(firstMonth).endDate)

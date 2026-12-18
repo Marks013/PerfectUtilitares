@@ -79,7 +79,7 @@ export function selectMonthlyClockReferences(input: EscalaInput, choices: readon
     const closing = storeClosingMinutes(input);
     for (const [id, demands] of groups) {
       const { date, sector } = demands[0];
-      const intervals = presence.get(date + "\0" + sector) ?? [];
+      const intervals = presence.get(`${date}\0${sector}`) ?? [];
       const points = new Set([...demands.flatMap(demand => [demand.start, demand.end]), ...intervals.flatMap(interval => [interval.start, interval.end]), Math.max(0, closing - 60), closing]);
       for (const record of recordsByGroup.get(id) ?? []) {
         tick();

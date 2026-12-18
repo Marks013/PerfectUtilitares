@@ -322,7 +322,7 @@ describe("observed monthly draft inheritance", () => {
     const { target, source, person, old } = setup();
     const interrupted = { ...source, employees: [{ ...old, activeUntil: "2027-01-10" }] };
     expect(inheritObservedMonthlySetup(target, interrupted).input).toBe(target);
-    const fullCatalog = { ...target, shifts: [payroll, ...Array.from({ length: 119 }, (_, i) => ({ ...payroll, id: "existing-" + i }))] };
+    const fullCatalog = { ...target, shifts: [payroll, ...Array.from({ length: 119 }, (_, i) => ({ ...payroll, id: `existing-${i}` }))] };
     expect(inheritObservedMonthlySetup(fullCatalog, source).inherited.clocks).toBe(0);
     const fullEmployee = { ...fullCatalog, shifts: fullCatalog.shifts.slice(0, 12),
       employees: [{ ...person, shiftIds: fullCatalog.shifts.slice(0, 12).map(shift => shift.id) }] };

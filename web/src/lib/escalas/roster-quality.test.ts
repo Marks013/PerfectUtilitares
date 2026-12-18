@@ -42,7 +42,7 @@ const twoSundays = ["2026-11-08", "2026-11-15"] as const;
 function sundayCoverageFixture(schedules: ReadonlyArray<readonly [boolean, boolean]>): EscalaInput {
   const input = fixture();
   input.endDate = twoSundays[1];
-  input.employees = schedules.map((_, index) => ({ ...input.employees[0], id: "person-" + index, registration: String(index),
+  input.employees = schedules.map((_, index) => ({ ...input.employees[0], id: `person-${index}`, registration: String(index),
     maxConsecutiveSundays: 2, sundayRestRule: "COMMERCE" }));
   input.assignments = input.employees.flatMap((person, index) => dateRange(input.startDate, input.endDate).map((date, day): EscalaAssignment => {
     const weekday = day % 7;

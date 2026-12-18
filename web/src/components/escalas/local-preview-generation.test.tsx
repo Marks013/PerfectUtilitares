@@ -141,7 +141,7 @@ function markup(state: ReturnType<typeof useEscalasWorkspace>, access: EscalaCli
 
 function click(label: string) {
   const button = ui.buttons.get(label);
-  if (!button?.onClick || button.disabled) throw new Error("Screen action unavailable: " + label);
+  if (!button?.onClick || button.disabled) throw new Error(`Screen action unavailable: ${label}`);
   button.onClick();
 }
 

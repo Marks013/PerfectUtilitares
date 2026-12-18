@@ -181,7 +181,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
       }
       acceptWorkspace(saved);
       const skipped = result.skippedDates?.length ? ` Datas que não puderam ser confirmadas: ${result.skippedDates.map(date => date.split("-").reverse().join("/")).join(", ")}.` : "";
-      setNotice((command.enabled ? "Folga liberada nos feriados fechados desta pessoa." : "Liberação retirada.") + skipped + " O planejamento continua em rascunho.");
+      setNotice(`${(command.enabled ? "Folga liberada nos feriados fechados desta pessoa." : "Liberação retirada.") + skipped} O planejamento continua em rascunho.`);
     });
   }
 

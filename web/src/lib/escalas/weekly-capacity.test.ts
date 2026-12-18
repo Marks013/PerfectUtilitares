@@ -65,7 +65,7 @@ describe("nominal weekly sector capacity", () => {
     input.employees[1].scheduleMode = "UNTIMED";
     input.employees[1].shiftIds = [];
     const firstWeek = input.startDate;
-    const days = Array.from({ length: 7 }, (_, index) => new Date(Date.parse(firstWeek + "T12:00:00Z") + index * 86400000).toISOString().slice(0, 10));
+    const days = Array.from({ length: 7 }, (_, index) => new Date(Date.parse(`${firstWeek}T12:00:00Z`) + index * 86400000).toISOString().slice(0, 10));
     input.assignments = days.map(date => ({ employeeId: input.employees[0].id, date, kind: "ABSENCE" as const }));
     input.assignments.push({ employeeId: input.employees[1].id, date: firstWeek, kind: "DUTY" });
     const original = structuredClone(input);

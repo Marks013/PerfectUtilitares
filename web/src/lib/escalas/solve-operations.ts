@@ -16,12 +16,12 @@ type Operation = Awaited<ReturnType<typeof prisma.escalaSolveOperation.findUniqu
 /** A stable authenticated-session identity is hashed; JWT re-encoding does not change ownership. */
 export function solveOwner(_request: Request, actor: EscalaActor): string {
   let identity: string;
-  if (actor.moduleSessionId) identity = "module:" + actor.moduleSessionId;
+  if (actor.moduleSessionId) identity = `module:${actor.moduleSessionId}`;
   else {
     if (!actor.userId || !actor.accountSessionId) throw new EscalaError(401, "ESCALA_ACCESS_REQUIRED", "Seu acesso precisa ser renovado. Entre novamente sem descartar o rascunho.");
-    identity = "account:" + actor.userId + ":" + actor.accountSessionId;
+    identity = `account:${actor.userId}:${actor.accountSessionId}`;
   }
-  return createHash("sha256").update(actor.tenantId + "\0" + identity).digest("hex");
+  return createHash("sha256").update(`${actor.tenantId}\0${identity}`).digest("hex");
 }
 
 function publicState(operation: Operation) {

@@ -158,7 +158,7 @@ describe("Escalas readable operational review", () => {
     expect(html).toContain("Rever mínimo informado");
     expect(html).toContain("Desfalques (2)");
     expect(html.match(/Consultar dias e horários/g)).toHaveLength(2);
-    expect(html.match(/<h4 class=\"font-semibold\">Caixas<\/h4>/g)).toHaveLength(1);
+    expect(html.match(/<h4 class="font-semibold">Caixas<\/h4>/g)).toHaveLength(1);
     expect(html).toContain("Ajustar este setor");
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("Conferir funções nesta faixa");

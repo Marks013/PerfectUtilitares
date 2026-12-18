@@ -27,9 +27,9 @@ const TYPED_STYLES = REPORT_STYLES
     + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
     + [0, 3].map(fillId => `<xf numFmtId="166" fontId="0" fillId="${fillId}" borderId="1" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>`).join("") + '</cellXfs>');
 const ROSTER_STYLES = TYPED_STYLES.replace('<fills count="7">', `<fills count="${7 + ROSTER_STATE_COLORS.length}">`)
-  .replace('</fills>', ROSTER_STATE_COLORS.map(color => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color.slice(1)}"/><bgColor indexed="64"/></patternFill></fill>`).join("") + '</fills>')
+  .replace('</fills>', `${ROSTER_STATE_COLORS.map(color => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color.slice(1)}"/><bgColor indexed="64"/></patternFill></fill>`).join("")}</fills>`)
   .replace('<cellXfs count="20">', `<cellXfs count="${20 + ROSTER_STATE_COLORS.length}">`)
-  .replace('</cellXfs>', ROSTER_STATE_COLORS.map((_, index) => `<xf numFmtId="0" fontId="0" fillId="${7 + index}" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`).join("") + '</cellXfs>');
+  .replace('</cellXfs>', `${ROSTER_STATE_COLORS.map((_, index) => `<xf numFmtId="0" fontId="0" fillId="${7 + index}" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`).join("")}</cellXfs>`);
 
 function column(index: number) {
   let name = "";
@@ -47,7 +47,7 @@ function xml(value: unknown) {
   return text.replace(/[&<>"']/g, (character) => XML_ENTITIES[character] ?? character);
 }
 
-export const dateCell = (date: string): SpreadsheetCell => ({ value: Date.parse(date + "T00:00:00Z") / 86400000 + 25569, format: "date" });
+export const dateCell = (date: string): SpreadsheetCell => ({ value: Date.parse(`${date}T00:00:00Z`) / 86400000 + 25569, format: "date" });
 export const durationCell = (text: string): SpreadsheetCell => {
   const clock = /^(\d+):([0-5]\d)$/.exec(text);
   return clock ? { value: (Number(clock[1]) * 60 + Number(clock[2])) / 1440, format: "duration" } : text;

@@ -16,8 +16,8 @@ describe("scoped session cookie primitives and revocation", () => {
   it("uses its own signature namespace and rejects tampering and Unimed signatures", () => {
     const token = "x".repeat(43), cookie = encodeEscalaSessionCookie(token);
     expect(decodeEscalaSessionCookie(cookie)).toBe(token);
-    expect(decodeEscalaSessionCookie(token + "." + createHmac("sha256", "s".repeat(48)).update(token).digest("base64url"))).toBeNull();
-    for (const value of [null, "", "short.signature", cookie + ".extra", cookie.slice(0, -1) + "!", "y" + cookie.slice(1)])
+    expect(decodeEscalaSessionCookie(`${token}.${createHmac("sha256", "s".repeat(48)).update(token).digest("base64url")}`)).toBeNull();
+    for (const value of [null, "", "short.signature", `${cookie}.extra`, `${cookie.slice(0, -1)}!`, `y${cookie.slice(1)}`])
       expect(decodeEscalaSessionCookie(value)).toBeNull();
   });
   it("revokes only the hashed token's tenant/session under the same transactional access lock", async () => {

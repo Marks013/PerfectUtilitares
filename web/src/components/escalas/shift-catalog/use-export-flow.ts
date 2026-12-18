@@ -82,7 +82,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
       const catalogue: TurnoCatalogEntryDto[] = [], codes = new Set<number>(), cursors = new Set<string>(); let cursor = "0";
       for (;;) {
         signal.throwIfAborted();
-        const result = await catalogRequest<TurnoCatalogPageDto>("/api/escalas/turnos?" + new URLSearchParams({ limit: "100", cursor }), { signal });
+        const result = await catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${new URLSearchParams({ limit: "100", cursor })}`, { signal });
         appendConsultedCatalogPage(catalogue, codes, result.entries, Number(cursor));
         if (result.nextCursor === null) break;
         if (!/^\d+$/.test(result.nextCursor) || Number(result.nextCursor) <= Number(cursor) || cursors.has(result.nextCursor)) throw new Error("A paginação do catálogo não foi confirmada.");
@@ -90,7 +90,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
       }
       const workspaces: EscalaWorkspace[] = [];
       if (relational) for (const plan of selectedPlans) {
-        const value = await catalogRequest<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(plan.id), { signal });
+        const value = await catalogRequest<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(plan.id)}`, { signal });
         if (value.id !== plan.id || value.revision !== plan.revision || planPeriod(value).branch !== planPeriod(plan).branch || planPeriod(value).key !== period) throw new Error("Uma fonte ou revisão mudou. Atualize os planejamentos e confira novamente.");
         workspaces.push(value);
       }

@@ -18,7 +18,7 @@ describe("server signed proposal scope", () => {
     const value = proof();
     expect(() => verifyEscalaProposal(value, scope, input, 901000)).toThrow();
     expect(() => verifyEscalaProposal(value, scope, { ...input, needsRegeneration: false }, 2000)).toThrow();
-    expect(() => verifyEscalaProposal(value + "x", scope, input, 2000)).toThrow();
+    expect(() => verifyEscalaProposal(`${value}x`, scope, input, 2000)).toThrow();
     expect(() => verifyEscalaProposal("a".repeat(4097), scope, input, 2000)).toThrow();
   });
   it("does not use a missing or weak secret to issue a proposal", () => {

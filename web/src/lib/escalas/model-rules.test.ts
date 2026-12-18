@@ -17,7 +17,7 @@ function fixture(weeks = 1): EscalaInput {
   input.policy = { ...input.policy, maxConsecutiveWorkDays: 5, reviewed: true, source: "Referência de teste", reviewedBy: "Teste", compensationAuthorized: true };
   input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "p1", registration: "1", name: "Pessoa de teste", sector: "Reposição", role: "Repositor", activeFrom: "2020-01-01" }];
   input.assignments = dateRange(input.startDate, input.endDate).map(date => ({ employeeId: "p1", date, kind: dayOfWeek(date) < 5 ? "WORK" : "OFF", ...(dayOfWeek(date) < 5 ? { shiftId: input.shifts[0].id } : {}) }));
-  input.demands = dateRange(input.startDate, input.endDate).map(date => ({ id: "d-" + date, date, sector: "Reposição", start: 480, end: 720, minimum: 0 }));
+  input.demands = dateRange(input.startDate, input.endDate).map(date => ({ id: `d-${date}`, date, sector: "Reposição", start: 480, end: 720, minimum: 0 }));
   return input;
 }
 

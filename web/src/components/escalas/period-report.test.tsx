@@ -48,14 +48,14 @@ vi.mock("./access-context", async original => ({
 
 function fixture(id: string, month: string, status: EscalaWorkspace["status"], revision: number, branch = "07"): EscalaWorkspace {
   const input = newInput(branch, "Filial de teste", month, 42);
-  const worker = { ...newEmployee(42, input.shifts[0].id), id: id + "-a", registration: "0001", name: "Ana",
+  const worker = { ...newEmployee(42, input.shifts[0].id), id: `${id}-a`, registration: "0001", name: "Ana",
     sector: "Padaria", role: "Atendente", activeFrom: "2024-01-01" };
-  const untimed = { ...newEmployee(42), id: id + "-b", registration: "0002", name: "Álvaro",
+  const untimed = { ...newEmployee(42), id: `${id}-b`, registration: "0002", name: "Álvaro",
     sector: "Açougue", role: "Atendente", scheduleMode: "UNTIMED" as const, activeFrom: "2024-01-01" };
   input.employees = [worker, untimed];
-  input.assignments = [{ employeeId: worker.id, date: month + "-10", kind: "WORK", shiftId: input.shifts[0].id },
-    { employeeId: untimed.id, date: month + "-22", kind: "OFF" }];
-  return { id, revision, status, input, canEdit: false, canPublish: false, updatedAt: month + "-01T00:00:00Z",
+  input.assignments = [{ employeeId: worker.id, date: `${month}-10`, kind: "WORK", shiftId: input.shifts[0].id },
+    { employeeId: untimed.id, date: `${month}-22`, kind: "OFF" }];
+  return { id, revision, status, input, canEdit: false, canPublish: false, updatedAt: `${month}-01T00:00:00Z`,
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
 
@@ -87,9 +87,9 @@ function render(workspace: EscalaWorkspace, plans: EscalaWorkspace[], disabled =
 
 function select(tree: ReactElement<NodeProps>[], label: string, value: string) {
   const field = tree.find(node => node.type === Field && node.props.label === label);
-  if (!field || typeof field.props.children !== "function") throw new Error("Campo ausente: " + label);
+  if (!field || typeof field.props.children !== "function") throw new Error(`Campo ausente: ${label}`);
   const control = field.props.children("field", {});
-  if (!isValidElement<NodeProps>(control) || !control.props.onChange) throw new Error("Seletor ausente: " + label);
+  if (!isValidElement<NodeProps>(control) || !control.props.onChange) throw new Error(`Seletor ausente: ${label}`);
   control.props.onChange({ target: { value } });
 }
 
@@ -99,7 +99,7 @@ function button(tree: ReactElement<NodeProps>[], label: string) {
 
 function check(tree: ReactElement<NodeProps>[], label: string, checked = true) {
   const found = tree.find(node => node.type === Check && node.props.label === label);
-  if (!isValidElement<Parameters<typeof Check>[0]>(found)) throw new Error("Opção ausente: " + label);
+  if (!isValidElement<Parameters<typeof Check>[0]>(found)) throw new Error(`Opção ausente: ${label}`);
   found.props.onChange(checked);
 }
 

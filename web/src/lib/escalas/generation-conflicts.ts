@@ -10,7 +10,7 @@ import { trainingCoverageLookup } from "./training-coverage";
 type EscalaDemand = EscalaInput["demands"][number];
 
 type Budget = { sector: string; role?: string; week: string; demands: EscalaDemand[] };
-const duration = (minutes: number) => Math.floor(minutes / 60) + "h" + String(minutes % 60).padStart(2, "0");
+const duration = (minutes: number) => `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}`;
 const displayDate = (date: string) => date.split("-").reverse().join("/");
 
 function requiredPartialMealConflicts(input: EscalaInput): EscalaGenerationConflict[] {
@@ -88,7 +88,7 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
     if (!assignment.locked || (assignment.kind !== "WORK" && assignment.kind !== "DUTY") || !person || person.planningEnabled === false) continue;
     if (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(assignment.date))) individual.push({
       code: "LOCKED_WORK_ON_FIXED_REST", target: "team", employeeId: person.id, date: assignment.date,
-      message: "Há trabalho bloqueado em " + displayDate(assignment.date) + ", mas esse dia também é uma folga fixa do colaborador. Confira qual condição deve ser mantida; nenhuma será retirada automaticamente.",
+      message: `Há trabalho bloqueado em ${displayDate(assignment.date)}, mas esse dia também é uma folga fixa do colaborador. Confira qual condição deve ser mantida; nenhuma será retirada automaticamente.`,
     });
     if (assignment.kind !== "WORK" || !assignment.shiftId || assignment.date < person.activeFrom
       || (person.activeUntil && assignment.date > person.activeUntil)) continue;
@@ -170,7 +170,7 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
   const coverage: EscalaGenerationConflict[] = [...repeated.values()].sort((a, b) => (b.required - b.capacity) - (a.required - a.capacity)).slice(0, 20).map(({ group, required, capacity, weeks }) => ({
     code: "COVERAGE_WEEKLY_CAPACITY", target: "coverage", sector: group.sector, ...(group.role ? { role: group.role } : {}),
     date: [...group.demands].sort((a, b) => a.date.localeCompare(b.date))[0].date,
-    message: group.sector + (group.role ? " / " + group.role : "") + ": os mínimos exigem " + duration(required) + " de atendimento na semana de " + displayDate(group.week) + " a " + displayDate(planningWeekEnd(group.week, input)) + ", mas a equipe com horário tem capacidade de, no máximo, " + duration(capacity) + ". " + (weeks.length > 1 ? "O conflito se repete em " + weeks.length + " semanas do horizonte. " : "") + "Revise os mínimos obrigatórios ou escolha a cobertura automática estimada.",
+    message: `${group.sector + (group.role ? ` / ${group.role}` : "")}: os mínimos exigem ${duration(required)} de atendimento na semana de ${displayDate(group.week)} a ${displayDate(planningWeekEnd(group.week, input))}, mas a equipe com horário tem capacidade de, no máximo, ${duration(capacity)}. ${weeks.length > 1 ? `O conflito se repete em ${weeks.length} semanas do horizonte. ` : ""}Revise os mínimos obrigatórios ou escolha a cobertura automática estimada.`,
   }));
   return [...individual, ...coverage].slice(0, 20);
 }

@@ -38,8 +38,8 @@ export function revealRecoveryTarget(target: ReviewTarget, document: Pick<Docume
     revealRecoveryElement(destination);
     return true;
   }
-  const preferred = target === "team" ? "escala-team-review" : target === "coverage" ? "escala-coverage-required" : "escala-" + target;
-  const element = available(preferred) ?? available("escala-" + target);
+  const preferred = target === "team" ? "escala-team-review" : target === "coverage" ? "escala-coverage-required" : `escala-${target}`;
+  const element = available(preferred) ?? available(`escala-${target}`);
   if (!element) return false;
   revealRecoveryElement(element);
   return true;

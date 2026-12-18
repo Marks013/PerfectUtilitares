@@ -21,10 +21,10 @@ export function escalaSessionTtlMinutes() {
   const value = Number(process.env.ESCALAS_ACCESS_SESSION_TTL_MINUTES?.trim() || process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES);
   return Number.isInteger(value) && value >= 15 && value <= 1440 ? value : 480;
 }
-function signature(token: string) { return createHmac("sha256", cookieSecret()).update("escalas:" + token).digest("base64url"); }
-export function hashEscalaSessionToken(token: string) { return createHash("sha256").update("escalas:" + token).digest("hex"); }
+function signature(token: string) { return createHmac("sha256", cookieSecret()).update(`escalas:${token}`).digest("base64url"); }
+export function hashEscalaSessionToken(token: string) { return createHash("sha256").update(`escalas:${token}`).digest("hex"); }
 
-export function encodeEscalaSessionCookie(token: string) { return token + "." + signature(token); }
+export function encodeEscalaSessionCookie(token: string) { return `${token}.${signature(token)}`; }
 export function decodeEscalaSessionCookie(value: string | null | undefined) {
   if (!value) return null;
   const parts = value.split(".");

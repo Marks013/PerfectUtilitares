@@ -511,7 +511,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const aliases = local.get(key) ?? [];
       const same = aliases.find(shift => activeDates.some(day => saved.get(assignmentKey({employeeId: person.id, date: day}))?.shiftId === shift.id))
         ?? aliases.find(shift => person.shiftIds.includes(shift.id)) ?? aliases[0];
-      const shiftId = same?.id ?? "xlsx-" + createHash("sha256").update(key).digest("hex").slice(0, 20);
+      const shiftId = same?.id ?? `xlsx-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`;
       const changingWork = clockDates.some(day => markingKey(row.clocks.get(day) ?? ["","","",""]) === key
         && (!same || saved.get(assignmentKey({ employeeId: person.id, date: day }))?.shiftId !== same.id));
       if ((!real?.code || changingWork) && !fitsTurnoWorkBlockLimit(marks)) {

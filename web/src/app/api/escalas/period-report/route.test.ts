@@ -99,8 +99,8 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
     const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
     expect(strFromU8(files["xl/workbook.xml"])).toContain("Trabalho em feriados");
     const sheet = Object.values(files).map(data => strFromU8(data)).find(xml => xml.includes("Horas trabalhadas")) ?? "";
-    expect(sheet).toContain("<v>" + (245 / 1440) + "</v>");
-    expect(sheet).toContain("<v>" + (330 / 1440) + "</v>");
+    expect(sheet).toContain(`<v>${245 / 1440}</v>`);
+    expect(sheet).toContain(`<v>${330 / 1440}</v>`);
     expect(sheet).toMatch(/Beatriz Turno.*Colaborador.*Trabalho registrado/);
     expect(sheet).not.toMatch(/<v>0<\/v>|00:00|Zelia ENC|Maria Pendente/);
     expect(mocks.holidayHours).toHaveBeenCalledWith("tenant-a", [

@@ -64,7 +64,7 @@ function candidate(source: EscalaWorkspace, sequence: number): GeneratedProposal
   const proposalInput = structuredClone(source.input);
   if (proposalInput.generationMode !== "HOURS_ONLY") proposalInput.assignments = [{ employeeId: "person", date: "2026-12-01", kind: "WORK", shiftId: "day" }];
   const candidateReceipt: EscalaCandidateReceipt = { version: 1, workspaceId: source.id, revision: source.revision,
-    issuedAt: Date.now(), expiresAt: Date.now() + 60_000, baseHash: "base", contextHash: "context", inputHash: "candidate-" + sequence, signature: "opaque-private-" + sequence };
+    issuedAt: Date.now(), expiresAt: Date.now() + 60_000, baseHash: "base", contextHash: "context", inputHash: `candidate-${sequence}`, signature: `opaque-private-${sequence}` };
   return { result: { status: "FEASIBLE", assignments: proposalInput.assignments, message: "Proposta", wallTimeSeconds: 1 }, proposalInput, validation, candidateReceipt, proposalProof: `opaque-application-proof-${sequence}` };
 }
 function deferred<T>() {

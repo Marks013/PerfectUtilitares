@@ -96,7 +96,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
       <div className={styles.monthNav}>
         <button type="button" className={buttonClass} disabled={monthIndex <= 0} aria-label="Mês anterior" onClick={() => setMonth(months[monthIndex - 1])}>‹</button>
         <h3 id={`${id}-calendar`} ref={calendarTitle} tabIndex={-1}>
-          {bounds ? monthFormat.format(new Date(bounds.startDate + "T00:00:00Z")) : "Calendário da escala"}
+          {bounds ? monthFormat.format(new Date(`${bounds.startDate}T00:00:00Z`)) : "Calendário da escala"}
         </h3>
         <button type="button" className={buttonClass} disabled={monthIndex + 1 >= months.length} aria-label="Próximo mês" onClick={() => setMonth(months[monthIndex + 1])}>›</button>
       </div>
@@ -124,7 +124,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
             const rest = day.rest ? restPresentation[day.rest] : undefined;
             return <li key={date}><button type="button" className={styles.day} data-advice={day.status} data-date={date} data-rest={day.rest}
               aria-pressed={selected === date} tabIndex={selected === date ? 0 : -1}
-              aria-label={`${displayDate(date)}, ${weekdayFormat.format(new Date(date + "T00:00:00Z"))}, ${status.label}${rest ? ", " + rest.label : ""}`}
+              aria-label={`${displayDate(date)}, ${weekdayFormat.format(new Date(`${date}T00:00:00Z`))}, ${status.label}${rest ? `, ${rest.label}` : ""}`}
               onClick={() => setSelectedDate(date)}
               onKeyDown={event => moveDay(event, index)}>
               <span>{Number(date.slice(8))}</span><span aria-hidden="true" className={styles.mark}>{rest?.mark ?? status.mark}</span>

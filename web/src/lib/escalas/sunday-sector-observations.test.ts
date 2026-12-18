@@ -12,7 +12,7 @@ function sample() {
     { start: 780, end: 1044, kind: "WORK" },
   ] }];
   input.employees = ["a", "b"].map(id => ({
-    ...newEmployee(42, "day"), id, registration: id, name: "Pessoa " + id,
+    ...newEmployee(42, "day"), id, registration: id, name: `Pessoa ${id}`,
     sector: "Caixas", role: "Operador", activeFrom: "2025-01-01", scheduleMode: "TIMED" as const,
   }));
   input.assignments = [];

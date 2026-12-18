@@ -58,7 +58,7 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
     <strong>Modo definido pela administração:</strong> {options.find(option => option.value === mode)?.label} · {input.defaultWeeklyHours} horas semanais.
     {matchingNotice}
   </section>;
-  return <fieldset disabled={disabled} aria-describedby={id + "-help"} className={styles.stackSmall}>
+  return <fieldset disabled={disabled} aria-describedby={`${id}-help`} className={styles.stackSmall}>
     <legend className={styles.fieldLabel}>O que gerar?</legend>
     <div className={styles.actions}>
       {options.map(option => <label key={option.value} className={styles.check}>
@@ -66,7 +66,7 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
         <span>{option.label}</span>
       </label>)}
     </div>
-    <p id={id + "-help"} className={styles.muted}>{entryOnly ? branchDescription[mode] : mode === "HOURS_ONLY"
+    <p id={`${id}-help`} className={styles.muted}>{entryOnly ? branchDescription[mode] : mode === "HOURS_ONLY"
       ? "Ajusta somente os horários. Folgas, afastamentos e dias de trabalho já definidos são mantidos. Sem grade, gera referências de horário para conferir e exportar, sem criar presenças ou folgas."
       : mode === "REST_ONLY"
       ? "Sugere apenas folgas e mantém os horários configurados, sem otimizar entradas e saídas. Quando a regra de 8h/9h está ativa, distribui os dias de 8h e 9h entre os horários permitidos. Horários bloqueados são preservados."

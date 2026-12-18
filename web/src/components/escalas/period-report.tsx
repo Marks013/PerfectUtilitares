@@ -41,7 +41,7 @@ function toggle<T>(items: T[], item: T, checked: boolean): T[] {
 }
 
 async function loadPlanning(id: string, signal: AbortSignal) {
-  const response = await fetch("/api/escalas?id=" + encodeURIComponent(id), { cache: "no-store", signal });
+  const response = await fetch(`/api/escalas?id=${encodeURIComponent(id)}`, { cache: "no-store", signal });
   signal.throwIfAborted();
   await requireSuccess(response);
   const body: unknown = await response.json().catch(() => null);

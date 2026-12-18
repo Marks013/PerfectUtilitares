@@ -1096,7 +1096,7 @@ describe("isolated schedule processor client", { timeout: 30_000 }, () => {
     expect(fetch.mock.calls[0]).toBeDefined();
     const init = (fetch.mock.calls as unknown[][])[0][1] as RequestInit;
     const headers = new Headers(init.headers);
-    expect(headers.get("Authorization")).toBe("Bearer " + "s".repeat(64));
+    expect(headers.get("Authorization")).toBe(`Bearer ${"s".repeat(64)}`);
     expect(headers.get("X-Request-ID")).toMatch(/^[0-9a-f-]{36}$/);
     expect(headers.get("X-Cancel-Token")).toMatch(/^[0-9a-f]{64}$/);
   });

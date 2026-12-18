@@ -109,7 +109,7 @@ export type CoverageAnalysis = {
     sectors: CoverageSectorAnalysis[] | null };
 };
 
-const key = (date: string, id: string) => date + "\0" + id;
+const key = (date: string, id: string) => `${date}\0${id}`;
 const active = (person: EscalaEmployee, date: string) => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil);
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const eligibleInput = (input: EscalaInput): EscalaInput => ({ ...input,
@@ -362,7 +362,7 @@ export function analyzeCoverage(rawReference: EscalaInput, rawCandidate: EscalaI
   const estimatesValid = basis.status === "VALID" || basis.status === "NOT_REQUIRED";
   const limitations: string[] = [];
   if (omittedDates.length) limitations.push("DATES_OUTSIDE_COMMON_HORIZON");
-  if (!estimatesValid) limitations.push("ESTIMATE_BASIS_" + basis.status);
+  if (!estimatesValid) limitations.push(`ESTIMATE_BASIS_${basis.status}`);
   if (!cohort.people.length) limitations.push("NO_COMPARABLE_NOMINAL_COHORT");
   if (hasEstimates) limitations.push("ESTIMATED_DEMAND_IS_NOT_CONFIRMED_NEED");
   if (reference.demands.some(d => dates.includes(d.date) && d.minimum > 0 && d.end > storeClosingMinutes(reference))) limitations.push("REFERENCE_AFTER_STORE_CLOSING");

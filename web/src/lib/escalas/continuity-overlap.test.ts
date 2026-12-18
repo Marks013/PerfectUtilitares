@@ -34,7 +34,7 @@ describe("published overlap preservation", () => {
 
   it("does not blame the current proposal for an inconsistent sequence entirely in the future", () => {
     const input = fixture(); input.employees[0].scheduleMode = "MISSING"; input.employees[0].shiftIds = []; input.shifts = [];
-    input.employees[0].planningFuture = [7, 8, 9, 10, 11, 12, 13].map(day => ({ employeeId: "e", date: "2026-12-" + String(day).padStart(2, "0"), kind: "DUTY" }));
+    input.employees[0].planningFuture = [7, 8, 9, 10, 11, 12, 13].map(day => ({ employeeId: "e", date: `2026-12-${String(day).padStart(2, "0")}`, kind: "DUTY" }));
     expect(validateEscala(input).issues.some(issue => issue.code === "WORK_STREAK")).toBe(false);
   });
   it("detects a current overnight shift occupying a published future rest day", () => {
@@ -69,7 +69,7 @@ describe("published overlap preservation", () => {
   });
   it("uses following published days as context without moving them into the current month", () => {
     const input = fixture(); input.employees[0].scheduleMode = "MISSING"; input.employees[0].shiftIds = []; input.shifts = [];
-    input.assignments = [1, 2, 3, 4, 5, 6].map(day => ({ employeeId: "e", date: "2026-12-0" + day, kind: "DUTY" }));
+    input.assignments = [1, 2, 3, 4, 5, 6].map(day => ({ employeeId: "e", date: `2026-12-0${day}`, kind: "DUTY" }));
     const peer = fixture(); peer.assignments = [{ employeeId: "e", date: "2026-12-07", kind: "DUTY" }];
     const result = publishedPlanningContext(input, [peer]);
     expect(result.employees[0].planningFuture).toEqual(peer.assignments);

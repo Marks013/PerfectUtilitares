@@ -248,7 +248,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     if (compatibleMinutes.size !== 1 || !compatibleMinutes.has(paidMinutes(sourceClock))) return next;
     if (person.fixedImportedShiftId && !isUnadaptedImportedClock(person, shifts.get(person.fixedImportedShiftId), compatibleMinutes)) return next;
     const existing = existingClocks.get(geometry);
-    const id = existing?.id ?? "monthly-" + createHash("sha256").update(geometry).digest("hex").slice(0, 24);
+    const id = existing?.id ?? `monthly-${createHash("sha256").update(geometry).digest("hex").slice(0, 24)}`;
     const shift = existing ?? { ...sourceClock, id };
     const collision = shifts.get(id);
     if ((collision && preparedShiftSignature(collision) !== preparedShiftSignature(shift))
