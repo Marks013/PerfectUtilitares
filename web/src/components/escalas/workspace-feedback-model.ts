@@ -117,6 +117,12 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
     };
     if (code in titles) return problem(titles[code], `${detail || fallback[code]} Nenhum registro foi removido.`);
   }
+  if (code === "ESCALA_PUBLISHED_CONTINUITY" || code === "ESCALA_PUBLISHED_OVERLAP" || code === "ESCALA_CONTINUITY_SHIFT_LIMIT") {
+    // The server names the neighbor month, the registrations, the days and the fix; a generic text would hide all of it.
+    const detail = cause instanceof EscalaRequestError && cause.message.trim() ? cause.message.trim() : "";
+    return problem("A continuidade com a escala publicada vizinha precisa de ajuste.",
+      `${detail || "Confira os dias do rascunho que encostam no mês vizinho já publicado."} Nada foi publicado e o rascunho foi preservado.`);
+  }
   if (code === "ESCALA_STALE_REVISION" || status === 409 && !code) return problem("Este planejamento foi atualizado em outra aba.", "Confira a revisão mais recente. Suas alterações locais só serão descartadas após sua confirmação.", "reload", "Conferir revisão atual");
   if (code === "ESCALA_ABSENCE_PERIOD" || code === "ESCALA_ABSENCE_EMPLOYEE") return problem(
     "Confira o colaborador e as datas do afastamento.", "Informe um período válido dentro das datas visíveis do rascunho. Para incluir um afastamento, o colaborador precisa estar ativo nesse período.");
