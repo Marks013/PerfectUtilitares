@@ -1,5 +1,5 @@
 import { EscalaError } from "./errors";
-import { RestOnlyClockRequired } from "./rest-only-clock-error";
+import { RestOnlyClockRequired, type RestOnlyClockContext } from "./rest-only-clock-error";
 import { applyBranchRestCalendar, applyFixedWeekendProfile, usesEntryOnlyClockProfile } from "./rest-configuration";
 import { fixedRestConfigurationError } from "./fixed-rest";
 import { applyLocalHolidayCalendar, assertHolidayLocks } from "./calendar";
@@ -183,6 +183,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     monthlyChoices.push(choice);
   };
   const weeks = planningWeekDates(input);
+  const missingClocks: RestOnlyClockContext[] = [];
   let adjustedEmployees = input.employees.map((original) => {
     if (isAdministrativeEscalaSector(original.sector) || outsideWorkbookTransition(original)) return original;
     const configured = workforceClock(original, shifts);
@@ -323,9 +324,15 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     if (input.generationMode === "REST_ONLY" || fixedForty) {
       // Only select an existing reference. Rebalancing blocks, moving clocks, or
       // converting a 6×1 journey are hour changes and require the other mode.
-      const usable = allowed.filter(shift => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
-        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift))
-        && (!fixedForty || targets.has(paidMinutes(shift))));
+      const accepted = (shift: EscalaShift) => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
+        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift));
+      const baseUsable = allowed.filter(shift => accepted(shift) && (!fixedForty || targets.has(paidMinutes(shift))));
+      // A dated manual choice that already has the required daily duration also serves the dates it does not cover
+      // (weekends, holidays), so the base clock does not have to repeat it; otherwise the whole month would be blocked.
+      const covering = !usesBaseReference ? [] : [...new Set((person.manualShiftOverrides ?? []).map(choice => choice.shiftId))]
+        .flatMap(id => shifts.get(id) ?? []).filter(shift => accepted(shift) && targets.has(paidMinutes(shift))
+          && !baseUsable.some(other => other.id === shift.id) && !baseUsable.some(other => paidMinutes(other) === paidMinutes(shift)));
+      const usable = [...baseUsable, ...covering];
       if (!usesBaseReference && !usable.length && allowed.length) {
         // All editable dates use the explicit clock. Keep the saved, registered base
         // for round-tripping the override, not as the ordinary clock of those dates.
@@ -348,9 +355,11 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
           `O horário confirmado de ${person.registration} · ${person.name} é incompatível com a jornada, os intervalos ou o fechamento deste período. Corrija esse horário na equipe antes de gerar. Nenhum horário foi trocado.`);
       }
       if (missingTarget) {
-        throw new RestOnlyClockRequired({ employeeId: person.id, registration: person.registration,
+        // Keep looking: the whole list of people with the gap is reported at once, not one per attempt.
+        missingClocks.push({ employeeId: person.id, registration: person.registration,
           requiredMinutes: mixedWeeks ? [...targets, 540] : [...targets],
           availableMinutes: [...new Set(allowed.map(paidMinutes))], fixedWeekend: entryOnly });
+        return person;
       }
       const saved = savedOrdinaryClocks.get(person.id);
       const preferred = active(original.fixedImportedShiftId) ?? (saved?.size === 1 ? active([...saved][0]) : undefined)
@@ -481,6 +490,10 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "Os horários propostos e os dias bloqueados excedem 12 alternativas por pessoa. Confira os bloqueios antes de gerar.");
     return { ...person, ...reference, planningEnabled: true, simulationDailyMinutes: candidate.simulationDailyMinutes, originalShiftIds: candidate.originalShiftIds, fixedImportedShiftId: candidate.fixedImportedShiftId, shiftIds };
   });
+  if (missingClocks.length) {
+    const [first, ...rest] = missingClocks;
+    throw new RestOnlyClockRequired({ ...first, ...(rest.length ? { others: rest.slice(0, 60).map(({ registration, requiredMinutes, availableMinutes }) => ({ registration, requiredMinutes, availableMinutes })) } : {}) });
+  }
   const selected = selectMonthlyClockReferences(operationalEscalaInput({ ...input, employees: adjustedEmployees }), monthlyChoices).references;
   const choicesByEmployee = new Map(monthlyChoices.map(choice => [choice.employeeId, choice]));
   adjustedEmployees = adjustedEmployees.map(person => {

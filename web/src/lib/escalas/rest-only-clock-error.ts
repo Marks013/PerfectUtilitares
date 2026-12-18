@@ -9,6 +9,9 @@ export const restOnlyClockContext = z.object({
   requiredMinutes: z.array(minutes).min(1).max(12),
   availableMinutes: z.array(minutes).max(12),
   fixedWeekend: z.boolean(),
+  /** Other people of the same draft that have the same gap, so the whole list is fixed at once. */
+  others: z.array(z.object({ registration: z.string().min(1).max(160), requiredMinutes: z.array(minutes).min(1).max(12),
+    availableMinutes: z.array(minutes).max(12) })).max(60).optional(),
 });
 
 export type RestOnlyClockContext = z.infer<typeof restOnlyClockContext>;

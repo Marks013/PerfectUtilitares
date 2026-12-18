@@ -871,6 +871,20 @@ describe("Escalas publication continuity", () => {
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
   });
 
+  it("ignores a neighbor that was reopened as draft, even if it keeps an older published revision", async () => {
+    const current = period("2026-11-02");
+    current.employees[0].history = [];
+    current.employees[0].historyKnown = false;
+    const previous = period("2026-10-26");
+    previous.assignments = previous.assignments.map((item, index) => ({ employeeId: "e1", date: item.date, kind: index === 0 ? "OFF" : "WORK", ...(index === 0 ? {} : { shiftId: "day" }) }));
+    useCurrent(current);
+    // The real query filters by workspace status; a reopened neighbor is a DRAFT workspace and is never returned.
+    mocks.peers.mockImplementation(async (query: { where: { status?: string } }) => query.where.status === "PUBLISHED" ? [] : [{ revisions: [{ input: previous }] }]);
+    await expect(saveEscala(actor, "w1", 1, current, true)).resolves.toBeDefined();
+    expect(mocks.peers).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: "PUBLISHED" }) }));
+    expect(mocks.workspace.updateMany).toHaveBeenCalled();
+  });
+
   it("checks a later published period when inserting its preceding week", async () => {
     const current = period("2026-10-26");
     current.assignments = current.assignments.map((item, index) => ({ employeeId: "e1", date: item.date, kind: index === 0 ? "OFF" : "WORK", ...(index === 0 ? {} : { shiftId: "day" }) }));
@@ -1049,15 +1063,15 @@ describe("Escalas publication continuity", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
-  it("checks the latest published revision even when the other workspace currently has a draft", async () => {
+  it("asks only for neighbors that are published now, using their latest published revision", async () => {
     const current = period("2026-10-26", 2);
     const previous = period("2026-11-02", 2);
     previous.assignments[0] = { employeeId: "e1", date: "2026-11-02", kind: "OFF" };
     useCurrent(current);
-    mocks.peers.mockResolvedValue([{ status: "DRAFT", revision: 8, revisions: [{ input: previous, revision: 5, status: "PUBLISHED" }] }]);
+    mocks.peers.mockResolvedValue([{ status: "PUBLISHED", revision: 8, revisions: [{ input: previous, revision: 8, status: "PUBLISHED" }] }]);
     await expect(saveEscala(actor, "w1", 1, current, true)).rejects.toMatchObject({ code: "ESCALA_PUBLISHED_OVERLAP" });
     expect(mocks.peers).toHaveBeenCalledWith({
-      where: { tenantId: "company-a", branchCode: "02", id: { not: "w1" }, startDate: { lte: "2026-11-29" }, endDate: { gte: "2026-10-05" } },
+      where: { tenantId: "company-a", branchCode: "02", id: { not: "w1" }, status: "PUBLISHED", startDate: { lte: "2026-11-29" }, endDate: { gte: "2026-10-05" } },
       orderBy: [{ startDate: "asc" }, { id: "asc" }],
       select: { startDate: true, endDate: true, revisions: { where: { tenantId: "company-a", status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
     });

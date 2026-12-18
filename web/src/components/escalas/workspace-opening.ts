@@ -5,7 +5,7 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escal
 import { parseSavedWorkspace } from "./draft-persistence";
 import type { GenerationOperation } from "./generation-operation";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
-import { EscalaRequestError, invalidatesCandidate, solverProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, invalidatesCandidate, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { sameWorkspacePeriod } from "./workspace-navigation";
 
 const markKey = (day: { employeeId: string; date: string }) => `${day.employeeId}\0${day.date}`;
@@ -79,7 +79,7 @@ export type PreviewContext = { workspaceId: string; revision: number; input: Esc
 export type StoredPreview = PreviewContext & { proposal: GeneratedProposal };
 
 /** The manual and opening flows use the same solver, cancellation, and stale-response checks. */
-export async function previewSavedPlanning({ saved, signal, isCurrent, sameContext, previous, post, operation, onSolving, onCandidate, onProblem }: {
+export async function previewSavedPlanning({ saved, signal, isCurrent, sameContext, previous, post, operation, onSolving, onCandidate, onProblem, automatic = false }: {
   saved: EscalaWorkspace;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -90,6 +90,8 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
   onSolving: () => void;
   onCandidate: (preview: StoredPreview, restored: boolean) => void;
   onProblem: (issue: EscalaProblem | null) => void;
+  /** Preview run right after opening a month: a clock missing for one person is reported as a notice, not thrown. */
+  automatic?: boolean;
 }) {
   const context = { workspaceId: saved.id, revision: saved.revision, input: structuredClone(saved.input) };
   const current = () => isCurrent() && sameContext(context);
@@ -112,6 +114,10 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
   } catch (cause) {
     if (!current()) return;
     if (!invalidatesCandidate(cause)) restorePrevious();
+    if (automatic && cause instanceof EscalaRequestError && cause.code === "ESCALA_REST_ONLY_CLOCK_REQUIRED") {
+      onProblem(toEscalaProblem(cause, "Abrindo o planejamento da filial…"));
+      return;
+    }
     throw cause;
   }
 }

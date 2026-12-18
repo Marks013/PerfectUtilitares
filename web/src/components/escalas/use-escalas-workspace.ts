@@ -481,7 +481,7 @@ export function useEscalasWorkspace() {
     generationOperation.current = operation;
     setBusy("Preparando o cálculo da filial…"); setCancellable(true);
     await previewSavedPlanning({ saved, signal, isCurrent: () => isCurrent() && selectionEpoch.current === epoch,
-      sameContext: samePreviewContext, previous, post, operation,
+      sameContext: samePreviewContext, previous, post, operation, automatic,
       onSolving: () => setBusy(saved.input.generationMode === "HOURS_ONLY" ? "Conferindo os horários da filial…" : "Gerando a prévia de folgas e conferindo a cobertura…"),
       onCandidate: (candidate, restored) => {
         const next = automatic && !restored ? { ...candidate, proposal: { ...candidate.proposal, automatic: true } } : candidate;
