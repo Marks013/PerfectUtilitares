@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./fixtures";
+import { waitForHydration } from "./hydration";
 import { PDFDocument } from "pdf-lib";
 import { strToU8, zipSync } from "fflate";
 
@@ -44,6 +45,7 @@ test("monthly situation blocks all three amounts while the packer percentage rem
   test.setTimeout(120_000);
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.114" });
   await page.goto("/reajuste-salarial/acesso");
+  await waitForHydration(page.getByLabel("Senha padrão"));
   await page.getByLabel("Senha padrão").fill(process.env.E2E_UNIMED_STANDARD_PASSWORD!);
   const unlocked = page.waitForResponse(response => response.url().endsWith("/access/session") && response.request().method() === "POST", { timeout: 60_000 });
   await page.getByRole("button", { name: "Desbloquear módulo", exact: true }).click();
@@ -93,6 +95,7 @@ test("union selection excludes drivers by default and exclusively applies their 
   test.setTimeout(180_000);
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.115" });
   await page.goto("/reajuste-salarial/acesso");
+  await waitForHydration(page.getByLabel("Senha padrão"));
   await page.getByLabel("Senha padrão").fill(process.env.E2E_UNIMED_STANDARD_PASSWORD!);
   await page.getByRole("button", { name: "Desbloquear módulo", exact: true }).click();
   await expect(page).toHaveURL(/\/reajuste-salarial$/);
@@ -159,6 +162,7 @@ test("original payroll imports with monthly eligibility and precise hand packer 
   const errors: string[] = [];
   page.on("pageerror", () => errors.push("pageerror"));
   await page.goto("/reajuste-salarial/acesso");
+  await waitForHydration(page.getByLabel("Senha padrão"));
   await page.getByLabel("Senha padrão").fill(process.env.E2E_UNIMED_STANDARD_PASSWORD!);
   const unlock = page.waitForResponse(response => response.url().endsWith("/access/session") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Desbloquear módulo", exact: true }).click();
