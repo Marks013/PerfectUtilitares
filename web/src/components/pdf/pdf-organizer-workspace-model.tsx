@@ -210,6 +210,14 @@ export async function createOrganizerJob(operation: StructuralPdfOperation, sign
   return body.job.id;
 }
 
+export async function discardEmptyDraft(jobId: string) {
+  try {
+    await fetch(`/api/pdf/jobs/${jobId}`, { method: "DELETE" });
+  } catch {
+    // The draft expires by itself in 30 minutes.
+  }
+}
+
 export function uploadPdf(
   jobId: string,
   file: File,
