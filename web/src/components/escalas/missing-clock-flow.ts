@@ -14,12 +14,12 @@ export type TypedClockTransport = {
 };
 
 /**
- * Typed clock → catalog code → saved as the person's clock from `from` on. A code is registered only when the person may
- * and has confirmed it (codes are permanent); a preview that cannot be applied is returned for review and nothing is written.
+ * Typed clock → catalog code → saved as the person's clock from `from` on. A code is registered only after the person
+ * confirmed it (codes are permanent) and the server found it inside the rules; a preview that cannot be applied is returned for review and nothing is written.
  */
-export async function saveTypedClock({ workspace, employeeId, markings, from, canRegister, confirmedRegistration, signal, get, post }: TypedClockTransport & {
+export async function saveTypedClock({ workspace, employeeId, markings, from, confirmedRegistration, signal, get, post }: TypedClockTransport & {
   workspace: Pick<EscalaWorkspace, "id" | "revision">; employeeId: string; markings: TurnoClockMarks; from: string;
-  canRegister: boolean; confirmedRegistration: boolean; signal: AbortSignal;
+  confirmedRegistration: boolean; signal: AbortSignal;
 }): Promise<TypedClockOutcome> {
   const context = { workspaceId: workspace.id, employeeId };
   const query = new URLSearchParams({ ...context, expectedRevision: String(workspace.revision), effectiveFrom: from,
@@ -30,9 +30,9 @@ export async function saveTypedClock({ workspace, employeeId, markings, from, ca
   if (found?.unavailableReason) throw new Error(found.unavailableReason);
   let code = found?.code;
   if (code === undefined) {
-    if (!canRegister) throw new Error("Este horário ainda não existe no catálogo. Peça a um administrador para cadastrá-lo ou use um horário já cadastrado.");
     if (!confirmedRegistration) return { kind: "ask" };
-    code = (await post<{ code: number }>("/api/escalas/turnos", { action: "CREATE_CATALOG", markings }, signal)).code;
+    // The server registers it only when it already fits this person's journey, meal and closing rules.
+    code = (await post<{ code: number }>("/api/escalas/turnos", { action: "CREATE_CLOCK", ...context, expectedRevision: workspace.revision, effectiveFrom: from, markings }, signal)).code;
   }
   const request = { ...context, expectedRevision: workspace.revision, catalogCode: code, effectiveFrom: from };
   const preview = await post<TurnoSwapPreviewDto>("/api/escalas/turnos", { action: "PREVIEW_SWAP", ...request }, signal);

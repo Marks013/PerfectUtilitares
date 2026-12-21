@@ -24,16 +24,16 @@ const EMPTY: Marks = ["", "", "", ""];
  * from leave). The user types a valid clock; it is matched with the catalog, registered only when the person may do so,
  * saved as the person's clock from the first day of the plan, and the planning can then continue.
  */
-export function MissingClockPrompt({ workspace, clock, allowed, canRegister, disabled, onApplied, onContinue }: {
-  workspace: EscalaWorkspace; clock: RestOnlyClockContext; allowed: boolean; canRegister: boolean; disabled: boolean;
+export function MissingClockPrompt({ workspace, clock, allowed, disabled, onApplied, onContinue }: {
+  workspace: EscalaWorkspace; clock: RestOnlyClockContext; allowed: boolean; disabled: boolean;
   onApplied: (saved: EscalaWorkspace) => boolean; onContinue: () => void;
 }) {
   return <CatalogScope allowed={allowed && workspace.status === "DRAFT" && workspace.canEdit}>
-    <Session workspace={workspace} clock={clock} canRegister={canRegister} disabled={disabled} onApplied={onApplied} onContinue={onContinue} />
+    <Session workspace={workspace} clock={clock} disabled={disabled} onApplied={onApplied} onContinue={onContinue} />
   </CatalogScope>;
 }
 
-function Session({ workspace, clock, canRegister, disabled, onApplied, onContinue }: Omit<Parameters<typeof MissingClockPrompt>[0], "allowed">) {
+function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Parameters<typeof MissingClockPrompt>[0], "allowed">) {
   const task = useCatalogTask();
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const [values, setValues] = useState<Readonly<Record<string, Marks>>>({});
@@ -60,7 +60,7 @@ function Session({ workspace, clock, canRegister, disabled, onApplied, onContinu
     if (!employee || !from) { setErrors({ ...errors, [person.employeeId]: "Não há uma data da grade para iniciar este horário." }); return; }
     const key = typed.markings;
     await task.run<TypedClockOutcome>(`Conferindo o horário de ${person.name}…`, signal => saveTypedClock({
-      workspace, employeeId: employee.id, markings: key, from, canRegister, confirmedRegistration, signal,
+      workspace, employeeId: employee.id, markings: key, from, confirmedRegistration, signal,
       get: (url, current) => catalogRequest(url, { signal: current }), post: (url, body, current) => catalogPost(url, body, current) }),
     result => {
       if (result.kind === "ask") { setRegister({ employeeId: person.employeeId, markings: typed.markings }); return; }

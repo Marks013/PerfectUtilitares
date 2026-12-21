@@ -485,7 +485,7 @@ export function EscalasWorkspace() {
     </>}
     <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>{(!workspace || readable) && <EscalasStatus hasWorkspace={Boolean(workspace)} busy={model.busy} notice={model.notice} error={model.error} problem={model.problem} onAction={recover} failed={Boolean(model.error)} cancellable={model.cancellable} onCancel={model.cancelAnalysis} cancelLabel={model.cancelLabel} administrator={unrestricted} canManageRules={manageSettings} context={workspace && input ? { branch: input.branchCode, revision: workspace.revision } : undefined} />}
       {workspace && canSwapShift && model.problem?.diagnostic?.restOnlyClock && <MissingClockPrompt key={`${workspace.id}:${clockPromptEpoch}`} workspace={workspace}
-        clock={model.problem.diagnostic.restOnlyClock} allowed={canSwapShift} canRegister={catalog.canDefine} disabled={swapDisabled || Boolean(model.busy)}
+        clock={model.problem.diagnostic.restOnlyClock} allowed={canSwapShift} disabled={swapDisabled || Boolean(model.busy)}
         onApplied={saved => latestModel.current.acceptShiftSwap(workspace, saved)} onContinue={() => { setClockPromptEpoch(value => value + 1); model.generate(); }} />}</div>
     {readable && model.generated?.automatic && !rosterActive && <section aria-label="Prévia automática do planejamento" className={styles.nextStep}>
       <button type="button" className={buttonClass} onClick={() => setArea(hoursOnly ? "hours" : "roster")}>Ver prévia na Grade</button>

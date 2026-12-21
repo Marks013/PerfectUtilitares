@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   sync: vi.fn(),
   create: vi.fn(),
+  createClock: vi.fn(),
   archive: vi.fn(),
   preview: vi.fn(),
   apply: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
 vi.mock("@/lib/escalas/service", () => ({
   getEscala: mocks.current, parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input), saveEscala: mocks.saveDraft,
 }));
+vi.mock("@/lib/escalas/shift-catalog/catalog-for-clock", () => ({ createTurnoCatalogEntryForClock: mocks.createClock }));
 vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
   previewCatalogMaintenance: mocks.previewMaintenance, applyCatalogMaintenance: mocks.applyMaintenance, getTurnoCatalogSeal: mocks.seal,
@@ -277,6 +279,19 @@ describe("/api/escalas/turnos", () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ createdCount: 1 });
     expect(mocks.sync).toHaveBeenCalledWith(actor, expect.objectContaining({ action: "SYNC", confirm: true }));
+  });
+
+  it("registers the clock typed for one person through the branch-scoped action", async () => {
+    const markings = ["08:00", "12:00", "13:00", "17:24"];
+    const entry = { code: 1589, markings, name: markings.join(" ") };
+    mocks.createClock.mockResolvedValueOnce(entry);
+    const body = { action: "CREATE_CLOCK", workspaceId: "w1", expectedRevision: 3, employeeId: "e1", effectiveFrom: "2026-12-01", markings };
+    const created = await POST(post(body));
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual(entry);
+    expect(mocks.createClock).toHaveBeenCalledWith(actor, body);
+    expect((await POST(post({ ...body, code: 1999 }))).status).toBe(400);
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("creates a manual catalog entry with a server-owned code and archives it by confirmation", async () => {

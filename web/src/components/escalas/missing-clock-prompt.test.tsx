@@ -20,7 +20,7 @@ function fixture(status: EscalaWorkspace["status"] = "DRAFT") {
 const render = (props: Partial<Parameters<typeof MissingClockPrompt>[0]> = {}) => {
   const { workspace, clock } = fixture();
   return renderToStaticMarkup(<EscalaAccessProvider value={access}>
-    <MissingClockPrompt workspace={workspace} clock={clock} allowed canRegister disabled={false} onApplied={vi.fn()} onContinue={vi.fn()} {...props} />
+    <MissingClockPrompt workspace={workspace} clock={clock} allowed disabled={false} onApplied={vi.fn()} onContinue={vi.fn()} {...props} />
   </EscalaAccessProvider>);
 };
 

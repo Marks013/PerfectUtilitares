@@ -19,7 +19,7 @@ const base = { workspace, employeeId: "ana", markings, from: "2026-12-01", signa
 describe("saving a typed clock", () => {
   it("uses the catalog code that already has these marks and saves it from the first day", async () => {
     const t = transport([{ code: 1520, markings, name: "x" }], { PREVIEW_SWAP: preview(true), APPLY_SWAP: saved });
-    await expect(saveTypedClock({ ...base, canRegister: false, confirmedRegistration: false, ...t })).resolves.toEqual({ kind: "saved", saved });
+    await expect(saveTypedClock({ ...base, confirmedRegistration: false, ...t })).resolves.toEqual({ kind: "saved", saved });
     const calls = t.spies.post.mock.calls.map(([, body]) => body);
     expect(calls).toEqual([
       expect.objectContaining({ action: "PREVIEW_SWAP", catalogCode: 1520, effectiveFrom: "2026-12-01", expectedRevision: 4, employeeId: "ana" }),
@@ -29,30 +29,30 @@ describe("saving a typed clock", () => {
   });
 
   it("asks before registering a new code and registers it only after the confirmation", async () => {
-    const asked = transport([], { CREATE_CATALOG: { code: 1589 }, PREVIEW_SWAP: preview(true), APPLY_SWAP: saved });
-    await expect(saveTypedClock({ ...base, canRegister: true, confirmedRegistration: false, ...asked })).resolves.toEqual({ kind: "ask" });
+    const asked = transport([], { CREATE_CLOCK: { code: 1589 }, PREVIEW_SWAP: preview(true), APPLY_SWAP: saved });
+    await expect(saveTypedClock({ ...base, confirmedRegistration: false, ...asked })).resolves.toEqual({ kind: "ask" });
     expect(asked.spies.post).not.toHaveBeenCalled();
-    const confirmed = transport([], { CREATE_CATALOG: { code: 1589 }, PREVIEW_SWAP: preview(true), APPLY_SWAP: saved });
-    await expect(saveTypedClock({ ...base, canRegister: true, confirmedRegistration: true, ...confirmed })).resolves.toEqual({ kind: "saved", saved });
-    expect(confirmed.spies.post.mock.calls.map(([, body]) => (body as { action: string }).action)).toEqual(["CREATE_CATALOG", "PREVIEW_SWAP", "APPLY_SWAP"]);
+    const confirmed = transport([], { CREATE_CLOCK: { code: 1589 }, PREVIEW_SWAP: preview(true), APPLY_SWAP: saved });
+    await expect(saveTypedClock({ ...base, confirmedRegistration: true, ...confirmed })).resolves.toEqual({ kind: "saved", saved });
+    expect(confirmed.spies.post.mock.calls.map(([, body]) => (body as { action: string }).action)).toEqual(["CREATE_CLOCK", "PREVIEW_SWAP", "APPLY_SWAP"]);
+    expect(confirmed.spies.post.mock.calls[0][1]).toMatchObject({ employeeId: "ana", effectiveFrom: "2026-12-01", expectedRevision: 4, markings });
     expect(confirmed.spies.post.mock.calls[1][1]).toMatchObject({ catalogCode: 1589 });
   });
 
-  it("does not register a code for someone who cannot, and reports an unavailable clock", async () => {
-    await expect(saveTypedClock({ ...base, canRegister: false, confirmedRegistration: true, ...transport([], {}) })).rejects.toThrow(/administrador/);
-    await expect(saveTypedClock({ ...base, canRegister: true, confirmedRegistration: true,
+  it("reports an unavailable clock instead of trying to register it", async () => {
+    await expect(saveTypedClock({ ...base, confirmedRegistration: true,
       ...transport([{ code: 1520, markings, unavailableReason: "A saída passa do fechamento." }], {}) })).rejects.toThrow(/fechamento/);
   });
 
   it("returns the review and writes nothing when the preview cannot be applied", async () => {
     const t = transport([{ code: 1520, markings }], { PREVIEW_SWAP: preview(false) });
-    const result = await saveTypedClock({ ...base, canRegister: false, confirmedRegistration: false, ...t });
+    const result = await saveTypedClock({ ...base, confirmedRegistration: false, ...t });
     expect(result).toMatchObject({ kind: "review" });
     expect(t.spies.post).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a save the server did not confirm on the next revision", async () => {
     const t = transport([{ code: 1520, markings }], { PREVIEW_SWAP: preview(true), APPLY_SWAP: { id: "plan", revision: 4 } });
-    await expect(saveTypedClock({ ...base, canRegister: false, confirmedRegistration: false, ...t })).rejects.toThrow(/não foi confirmada/);
+    await expect(saveTypedClock({ ...base, confirmedRegistration: false, ...t })).rejects.toThrow(/não foi confirmada/);
   });
 });
