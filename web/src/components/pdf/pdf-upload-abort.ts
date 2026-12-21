@@ -13,3 +13,9 @@ export function bindPdfUploadAbort(
     signal?.removeEventListener("abort", abort);
   }, { once: true });
 }
+
+export function uploadFallbackMessage(status: number) {
+  return status > 0
+    ? `Não foi possível enviar o arquivo selecionado (erro ${status}).`
+    : "O navegador não conseguiu ler ou enviar o arquivo. Confira se ele não foi movido, renomeado ou está só na nuvem, e selecione de novo.";
+}

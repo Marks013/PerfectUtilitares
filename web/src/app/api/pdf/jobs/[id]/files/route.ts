@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import {
   enforceSharedRateLimit,
@@ -47,7 +48,7 @@ const PDF_INPUT_OPERATIONS = new Set([
   "PDF_TO_EXCEL",
 ]);
 
-export async function POST(request: Request, context: RouteContext) {
+async function handleUpload(request: Request, context: RouteContext) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
 
@@ -214,6 +215,21 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     throw error;
+  }
+}
+
+export async function POST(request: Request, context: RouteContext) {
+  try {
+    return await handleUpload(request, context);
+  } catch (error) {
+    // Unhandled failures used to reach the browser as a bodyless 500, which
+    // the upload screen could only report with a generic message.
+    Sentry.captureException(error, { tags: { pdfUpload: true } });
+    return jsonError(
+      500,
+      "PDF_UPLOAD_FAILED",
+      "O servidor não conseguiu receber este PDF. Tente novamente em instantes; se repetir, avise o suporte.",
+    );
   }
 }
 

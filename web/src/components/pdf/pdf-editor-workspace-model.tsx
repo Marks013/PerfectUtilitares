@@ -16,7 +16,7 @@ import {
 } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
-import { bindPdfUploadAbort } from "./pdf-upload-abort";
+import { bindPdfUploadAbort, uploadFallbackMessage } from "./pdf-upload-abort";
 export type EditorOperation = "EDIT" | "ANNOTATE";
 export type EditorTool = "SELECT" | "TEXT" | "HIGHLIGHT" | "RECTANGLE" | "DRAW";
 export type Point = { x: number; y: number };
@@ -128,7 +128,7 @@ export function uploadPdf(
           new Error(
             readApiError(
               body,
-              "Não foi possível enviar o arquivo selecionado.",
+              uploadFallbackMessage(request.status),
             ),
           ),
         );

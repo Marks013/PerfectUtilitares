@@ -57,3 +57,30 @@ describe.each([
     expect(request.abort).not.toHaveBeenCalled();
   });
 });
+
+describe.each([
+  ["editor", uploadEditor],
+  ["organizador", uploadOrganizer],
+] as const)("falha sem corpo JSON: %s", (_name, upload) => {
+  it("informa o código HTTP quando a resposta não traz mensagem", async () => {
+    vi.stubGlobal("XMLHttpRequest", UploadRequest);
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    const request = UploadRequest.latest;
+    request.status = 502;
+    request.responseText = "<html>Bad Gateway</html>";
+    request.dispatchEvent(new Event("load"));
+
+    await expect(result).rejects.toThrow(/\(erro 502\)/);
+  });
+
+  it("explica quando o navegador não leu o arquivo (status 0)", async () => {
+    vi.stubGlobal("XMLHttpRequest", UploadRequest);
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    const request = UploadRequest.latest;
+    request.status = 0;
+    request.responseText = "";
+    request.dispatchEvent(new Event("load"));
+
+    await expect(result).rejects.toThrow(/movido, renomeado/);
+  });
+});

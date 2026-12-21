@@ -16,7 +16,7 @@ import {
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { PdfWorkspaceError } from "./pdf-job-polling";
-import { bindPdfUploadAbort } from "./pdf-upload-abort";
+import { bindPdfUploadAbort, uploadFallbackMessage } from "./pdf-upload-abort";
 export type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -245,7 +245,10 @@ export function uploadPdf(
 
       reject(
         new PdfWorkspaceError(
-          readApiError(body, "Não foi possível enviar o arquivo selecionado."),
+          readApiError(
+            body,
+            uploadFallbackMessage(request.status),
+          ),
         ),
       );
     });
