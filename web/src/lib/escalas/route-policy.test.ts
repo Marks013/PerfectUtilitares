@@ -319,11 +319,12 @@ describe("closed inventory of the current route files and literal action schemas
       "UPDATE_ABSENCE", "SET_CLOSED_HOLIDAY_REST", "SET_STANDING_HOLIDAY_REST", "SET_STANDING_HOLIDAY_REST_ALL", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION",
       "PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE", "KEEP_WORKFORCE_DRAFT"].sort();
     expect(actions(source(""))).toEqual(expected);
-    expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
+    expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "CREATE_CLOCK", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
     for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {
       expect(policy(shift(action))).toMatchObject({ allOf: ["settings.manage"], scope: "global-catalog" });
       expect(hasCapabilities(shift(action))).toBe(false);
     }
+    expect(policy(shift("CREATE_CLOCK"))).toMatchObject({ allOf: ["shift.manage", "workspace.save"], scope: "workspace" });
     for (const action of expected) expect(classifyEscalaRoute(command(action)).kind).toBe("resource");
     for (const action of actions(source("turnos"))) expect(classifyEscalaRoute(shift(action)).kind).toBe("resource");
   });

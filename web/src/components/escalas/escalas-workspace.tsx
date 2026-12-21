@@ -37,6 +37,7 @@ import { CatalogScope } from "./shift-catalog/use-catalog-task";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import type { ReviewTarget } from "./validation-guidance";
 import { WorkspaceFeedback } from "./workspace-feedback";
+import { MissingClockPrompt } from "./missing-clock-prompt";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
 import { changeBranchWeeklyHours, clock, displayDate, pruneMixed42Sectors, weeklyHoursOptions } from "./workspace-model";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
@@ -117,6 +118,7 @@ export function EscalasWorkspace() {
   const [workforceOpen, setWorkforceOpen] = useState(false);
   const workforceDetails = useRef<HTMLDetailsElement>(null);
   const [catalogVersion, setCatalogVersion] = useState(0);
+  const [clockPromptEpoch, setClockPromptEpoch] = useState(0);
   const [workforceRefresh, setWorkforceRefresh] = useState(0);
   const desiredWorkforceBranch = workforceBranch ?? (editTeam ? input?.branchCode : undefined);
   const effectiveWorkforceBranch = desiredWorkforceBranch !== undefined && (unrestricted || workforceBranches.includes(desiredWorkforceBranch))
@@ -481,7 +483,10 @@ export function EscalasWorkspace() {
     </p>}
     {model.recovery && workspace && canSaveDraft && !needsWorkforceSync && <section className={panelClass} role="alert" aria-label="Rascunho recuperável"><h2 className={styles.sectionTitle}>Há um rascunho preservado neste navegador</h2><p>Originado na revisão {model.recovery.baseRevision}; a revisão salva atual é {workspace.revision}. {model.recovery.baseRevision !== workspace.revision ? "Restaurar usará seu rascunho como conteúdo da próxima revisão, substituindo o conteúdo atual após o salvamento. Confira antes de escolher. O histórico será mantido." : "Você pode retomar a edição sem refazer a importação."}</p><div className={styles.actions}><button type="button" className={primaryClass} disabled={Boolean(model.busy)} onClick={model.recoverDraft}>Restaurar meu rascunho sobre a revisão {workspace.revision}</button><button type="button" className={buttonClass} onClick={model.ignoreRecovery}>Manter somente a revisão salva</button></div></section>}
     </>}
-    <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>{(!workspace || readable) && <EscalasStatus hasWorkspace={Boolean(workspace)} busy={model.busy} notice={model.notice} error={model.error} problem={model.problem} onAction={recover} failed={Boolean(model.error)} cancellable={model.cancellable} onCancel={model.cancelAnalysis} cancelLabel={model.cancelLabel} administrator={unrestricted} canManageRules={manageSettings} context={workspace && input ? { branch: input.branchCode, revision: workspace.revision } : undefined} />}</div>
+    <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>{(!workspace || readable) && <EscalasStatus hasWorkspace={Boolean(workspace)} busy={model.busy} notice={model.notice} error={model.error} problem={model.problem} onAction={recover} failed={Boolean(model.error)} cancellable={model.cancellable} onCancel={model.cancelAnalysis} cancelLabel={model.cancelLabel} administrator={unrestricted} canManageRules={manageSettings} context={workspace && input ? { branch: input.branchCode, revision: workspace.revision } : undefined} />}
+      {workspace && canSwapShift && model.problem?.diagnostic?.restOnlyClock && <MissingClockPrompt key={`${workspace.id}:${clockPromptEpoch}`} workspace={workspace}
+        clock={model.problem.diagnostic.restOnlyClock} allowed={canSwapShift} disabled={swapDisabled || Boolean(model.busy)}
+        onApplied={saved => latestModel.current.acceptShiftSwap(workspace, saved)} onContinue={() => { setClockPromptEpoch(value => value + 1); model.generate(); }} />}</div>
     {readable && model.generated?.automatic && !rosterActive && <section aria-label="Prévia automática do planejamento" className={styles.nextStep}>
       <button type="button" className={buttonClass} onClick={() => setArea(hoursOnly ? "hours" : "roster")}>Ver prévia na Grade</button>
       <button type="button" className={buttonClass} disabled={Boolean(model.busy)} onClick={model.dismissProposals}>Descartar sugestão</button>

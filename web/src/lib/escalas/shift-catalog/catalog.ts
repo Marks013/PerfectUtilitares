@@ -221,10 +221,13 @@ export async function ensureTurnoCatalogMarkings(
   return markings.length ? writeCatalogMarkings(tx, actor, markings) : { entries: [], createdCount: 0, unchangedCount: 0 };
 }
 
-export async function createTurnoCatalogEntry(actor: EscalaActor, markings: TurnoCatalogEntryDto["markings"]) {
+/** `authorize` replaces the administrator check for a caller that proved its own, narrower right (a branch clock for one person). */
+export async function createTurnoCatalogEntry(actor: EscalaActor, markings: TurnoCatalogEntryDto["markings"],
+  authorize?: (tx: Prisma.TransactionClient) => Promise<void>) {
   return withTransactionRetry(() => prisma.$transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+    if (authorize) await authorize(tx);
+    else await requireEscalaCapability(actor, "settings.manage", undefined, tx);
     return (await writeCatalogMarkings(tx, actor, [markings], { rejectExisting: true })).entries[0];
   }));
 }

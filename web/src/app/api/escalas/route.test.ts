@@ -31,9 +31,9 @@ vi.mock("@/lib/escalas/solver-transport", async original => {
     candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "route-synthetic-receipt-key").update(payload).digest("hex") };
 });
 
-const mocks = vi.hoisted(() => ({ session: null as AppSession | null, createScope: null as string[] | null, list: vi.fn(), get: vi.fn(), read: vi.fn(), create: vi.fn(), upgrade: vi.fn(), save: vi.fn(), generate: vi.fn(), recheck: vi.fn(), remove: vi.fn(), addEmployee: vi.fn(), removeEmployee: vi.fn(), changeAbsence: vi.fn(), rate: vi.fn(), module: vi.fn(), startOperation: vi.fn(), runOperation: vi.fn(), cancelOperation: vi.fn(), operationStatus: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as AppSession | null, createScope: null as string[] | null, shiftScope: [] as string[] | null, list: vi.fn(), get: vi.fn(), read: vi.fn(), create: vi.fn(), upgrade: vi.fn(), save: vi.fn(), generate: vi.fn(), recheck: vi.fn(), remove: vi.fn(), addEmployee: vi.fn(), removeEmployee: vi.fn(), changeAbsence: vi.fn(), rate: vi.fn(), module: vi.fn(), startOperation: vi.fn(), runOperation: vi.fn(), cancelOperation: vi.fn(), operationStatus: vi.fn() }));
 vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(),
-  allowedBranches: async (actor: { admin: boolean }, capability?: string) => capability === "workspace.create" ? mocks.createScope : actor.admin ? null : ["02"] }));
+  allowedBranches: async (actor: { admin: boolean }, capability?: string) => capability === "workspace.create" ? mocks.createScope : capability === "shift.manage" ? (actor.admin ? null : mocks.shiftScope) : actor.admin ? null : ["02"] }));
 vi.mock("@/lib/escalas/module-session", () => ({ getEscalaModuleSession: mocks.module }));
 vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: async () => {
   const value = await mocks.module();
@@ -61,6 +61,7 @@ beforeEach(() => {
   mocks.recheck.mockReset();
   mocks.addEmployee.mockReset();
   mocks.createScope = null;
+  mocks.shiftScope = [];
   for (const operation of [mocks.startOperation, mocks.runOperation, mocks.cancelOperation, mocks.operationStatus]) operation.mockReset();
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.list.mockResolvedValue([workspace]); mocks.get.mockResolvedValue(workspace); mocks.read.mockResolvedValue(workspace); mocks.create.mockResolvedValue(workspace); mocks.save.mockResolvedValue({ ...workspace, revision: 2 });
@@ -68,6 +69,14 @@ beforeEach(() => {
   mocks.rate.mockResolvedValue(null); mocks.module.mockResolvedValue(null);
   candidateDb.workforce.mockResolvedValue(null);
 });
+
+function queueOperator(capabilities: string[]) {
+  candidateDb.policy.mockResolvedValueOnce({ tenantId: "t1", mode: "SCOPED", version: 1 });
+  candidateDb.moduleSession.mockResolvedValueOnce({ id: "operator-session", tenantId: "t1", operatorId: "operator",
+    createdAt: new Date("2025-01-01"), expiresAt: new Date("2099-01-01"), revokedAt: null, permissionVersion: 1, accessPolicyVersion: 1,
+    operator: { id: "operator", tenantId: "t1", active: true, permissionVersion: 1, branchGrants: [{
+      tenantId: "t1", operatorId: "operator", branchCode: "02", active: true, capabilities }] } });
+}
 
 describe("/api/escalas", () => {
   it("libera e retira a folga permanente em feriado pela ação própria, devolvendo as datas não confirmadas", async () => {
@@ -716,12 +725,7 @@ describe("/api/escalas", () => {
     if (!admin) {
       mocks.session = null;
       mocks.module.mockResolvedValueOnce({ id: "operator-session", tenantId: "t1" });
-      candidateDb.policy.mockResolvedValueOnce({ tenantId: "t1", mode: "SCOPED", version: 1 });
-      candidateDb.moduleSession.mockResolvedValueOnce({ id: "operator-session", tenantId: "t1", operatorId: "operator",
-        createdAt: new Date("2025-01-01"), expiresAt: new Date("2099-01-01"), revokedAt: null, permissionVersion: 1, accessPolicyVersion: 1,
-        operator: { id: "operator", tenantId: "t1", active: true, permissionVersion: 1, branchGrants: [{
-          tenantId: "t1", operatorId: "operator", branchCode: "02", active: true, capabilities: ["workspace.read", "schedule.generate"],
-        }] } });
+      queueOperator(["workspace.read", "schedule.generate"]);
     }
     const detail = { employeeId: "employee-1", registration: "00978", availableMinutes: [480], requiredMinutes: [504], fixedWeekend: true };
     mocks.generate.mockRejectedValueOnce(new RestOnlyClockRequired(detail));
@@ -735,6 +739,18 @@ describe("/api/escalas", () => {
       expect(JSON.stringify(result)).not.toContain(detail.registration);
     }
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it("returns the clock diagnostics to an operator who may change clocks, so the missing clock can be typed", async () => {
+    mocks.session = null;
+    mocks.module.mockResolvedValueOnce({ id: "operator-session", tenantId: "t1" });
+    mocks.shiftScope = ["02"];
+    queueOperator(["workspace.read", "schedule.generate", "shift.manage"]);
+    const detail = { employeeId: "employee-1", registration: "00978", name: "Pessoa de teste", availableMinutes: [480], requiredMinutes: [504], fixedWeekend: false,
+      others: [{ employeeId: "employee-2", registration: "00979", name: "Outra pessoa", availableMinutes: [], requiredMinutes: [504] }] };
+    mocks.generate.mockRejectedValueOnce(new RestOnlyClockRequired(detail));
+    const response = await POST(command({ action: "GENERATE", id: "w1", expectedRevision: 1 }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.details).toEqual({ restOnlyClock: detail });
   });
   it("denies unauthenticated sessions, missing tenants and foreign origins", async () => {
     mocks.session = null;
