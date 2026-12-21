@@ -3,6 +3,7 @@ import { fixedBoundaryReservations } from "./boundary";
 import { canonicalBranchCode } from "./branch-code";
 import { addDays } from "./dates";
 import { EscalaError } from "./errors";
+import { withoutOrphanMovementPriorities } from "./movement";
 import { escalaInputSchema } from "./schema";
 import type { EscalaEmployee, EscalaInput } from "./types";
 
@@ -21,10 +22,13 @@ export function inputWithoutEscalaEmployee(input: EscalaInput, employeeId: strin
   if (input.assignments.some(day => day.employeeId === employeeId && (day.locked !== false || day.kind === "ABSENCE" || day.kind === "HOLIDAY"))) {
     throw protectedRemoval("Este colaborador tem dias protegidos. Preserve os registros e ajuste o vínculo com o administrador.");
   }
+  const employees = input.employees.filter(person => person.id !== employeeId);
+  const movementPriorities = withoutOrphanMovementPriorities({ ...input, employees });
   return {
     ...input,
-    employees: input.employees.filter(person => person.id !== employeeId),
+    employees,
     assignments: input.assignments.filter(day => day.employeeId !== employeeId),
+    ...(movementPriorities === input.movementPriorities ? {} : { movementPriorities }),
   };
 }
 

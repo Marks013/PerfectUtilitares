@@ -11,6 +11,7 @@ import { previewEscalaImport } from "./import";
 import { previewFphi105Import } from "./fphi105";
 import { generationScenarioBasis } from "./hours-reference";
 import { assertEscalaOperationalInput, stableEscalaJson } from "./operational-input-policy";
+import { withoutOrphanMovementPriorities } from "./movement";
 import { ESCALA_CAPABILITIES } from "./permissions";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
@@ -206,6 +207,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       for (const person of removed) if (person.manualShiftOverrides?.length) block("MANUAL_REFERENCE_CONFLICT", "A pessoa que sairia da equipe tem um horário selecionado manualmente. Confira a seleção antes de substituir.", { employeeId: person.id });
       candidate.employees = [...retained, ...replacements];
       candidate.assignments = input.assignments.filter(day => !removedIds.has(day.employeeId));
+      // The sector of whoever leaves the team takes its movement priority with it.
+      if (candidate.movementPriorities) candidate.movementPriorities = withoutOrphanMovementPriorities(candidate);
     } catch (error) {
       if (!(error instanceof EscalaError) && !(error instanceof Error)) throw error;
       block("SOURCE_INVALID", "Não foi possível ler o arquivo da equipe. Exporte de novo sem alterar as colunas.");

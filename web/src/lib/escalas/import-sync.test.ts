@@ -467,6 +467,27 @@ describe("administrative replacement with real service and authorization", () =>
     expect(audits).toHaveLength(1);
     expect(value.needsRegeneration).toBe(true);
   });
+  it("drops the movement priority of the sector whose last person leaves and keeps the branch-wide one", async () => {
+    value = december();
+    value.employees[0].sector = "Padaria";
+    value.movementPriorities = [
+      { startDate: "2026-12-01", endDate: "2026-12-31", sector: "Padaria", level: "HIGH" },
+      { startDate: "2026-12-20", endDate: "2026-12-24", level: "NORMAL" },
+    ];
+    const kept = value.movementPriorities[1];
+    const source = fpreFile(fpreSection("1", 1, "0002"));
+    const settings = decemberCommand();
+    const response = await http(settings, source);
+    expect(response.status).toBe(200);
+    const { preview } = await response.json() as { preview: ImportSyncPreview };
+    expect(preview.blockers).toEqual([]);
+    expect(preview.canApply).toBe(true);
+    expect(preview.impact.people.removed.map(person => person.registration)).toEqual(["0001"]);
+    const committed = await http({ ...settings, action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
+    expect(committed.status).toBe(200);
+    expect(value.employees.map(person => person.registration)).toEqual(["0002"]);
+    expect(value.movementPriorities).toEqual([kept]);
+  });
   it.each([
     { employeeId: "e1", date: "2026-12-01", kind: "OFF", locked: true },
     { employeeId: "e1", date: "2026-12-01", kind: "ABSENCE", locked: true },

@@ -7,6 +7,7 @@ import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
 import { monthBounds, planningWeekDates } from "@/lib/escalas/dates";
+import { withoutOrphanMovementPriorities } from "@/lib/escalas/movement";
 import { storeClosingMinutes } from "@/lib/escalas/store-hours";
 import { reconcileImport, type ImportChoices } from "./import-reconciliation";
 import { planningWeekStartsOn, planningWeeks } from "@/lib/escalas/planning-calendar";
@@ -202,8 +203,11 @@ export function changeMixed42Sectors(input: EscalaInput, selected: string[]): Es
   };
 }
 
+/** Keeps the settings tied to sectors consistent after a team edit: mixed 42h sectors and movement priorities of sectors that no longer exist. */
 export function pruneMixed42Sectors(input: EscalaInput): EscalaInput {
-  return input.mixed42Sectors?.length ? changeMixed42Sectors(input, input.mixed42Sectors) : input;
+  const pruned = input.mixed42Sectors?.length ? changeMixed42Sectors(input, input.mixed42Sectors) : input;
+  const movementPriorities = withoutOrphanMovementPriorities(pruned);
+  return movementPriorities === pruned.movementPriorities ? pruned : { ...pruned, movementPriorities };
 }
 
 /** Changes that make a previously generated scenario obsolete. Manual day edits remain intentional. */

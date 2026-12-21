@@ -92,6 +92,31 @@ export function withManualShiftOverride(person: EscalaEmployee, selection: Escal
     originalShiftIds: person.originalShiftIds ?? [...person.shiftIds], manualShiftByDate: undefined };
 }
 
+/**
+ * The dated clock choices follow the employment. A changed admission or a dismissal date trims the choices to the
+ * employment (the rest is meaningless) instead of leaving choices the schema refuses. The map by date is dropped so
+ * the next materialization recalculates it; without any choice left, the base reference becomes the plain clock again.
+ */
+export function withManualShiftsInsideEmployment(person: EscalaEmployee): EscalaEmployee {
+  if (!person.manualShiftOverrides?.length) return person;
+  const kept: EscalaManualShiftOverride[] = [];
+  let changed = false;
+  for (const choice of person.manualShiftOverrides) {
+    const from = choice.effectiveFrom < person.activeFrom ? person.activeFrom : choice.effectiveFrom;
+    const endsEarly = person.activeUntil !== undefined && choice.effectiveUntil > person.activeUntil;
+    const until = endsEarly ? person.activeUntil as string : choice.effectiveUntil;
+    if (from > until) { changed = true; continue; }
+    if (from === choice.effectiveFrom && until === choice.effectiveUntil) { kept.push(choice); continue; }
+    changed = true;
+    const { continues: _continues, ...bounded } = choice;
+    kept.push({ ...(endsEarly ? bounded : choice), effectiveFrom: from, effectiveUntil: until });
+  }
+  if (!changed) return person;
+  const { manualShiftOverrides: _overrides, manualShiftByDate: _byDate, manualShiftBaseIds: base, ...rest } = person;
+  return kept.length ? { ...rest, manualShiftOverrides: kept, ...(base ? { manualShiftBaseIds: base } : {}) }
+    : { ...rest, shiftIds: [...(base ?? person.shiftIds)] };
+}
+
 export function manualShiftSelectionAt(person: EscalaEmployee, date: string): EscalaManualShiftOverride | undefined {
   return person.manualShiftOverrides?.find(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil);
 }
