@@ -63,4 +63,15 @@ describe("opções de horário na importação da planilha", () => {
     expect(cleaned.manualShiftOverrides).toEqual([expect.objectContaining({ shiftId: newer.id, effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31" })]);
     expect(cleaned.manualShiftOverrides?.length).toBeLessThanOrEqual(kept.manualShiftOverrides?.length ?? 0);
   });
+
+  it("remove todos os horários salvos sem deixar metadados manuais órfãos (a planilha volta ao horário base)", async () => {
+    const { input, rows, catalog } = await fixture(true);
+    expect(input.employees[0].manualShiftBaseIds).toEqual([base.id]);
+    // The only clocks left in the workbook lie outside the saved choice, so cleaning leaves no manual choice at all.
+    rows[0].clocks.clear();
+    const cleaned = escalaInputSchema.parse(planScheduleWorkbook(input, rows, catalog, false, undefined, new Set(), { removeSavedClocks: true }).input).employees[0];
+    expect(cleaned.manualShiftOverrides).toBeUndefined();
+    expect(cleaned.manualShiftBaseIds).toBeUndefined();
+    expect(cleaned.manualShiftByDate).toBeUndefined();
+  });
 });

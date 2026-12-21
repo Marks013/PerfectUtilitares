@@ -26,7 +26,9 @@ export function withoutSavedClocks(person: EscalaEmployee, importedDates: readon
   const byDate = Object.entries(person.manualShiftByDate ?? {}).filter(([date]) => date < first || date > last);
   if (kept.length === (person.manualShiftOverrides ?? []).length && byDate.length === Object.keys(person.manualShiftByDate ?? {}).length
     && kept.every((choice, index) => choice === person.manualShiftOverrides?.[index])) return person;
-  return { ...person, manualShiftOverrides: kept.length ? kept : undefined, manualShiftByDate: byDate.length ? Object.fromEntries(byDate) : undefined };
+  // Without any saved choice left, the base reference is only metadata of those choices: the schema rejects it alone.
+  return { ...person, manualShiftOverrides: kept.length ? kept : undefined, manualShiftByDate: byDate.length ? Object.fromEntries(byDate) : undefined,
+    ...(kept.length ? {} : { manualShiftBaseIds: undefined }) };
 }
 
 export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: ReadonlySet<string>; works: ReadonlySet<string>;
