@@ -23,6 +23,7 @@ import {
   bindPdfUploadAbort,
   markTransientUpload,
   retryTransientUpload,
+  storedUploadReconciler,
 } from "./pdf-upload-abort";
 
 type OfficeOperation =
@@ -180,7 +181,9 @@ async function createJob(operation: OfficeOperation, signal: AbortSignal) {
 }
 
 function uploadFile(args: Parameters<typeof uploadFileOnce>[0]) {
-  return retryTransientUpload(() => uploadFileOnce(args), args.signal);
+  return retryTransientUpload(() => uploadFileOnce(args), args.signal, {
+    reconcile: storedUploadReconciler(args, args.signal, () => undefined),
+  });
 }
 
 function uploadFileOnce({

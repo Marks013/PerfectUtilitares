@@ -20,6 +20,7 @@ import {
   bindPdfUploadAbort,
   markTransientUpload,
   retryTransientUpload,
+  storedUploadReconciler,
   uploadFallbackMessage,
 } from "./pdf-upload-abort";
 export type PageRotation = 0 | 90 | 180 | 270;
@@ -209,15 +210,31 @@ export async function createOrganizerJob(operation: StructuralPdfOperation, sign
   return body.job.id;
 }
 
+export async function discardEmptyDraft(jobId: string) {
+  try {
+    await fetch(`/api/pdf/jobs/${jobId}`, { method: "DELETE" });
+  } catch {
+    // The draft expires by itself in 30 minutes.
+  }
+}
+
 export function uploadPdf(
   jobId: string,
   file: File,
   onProgress: (progress: number) => void,
   signal?: AbortSignal,
+  knownArtifactIds?: ReadonlySet<string>,
 ) {
   return retryTransientUpload(
     () => uploadPdfOnce(jobId, file, onProgress, signal),
     signal,
+    {
+      reconcile: storedUploadReconciler(
+        { file, jobId, knownArtifactIds },
+        signal,
+        (artifactId) => artifactId,
+      ),
+    },
   );
 }
 

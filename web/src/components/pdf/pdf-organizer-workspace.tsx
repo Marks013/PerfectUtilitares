@@ -71,6 +71,7 @@ import {
   readApiError,
   triggerDownload,
   createOrganizerJob,
+  discardEmptyDraft,
   uploadPdf,
   nextRotation,
   SortablePage
@@ -327,6 +328,7 @@ export function usePdfOrganizerWorkspaceController({
       setError(null);
       setUpload({ fileName: acceptedFiles[0].name, progress: 0 });
 
+      let createdJobId: string | null = null;
       try {
         let currentJobId = jobId;
         let count = pages.length;
@@ -340,11 +342,13 @@ export function usePdfOrganizerWorkspaceController({
             if (count > MAX_PDF_MANIFEST_PAGES) throw new PdfWorkspaceError(pageLimitMessage);
             if (!currentJobId) {
               currentJobId = await createOrganizerJob(operation, signal);
+              createdJobId = currentJobId;
               signal.throwIfAborted();
               setJobId(currentJobId);
             }
             artifactId = await uploadPdf(currentJobId, file, (progress) =>
-              setUpload({ fileName: file.name, progress }), signal);
+              setUpload({ fileName: file.name, progress }), signal,
+              new Set(documents.current.keys()));
             signal.throwIfAborted();
           } catch (cause) {
             disposePdfPreviewDocument(document);
@@ -367,6 +371,12 @@ export function usePdfOrganizerWorkspaceController({
         }
       } catch (caught) {
         if (signal.aborted) return;
+        if (createdJobId && documents.current.size === 0) {
+          // Nothing was attached: free the draft so it does not count against
+          // the public limit of open jobs for the next 30 minutes.
+          void discardEmptyDraft(createdJobId);
+          setJobId(null);
+        }
         if (caught instanceof PdfWorkspaceError) setError(caught.message);
         else if (caught instanceof Error && caught.name === "PasswordException") {
           setError("Este PDF exige senha. Adicione uma cópia sem proteção para editar as páginas.");

@@ -127,6 +127,31 @@ describe("organizer page order", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("discards the empty draft when the first upload fails so it stops counting as open", async () => {
+    window.location.search = "";
+    vi.mocked(loadPdfPreviewDocument).mockResolvedValueOnce({ numPages: 2 } as Awaited<ReturnType<typeof loadPdfPreviewDocument>>);
+    class RejectedUpload extends EventTarget {
+      upload = new EventTarget();
+      status = 400;
+      responseText = JSON.stringify({ error: { message: "PDF recusado" } });
+      open() {}
+      setRequestHeader() {}
+      send() {
+        queueMicrotask(() => this.dispatchEvent(new Event("load")));
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", RejectedUpload);
+    fetcher.mockReset()
+      .mockResolvedValueOnce(Response.json({ job: { id: "novo" } }, { status: 201 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    render();
+    await drop.select([new File(["%PDF"], "novo.pdf")]);
+
+    expect(render().error).toBe("PDF recusado");
+    expect(fetcher).toHaveBeenLastCalledWith("/api/pdf/jobs/novo", { method: "DELETE" });
+    expect(render().jobId).toBeNull();
+  });
+
   it("reverses the current order as a single undoable edit and saves the visible sequence", async () => {
     const initial = await reopenPages(4);
     initial.movePage("p2", 4);
