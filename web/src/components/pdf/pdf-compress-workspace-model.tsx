@@ -13,6 +13,7 @@ import {
   bindPdfUploadAbort,
   markTransientUpload,
   retryTransientUpload,
+  storedUploadReconciler,
 } from "./pdf-upload-abort";
 
 export type CompressionQuality = "AUTOMATIC" | "SCREEN" | "BALANCED" | "PRINT";
@@ -316,6 +317,9 @@ export function uploadPdf(
   return retryTransientUpload(
     () => uploadPdfOnce(jobId, file, onProgress, signal),
     signal,
+    {
+      reconcile: storedUploadReconciler({ file, jobId }, signal, () => undefined),
+    },
   );
 }
 

@@ -170,3 +170,88 @@ describe.each([
     expect(instances).toHaveLength(3);
   });
 });
+
+describe("envio gravado pelo servidor mas relatado como 499", () => {
+  const instances: UploadRequest[] = [];
+
+  class TrackedRequest extends UploadRequest {
+    constructor() {
+      super();
+      instances.push(this);
+    }
+  }
+
+  const jobWith = (artifacts: object[]) =>
+    Response.json({ job: { artifacts } });
+
+  afterEach(() => {
+    instances.length = 0;
+    vi.useRealTimers();
+  });
+
+  it("adota o artefato gravado em vez de reenviar o PDF", async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      jobWith([
+        { id: "antigo", kind: "INPUT", originalName: "a.pdf", sizeBytes: "4" },
+        { id: "novo", kind: "INPUT", originalName: "a.pdf", sizeBytes: "4" },
+        { id: "saida", kind: "OUTPUT", originalName: "a.pdf", sizeBytes: "4" },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = uploadOrganizer(
+      "job-1",
+      new File(["%PDF"], "a.pdf"),
+      vi.fn(),
+      undefined,
+      new Set(["antigo"]),
+    );
+
+    instances[0].status = 499;
+    instances[0].responseText = "";
+    instances[0].dispatchEvent(new Event("load"));
+
+    await expect(result).resolves.toBe("novo");
+    expect(instances).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/pdf/jobs/job-1",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  });
+
+  it("reenvia quando o servidor não gravou o arquivo", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jobWith([])));
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = uploadOrganizer("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+
+    instances[0].status = 499;
+    instances[0].responseText = "";
+    instances[0].dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(instances).toHaveLength(2);
+    instances[1].status = 201;
+    instances[1].responseText = '{"artifactId":"ok"}';
+    instances[1].dispatchEvent(new Event("load"));
+    await expect(result).resolves.toBe("ok");
+  });
+
+  it("compactação também considera o envio gravado", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        jobWith([{ id: "x", kind: "INPUT", originalName: "a.pdf", sizeBytes: "4" }]),
+      ),
+    );
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = uploadCompression("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+
+    instances[0].status = 499;
+    instances[0].responseText = "";
+    instances[0].dispatchEvent(new Event("load"));
+
+    await expect(result).resolves.toBeUndefined();
+    expect(instances).toHaveLength(1);
+  });
+});

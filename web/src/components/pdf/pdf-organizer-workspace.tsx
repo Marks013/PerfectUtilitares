@@ -344,7 +344,8 @@ export function usePdfOrganizerWorkspaceController({
               setJobId(currentJobId);
             }
             artifactId = await uploadPdf(currentJobId, file, (progress) =>
-              setUpload({ fileName: file.name, progress }), signal);
+              setUpload({ fileName: file.name, progress }), signal,
+              new Set(documents.current.keys()));
             signal.throwIfAborted();
           } catch (cause) {
             disposePdfPreviewDocument(document);

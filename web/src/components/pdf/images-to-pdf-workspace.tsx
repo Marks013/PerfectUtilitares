@@ -38,6 +38,7 @@ import {
   bindPdfUploadAbort,
   markTransientUpload,
   retryTransientUpload,
+  storedUploadReconciler,
 } from "./pdf-upload-abort";
 import {
   getImageBatchCapacityError,
@@ -81,6 +82,9 @@ function uploadImage(
   return retryTransientUpload(
     () => uploadImageOnce(jobId, file, onProgress, signal),
     signal,
+    {
+      reconcile: storedUploadReconciler({ file, jobId }, signal, () => undefined),
+    },
   );
 }
 

@@ -20,6 +20,7 @@ import {
   bindPdfUploadAbort,
   markTransientUpload,
   retryTransientUpload,
+  storedUploadReconciler,
   uploadFallbackMessage,
 } from "./pdf-upload-abort";
 export type PageRotation = 0 | 90 | 180 | 270;
@@ -214,10 +215,18 @@ export function uploadPdf(
   file: File,
   onProgress: (progress: number) => void,
   signal?: AbortSignal,
+  knownArtifactIds?: ReadonlySet<string>,
 ) {
   return retryTransientUpload(
     () => uploadPdfOnce(jobId, file, onProgress, signal),
     signal,
+    {
+      reconcile: storedUploadReconciler(
+        { file, jobId, knownArtifactIds },
+        signal,
+        (artifactId) => artifactId,
+      ),
+    },
   );
 }
 
