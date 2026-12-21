@@ -57,3 +57,116 @@ describe.each([
     expect(request.abort).not.toHaveBeenCalled();
   });
 });
+
+describe.each([
+  ["editor", uploadEditor],
+  ["organizador", uploadOrganizer],
+] as const)("falha sem corpo JSON: %s", (_name, upload) => {
+  const instances: UploadRequest[] = [];
+
+  class TrackedRequest extends UploadRequest {
+    constructor() {
+      super();
+      instances.push(this);
+    }
+  }
+
+  afterEach(() => {
+    instances.length = 0;
+    vi.useRealTimers();
+  });
+
+  it("informa o código HTTP quando a resposta não traz mensagem", async () => {
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    instances[0].status = 500;
+    instances[0].responseText = "Internal Server Error";
+    instances[0].dispatchEvent(new Event("load"));
+
+    await expect(result).rejects.toThrow(/\(erro 500\)/);
+  });
+
+  it("explica quando o navegador não leu o arquivo (status 0)", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    const rejected = expect(result).rejects.toThrow(/movido, renomeado/);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      instances[attempt].status = 0;
+      instances[attempt].responseText = "";
+      instances[attempt].dispatchEvent(new Event("load"));
+    }
+    await rejected;
+  });
+});
+
+describe.each([
+  ["compressão", uploadCompression],
+  ["editor", uploadEditor],
+  ["organizador", uploadOrganizer],
+] as const)("reenvio de falha transitória: %s", (_name, upload) => {
+  const instances: UploadRequest[] = [];
+
+  class TrackedRequest extends UploadRequest {
+    constructor() {
+      super();
+      instances.push(this);
+    }
+  }
+
+  afterEach(() => {
+    instances.length = 0;
+    vi.useRealTimers();
+  });
+
+  it("tenta de novo quando o proxy corta o envio com 499", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+
+    instances[0].status = 499;
+    instances[0].responseText = "";
+    instances[0].dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(instances).toHaveLength(2);
+    instances[1].status = 201;
+    instances[1].dispatchEvent(new Event("load"));
+    await expect(result).resolves.not.toThrow();
+  });
+
+  it("não repete quando o servidor recusa o arquivo com mensagem", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    const rejected = expect(result).rejects.toThrow("PDF inválido");
+
+    instances[0].status = 400;
+    instances[0].responseText = '{"error":{"message":"PDF inválido"}}';
+    instances[0].dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await rejected;
+    expect(instances).toHaveLength(1);
+  });
+
+  it("desiste depois de três tentativas e informa o erro", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    const rejected = expect(result).rejects.toThrow(/499/);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      instances[attempt].status = 499;
+      instances[attempt].responseText = "";
+      instances[attempt].dispatchEvent(new Event("load"));
+    }
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await rejected;
+    expect(instances).toHaveLength(3);
+  });
+});

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   writeUpload: vi.fn(),
 }));
 
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+
 vi.mock("@/lib/api/security", () => ({
   enforceSharedRateLimit: vi.fn().mockResolvedValue(null),
   jsonError: (status: number, code: string, message: string) =>
@@ -115,6 +117,17 @@ describe("POST /api/pdf/jobs/:id/files", () => {
         data: expect.objectContaining({ inputBytes: 15n }),
       }),
     );
+  });
+
+  it("answers an unexpected failure with a JSON error instead of a bodyless 500", async () => {
+    mocks.findFirst.mockRejectedValueOnce(new Error("database offline"));
+
+    const response = await POST(request(), context);
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({
+      error: { code: "PDF_UPLOAD_FAILED" },
+    });
   });
 
   it("accepts a long filename and persists the shortened PDF name", async () => {

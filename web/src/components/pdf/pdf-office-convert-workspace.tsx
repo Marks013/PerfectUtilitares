@@ -19,7 +19,11 @@ import { getPdfInputFileLimit } from "@/lib/pdf/constants";
 import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
-import { bindPdfUploadAbort } from "./pdf-upload-abort";
+import {
+  bindPdfUploadAbort,
+  markTransientUpload,
+  retryTransientUpload,
+} from "./pdf-upload-abort";
 
 type OfficeOperation =
   | "PDF_TO_WORD"
@@ -175,7 +179,11 @@ async function createJob(operation: OfficeOperation, signal: AbortSignal) {
   return body.job.id;
 }
 
-function uploadFile({
+function uploadFile(args: Parameters<typeof uploadFileOnce>[0]) {
+  return retryTransientUpload(() => uploadFileOnce(args), args.signal);
+}
+
+function uploadFileOnce({
   file,
   jobId,
   mimeType,
@@ -212,13 +220,26 @@ function uploadFile({
         body = null;
       }
       reject(
-        new PdfWorkspaceError(
-          readApiError(body, `Não foi possível enviar “${file.name}”.`),
+        markTransientUpload(
+          new PdfWorkspaceError(
+            readApiError(
+              body,
+              `Não foi possível enviar “${file.name}” (erro ${request.status || "de conexão"}).`,
+            ),
+          ),
+          request.status,
+          Boolean(body?.error?.message),
         ),
       );
     });
     request.addEventListener("error", () => {
-      reject(new PdfWorkspaceError("A conexão foi interrompida durante o envio."));
+      reject(
+        markTransientUpload(
+          new PdfWorkspaceError("A conexão foi interrompida durante o envio."),
+          0,
+          false,
+        ),
+      );
     });
     bindPdfUploadAbort(request, signal, reject);
     request.send(file);

@@ -16,7 +16,12 @@ import {
 } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
-import { bindPdfUploadAbort } from "./pdf-upload-abort";
+import {
+  bindPdfUploadAbort,
+  markTransientUpload,
+  retryTransientUpload,
+  uploadFallbackMessage,
+} from "./pdf-upload-abort";
 export type EditorOperation = "EDIT" | "ANNOTATE";
 export type EditorTool = "SELECT" | "TEXT" | "HIGHLIGHT" | "RECTANGLE" | "DRAW";
 export type Point = { x: number; y: number };
@@ -100,6 +105,18 @@ export function uploadPdf(
   onProgress: (progress: number) => void,
   signal?: AbortSignal,
 ) {
+  return retryTransientUpload(
+    () => uploadPdfOnce(jobId, file, onProgress, signal),
+    signal,
+  );
+}
+
+function uploadPdfOnce(
+  jobId: string,
+  file: File,
+  onProgress: (progress: number) => void,
+  signal?: AbortSignal,
+) {
   return new Promise<string>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", `/api/pdf/jobs/${jobId}/files`);
@@ -125,17 +142,22 @@ export function uploadPdf(
         resolve(body.artifactId);
       } else {
         reject(
-          new Error(
-            readApiError(
-              body,
-              "Não foi possível enviar o arquivo selecionado.",
-            ),
+          markTransientUpload(
+            new Error(readApiError(body, uploadFallbackMessage(request.status))),
+            request.status,
+            Boolean(body?.error?.message),
           ),
         );
       }
     });
     request.addEventListener("error", () => {
-      reject(new Error("A conexão foi interrompida durante o envio."));
+      reject(
+        markTransientUpload(
+          new Error("A conexão foi interrompida durante o envio."),
+          0,
+          false,
+        ),
+      );
     });
     bindPdfUploadAbort(request, signal, reject);
     request.send(file);
