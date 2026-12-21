@@ -16,7 +16,12 @@ import {
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { PdfWorkspaceError } from "./pdf-job-polling";
-import { bindPdfUploadAbort, uploadFallbackMessage } from "./pdf-upload-abort";
+import {
+  bindPdfUploadAbort,
+  markTransientUpload,
+  retryTransientUpload,
+  uploadFallbackMessage,
+} from "./pdf-upload-abort";
 export type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -210,6 +215,18 @@ export function uploadPdf(
   onProgress: (progress: number) => void,
   signal?: AbortSignal,
 ) {
+  return retryTransientUpload(
+    () => uploadPdfOnce(jobId, file, onProgress, signal),
+    signal,
+  );
+}
+
+function uploadPdfOnce(
+  jobId: string,
+  file: File,
+  onProgress: (progress: number) => void,
+  signal?: AbortSignal,
+) {
   return new Promise<string>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", `/api/pdf/jobs/${jobId}/files`);
@@ -244,17 +261,24 @@ export function uploadPdf(
       }
 
       reject(
-        new PdfWorkspaceError(
-          readApiError(
-            body,
-            uploadFallbackMessage(request.status),
+        markTransientUpload(
+          new PdfWorkspaceError(
+            readApiError(body, uploadFallbackMessage(request.status)),
           ),
+          request.status,
+          Boolean(body?.error?.message),
         ),
       );
     });
 
     request.addEventListener("error", () => {
-      reject(new PdfWorkspaceError("A conexão foi interrompida durante o envio."));
+      reject(
+        markTransientUpload(
+          new PdfWorkspaceError("A conexão foi interrompida durante o envio."),
+          0,
+          false,
+        ),
+      );
     });
 
     bindPdfUploadAbort(request, signal, reject);

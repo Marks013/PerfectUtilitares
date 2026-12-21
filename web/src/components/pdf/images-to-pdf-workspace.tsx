@@ -34,7 +34,11 @@ import { useDropzone } from "react-dropzone";
 import { JPG_TO_PDF_PRINT_DPI, type JpgToPdfImageMode } from "@/lib/pdf/constants";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
-import { bindPdfUploadAbort } from "./pdf-upload-abort";
+import {
+  bindPdfUploadAbort,
+  markTransientUpload,
+  retryTransientUpload,
+} from "./pdf-upload-abort";
 import {
   getImageBatchCapacityError,
   MAX_JPG_TO_PDF_IMAGES,
@@ -74,6 +78,18 @@ function uploadImage(
   onProgress: (progress: number) => void,
   signal: AbortSignal,
 ) {
+  return retryTransientUpload(
+    () => uploadImageOnce(jobId, file, onProgress, signal),
+    signal,
+  );
+}
+
+function uploadImageOnce(
+  jobId: string,
+  file: File,
+  onProgress: (progress: number) => void,
+  signal: AbortSignal,
+) {
   return new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", `/api/pdf/jobs/${jobId}/images`);
@@ -94,11 +110,26 @@ function uploadImage(
       if (request.status >= 200 && request.status < 300) resolve();
       else
         reject(
-          new PdfWorkspaceError(readApiError(body, `Falha ao enviar ${file.name}.`)),
+          markTransientUpload(
+            new PdfWorkspaceError(
+              readApiError(
+                body,
+                `Falha ao enviar ${file.name} (erro ${request.status || "de conexão"}).`,
+              ),
+            ),
+            request.status,
+            Boolean(body?.error?.message),
+          ),
         );
     });
     request.addEventListener("error", () =>
-      reject(new PdfWorkspaceError(`A conexão foi interrompida ao enviar ${file.name}.`)),
+      reject(
+        markTransientUpload(
+          new PdfWorkspaceError(`A conexão foi interrompida ao enviar ${file.name}.`),
+          0,
+          false,
+        ),
+      ),
     );
     bindPdfUploadAbort(request, signal, reject);
     request.send(file);
