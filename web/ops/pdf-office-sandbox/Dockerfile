@@ -6,6 +6,8 @@ USER root
 RUN set -eu; \
     apk -U upgrade --no-cache; \
     apk add --no-cache 'libreoffice-26.8=26.8.3.1-r0' libstdc++ libgcc \
+      'glibc-2.44>=2.44-r34' 'ld-linux-2.44>=2.44-r34' \
+      'glibc-2.44-locale-posix>=2.44-r34' 'libcrypt1-2.44>=2.44-r34' \
       'openssl-4.0-libcrypto>=4.0.4-r0' 'openssl-4.0-libssl>=4.0.4-r0' \
       'font-liberation=2.1.5-r7' 'ttf-dejavu=2.37-r10'; \
     addgroup -g 1001 pdf-office; \
