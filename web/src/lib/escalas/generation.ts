@@ -356,7 +356,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       }
       if (missingTarget) {
         // Keep looking: the whole list of people with the gap is reported at once, not one per attempt.
-        missingClocks.push({ employeeId: person.id, registration: person.registration,
+        missingClocks.push({ employeeId: person.id, registration: person.registration, name: person.name,
           requiredMinutes: mixedWeeks ? [...targets, 540] : [...targets],
           availableMinutes: [...new Set(allowed.map(paidMinutes))], fixedWeekend: entryOnly });
         return person;
@@ -492,7 +492,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   });
   if (missingClocks.length) {
     const [first, ...rest] = missingClocks;
-    throw new RestOnlyClockRequired({ ...first, ...(rest.length ? { others: rest.slice(0, 60).map(({ registration, requiredMinutes, availableMinutes }) => ({ registration, requiredMinutes, availableMinutes })) } : {}) });
+    throw new RestOnlyClockRequired({ ...first, ...(rest.length ? { others: rest.slice(0, 60).map(({ employeeId, registration, name, requiredMinutes, availableMinutes }) => ({ employeeId, registration, name, requiredMinutes, availableMinutes })) } : {}) });
   }
   const selected = selectMonthlyClockReferences(operationalEscalaInput({ ...input, employees: adjustedEmployees }), monthlyChoices).references;
   const choicesByEmployee = new Map(monthlyChoices.map(choice => [choice.employeeId, choice]));

@@ -101,6 +101,8 @@ const shiftCommands = new Map<string, EscalaResourcePolicy>([
   ["APPLY_PAYROLL_REFERENCES", resource("catalog.apply-payroll-references", ["settings.manage"], "global-catalog",
     ["administrator", "locked-global-references", "preview-hash", "authorization-recheck", "atomic-transaction"])],
   ["CREATE_CATALOG", resource("catalog.create", ["settings.manage"], "global-catalog", ["canonical-resource", "authorization-recheck"])],
+  ["CREATE_CLOCK", resource("catalog.create-clock", ["shift.manage", "workspace.save"], "workspace",
+    ["canonical-resource", "current-revision", "shift-policy-and-locks", "authorization-recheck"])],
   ["SET_CATALOG_ARCHIVED", resource("catalog.set-archived", ["settings.manage"], "global-catalog", ["canonical-resource", "authorization-recheck"])],
   ["PREVIEW_CATALOG_MAINTENANCE", resource("catalog.preview-maintenance", ["settings.manage"], "global-catalog",
     ["administrator", "unsealed-catalog", "authorization-recheck"])],

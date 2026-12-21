@@ -6,11 +6,13 @@ const minutes = z.number().int().min(1).max(2880);
 export const restOnlyClockContext = z.object({
   employeeId: z.string().min(1).max(100),
   registration: z.string().min(1).max(160),
+  name: z.string().min(1).max(200).optional(),
   requiredMinutes: z.array(minutes).min(1).max(12),
   availableMinutes: z.array(minutes).max(12),
   fixedWeekend: z.boolean(),
   /** Other people of the same draft that have the same gap, so the whole list is fixed at once. */
-  others: z.array(z.object({ registration: z.string().min(1).max(160), requiredMinutes: z.array(minutes).min(1).max(12),
+  others: z.array(z.object({ employeeId: z.string().min(1).max(100).optional(), registration: z.string().min(1).max(160),
+    name: z.string().min(1).max(200).optional(), requiredMinutes: z.array(minutes).min(1).max(12),
     availableMinutes: z.array(minutes).max(12) })).max(60).optional(),
 });
 

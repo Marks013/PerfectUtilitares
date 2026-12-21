@@ -139,7 +139,9 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     if (error instanceof RestOnlyClockRequired) {
-      const details = guard.actor.admin ? restOnlyClockContext.safeParse(error.context).data : undefined;
+      // Administrators and people who may change clocks need the names to type the missing clock; others only see the message.
+      const mayFixClocks = guard.actor.admin || await allowedBranches(guard.actor, "shift.manage").then(branches => branches === null || branches.length > 0, () => false);
+      const details = mayFixClocks ? restOnlyClockContext.safeParse(error.context).data : undefined;
       return jsonError(error.status, error.code, error.message, details ? { restOnlyClock: details } : undefined);
     }
     if (error instanceof WorkforceDraftConflict) {
