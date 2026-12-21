@@ -23,6 +23,7 @@ import { scopedMonthDraft } from "./scoped-month-draft";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
 import { preparedShiftSignature } from "./preparation";
+import { escalaInputSchema } from "./schema";
 import { prepareGeneration } from "./generation";
 import { signEscalaProposal } from "./proposal-proof";
 
@@ -2649,6 +2650,28 @@ describe("manual employee removal", () => {
     mocks.revision.findUnique.mockResolvedValue({ ...version(value), approvedPolicyVersionId: null });
 
     await expect(removeEscalaEmployee(actor, "w1", 1, "e1")).resolves.toMatchObject({ revision: 2, approvedPolicyVersionId: null, input: { employees: [], assignments: [] } });
+  });
+
+  it("removes the last collaborator of a sector together with its movement priority and keeps the branch-wide one", async () => {
+    const value = input();
+    value.assignments = [];
+    value.demands = [];
+    value.employees.push({ ...value.employees[0], id: "e2", registration: "0002", name: "Bia", sector: "Padaria" });
+    value.movementPriorities = [
+      { startDate: "2026-10-26", endDate: "2026-11-01", sector: "Reposição", level: "HIGH" },
+      { startDate: "2026-10-26", endDate: "2026-10-28", sector: "Padaria", level: "LOW" },
+      { startDate: "2026-10-29", endDate: "2026-10-30", level: "NORMAL" },
+    ];
+    useCurrent(value);
+    mocks.revision.findUnique.mockResolvedValue({ ...version(value), approvedPolicyVersionId: null });
+
+    const saved = await removeEscalaEmployee(actor, "w1", 1, "e1");
+
+    expect(saved.input.employees.map(person => person.id)).toEqual(["e2"]);
+    expect(saved.input.movementPriorities).toEqual([value.movementPriorities[1], value.movementPriorities[2]]);
+    // The stored revision is read back through the schema; an orphan priority would make the draft impossible to open.
+    expect(escalaInputSchema.safeParse(saved.input).success).toBe(true);
+    expect(mocks.revision.create).toHaveBeenCalledOnce();
   });
 
   it.each(["absence", "holiday", "locked", "legacy"])("protects %s records before saving", async (kind) => {

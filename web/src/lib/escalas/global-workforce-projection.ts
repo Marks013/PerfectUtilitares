@@ -10,11 +10,12 @@ import { hasChosenWorkforceShift } from "./global-workforce-shift-rules";
 import { mealMinutes, paidMinutes } from "./generation-references";
 import { effectiveWeeklyHours, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
 import { stableEscalaJson } from "./operational-input-policy";
+import { withoutOrphanMovementPriorities } from "./movement";
 import { importedShiftReference, planningWeeklyHours } from "./preparation";
 import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
 import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
-import { manualShiftAt } from "./shift-catalog/manual-override";
+import { manualShiftAt, withManualShiftsInsideEmployment } from "./shift-catalog/manual-override";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 import { workforceClock } from "./workforce-clock";
@@ -244,9 +245,10 @@ export function materializeEscalaWorkforceDraft(
     const preserveClocks = preserveDraftClock || preserveSavedWorkClocks
       && canRetainPreparedWorkforceClock(input, old, source, localShiftById, sourceShiftById);
     const chosenDefaultId = preserveSavedWorkClocks ? chosenDefault?.id : undefined;
-    employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
+    // A new admission or dismissal date trims the dated clock choices to the employment instead of refusing the whole base.
+    employees.push(withManualShiftsInsideEmployment(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
       employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault),
-      preserveSavedWorkClocks && Boolean(newChosenDefault), input.defaultWeeklyHours));
+      preserveSavedWorkClocks && Boolean(newChosenDefault), input.defaultWeeklyHours)));
   }
   const newEmployeeIds = new Set<string>();
   for (const source of absencesOnly ? [] : sources) {
@@ -377,10 +379,13 @@ export function materializeEscalaWorkforceDraft(
   if (preserveSavedWorkClocks && newEmployeeIds.size) {
     nextAssignments.push(...missingClosedHolidayAssignments({ ...input, employees, shifts, assignments: nextAssignments }, newEmployeeIds));
   }
-  const changed = !same(input.employees, employees) || !same(input.shifts, shifts) || !same(input.assignments, nextAssignments);
+  // A sector that left the team (removed link, sector changed in the base) takes its movement priority with it.
+  const movementPriorities = withoutOrphanMovementPriorities({ ...input, employees });
+  const changed = !same(input.employees, employees) || !same(input.shifts, shifts) || !same(input.assignments, nextAssignments)
+    || !same(input.movementPriorities, movementPriorities);
   if (!changed) return { input, managedAbsenceKeys, managedEmploymentEnds, changed };
   const parsed = escalaInputSchema.safeParse({
-    ...input, employees, shifts, assignments: nextAssignments,
+    ...input, employees, shifts, assignments: nextAssignments, ...(input.movementPriorities ? { movementPriorities } : {}),
     needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined,
   });
   if (!parsed.success) {
