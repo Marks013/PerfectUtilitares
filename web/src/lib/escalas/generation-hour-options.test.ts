@@ -235,7 +235,7 @@ describe("stable endpoint selection in clock generation", () => {
       index === 0 ? { ...segment, start: 480 } : segment) };
     expect(() => prepareGeneration(escalaInputSchema.parse({ ...input, shifts: [short, historical] })))
       .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED", context: {
-        employeeId: "pessoa", registration: "1", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: true,
+        employeeId: "pessoa", registration: "1", name: "Pessoa", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: true,
       } }));
   });
 
