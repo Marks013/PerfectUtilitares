@@ -285,7 +285,7 @@ for (const line of result.stdout.trim().split("\n")) {
         employeeId: person.id, date, ...(dayOfWeek(date) === 2 || dayOfWeek(date) === 6
           ? { kind: "OFF" } : person.scheduleMode === "UNTIMED" ? { kind: "DUTY" } : { kind: "WORK", shiftId: person.shiftIds[0] }),
       })));
-      const rejection = validateEscala(repeated);
+      const rejection = validateEscala(repeated, { solverProposal: true });
       assert(rejection.issues.some(issue => issue.code === "VARIABLE_REST_PATTERN_FIXED" && issue.severity === "ERROR"), name);
     }
     assert(validation.valid, `${name}: ${validation.issues.filter((issue) => issue.severity === "ERROR").map((issue) => issue.code).join(", ")}`);

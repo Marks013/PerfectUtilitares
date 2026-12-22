@@ -73,7 +73,6 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
   const awaitsAbsence = (issue: EscalaIssue) => {
     const requests = issue.employeeId ? pendingByPerson.get(issue.employeeId) : undefined;
     if (!requests?.length) return false;
-    if (issue.code === "VARIABLE_REST_PATTERN_FIXED") return true;
     if (!issue.date || !absenceDependentWorkbookChecks.has(issue.code)) return false;
     const start = issue.periodStart ?? issue.date, end = issue.periodEnd ?? issue.date;
     return requests.some(request => {
@@ -87,22 +86,6 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
   };
   const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
   const nextIssues = validateEscala(after, validationOptions).issues;
-  const newRotation = new Set(nextIssues.flatMap(issue => issue.code === "VARIABLE_REST_PATTERN_FIXED"
-    && issue.severity === "ERROR" && issue.employeeId && !baseline.has(key(issue)) ? [issue.employeeId] : []));
-  const addedAbsences = newRotation.size ? after.assignments.filter(day => newRotation.has(day.employeeId)
-    && day.kind === "ABSENCE" && oldKinds.get(assignmentKey(day)) !== "ABSENCE") : [];
-  if (addedAbsences.length) {
-    // Compare rotating rests over the same weeks using the usual eligibility projection.
-    // Other rules, and staff without a newly reported pattern, keep the original baseline.
-    const absent = new Set(addedAbsences.map(assignmentKey));
-    const withAbsences = { ...scopedBefore, assignments: [
-      ...scopedBefore.assignments.filter(day => !absent.has(assignmentKey(day))), ...addedAbsences,
-    ] };
-    for (const issue of validateEscala(withAbsences, validationOptions).issues) {
-      if (issue.code === "VARIABLE_REST_PATTERN_FIXED" && issue.severity === "ERROR"
-        && issue.employeeId && newRotation.has(issue.employeeId)) baseline.add(key(issue));
-    }
-  }
   const errors = new Map([...newDraftManualShiftIssues(before, after), ...nextIssues]
     .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)) && !awaitsAbsence(issue))
     // Team-wide conclusions depend on rows whose changes could not be interpreted.
