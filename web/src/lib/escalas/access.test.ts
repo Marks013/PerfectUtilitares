@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({ policy: vi.fn(), user: vi.fn(), grants: vi.fn(), session: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaModuleAccessPolicy: { findUnique: db.policy }, user: { findFirst: db.user },
   escalaBranchAccess: { findMany: db.grants }, escalaModuleSession: { findFirst: db.session } } }));
-import { allowedBranches, branchPermission, canCreateEscala, requireEscalaCapability, requireEscalaPermission, type EscalaActor } from "./access";
+import { allowedBranches, branchPermission, requireEscalaCapability, requireEscalaPermission, type EscalaActor } from "./access";
+const canCreate = async (actor: EscalaActor) => {
+  const branches = await allowedBranches(actor, "workspace.create");
+  return branches === null || branches.length > 0;
+};
 const admin: EscalaActor = { userId: "a", tenantId: "t", admin: true };
 const operator = { userId: null, tenantId: "t", admin: false, moduleSessionId: "session" };
 function session() {
@@ -21,20 +25,20 @@ beforeEach(() => {
 });
 describe("current persisted authorization", () => {
   it("discovers creation from current authority rather than a module-cookie shortcut", async () => {
-    expect(await canCreateEscala(admin)).toBe(true);
-    expect(await canCreateEscala(operator)).toBe(false);
+    expect(await canCreate(admin)).toBe(true);
+    expect(await canCreate(operator)).toBe(false);
     const row = session(); row.operator.branchGrants[0].capabilities.push("workspace.create");
     db.session.mockResolvedValue(row);
-    expect(await canCreateEscala(operator)).toBe(true);
+    expect(await canCreate(operator)).toBe(true);
     row.revokedAt = new Date();
-    await expect(canCreateEscala(operator)).rejects.toMatchObject({ status: 401 });
-    await expect(canCreateEscala({ userId: null, tenantId: "t", admin: false })).rejects.toMatchObject({ status: 401 });
+    await expect(canCreate(operator)).rejects.toMatchObject({ status: 401 });
+    await expect(canCreate({ userId: null, tenantId: "t", admin: false })).rejects.toMatchObject({ status: 401 });
   });
   it.each(["VIEWER", "PLANNER", "APPROVER"])("preserves current %s account branch scope and separate publication", async role => {
     const account: EscalaActor = { userId: "account", tenantId: "t", admin: false, accountSessionId: "login" };
     db.user.mockResolvedValue({ id: "account", tenantId: "t", role: "OPERATOR", status: "ACTIVE", securityVersion: 1 });
     db.grants.mockResolvedValue([{ tenantId: "t", userId: "account", branchCode: "007", role }]);
-    expect(await canCreateEscala(account)).toBe(role !== "VIEWER");
+    expect(await canCreate(account)).toBe(role !== "VIEWER");
     const permission = await branchPermission(account, "7");
     expect(permission).toEqual({ canEdit: role !== "VIEWER", canPublish: role !== "VIEWER" });
     if (role === "VIEWER") expect(() => requireEscalaPermission(permission, "edit")).toThrow();
@@ -58,7 +62,7 @@ describe("current persisted authorization", () => {
     db.user.mockResolvedValue({ id: "account", tenantId: "t", role: "OPERATOR", status: "ACTIVE", securityVersion: 1 });
     db.grants.mockResolvedValue(kind === "empty" ? [] : [{ tenantId: kind === "foreign-tenant" ? "foreign" : "t",
       userId: kind === "foreign-user" ? "another" : "account", branchCode: "02", role: "PLANNER" }]);
-    expect(await canCreateEscala(account)).toBe(false);
+    expect(await canCreate(account)).toBe(false);
     await expect(branchPermission(account, "02")).rejects.toMatchObject({ code: "ESCALA_BRANCH_FORBIDDEN" });
   });
   it.each(["blocked", "demoted", "security-version"])("revalidates an account that becomes %s without using its operator cookie", async change => {
@@ -75,17 +79,17 @@ describe("current persisted authorization", () => {
     db.grants.mockResolvedValue([{ tenantId: "t", userId: "account", branchCode: "02", role: "APPROVER" }]);
     db.policy.mockResolvedValue({ tenantId: "t", mode: "ADMIN_ONLY", version: 1 });
     expect(await allowedBranches(account)).toEqual([]);
-    expect(await canCreateEscala(account)).toBe(false);
+    expect(await canCreate(account)).toBe(false);
     await expect(requireEscalaCapability(account, "schedule.generate", "02")).rejects.toMatchObject({ status: 403 });
     expect(db.session).not.toHaveBeenCalled();
   });
   it("fails closed when policy or grants are unavailable instead of returning a creation shortcut", async () => {
     db.policy.mockRejectedValueOnce(new Error("synthetic policy failure"));
-    await expect(canCreateEscala(admin)).rejects.toThrow("synthetic policy failure");
+    await expect(canCreate(admin)).rejects.toThrow("synthetic policy failure");
     const account: EscalaActor = { userId: "account", tenantId: "t", admin: false };
     db.user.mockResolvedValue({ id: "account", tenantId: "t", status: "ACTIVE", role: "OPERATOR", securityVersion: 1 });
     db.grants.mockRejectedValueOnce(new Error("synthetic grant failure"));
-    await expect(canCreateEscala(account)).rejects.toThrow("synthetic grant failure");
+    await expect(canCreate(account)).rejects.toThrow("synthetic grant failure");
   });
   it("keeps the real administrator complete even in ADMIN_ONLY", async () => {
     db.policy.mockResolvedValue({ tenantId: "t", mode: "ADMIN_ONLY", version: 1 });

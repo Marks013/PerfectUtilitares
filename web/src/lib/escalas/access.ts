@@ -74,12 +74,6 @@ export async function allowedBranches(actor: EscalaActor, capability: EscalaCapa
   return scope.kind === "all" ? null : scope.kind === "branches" ? [...scope.branchCodes] : [];
 }
 
-/** Discovery only; creating a workspace still authorizes its requested branch. */
-export async function canCreateEscala(actor: EscalaActor): Promise<boolean> {
-  const branches = await allowedBranches(actor, "workspace.create");
-  return branches === null || branches.length > 0;
-}
-
 export function requireEscalaPermission(permission: EscalaPermission, action: "edit" | "publish") {
   if (!(action === "publish" ? permission.canPublish : permission.canEdit)) {
     throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", action === "publish"

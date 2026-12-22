@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { planTrainingDay, planTrainingWorkMark } from "./training-assignment-plan";
-import { createTrainingPlacement } from "./training-placement";
+import { trainingPlacementSchema } from "./training-placement";
 import type { EscalaAssignment, EscalaShift } from "./types";
 
 const subject = { registration: "0007", originBranchCode: "06", employeeId: "worker-7" };
-const placements = createTrainingPlacement([], {
+const placements = [trainingPlacementSchema.parse({
   id: "training-1", registration: subject.registration, fromBranchCode: "06", toBranchCode: "07",
   startDate: "2026-12-13", endDate: "2026-12-19",
-});
+})];
 const duty = (date: string): EscalaAssignment => ({ employeeId: subject.employeeId, date, kind: "DUTY" });
 const work = (date: string, shiftId = "day"): EscalaAssignment => ({
   employeeId: subject.employeeId, date, kind: "WORK", shiftId, locked: true,

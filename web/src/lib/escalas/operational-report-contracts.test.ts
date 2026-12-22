@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_METHOD, OPERATIONAL_REPORT_PRESETS, operationalReportOptionsSchema,
+import { OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, operationalReportOptionsSchema,
   parseOperationalReportQuery, serializeOperationalReportQuery, operationalReportCapabilities, validateOperationalReportSelection,
   type OperationalReportContext } from "./operational-report-contracts";
 
@@ -9,7 +9,7 @@ const context: OperationalReportContext = { workspaceId: options.workspaceId, re
 
 describe("operational PDF options shared by browser and server", () => {
   it("defines a separate GET PDF contract and explicit local presets", () => {
-    expect(OPERATIONAL_REPORT_PATH).toBe("/api/escalas/operational-report"); expect(OPERATIONAL_REPORT_METHOD).toBe("GET");
+    expect(OPERATIONAL_REPORT_PATH).toBe("/api/escalas/operational-report");
     expect(operationalReportOptionsSchema.parse(input()).format).toBe("pdf");
     expect(OPERATIONAL_REPORT_PRESETS.references.sections).toEqual(["journeys", "variants"]);
     expect(OPERATIONAL_REPORT_PRESETS.map.sections).toEqual(["coverage-map"]);

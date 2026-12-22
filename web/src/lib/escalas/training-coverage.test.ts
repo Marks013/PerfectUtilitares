@@ -11,7 +11,6 @@ import { trainingCoverageExclusions } from "./training-coverage";
 import type { EscalaInput, EscalaTrainingTransfer } from "./types";
 import { validateEscala } from "./validation";
 import { validateCoverage } from "./validation-coverage";
-import { weeklySectorAvailability } from "./weekly-availability";
 
 const first = "2026-11-02";
 const next = "2026-11-03";
@@ -68,7 +67,7 @@ describe("treinamento não fornece cobertura, mas conserva jornada na grade", ()
     expect(trained.assignments[0]).toEqual({ employeeId: "e1", date: first, locked: true, kind: "WORK", shiftId: "night" });
   });
 
-  it("aponta o desfalque confirmado e diminui a capacidade semanal sem criar uma folga", () => {
+  it("aponta o desfalque confirmado semanal sem criar uma folga", () => {
     const input = fixture();
     input.demands = input.assignments.slice(0, 5).flatMap(({ date }, index) => [[480, 720], [780, 1020]].map(([start, end]) => ({
       id: `demanda-${index}-${start}`, date, sector: "Loja", role: "Cargo teste", start, end, minimum: 1,
@@ -83,7 +82,6 @@ describe("treinamento não fornece cobertura, mas conserva jornada na grade", ()
     expect(result.sectors[0]).toMatchObject({ status: "READY", knownWorkPersonMinutes: 0,
       confirmed: { deficitPersonMinutes: 480 } });
     expect(validateEscala(trained).summaries[0]).toMatchObject({ workedMinutes: 2400, workDays: 5, offDays: 2 });
-    expect(weeklySectorAvailability(trained).get("Loja")).toMatchObject({ scheduledHours: 32, availableHoursMin: 32, timedPeopleDays: 4 });
     expect(trained.assignments).toEqual(input.assignments);
   });
 

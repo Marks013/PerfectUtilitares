@@ -18,12 +18,6 @@ import {
   WEEKDAYS,
 } from "./workspace-model";
 
-/** Bind both parsing context and the registrations/references the user reviewed. */
-export function employeeImportScenarioKey(input: EscalaInput) {
-  return JSON.stringify([input.branchCode, input.startDate, input.endDate, input.visibleMonth,
-    input.planningWeekStartsOn, input.defaultWeeklyHours, input.employees, input.shifts]);
-}
-
 export function ImportEmployees(props: ImportReplacementProps) {
   return <ImportReplacement {...props} purpose="EMPLOYEES" />;
 }

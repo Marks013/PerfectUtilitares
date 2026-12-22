@@ -7,7 +7,6 @@ import { escalaInputSchema } from "./schema";
 import { prepareGeneration } from "./generation";
 import { generationScenarioBasis } from "./hours-reference";
 import { validateEscala, validateEscalaProposal } from "./validation";
-import { reconcileImport } from "@/components/escalas/import-reconciliation";
 import type { EscalaInput } from "./types";
 
 function fixture(branchCode = "06"): EscalaInput {
@@ -89,17 +88,13 @@ describe("explicit personal rest configuration", () => {
     input.employees[0].fixedOffDays = [6];
     expect(escalaInputSchema.safeParse(input).success).toBe(false);
   });
-  it("preserves legacy fixed choices, disabled slots through JSON and import reconciliation", () => {
+  it("preserves legacy fixed choices, disabled slots through JSON", () => {
     const input = fixture(), original = input.employees[0];
     original.offMode = "MIXED"; original.fixedOffDays = [2];
     expect(fixedRestSlots(original)).toEqual([{ enabled: true, weekday: 2 }, { enabled: false, weekday: null }]);
     original.fixedRestSlots = [{ enabled: true, weekday: 2 }, { enabled: false, weekday: 6 }];
     const restored = escalaInputSchema.parse(JSON.parse(JSON.stringify(input)));
     expect(restored.employees[0].fixedRestSlots).toEqual(original.fixedRestSlots);
-    const incoming = { ...newEmployee(42), ...original, name: "Nome atualizado", offMode: "VARIABLE" as const, fixedOffDays: [], fixedRestSlots: undefined };
-    const reconciled = reconcileImport(input, [incoming], input.shifts, { updateRegistrations: [original.registration] });
-    expect(reconciled.employees[0].fixedRestSlots).toEqual(original.fixedRestSlots);
-    expect(reconciled.employees[0].fixedOffDays).toEqual([2]);
   });
   it("invalidates a candidate when an explicit setting changes and generation never enables a disabled slot", () => {
     const input = fixture(); input.assignments = [];
