@@ -19,6 +19,8 @@ export const workforceConflictContext = z.strictObject({
   reason: z.enum(Object.keys(reasons) as [keyof typeof reasons, ...(keyof typeof reasons)[]]),
   registration: z.string().min(1).max(100).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Every day of this person that hit the same conflict, so the manual fix is not found one day at a time. */
+  dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(62).optional(),
   rule: z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/).optional(),
   field: z.string().regex(/^[a-zA-Z_][a-zA-Z_.0-9]{0,119}$/).optional(),
   condition: z.string().min(1).max(480).optional(),
@@ -37,7 +39,7 @@ export function workforceConflictAction(reason: WorkforceConflictContext["reason
 }
 
 export type SkippedWorkforcePerson = { registration: string; reason: WorkforceConflictContext["reason"]; date?: string;
-  message: string; action: string };
+  dates?: string[]; name?: string; message: string; action: string };
 
 const MAX_SKIPPED_PEOPLE = 40;
 
@@ -57,7 +59,8 @@ export async function isolateWorkforceConflicts<T>(run: (skip: ReadonlySet<strin
       const registration = error instanceof WorkforceDraftConflict ? error.context.registration : undefined;
       if (!(error instanceof WorkforceDraftConflict) || !registration || skip.has(registration) || skip.size >= MAX_SKIPPED_PEOPLE) throw error;
       skip.add(registration);
-      skipped.push({ registration, reason: error.context.reason, ...(error.context.date ? { date: error.context.date } : {}),
+      const { date, dates } = error.context;
+      skipped.push({ registration, reason: error.context.reason, ...(date ? { date } : {}), ...(dates ? { dates } : date ? { dates: [date] } : {}),
         message: error.message, action: workforceConflictAction(error.context.reason) });
     }
   }

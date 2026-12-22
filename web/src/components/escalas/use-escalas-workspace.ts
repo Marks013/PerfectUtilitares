@@ -19,7 +19,7 @@ import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contrac
 import { workspaceImportAction } from "./workspace-import-action";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";
-import { sameWorkforceTarget, workforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
+import { sameWorkforceTarget, useWorkforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
 import { prepareOpenedPlanning, previewSavedPlanning, type PreviewContext, type StoredPreview } from "./workspace-opening";
 
@@ -350,7 +350,7 @@ export function useEscalasWorkspace() {
     return postWorkspaceCommand<T>(body, signal, sessionRequests.current.signal);
   }
 
-  const workforceActions = workforceSyncActions({
+  const workforceActions = useWorkforceSyncActions({
     eligibleTarget: scope => {
       const saved = latestWorkspace.current;
       return saved?.status === "DRAFT" && (scope === "ABSENCES" || saved.workforce?.needsSync) && saved.canEdit && !latestDirty.current

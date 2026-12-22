@@ -382,7 +382,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
             wrap(value, measure - (centered ? 2 : 6), size, strong).forEach((line, index) => { text(line, centered ? x + (measure - (strong ? bold : font).widthOfTextAtSize(line, size)) / 2 : x + 3, top - 11 - index * 10, size, strong); });
           };
           const header = () => {
-            paragraph("FF = folga fixa configurada; FM = folga móvel; AF = afastamento (férias ou outro motivo não informado).", 8);
+            paragraph("FF = folga fixa configurada; FM = folga móvel; AF = afastamento (férias ou outro motivo não informado) ou desligamento.", 8);
             paragraph(period ? "FE = feriado fechado; PL = plantão; ENC = sem horário fixo; SH = horário incompleto; P = dia pendente; FV = fora do vínculo; — = fora do recorte individual; T01... = horário na revisão do dia." : "FE = feriado fechado; PL = plantão; SH = sem horário definido; P = dia pendente; FV = fora do vínculo; T01... = horários da escala.", 8);
             if (calendarPeople.length < people.filter(person => person.employee.planningEnabled !== false).length) {
               paragraph("Afastamentos sem retorno previsto não aparecem na grade de folgas; os totais do recorte foram mantidos.", 8);
