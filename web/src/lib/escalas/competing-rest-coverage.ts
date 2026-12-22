@@ -76,7 +76,7 @@ export function preservesCompetingRestCoverage(before: ReadonlyMap<string, Cover
   return true;
 }
 
-export function competingRestSectorCount(zeros: ReadonlyMap<string, CoverageZero>): number {
+function competingRestSectorCount(zeros: ReadonlyMap<string, CoverageZero>): number {
   let count = 0;
   for (const zero of zeros.values()) if (zero.role === null) count++;
   return count;

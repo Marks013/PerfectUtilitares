@@ -57,12 +57,12 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     await expect(approval).toBeDisabled();
     await confirmation.check(); await expect(approval).toBeEnabled();
 
-    const gapView = reviewArea.getByRole("button", { name: /^Desfalques \(/ });
-    await gapView.click();
+    const noticeView = reviewArea.getByRole("button", { name: /^Avisos \(/ });
+    await noticeView.click();
     await openEscalasArea(page, "generate");
     await expect(page.locator("#escala-area-review")).toBeHidden();
     await openEscalasArea(page, "review");
-    await expect(gapView).toHaveAttribute("aria-pressed", "true");
+    await expect(noticeView).toHaveAttribute("aria-pressed", "true");
     await expect(confirmation).toBeChecked();
 
     await openEscalasArea(page, "roster");

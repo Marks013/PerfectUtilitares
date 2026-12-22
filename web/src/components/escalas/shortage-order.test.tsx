@@ -1,6 +1,5 @@
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
 import { describe, expect, it, vi } from "vitest";
-import { ValidationResults } from "./results";
 import { Coverage } from "./coverage-import";
 import { CoverageTimeline } from "./coverage-timeline";
 import { newInput } from "./workspace-model";
@@ -13,15 +12,8 @@ function fixture() {
   return input;
 }
 
-describe("canonical Portuguese sector order in shortage views", () => {
+describe("canonical Portuguese sector order in coverage views", () => {
   const expected = ["Açougue", "Équipe", "Loja 2", "Loja 10", "Zeladoria"];
-  it("orders the actual shortage groups alphabetically without severity changing their order", () => {
-    const html = renderToStaticMarkup(<ValidationResults input={fixture()} validation={{ valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null }} section="coverage" />);
-    const names = [...html.matchAll(/<h4[^>]*>([^<]+)<\/h4>/g)].map(match => match[1]);
-    expect(names).toEqual(expected);
-    expect(html.match(/Rever mínimo informado/g)).toHaveLength(1);
-    expect(html.match(/<span class="[^"]*statusTag[^"]*">Referência estimada<\/span>/g)).toHaveLength(4);
-  });
   it("uses numeric and accented order in the coverage sector filters", () => {
     const html = renderToStaticMarkup(<Coverage input={fixture()} disabled={false} onChange={vi.fn()} />);
     const select = (html.match(/<select[^>]*>[\s\S]*?<\/select>/g) ?? []).find(value => value.includes("Todos os setores")) ?? "";
