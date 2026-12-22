@@ -1,5 +1,7 @@
 # Importação administrativa substitutiva — plano de execução
 
+> Nota (22/12/2026): `import-reconciliation.ts`, `import-changes.tsx` e `mergeImport` foram removidos; a importação é reconciliada no servidor. As menções abaixo são o registro do plano original.
+
 `AUX-ADMIN-IMPORT-PLAN r1` · despacho `AUX-ADMIN-IMPORT-PLAN:r1:batch198` · gate198/reserva199 · 14/11/2026. Checkout: `C:/Users/samue/Desktop/PerfectUtilitares-planejamento-20261113`. Somente planejamento; única escrita deste despacho: este documento.
 
 ## 1. Resultado e diferença para o código atual

@@ -1,5 +1,7 @@
 # Base isolada de permissões de Escalas
 
+> Nota (22/12/2026): `route-policy.ts`, `selectEscalaPrincipal` e `resolveEscalaExportProjection` foram removidos por não serem usados pelo site. As menções abaixo são o registro da entrega original.
+
 > Registro histórico de 13/11/2026. Para o estado atual, consulte o schema e as migrações em `web/prisma`, os testes de acesso no módulo e o [procedimento de release](operations/RELEASE_AND_RECOVERY.md).
 
 Primeira entrega local do planejamento de relatórios e acessos, autorizada em 13/11/2026 após avaliação independente de viabilidade. Clone separado de `main` em `c10602c246f3ec7a5f4bf64ae805cddf3cb960ce`, branch `codex/escalas-permissoes-isoladas`. Essa base ainda não contém o lote que o Maestro Central está integrando.
@@ -30,7 +32,7 @@ Nomes que normalizem para a mesma chave devem gerar conflito no cadastro, não s
 
 ## Limites deliberados desta entrega
 
-O segundo avanço acrescenta `route-policy.ts` e seus testes, com a classificação das oito rotas atuais e das onze ações discriminadas de POST. O contrato separa capacidades fixas de verificações obrigatórias de recurso, revisão, campos, operações e projeção. Consulte [o contrato por rota](escalas-route-policy.md). Ele também permanece desconectado dos handlers.
+O segundo avanço acrescenta `route-policy.ts` e seus testes, com a classificação das oito rotas atuais e das onze ações discriminadas de POST. O contrato separa capacidades fixas de verificações obrigatórias de recurso, revisão, campos, operações e projeção. Consulte o contrato por rota. Ele também permanece desconectado dos handlers.
 
 O terceiro avanço acrescenta `operator-session-policy.ts` e `permission-scope.ts`, com seus testes. Confere validade de registros canônicos de sessão, revogação, versões e escopo de filiais por capacidade. Consulte [validade da sessão e escopo](escalas-session-scope.md). O banco não foi migrado e os adaptadores do produto continuam inalterados.
 
