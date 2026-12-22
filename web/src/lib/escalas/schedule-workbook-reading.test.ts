@@ -126,6 +126,7 @@ describe("leitura do XLSX de Escalas pelos dados visíveis", () => {
     const rows = await readScheduleWorkbook(changed, input);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ line: 6, registration: "17", ignoredHiddenRows: 1 });
+    expect(rows[0].ignoredHiddenSectors).toHaveLength(1);
     expect(rows[0].works.has("2026-12-15")).toBe(true);
   });
 

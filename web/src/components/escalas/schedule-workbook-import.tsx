@@ -18,7 +18,7 @@ import styles from "./escalas.module.css";
 import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
 import { absenceConfirmation, absenceDefaults, absenceKey, focusWorkbookHeading, WorkbookAbsenceReview, type AbsenceDraft } from "./schedule-workbook-absence-review";
-import { WorkbookIgnoredRows, WorkbookPartialChoice } from "./schedule-workbook-partial";
+import { WorkbookHiddenRowsNotice, WorkbookIgnoredRows, WorkbookPartialChoice } from "./schedule-workbook-partial";
 
 type Props = {
   workspace: Pick<EscalaWorkspace, "id" | "revision">;
@@ -570,6 +570,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           <h3 id={previewTitleId} ref={previewHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Prévia da importação</h3>
           <WorkbookPreviewPeriod dateRanges={preview.dateRanges} legacyPrefix={preview.legacyPrefix} />
         </div>
+        {Boolean(preview.ignoredHiddenRows) && <WorkbookHiddenRowsNotice rows={preview.ignoredHiddenRows ?? 0} sectors={preview.ignoredHiddenSectors} />}
         <dl className={styles.workbookCounts}>
           <div><dt>Colaboradores na planilha</dt><dd>{preview.people}</dd></div>
           <div><dt>Mudanças de folga</dt><dd>{preview.restChanges}</dd></div>
@@ -622,12 +623,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           <WorkbookDiagnosticsDetails diagnostics={preview.ignoredRows} /></WorkbookIgnoredRows>}
         {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
         {preview.missingPeopleWarnings && <WorkbookRosterNotices missingPeople={preview.missingPeopleWarnings} />}
-        {(preview.ignoredHiddenRows || preview.preserved || preview.fixed.length || preview.markingWarnings ||
+        {(preview.preserved || preview.fixed.length || preview.markingWarnings ||
           preview.holidayRestWarnings || preview.absenceWarnings) ? <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Ver marcações e linhas preservadas</summary>
-          {preview.ignoredHiddenRows ? <p className={styles.muted}>
-            {preview.ignoredHiddenRows === 1 ? "1 linha oculta ficou fora da importação." : `${preview.ignoredHiddenRows} linhas ocultas ficaram fora da importação.`}
-          </p> : null}
           {preview.preserved > 0 && <p className={styles.muted}>Datas protegidas preservadas: {preview.preserved}.</p>}
           {preview.fixed.length > 0 && <details className={styles.disclosure}>
             <summary className={styles.disclosureTrigger}>Folgas fixas identificadas ({preview.fixed.length})</summary>
