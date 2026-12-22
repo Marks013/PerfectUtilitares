@@ -50,6 +50,8 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
     await expect(grade).toBeVisible();
     await expect(grade).not.toContainText("Pessoa fora da proposta");
     await expect(grade).toContainText("09:36-14:00 / 16:00-20:00");
+    // The progress window sits over the steps while the preview runs; hide it to keep navigating.
+    await page.getByRole("button", { name: "Ocultar janela", exact: true }).click();
     await openEscalasArea(page, "review");
     releasePreview();
     await expect(page.getByRole("region", { name: "Prévia automática do planejamento", exact: true })).toBeVisible({ timeout: 60_000 });

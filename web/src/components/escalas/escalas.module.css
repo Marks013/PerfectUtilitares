@@ -234,9 +234,9 @@
 .feedbackError { border-color: var(--app-danger-border); background: var(--app-danger-soft); }
 .feedbackSuccess { border-color: var(--app-success-border); background: var(--app-success-soft); }
 .feedback[data-tone="warning"] { border-color: var(--app-warning-border); background: var(--app-warning-soft); }
-/* Trabalho em andamento abre uma janela no centro da tela, visível em qualquer ponto da rolagem. */
-.floatingStatus { position: fixed; z-index: 35; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / .5); }
-.floatingCard { inline-size: min(26rem, 100%); max-block-size: 100%; overflow-y: auto; display: grid; gap: 1rem; border: 1px solid var(--app-border-strong); border-radius: .875rem; padding: 1.25rem; background: var(--app-surface); color: var(--app-fg); box-shadow: 0 1rem 3rem rgb(0 0 0 / .35); }
+/* Trabalho em andamento abre uma janela no centro da tela. Ela não bloqueia o resto: há ações que continuam disponíveis. */
+.floatingStatus { position: fixed; z-index: 35; inset: 0; display: grid; place-items: center; padding: 1rem; pointer-events: none; }
+.floatingCard { pointer-events: auto; inline-size: min(26rem, 100%); max-block-size: 100%; overflow-y: auto; display: grid; gap: 1rem; border: 1px solid var(--app-border-strong); border-radius: .875rem; padding: 1.25rem; background: var(--app-surface); color: var(--app-fg); box-shadow: 0 1rem 3rem rgb(0 0 0 / .45); }
 .floatingCard .feedback { border: 0; padding: 0; gap: .875rem; }
 .floatingCard .actions { justify-content: flex-end; }
 .loader { display: grid; gap: .875rem; }
