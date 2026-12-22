@@ -142,14 +142,14 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
   const calendarPeople = referencesOnly ? [] : people.filter(person => person.employee.planningEnabled !== false).map(person => {
     const cells = person.cells.map(cell => {
       const assignment = assignments.get(`${person.employee.id}\0${cell.date}`);
-      const included = cell.code !== "FV" && cell.code !== "X";
+      const included = !cell.outside && cell.code !== "X";
       const kind = included ? assignment?.kind ?? null : null;
       const shift = kind === "WORK" && cell.shiftId ? shifts.get(cell.shiftId) : undefined;
       const validClock = !!shift?.segments.length && shift.segments.every(segment => Number.isInteger(segment.start)
         && Number.isInteger(segment.end) && segment.start >= 0 && segment.end <= 2880 && segment.end > segment.start);
       const code = kind === "OFF" ? person.employee.offMode !== "VARIABLE" && person.employee.fixedOffDays.includes(dayOfWeek(cell.date)) ? "FF" : "FM"
         : kind === "DUTY" ? "PL" : kind === "WORK" && !validClock ? (slice ? effectiveScheduleMode(person.employee) : person.employee.scheduleMode) === "UNTIMED" ? "ENC" : "SH" : cell.code;
-      return { date: cell.date, code, kind, timedWorkMinutes: validClock ? shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0) : 0 };
+      return { date: cell.date, code, kind, ...(cell.outside ? { outside: true as const } : {}), timedWorkMinutes: validClock ? shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0) : 0 };
     });
     const count = (predicate: (cell: typeof cells[number]) => boolean) => cells.filter(predicate).length;
     return { employeeId: person.employee.id, fixedOffDays: person.employee.offMode === "VARIABLE" ? [] : [...person.employee.fixedOffDays], cells,

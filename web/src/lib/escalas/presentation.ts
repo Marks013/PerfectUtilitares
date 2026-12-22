@@ -12,7 +12,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, Escala
 
 import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./shift-catalog/reference-choices";
 import { latestClockChange } from "./latest-clock";
-const ESCALA_LEGEND = "F = Folga | FE = Feriado, loja fechada | T = Trabalho | ENC = Sem horário fixo | NP = Não processado | AF = Afastado | FV = Fora do vínculo | X = Não incluído ou não considerado";
+const ESCALA_LEGEND = "F = Folga | FE = Feriado, loja fechada | T = Trabalho | ENC = Sem horário fixo | NP = Não processado | AF = Afastado ou desligado | FV = Fora do vínculo | X = Não incluído ou não considerado";
 export const CARRIED_HOLIDAY_REST_LEGEND = "* na célula: feriado que coincide com folga mensal herdada";
 export type EscalaExportMode = "rest" | "hours" | "both";
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -38,7 +38,10 @@ export function exclusionPresentation(employee: EscalaEmployee) {
 
 export function assignmentPresentation(employee: EscalaEmployee, date: string, assignment: EscalaAssignment | undefined, codes: ReadonlyMap<string, string>) {
   if (employee.planningEnabled === false) return { code: "X", description: exclusionPresentation(employee).reason };
-  if (date < employee.activeFrom || (employee.activeUntil && date > employee.activeUntil)) return { code: "FV", description: "Fora do período de vínculo" };
+  // `outside` marks days with no employment: they never count as work, rest or absence, whatever code is shown.
+  if (date < employee.activeFrom) return { code: "FV", description: "Fora do período de vínculo", outside: true as const };
+  if (employee.activeUntil && date > employee.activeUntil)
+    return { code: "AF", description: "Desligado: fora do vínculo a partir desta data", outside: true as const };
   if (!assignment) return { code: "NP", description: "Dia não processado: gere a proposta ou selecione um turno, uma folga ou um afastamento" };
   if (assignment.kind === "HOLIDAY" && assignment.holidayRestApproved)
     return { code: "F", description: "Folga aceita pelo administrador em feriado fechado", approvedHolidayRest: true as const };

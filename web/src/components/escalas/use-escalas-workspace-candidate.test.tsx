@@ -276,6 +276,23 @@ it("keeps the saved January roster through a preview conflict and requires a fre
   expect(current.problem).toBeNull();
 });
 
+it("keeps the people left for manual adjustment on screen after applying", async () => {
+  const person = { registration: "0007", name: "Pessoa sintética", dates: ["2027-01-04"], message: "Motivo.", action: "Ação." };
+  const saved = januaryBig();
+  saved.workforce = { needsSync: true };
+  await open(saved.id);
+  Object.assign(workforcePreview, { skippedPeople: [person] });
+  try {
+    current.previewWorkforceUpdate(); await settle();
+    expect(current.workforcePending).toBeNull();
+    current.applyWorkforceUpdate(); await settle();
+    expect(current.workforcePreview).toBeNull();
+    expect(current.workforcePending).toEqual({ workspaceId: saved.id, people: [person] });
+    current.dismissWorkforcePending(); await settle();
+    expect(current.workforcePending).toBeNull();
+  } finally { Reflect.deleteProperty(workforcePreview, "skippedPeople"); }
+});
+
 it("accepts an idempotent workforce update without announcing a new revision", async () => {
   const saved = januaryBig();
   saved.workforce = { needsSync: true };

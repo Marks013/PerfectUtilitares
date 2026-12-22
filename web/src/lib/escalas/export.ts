@@ -30,7 +30,7 @@ function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = 
   const codes = new Set((grid ? model.restPeople : model.people).flatMap(person => person.cells.map(cell => grid ? cell.restCode : cell.code)));
   for (const code of additionalCodes) codes.add(code);
   const hasCarriedHolidayRest = grid && model.restPeople.some(person => person.cells.some(cell => cell.code === "FE*" || cell.code === "F*"));
-  const entries = [["T", "Trabalho"], ["T8h", "Trabalho de 8h"], ["T9h", "Trabalho de 9h"], ["F", "Folga"], ["FE", "Feriado, fechado"], ["ENC", "Sem horário fixo"], ["NP", "Não processado"], ["AF", "Afastado"], ["FV", "Fora do vínculo"]];
+  const entries = [["T", "Trabalho"], ["T8h", "Trabalho de 8h"], ["T9h", "Trabalho de 9h"], ["F", "Folga"], ["FE", "Feriado, fechado"], ["ENC", "Sem horário fixo"], ["NP", "Não processado"], ["AF", "Afastado ou desligado"], ["FV", "Fora do vínculo"]];
   return [...entries.filter(([code]) => codes.has(code) || (grid && codes.has(`${code}*`))).map(([code, meaning]) => `${code} = ${meaning}`),
     hasCarriedHolidayRest ? CARRIED_HOLIDAY_REST_LEGEND : "",
     grid && model.restPeople.some(person => person.cells.some(cell => cell.approvedHolidayRest)) ? "F laranja = folga aceita em feriado fechado" : "",
@@ -104,7 +104,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const outgoing = training?.outgoing;
   const roster = model.restPeople.filter(({ employee, cells }) => {
     const away = outgoing?.get(employee.registration);
-    return !away?.size || incoming?.has(employee.registration) || cells.some(cell => cell.restCode !== "FV" && !away.has(cell.date));
+    return !away?.size || incoming?.has(employee.registration) || cells.some(cell => !cell.outside && cell.restCode !== "FV" && !away.has(cell.date));
   });
   const rosterRegistrations = new Set(roster.map(person => person.employee.registration));
   const hiddenLocals = new Set(model.restPeople.filter(({ employee }) => !rosterRegistrations.has(employee.registration)).map(({ employee }) => employee.id));
@@ -282,7 +282,7 @@ function projectPdfLocal(person: ReportPerson, training: PdfTraining) {
     code: "FV", restCode: "FV", description: "Fora do vínculo", shiftId: undefined,
     schedule: "Fora do vínculo", interval: "Não se aplica", daily: "Não apurada",
   } : cell);
-  if (cells.length && cells.every(cell => cell.code === "FV") && !arrival?.size) return;
+  if (cells.length && cells.every(cell => cell.code === "FV" || "outside" in cell && cell.outside) && !arrival?.size) return;
   const proposedVariants = person.proposedVariants.flatMap(variant => {
     const dates = variant.dates.filter(date => !omit(date));
     return variant.dates.length && !dates.length ? [] : [{ ...variant, dates }];

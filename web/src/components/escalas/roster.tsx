@@ -588,7 +588,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           const cell = scheduleByEmployee.get(employee.id)?.cells[dateIndexes.get(currentDate) ?? -1];
           const training = trainingDays.get(`${employee.id}:${currentDate}`);
           const workingAway = training && (training.day.kind === "WORK" || training.day.kind === "DUTY");
-          const unavailable = cell?.code === "FV" || cell?.code === "FE" || cell?.code === "FE*";
+          const unavailable = cell?.outside || cell?.code === "FE" || cell?.code === "FE*";
           const holiday = canOpenHoliday(employee.id, currentDate);
           const holidayRest = canInspectHolidayRest(assignments.get(`${employee.id}:${currentDate}`));
           const record = holidayEntry(employee.id, currentDate);
