@@ -231,6 +231,9 @@
 .feedbackError { border-color: var(--app-danger-border); background: var(--app-danger-soft); }
 .feedbackSuccess { border-color: var(--app-success-border); background: var(--app-success-soft); }
 .feedback[data-tone="warning"] { border-color: var(--app-warning-border); background: var(--app-warning-soft); }
+/* Trabalho em andamento fica preso ao rodapé da janela: o aviso continua visível mesmo com a tela rolada. */
+.floatingStatus { position: fixed; z-index: 35; inset-inline: 0; inset-block-end: max(1rem, env(safe-area-inset-bottom)); margin-inline: auto; inline-size: min(32rem, calc(100% - 2rem)); max-block-size: calc(100dvh - 2rem); overflow-y: auto; display: grid; gap: .625rem; border: 1px solid var(--app-border-strong); border-radius: .875rem; padding: .875rem 1rem; background: var(--app-surface); color: var(--app-fg); box-shadow: 0 .75rem 2rem rgb(0 0 0 / .22); }
+.floatingStatus .feedback { border: 0; padding: 0; gap: .625rem; }
 .progressTrack { inline-size: 100%; block-size: .375rem; overflow: hidden; border-radius: 999px; background: var(--app-border); }
 .progressFill { display: block; inline-size: 35%; block-size: 100%; border-radius: inherit; background: var(--app-action-blue); animation: progress-slide 1.35s ease-in-out infinite; }
 
