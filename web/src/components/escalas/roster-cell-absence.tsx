@@ -11,6 +11,7 @@ import { absencePeriods } from "./absence-import";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
 import { AbsenceReasonField } from "./absence-reason-field";
 import { buttonClass, Check, primaryClass } from "./controls";
+import { absencePropagationNotice } from "./absence-propagation-notice";
 import styles from "./escalas.module.css";
 import { canSelectRosterBulkDay } from "./roster-bulk-model";
 import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceSnapshot } from "./workforce-panel-client";
@@ -20,6 +21,8 @@ import type { AbsenceCommand } from "./workspace-team-actions";
 type Period = { startDate: string; endDate: string | null; reason?: EscalaAbsenceReason };
 type ClosedPeriod = { startDate: string; endDate: string };
 type LocalChange = (command: AbsenceCommand) => Promise<boolean>;
+/** `notice` conta o que os rascunhos abertos receberam ou não da Base Global. */
+type GlobalChange = (notice: string) => void;
 
 function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: string, administrator: boolean, assignment?: EscalaAssignment) {
   return operationalDates(input).includes(date) && person.planningEnabled !== false
@@ -40,7 +43,7 @@ export function branchAbsenceChange(registration: string, next: Period, previous
 export function RosterCellAbsence({ input, person, date, assignment, administrator, managed, legacyDays, onLocalChange, onGlobalChange }: {
   input: EscalaInput; person: EscalaEmployee; date: string; assignment?: EscalaAssignment;
   administrator: boolean; managed: boolean; legacyDays?: readonly [string, string][];
-  onLocalChange?: LocalChange; onGlobalChange?: () => void;
+  onLocalChange?: LocalChange; onGlobalChange?: GlobalChange;
 }) {
   const [expanded, setExpanded] = useState(false);
   const access = useEscalaClientAccess();
@@ -77,7 +80,7 @@ function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates
 
 export function RosterBulkAbsence({ input, person, dates, managed, onLocalChange, onGlobalChange, onDone, onBusyChange }: {
   input: EscalaInput; person: EscalaEmployee; dates: readonly string[]; managed: boolean;
-  onLocalChange?: LocalChange; onGlobalChange?: () => void; onDone: () => void; onBusyChange?: (busy: boolean) => void;
+  onLocalChange?: LocalChange; onGlobalChange?: GlobalChange; onDone: () => void; onBusyChange?: (busy: boolean) => void;
 }) {
   const access = useEscalaClientAccess();
   if (!canDisplayEscalaAction(access, "workspace.save", input.branchCode)
@@ -123,13 +126,14 @@ function DraftAbsence({ input, person, date, assignment, administrator, legacyDa
 }
 
 function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: {
-  branchCode: string; person: EscalaEmployee; date: string; existing: boolean; onChanged: () => void;
+  branchCode: string; person: EscalaEmployee; date: string; existing: boolean; onChanged: GlobalChange;
   bulk?: { period: ClosedPeriod; days: number; onDone: () => void; onBusyChange?: (busy: boolean) => void };
 }) {
   const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const writer = useRef<AbortController | null>(null);
+  const propagation = useRef("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: explicit retry and confirmed writes must re-read the authoritative revision.
   useEffect(() => {
     const reader = new AbortController();
@@ -162,10 +166,12 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
       const result = await changeWorkforce(branchCode, snapshot.revision, command, controller.signal);
       if (controller.signal.aborted) return false;
       // Re-read instead of inventing a new snapshot. A concurrent edit will still be rejected by CAS.
+      // Dias fixados impedem o rascunho de receber o período; quem lançou precisa ver isso.
+      propagation.current = absencePropagationNotice(result.drafts).trim();
       if (result.changed && !bulk) {
         setSnapshot(undefined);
         setAttempt(current => current + 1);
-        onChanged();
+        onChanged(propagation.current);
       }
       return !bulk || result.changed;
     } finally {
@@ -184,7 +190,7 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
       return <p role="alert">Já existe um afastamento que coincide com o período selecionado. Confira o registro na Base Global.</p>;
     }
     return <ConfirmBulkAbsence person={person} period={period} days={days} managed
-      onDone={() => { onDone(); onChanged(); }} onBusyChange={bulk.onBusyChange}
+      onDone={() => { onDone(); onChanged(propagation.current); }} onBusyChange={bulk.onBusyChange}
       save={reason => mutate(branchAbsenceChange(registration, { ...period, ...(reason ? { reason } : {}) }))} />;
   }
   return <AbsencePeriodForm initial={period} date={date} allowOpen withReason min={member.employee.activeFrom || person.activeFrom}

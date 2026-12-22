@@ -12,7 +12,7 @@ import type { CoverageReport } from "./coverage-report-contracts";
 import { coverageObservation, coverageReportRows } from "./operational-report";
 import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDateLabel, escalaDuration, type EscalaExportMode } from "./presentation";
 import { compareDisplayRank, hourEntries, proposedRows, appliedDates, reportPeriod, type ReportPerson } from "./export-hour-rows";
-import { lastChangeLine, latestClockLabel, latestClockOf } from "./latest-clock";
+import { lastChangeLine, latestClockLabel, latestClockOf, saturdayClockAfterChange } from "./latest-clock";
 import { storeClosingLabel } from "./store-hours";
 import { operationalDates, weekStart } from "./dates";
 import { usesMixed42Week } from "./labor-rules";
@@ -145,7 +145,9 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     const latest = person && !hasUndatedWorkbookVariants && (view || reference.startsWith("Varia no mês: ")) ? latestClockOf(person) : undefined;
     const options = view || hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference)
       .map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
-    const display = latest ? `${latest.schedule}\n${lastChangeLine(latest.since)}` : [...new Set(options)].join("\n") || reference;
+    // O sábado próprio só entra na planilha de consulta: a importável não muda de formato.
+    const saturday = view && latest && person ? saturdayClockAfterChange(person) : undefined;
+    const display = latest ? [latest.schedule, saturday && `Sábado: ${saturday.schedule}`, lastChangeLine(latest.since)].filter(Boolean).join("\n") : [...new Set(options)].join("\n") || reference;
     const arrival = incoming?.get(employee.registration);
     const away = outgoing?.get(employee.registration);
     const trainingDates = model.dates.filter(date => arrival?.days.has(date) || away?.has(date));

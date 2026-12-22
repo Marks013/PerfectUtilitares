@@ -26,10 +26,25 @@ export const latestClockLabel = (clock: Pick<LatestClock, "schedule" | "since">)
 type ClockPerson = { cells: readonly ClockDay[]; latestReference?: LatestClock };
 export const latestClockOf = (person: ClockPerson) => latestClockChange(person.cells) ?? person.latestReference;
 
-/** A linha do horário atual de quem mudou de horário; undefined para quem tem um só. */
-export function latestVariant<V extends { shiftId: string; schedule: string }>(person: ClockPerson & { proposedVariants: readonly V[] }) {
+/** Sábado com marcação própria desde a mudança: continua valendo junto do horário atual da semana. */
+export function saturdayClockAfterChange(person: ClockPerson) {
   const latest = latestClockOf(person);
-  // No relatório de período o turno vem prefixado pelo mês; o último prefixo é o mais recente.
-  const variant = latest && person.proposedVariants.filter(item => item.shiftId === latest.shiftId || item.shiftId.endsWith(`:${latest.shiftId}`)).at(-1);
-  return variant && { ...variant, schedule: latest.schedule, changedOn: latest.since };
+  const saturday = latest && person.cells.filter(day => day.shiftId && day.date >= latest.since && dayOfWeek(day.date) === 5).at(-1);
+  return saturday && saturday.schedule !== latest.schedule ? saturday : undefined;
+}
+
+// No relatório de período o turno vem prefixado pelo mês; o último prefixo é o mais recente.
+const variantOf = <V extends { shiftId: string }>(variants: readonly V[], shiftId: string | undefined) =>
+  variants.filter(item => item.shiftId === shiftId || item.shiftId.endsWith(`:${shiftId}`)).at(-1);
+
+/** As linhas do horário atual de quem mudou de horário (semana e, se diferente, sábado); vazio para quem tem um só. */
+export function latestVariants<V extends { shiftId: string; schedule: string; dates: string[] }>(person: ClockPerson & { proposedVariants: readonly V[] }) {
+  const latest = latestClockOf(person);
+  const variant = latest && variantOf(person.proposedVariants, latest.shiftId);
+  if (!variant) return [];
+  const rows = [{ ...variant, schedule: latest.schedule, changedOn: latest.since as string | undefined }];
+  const saturday = saturdayClockAfterChange(person);
+  const own = saturday && variantOf(person.proposedVariants, saturday.shiftId);
+  if (own) rows.push({ ...own, schedule: saturday.schedule, dates: own.dates.filter(date => date >= latest.since), changedOn: undefined });
+  return rows;
 }

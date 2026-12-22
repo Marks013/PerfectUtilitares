@@ -137,6 +137,16 @@ describe("base global de Escalas", () => {
     expect(opened.people[0].dismissedFrom).toBeNull();
   });
 
+  it("mantém os dias trabalhados de quem saiu da lista da empresa e tem desligamento no período", () => {
+    const base = fixture();
+    base.people[0] = { ...base.people[0], listed: false };
+    expect(projectEscalaWorkforceDraft(base, "01", startDate, endDate).employees).toEqual([]);
+    const dismissed = dismissEscalaWorkforcePerson(base, registration, "2026-12-11");
+    expect(projectEscalaWorkforceDraft(dismissed, "01", startDate, endDate).employees)
+      .toMatchObject([{ registration, activeUntil: "2026-12-10" }]);
+    expect(projectEscalaWorkforceDraft(dismissed, "01", "2026-12-11", endDate).employees).toEqual([]);
+  });
+
   it("limita a projeção ao horizonte do rascunho", () => {
     expect(() => projectEscalaWorkforceDraft(fixture(), "01", endDate, startDate))
       .toThrowError(expect.objectContaining({ code: "ESCALA_WORKFORCE_INVALID_PERIOD" }));

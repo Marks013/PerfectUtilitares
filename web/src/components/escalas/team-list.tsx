@@ -68,7 +68,7 @@ export function TeamList({ rows, actions, input, canEdit, administrative, onChan
         <div className={table.actions}>
           {canRest && toggle("rest", "Folgas fixas")}
           {canAdmin && toggle("hours", "Carga semanal")}
-          {holiday && <>
+          {holiday && selected.some(isEscalaPlanningParticipant) && <>
             <button type="button" className={buttonClass} disabled={holiday.disabled} onClick={() => applyHoliday(true)}>Liberar folga em feriado</button>
             <button type="button" className={buttonClass} disabled={holiday.disabled} onClick={() => applyHoliday(false)}>Retirar liberação de feriado</button>
           </>}

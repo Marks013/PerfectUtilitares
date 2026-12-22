@@ -9,7 +9,7 @@ describe("prévia do ajuste por admissão e desligamento", () => {
       { employeeId: "b", registration: "0002", left: false, removedDays: 1, activeFrom: "2026-12-05", activeUntil: "2026-12-20",
         firstDate: "2026-12-21", lastDate: "2026-12-21" },
     ]} />);
-    expect(html).toContain("Matrícula 0001 · Pessoa A: sai do rascunho, pois não tem vínculo neste período (19 marcações removidas, de 13/12/2026 a 31/12/2026).");
+    expect(html).toContain("Matrícula 0001 · Pessoa A: sai do rascunho: não está na equipe desta filial no período, por transferência, saída da lista ou datas de vínculo (19 marcações removidas, de 13/12/2026 a 31/12/2026).");
     expect(html).toContain("Matrícula 0002 · Pessoa B: 1 marcação removida, de 21/12/2026 a 21/12/2026 (admissão em 05/12/2026, último dia em 20/12/2026).");
   });
 

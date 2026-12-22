@@ -444,7 +444,7 @@ export function Employees({
   const managedRests = managedTeam && !administrative && input.generationMode !== "HOURS_ONLY" && !usesFixedWeekendProfile(input);
   const managedReadOnly = managedTeam && !administrative && !managedRests;
   const showRemoval = !managedTeam && (administrative || (Boolean(onRemoveEmployee) && canChangeTeam));
-  const [open, setOpen] = useState<{ registration: string; tab: PersonTab; draft?: EscalaEmployee } | null>(null);
+  const [open, setOpen] = useState<{ registration: string; tab: PersonTab; draft?: EscalaEmployee; readOnly?: boolean } | null>(null);
   const [filter, setFilter] = useState<TeamFilter>("all");
   const [sector, setSector] = useState("");
   const editTrigger = useRef<HTMLButtonElement | null>(null);
@@ -498,11 +498,11 @@ export function Employees({
     (onRemoveEmployee ? day.locked !== false || day.kind === "ABSENCE" || day.kind === "HOLIDAY" : day.locked === true));
   const removalPending = removalStatus === "saving";
 
-  function openDrawer(registration: string, tab: PersonTab, trigger: HTMLButtonElement | null, draft?: EscalaEmployee) {
+  function openDrawer(registration: string, tab: PersonTab, trigger: HTMLButtonElement | null, draft?: EscalaEmployee, readOnly?: boolean) {
     editTrigger.current = trigger;
     returnFromEditor.current = false;
     base?.setNotice("");
-    setOpen({ registration, tab, draft });
+    setOpen({ registration, tab, draft, readOnly });
   }
 
   function closeDrawer() {
@@ -555,8 +555,13 @@ export function Employees({
     const button = (label: string, tab: PersonTab, suffix: string, draft?: EscalaEmployee) => <button type="button" className={buttonClass}
       aria-controls={open?.registration === registration ? TEAM_DRAWER_ID : undefined} aria-haspopup="dialog" disabled={!canManage}
       onClick={event => openDrawer(registration, tab, event.currentTarget, draft)}>{label}{hidden(suffix)}</button>;
-    if (!employee) return button("Ver ficha", "record", ` de ${name}`);
+    // Sem permissão ou em escala publicada a ficha continua disponível para consulta.
+    const view = !canManage && <button type="button" className={buttonClass} aria-haspopup="dialog"
+      aria-controls={open?.registration === registration ? TEAM_DRAWER_ID : undefined}
+      onClick={event => openDrawer(registration, "record", event.currentTarget, employee, true)}>Ver ficha{hidden(` de ${name}`)}</button>;
+    if (!employee) return view || button("Ver ficha", "record", ` de ${name}`);
     return <>
+      {view}
       {base ? button("Editar", "record", ` cadastro de ${name}`, employee)
         : button(managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : "Editar", "record", ` ${name}`, employee)}
       {(renderSwap && canAssignCatalogShift(employee) || base && !row.dismissed) && <button type="button" className={buttonClass} aria-label={`Alterar horário de ${name}`}
@@ -577,15 +582,18 @@ export function Employees({
 
   const editor = (employee: EscalaEmployee) => <fieldset disabled={!canManage}>
     <EmployeeEditor
-      key={stableEscalaJson(employee)}
+      // A liberação de feriado é salva pelo próprio botão: não pode descartar o que está sendo digitado.
+      key={stableEscalaJson({ ...employee, holidayRestStanding: false })}
       employee={employee}
       input={input}
       managedTeam={managedTeam}
       onOpenCatalog={!swapDisabled && renderSwap && canAssignCatalogShift(employee) ? () => setOpen(value => value && { ...value, tab: "clock" }) : undefined}
       onCancel={closeDrawer}
-      onSave={(saved) => {
+      onSave={(edited) => {
         if (!canManage) return;
-        const previous = input.employees.find((item) => item.id === saved.id);
+        const previous = input.employees.find((item) => item.id === edited.id);
+        const { holidayRestStanding: _stale, ...rest } = edited;
+        const saved: EscalaEmployee = previous?.holidayRestStanding ? { ...rest, holidayRestStanding: true } : rest;
         // Reapplying the form without a change must not create a revision or mark the proposal as outdated.
         if (previous && stableEscalaJson(previous) === stableEscalaJson(saved)) { closeDrawer(); return; }
         onChange({
@@ -604,6 +612,9 @@ export function Employees({
 
   function drawerTabs() {
     if (!open) return [];
+    if (open.readOnly) return [{ id: "record" as const, label: "Ficha", content: () => subject
+      ? <PersonSummary input={input} employee={subject} />
+      : base ? <fieldset disabled><WorkforceRecord base={base} registration={open.registration} section="record" /></fieldset> : null }];
     const record = (section: "record" | "clock" | "absences" | "dismissal") => () => base ? <WorkforceRecord base={base} registration={open.registration} section={section} /> : null;
     const swap = renderSwap && subject && listed && canAssignCatalogShift(subject) ? () => renderSwap(subject, closeDrawer) : undefined;
     const clockTab = (always?: () => ReactNode) => swap || always

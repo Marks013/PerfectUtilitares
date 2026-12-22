@@ -70,6 +70,10 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const dedicatedAbsences = Boolean(changeAbsence || onGlobalAbsenceChanged);
   const editAbsence = active && dedicatedAbsences && !absenceEditDisabled;
+  const globalAbsenceChanged = onGlobalAbsenceChanged && ((message: string) => {
+    if (message) setNotice(message);
+    onGlobalAbsenceChanged();
+  });
   const canAssignShift = !published && canDisplayEscalaAction(access, "shift.manage", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
   const hoursOnly = input.generationMode === "HOURS_ONLY";
@@ -422,7 +426,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         </div>}
         {bulk.review && bulk.mode === "ABSENCE" && bulkPerson && <RosterBulkAbsence
           input={input} person={bulkPerson} dates={bulk.dates} managed={managedTeam}
-          onLocalChange={changeAbsence} onGlobalChange={onGlobalAbsenceChanged} onBusyChange={setBulkBusy} onDone={() => {
+          onLocalChange={changeAbsence} onGlobalChange={globalAbsenceChanged} onBusyChange={setBulkBusy} onDone={() => {
             setBulkSelection(null);
             rosterHeading.current?.focus({ preventScroll: true });
             setNotice(managedTeam ? "Afastamento registrado na Base Global. Confira a atualização da equipe neste rascunho."
@@ -646,7 +650,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         onCancel={closeEditor} onApply={apply} />
       {editAbsence && <RosterCellAbsence key={`${input.branchCode}:${selected.employeeId}:${selected.date}`}
         input={input} person={selectedEmployee} date={selected.date} assignment={selectedAssignment} administrator={administrative}
-        managed={managedTeam} legacyDays={legacyAbsenceDays} onLocalChange={changeAbsence} onGlobalChange={onGlobalAbsenceChanged} />}
+        managed={managedTeam} legacyDays={legacyAbsenceDays} onLocalChange={changeAbsence} onGlobalChange={globalAbsenceChanged} />}
       {canSwapSelected && <SwapEditor key={`${selected.employeeId}:${selected.date}`} input={input} first={selected} dates={dates} onApply={apply} />}
     </div>}
     <details>

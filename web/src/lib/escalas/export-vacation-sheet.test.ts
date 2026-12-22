@@ -54,6 +54,17 @@ describe("vacation suggestion tab", () => {
     expect(sheetNames(exportEscalaXlsx(source, "hours"))).toEqual(["Horarios"]);
   });
 
+  it("writes the cells of every row in column order, as Excel requires", () => {
+    const files = unzipSync(exportEscalaXlsx(workspace(Array.from({ length: 12 }, (_, index) => person(index)), weekends), "both"));
+    const order = (ref: string) => [...ref].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0);
+    for (const [name, data] of Object.entries(files).filter(([name]) => name.startsWith("xl/worksheets/"))) {
+      for (const [row] of strFromU8(data).matchAll(/<row [^>]*>.*?<\/row>/g)) {
+        const columns = [...row.matchAll(/<c r="([A-Z]+)\d+"/g)].map(match => order(match[1]));
+        expect(columns, `${name} ${row.slice(0, 12)}`).toEqual([...columns].sort((a, b) => a - b));
+      }
+    }
+  });
+
   it("groups people under a sector title, in alphabetical order, with the role in the first column", async () => {
     const named = (index: number, name: string, sector: string, role: string) => person(index, { name, sector, role });
     const source = workspace([named(0, "Zeca", "Caixa", "Operador"), named(1, "ana", "Caixa", "Fiscal"),
