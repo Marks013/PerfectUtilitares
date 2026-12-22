@@ -613,8 +613,8 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
   it.each(["rest", "hours", "both"] as const)("mostra só o colaborador focado na visão %s, com saída para a equipe toda", mode => {
     state.focus = "p0";
     const { html } = render(multiPageFixture(), mode);
-    expect(html).toContain("Mostrando só 1 - Pessoa 21");
-    expect(html).toContain("Ver toda a equipe");
+    expect(html).toContain("Mostrando só <strong>1 - Pessoa 21</strong>");
+    expect(html).toContain("Tirar filtro");
     expect(html).toContain("1 colaborador encontrado");
     expect(html).not.toContain("Pessoa 01");
   });
