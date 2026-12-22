@@ -13,7 +13,7 @@ import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
-import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest, withoutSavedClocks, type WorkbookClockOptions } from "./schedule-workbook-planning-rules";
+import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest, nearestRowClock, resetSavedClocks, type WorkbookClockOptions } from "./schedule-workbook-planning-rules";
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
 import type { WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-rest";
 import { clockValues, isZeroMarksReference, readWeeklyApplications } from "./schedule-workbook-clocks";
@@ -345,7 +345,12 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
     }
     const eligible = registered.planningEnabled === false ? applyRestEligibility(registered) : registered;
     // Optional clean start: drop the clocks already saved for the imported days so none is duplicated.
-    const original = clockOptions.removeSavedClocks ? withoutSavedClocks(eligible, row.dates) : eligible;
+    const wantsClock = (date: string) => !row.rests.has(date) && !row.duties.has(date)
+      && (row.clocks.has(date) || row.paidBreakDates?.has(date));
+    const savedDay = (date: string) => saved.get(assignmentKey({ employeeId: eligible.id, date }));
+    const reset = clockOptions.removeSavedClocks ? resetSavedClocks(eligible, row, savedDay,
+      date => Boolean(protectedAssignment(savedDay(date)) || row.training?.days.has(date)), date => Boolean(wantsClock(date))) : undefined;
+    const original = reset?.person ?? eligible;
     const untimed = effectiveScheduleMode(original) === "UNTIMED";
     const reduced = reducedClockMinutes(original, shiftsById);
     const partial = row.dates.length < dates.length;
@@ -365,8 +370,6 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
       return !protectedAssignment(old) && explicitWork(date) ? "WORK" : "UNKNOWN";
     });
     const warn = (date: string, message: string) => markingWarnings.push({ line: row.line, source: "FILE", message: `${label(date)}: ${message}` });
-    const wantsClock = (date: string) => !row.rests.has(date) && !row.duties.has(date)
-      && (row.clocks.has(date) || row.paidBreakDates?.has(date));
     const resumedManualShifts = new Map<string, string>();
     const editableDates = row.dates.filter(date => {
       if (!visible.has(date)) return false;
@@ -474,7 +477,9 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
       if (row.duties.has(date) && untimed) return "DUTY";
       return row.clocks.has(date) ? "WORK" : prior?.kind;
     };
-    const activeDates = editableDates;
+    // Days whose removed saved clock the sheet does not restate are rewritten together with the marked ones.
+    const restated = new Set(reset?.restated.filter(date => visible.has(date)));
+    const activeDates = [...new Set([...editableDates, ...restated])].sort();
     const importedDays = new Set(row.dates);
     const neutralClockDay = (date: string) => importedDays.has(date) && visible.has(date) && active(original, date)
       && (row.rests.has(date) && plannedKind(date) === "OFF"
@@ -583,7 +588,8 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
     };
     for (const date of activeDates) {
       const id = assignmentKey({ employeeId: person.id, date });
-      const old = saved.get(id), marks = wantsClock(date) ? row.clocks.get(date) : undefined;
+      const old = saved.get(id), marks = wantsClock(date) ? row.clocks.get(date)
+        : restated.has(date) ? nearestRowClock(date, clockDates, row.clocks) : undefined;
       const checkedSchedule = marks && schedules.get(markingKey(marks));
       const resumedShift = resumedManualShifts.get(date);
       const schedule = checkedSchedule && resumedShift ? { ...checkedSchedule, shiftId: resumedShift } : checkedSchedule;
@@ -607,10 +613,12 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
       const off = row.rests.has(date);
       // Cells without an explicit rest or a proposed clock never create attendance.
       const duty = row.duties.has(date) && effectiveScheduleMode(person) === "UNTIMED";
-      if (!off && !schedule && !duty) continue;
+      // Without any clock in the row, a removed saved choice goes back to the base reference.
+      const baseShiftId = restated.has(date) && !schedule ? reset?.baseShiftId : undefined;
+      if (!off && !schedule && !duty && !baseShiftId) continue;
       const kind = off ? "OFF" : duty ? "DUTY" : "WORK";
       if (kind === "DUTY" && person.scheduleMode !== "UNTIMED") person = { ...person, scheduleMode: "UNTIMED" };
-      const shiftId = kind === "WORK" ? schedule?.shiftId ?? old?.shiftId : undefined;
+      const shiftId = kind === "WORK" ? schedule?.shiftId ?? baseShiftId ?? old?.shiftId : undefined;
       if (old?.kind === kind && old.shiftId === shiftId) continue;
       if (!off && kind === "WORK" && !shiftId) {
         addIssue(rowError(row.line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`));

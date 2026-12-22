@@ -3,10 +3,12 @@ import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { dayOfWeek, visibleDates } from "./dates";
 import { exportEscalaXlsx } from "./export";
 import { planScheduleWorkbook, readScheduleWorkbook } from "./schedule-workbook";
+import { nearestRowClock } from "./schedule-workbook-planning-rules";
 import { escalaInputSchema } from "./schema";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey } from "./shift-catalog/domain";
 import { manualShiftAt, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { validateEscala } from "./validation";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift, EscalaWorkspace } from "./types";
 
 const base: EscalaShift = { id: "base", name: "Base", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] };
@@ -73,5 +75,51 @@ describe("opções de horário na importação da planilha", () => {
     expect(cleaned.manualShiftOverrides).toBeUndefined();
     expect(cleaned.manualShiftBaseIds).toBeUndefined();
     expect(cleaned.manualShiftByDate).toBeUndefined();
+  });
+
+  const clockErrors = (value: unknown) => validateEscala(escalaInputSchema.parse(value)).issues
+    .filter(issue => issue.code === "SHIFT_NOT_ALLOWED" || issue.code === "MANUAL_SHIFT_OUTSIDE_RANGE");
+  const blank = (rows: Awaited<ReturnType<typeof fixture>>["rows"], dates: string[]) => {
+    for (const date of dates) { rows[0].clocks.delete(date); (rows[0].works as Set<string>).delete(date); }
+  };
+
+  it("célula em branco sobre horário salvo que foi removido segue o horário da linha, sem turno fora da vigência", async () => {
+    const { input, rows, catalog } = await fixture(true);
+    blank(rows, ["2026-12-15", "2026-12-16", "2026-12-18"]);
+    const result = planScheduleWorkbook(input, rows, catalog, false, undefined, new Set(), { removeSavedClocks: true }).input;
+    expect(clockErrors(result)).toEqual([]);
+    for (const date of ["2026-12-15", "2026-12-16", "2026-12-18"]) {
+      const day = result.assignments.find(item => item.date === date);
+      expect(day).toMatchObject({ kind: "WORK", shiftId: newer.id });
+      expect(manualShiftAt(result.employees[0], date)).toBe(newer.id);
+    }
+  });
+
+  it("linha sem horário devolve os dias salvos ao horário base", async () => {
+    const { input, rows, catalog } = await fixture(true);
+    rows[0].clocks.clear();
+    const result = planScheduleWorkbook(input, rows, catalog, false, undefined, new Set(), { removeSavedClocks: true }).input;
+    expect(clockErrors(result)).toEqual([]);
+    expect(result.assignments.find(item => item.date === "2026-12-15")).toMatchObject({ kind: "WORK", shiftId: base.id });
+  });
+
+  it("dia bloqueado mantém o horário salvo dele ao remover os demais", async () => {
+    const { input, rows, catalog } = await fixture(true);
+    input.assignments = input.assignments.map(day => day.date === "2026-12-16" ? { ...day, locked: true } : day);
+    blank(rows, ["2026-12-16"]);
+    const result = planScheduleWorkbook(input, rows, catalog, false, undefined, new Set(), { removeSavedClocks: true }).input;
+    expect(clockErrors(result)).toEqual([]);
+    expect(result.assignments.find(item => item.date === "2026-12-16")).toEqual({ employeeId: "p1", date: "2026-12-16", kind: "WORK", shiftId: newer.id, locked: true });
+    expect(manualShiftAt(result.employees[0], "2026-12-16")).toBe(newer.id);
+  });
+
+  it("não leva o horário de sábado para um dia de semana sem marcação", () => {
+    // 18/12 é sexta e 19/12 é sábado.
+    const clocks = new Map([["2026-12-17", baseMarks], ["2026-12-19", newerMarks]]);
+    const marked = [...clocks.keys()];
+    expect(nearestRowClock("2026-12-21", marked, clocks)).toBe(baseMarks);
+    expect(nearestRowClock("2026-12-26", marked, clocks)).toBe(newerMarks);
+    expect(nearestRowClock("2026-12-14", marked, clocks)).toBe(baseMarks);
+    expect(nearestRowClock("2026-12-14", [], clocks)).toBeUndefined();
   });
 });

@@ -11,8 +11,8 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from 
 /** Choices made before the import: where a changed clock starts and whether the saved clocks are cleared first. */
 export type WorkbookClockOptions = { clockChangeFrom?: string; removeSavedClocks?: boolean };
 
-/** Remove the dated clock choices that touch the imported days, keeping what lies outside them. */
-export function withoutSavedClocks(person: EscalaEmployee, importedDates: readonly string[]): EscalaEmployee {
+/** Remove the dated clock choices that touch the imported days, keeping what lies outside them and on the `keep` days. */
+function withoutSavedClocks(person: EscalaEmployee, importedDates: readonly string[], keep: readonly string[] = []): EscalaEmployee {
   const first = importedDates[0], last = importedDates.at(-1);
   if (!first || !last) return person;
   const kept = (person.manualShiftOverrides ?? []).flatMap(choice => {
@@ -22,15 +22,50 @@ export function withoutSavedClocks(person: EscalaEmployee, importedDates: readon
       const { continues: _continues, ...bounded } = choice;
       parts.push({ ...bounded, effectiveUntil: addDays(first, -1) });
     }
+    const { continues: _kept, ...single } = choice;
+    for (const date of keep) {
+      if (date < choice.effectiveFrom || date > choice.effectiveUntil) continue;
+      const previous = parts.at(-1);
+      if (previous && addDays(previous.effectiveUntil, 1) === date) previous.effectiveUntil = date;
+      else parts.push({ ...single, effectiveFrom: date, effectiveUntil: date });
+    }
     if (choice.effectiveUntil > last) parts.push({ ...choice, effectiveFrom: addDays(last, 1) });
     return parts;
   });
-  const byDate = Object.entries(person.manualShiftByDate ?? {}).filter(([date]) => date < first || date > last);
+  const byDate = Object.entries(person.manualShiftByDate ?? {}).filter(([date]) => date < first || date > last || keep.includes(date));
   if (kept.length === (person.manualShiftOverrides ?? []).length && byDate.length === Object.keys(person.manualShiftByDate ?? {}).length
     && kept.every((choice, index) => choice === person.manualShiftOverrides?.[index])) return person;
   // Without any saved choice left, the base reference is only metadata of those choices: the schema rejects it alone.
   return { ...person, manualShiftOverrides: kept.length ? kept : undefined, manualShiftByDate: byDate.length ? Object.fromEntries(byDate) : undefined,
     ...(kept.length ? {} : { manualShiftBaseIds: undefined }) };
+}
+
+type ResetRow = { dates: readonly string[]; rests: ReadonlySet<string>; held: ReadonlySet<string> };
+
+/**
+ * "Remover os horários já salvos": remove as escolhas dos dias da planilha e devolve em `restated` os dias de
+ * trabalho que ainda apontam para um turno removido e não têm horário próprio no arquivo, para serem regravados.
+ * Dia bloqueado, de realocação ou marcado no arquivo como protegido mantém a escolha salva.
+ */
+export function resetSavedClocks(person: EscalaEmployee, row: ResetRow, saved: (date: string) => EscalaAssignment | undefined,
+  fixed: (date: string) => boolean, wantsClock: (date: string) => boolean) {
+  const base = person.manualShiftBaseIds ?? person.shiftIds;
+  const affected = row.dates.filter(date => {
+    const day = saved(date);
+    return day?.kind === "WORK" && !base.includes(day.shiftId ?? "") && person.manualShiftOverrides?.some(choice =>
+      choice.shiftId === day.shiftId && date >= choice.effectiveFrom && date <= choice.effectiveUntil);
+  });
+  const keep = affected.filter(date => fixed(date) || row.held.has(date));
+  const restated = affected.filter(date => !keep.includes(date) && !row.rests.has(date) && !wantsClock(date));
+  return { person: withoutSavedClocks(person, row.dates, keep), restated, baseShiftId: base[0] };
+}
+
+/** The row clock closest to a day the sheet left without one; a Saturday clock does not leak into the week. */
+export function nearestRowClock(date: string, clockDates: readonly string[], clocks: ReadonlyMap<string, TurnoClockMarks>) {
+  const alike = clockDates.filter(day => (dayOfWeek(day) === 5) === (dayOfWeek(date) === 5));
+  const source = alike.length ? alike : clockDates;
+  const nearest = source.filter(day => day < date).at(-1) ?? source[0];
+  return nearest ? clocks.get(nearest) : undefined;
 }
 
 export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: ReadonlySet<string>; works: ReadonlySet<string>;
