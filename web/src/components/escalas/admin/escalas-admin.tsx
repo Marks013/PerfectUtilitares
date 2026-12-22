@@ -34,7 +34,7 @@ function ShiftCodes() {
   return <section className={styles.stackSmall} aria-labelledby="escala-admin-codes-title">
     <header><h1 id="escala-admin-codes-title" className={styles.title}>Turnos e códigos</h1>
       <p className={styles.muted}>Códigos reutilizáveis. Para dar um horário a uma pessoa, use o botão Horário na lista da equipe.</p></header>
-    <CatalogScope allowed={isEscalaAdministrator(access)}><CatalogManagement disabled={false} onChange={() => {}} /></CatalogScope>
+    <CatalogScope allowed={isEscalaAdministrator(access)}><CatalogManagement /></CatalogScope>
   </section>;
 }
 

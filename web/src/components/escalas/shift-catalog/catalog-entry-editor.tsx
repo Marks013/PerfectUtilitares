@@ -12,14 +12,14 @@ const labels = ["Entrada", "Saída ou início do intervalo", "Retorno do interva
 const simpleClock = (marks: TurnoClockMarks) => marks[2] === "00:00" && marks[3] === "00:00";
 
 /** Corrects the code or the clock of the listed entry. */
-export function CatalogEntryEditor({ entry, disabled, task, onSaved, onCancel }: {
-  entry: TurnoCatalogEditableEntry; disabled: boolean; task: ReturnType<typeof useCatalogTask>;
+export function CatalogEntryEditor({ entry, task, onSaved, onCancel }: {
+  entry: TurnoCatalogEditableEntry; task: ReturnType<typeof useCatalogTask>;
   onSaved: (value: TurnoCatalogEditableEntry) => void; onCancel: () => void;
 }) {
   const [nextCode, setNextCode] = useState(String(entry.code));
   const [marks, setMarks] = useState<TurnoClockMarks>(() => simpleClock(entry.markings) ? [entry.markings[0], entry.markings[1], "", ""] : entry.markings);
   const [confirmed, setConfirmed] = useState(false);
-  const busy = disabled || Boolean(task.busy);
+  const busy = Boolean(task.busy);
   const [entered, left, returned, ended] = marks;
   const markings = readTurnoClockMarks([entered, left, returned || ended ? returned : "00:00", returned || ended ? ended : "00:00"].join(" "));
   const code = Number(nextCode);

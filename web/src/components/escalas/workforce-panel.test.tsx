@@ -81,18 +81,16 @@ describe("workforce panel", () => {
   });
 
   it("separa a importação global da filial e só a apresenta para administrador", () => {
-    const onChanged = vi.fn();
     const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
     const operator = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador", branches: [] } as const;
-    expect(renderToStaticMarkup(<EscalaAccessProvider value={operator}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>)).toBe("");
-    const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>);
+    expect(renderToStaticMarkup(<EscalaAccessProvider value={operator}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>)).toBe("");
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>);
     expect(html).toContain("com uma ou várias filiais");
     expect(html).toContain("Conferir todas as filiais do arquivo");
     expect(html).toContain("Código da empresa na origem");
     expect(renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="DEMOGRAPHICS" /></EscalaAccessProvider>)).toContain("FPRE129");
     expect(html).not.toContain("Base de pessoal · filial");
     expect(html).not.toContain("Confirmar importação");
-    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it("preserva na prévia os afastamentos por filial e a contagem separada das faltas ignoradas", async () => {
@@ -104,14 +102,13 @@ describe("workforce panel", () => {
   it("permite cancelar a prévia de códigos sem gravar, limpa o arquivo e devolve o foco", async () => {
     const regular = "08:00 12:00 13:00 17:24", partial = "07:00 13:00 00:00 00:00";
     const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
-    const onChanged = vi.fn();
     const fetch = vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, changed: false, canApply: false,
       missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } }));
     vi.stubGlobal("fetch", fetch);
     function render() {
       ui.cursor = 0; ui.refCursor = 0; ui.active = true;
       for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
-      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>); }
+      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>); }
       finally { ui.active = false; }
     }
     render();
@@ -136,13 +133,11 @@ describe("workforce panel", () => {
     expect(input.value).toBe("");
     expect(input.focus).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledOnce();
-    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it("cadastra as quatro marcações somente após confirmação e não aplica a importação", async () => {
     const regular = "08:00 12:00 13:00 17:24", partial = "07:00 13:00 00:00 00:00";
     const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
-    const onChanged = vi.fn();
     const pendingReview = () => Response.json({ preview: { ...preview, changed: false, canApply: false,
       missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } });
     const fetch = vi.fn().mockResolvedValueOnce(pendingReview())
@@ -153,7 +148,7 @@ describe("workforce panel", () => {
     function render() {
       ui.cursor = 0; ui.refCursor = 0; ui.active = true;
       for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
-      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>); }
+      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>); }
       finally { ui.active = false; }
     }
     render();
@@ -176,7 +171,6 @@ describe("workforce panel", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch.mock.calls[1][0]).toBe("/api/escalas/turnos");
     expect(JSON.parse(String(fetch.mock.calls[1][1].body))).toEqual({ action: "CREATE_CATALOG", markings: regular.split(" ") });
-    expect(onChanged).not.toHaveBeenCalled();
     await ui.controls.form?.onSubmit?.({ preventDefault: vi.fn() });
     render();
     // Even a fresh response with the same impact hash must remount creation feedback.

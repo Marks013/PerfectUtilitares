@@ -102,7 +102,7 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canEditPeople
 }
 
 type CompanyImportProps = {
-  purpose: WorkforceImportPurpose; onChanged?: () => void; onBusyChange?: (busy: boolean) => void;
+  purpose: WorkforceImportPurpose; onBusyChange?: (busy: boolean) => void;
 };
 
 export function EscalaCompanyImports(props: CompanyImportProps) {
@@ -118,7 +118,7 @@ const reportHint: Record<WorkforceImportPurpose, string> = {
 const employeeDetailsKey = ({ branchCode, registration }: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">) =>
   JSON.stringify([branchCode, registration]);
 
-function CompanyImportForm({ purpose, onChanged, onBusyChange }: CompanyImportProps) {
+function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
   const [file, setFile] = useState<File>();
   const [review, setReview] = useState<ImportReview>();
   const [corrections, setCorrections] = useState<Record<number, string>>({});
@@ -236,7 +236,6 @@ function CompanyImportForm({ purpose, onChanged, onBusyChange }: CompanyImportPr
     if (!result) return;
     resetDetails();
     setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.${absencePropagationNotice(result.drafts)}` : "Nenhuma alteração na base de pessoal.");
-    if (result.changed) onChanged?.();
   }
 
   return <div className={`${styles.stackSmall} ${importLayout.companyLayout}`} aria-busy={disabled}>

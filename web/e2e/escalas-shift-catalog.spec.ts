@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { discardOpeningPreview, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { downloadBytes, ownedAccountScope } from "./escalas-access-fixtures";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";

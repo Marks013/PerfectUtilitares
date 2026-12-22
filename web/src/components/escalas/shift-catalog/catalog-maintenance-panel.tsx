@@ -30,14 +30,14 @@ async function readCatalogPreparationSeal(signal: AbortSignal) {
   throw new Error("Não foi possível conferir se os códigos já foram fixados. Consulte novamente.");
 }
 
-export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChange }: {
-  disabled: boolean; sealed: boolean; task: ReturnType<typeof useCatalogTask>; onSeal: () => void; onChange: () => void;
+export function CatalogMaintenancePanel({ sealed, task, onSeal, onChange }: {
+  sealed: boolean; task: ReturnType<typeof useCatalogTask>; onSeal: () => void; onChange: () => void;
 }) {
   const [ready, setReady] = useState(false);
   const [preview, setPreview] = useState<CatalogMaintenancePreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [notice, setNotice] = useState("");
-  const busy = disabled || Boolean(task.busy);
+  const busy = Boolean(task.busy);
   const removal = preview?.operation === "DELETE_UNUSED";
 
   function reset() {

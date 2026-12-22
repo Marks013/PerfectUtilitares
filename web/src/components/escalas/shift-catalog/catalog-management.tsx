@@ -13,7 +13,7 @@ import { useCatalogTask } from "./use-catalog-task";
 const emptyMarks = ["", "", "", ""] as const;
 const labels = ["Entrada", "Saída para o intervalo", "Retorno do intervalo", "Saída final"] as const;
 
-export function CatalogManagement({ disabled, onChange }: { disabled: boolean; onChange: () => void }) {
+export function CatalogManagement() {
   const task = useCatalogTask();
   const [name, setName] = useState("");
   const [marks, setMarks] = useState<TurnoClockMarks>(emptyMarks);
@@ -25,12 +25,11 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
   const markings = readTurnoClockMarks([entered, left, simple ? "00:00" : returned, simple ? "00:00" : ended].join(" "));
   const overLimit = Boolean(markings && !fitsTurnoWorkBlockLimit(markings));
   const shortMeal = markings && turnoClockMealIssue(markings);
-  const busy = disabled || Boolean(task.busy);
+  const busy = Boolean(task.busy);
 
   /** A change made elsewhere on this screen makes the listed codes stale. */
   function changed() {
     setListVersion(value => value + 1);
-    onChange();
   }
 
   async function create() {
@@ -47,7 +46,7 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
 
   return <>
     {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>{task.error}</div>}
-    <ShiftRegistry key={listVersion} disabled={disabled} task={task} onChange={onChange} />
+    <ShiftRegistry key={listVersion} task={task} />
     <details className={panelClass}>
     <summary className={styles.disclosureTrigger}>Cadastrar novo horário de Escalas</summary>
     <p className={styles.muted}>Cada horário é cadastrado uma só vez no sistema. O código é automático e compartilhado por todas as empresas.</p>
@@ -80,7 +79,7 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
     </form>
     {notice && <p role="status">{notice}</p>}
     </details>
-    <CatalogMaintenancePanel disabled={disabled} sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={changed} />
+    <CatalogMaintenancePanel sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={changed} />
     {task.busy && <p role="status">{task.busy}</p>}
   </>;
 }

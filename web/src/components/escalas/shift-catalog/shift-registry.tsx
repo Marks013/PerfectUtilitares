@@ -22,15 +22,13 @@ export function durationLabel(marks: TurnoClockMarks) {
 const clockLabel = ([entered, left, returned, ended]: TurnoClockMarks) => returned === "00:00" && ended === "00:00"
   ? `${entered}–${left}` : `${entered}–${left} / ${returned}–${ended}`;
 
-export function ShiftRegistry({ disabled, task, onChange }: {
-  disabled: boolean; task: ReturnType<typeof useCatalogTask>; onChange: () => void;
-}) {
+export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask> }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<TurnoRegistryFilter>("ALL");
   const [result, setResult] = useState<TurnoRegistryPageDto | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [notice, setNotice] = useState("");
-  const busy = disabled || Boolean(task.busy);
+  const busy = Boolean(task.busy);
 
   function reset() {
     setResult(null);
@@ -50,7 +48,6 @@ export function ShiftRegistry({ disabled, task, onChange }: {
     setResult(previous => previous && { ...previous, total: previous.total - removed, entries: update(previous.entries) });
     setPending(null);
     setNotice(message);
-    onChange();
   }
 
   async function changeArchived(entry: TurnoCatalogEditableEntry) {
@@ -92,7 +89,7 @@ export function ShiftRegistry({ disabled, task, onChange }: {
           {entry.source === "CATALOG" && <button type="button" className={buttonClass} disabled={busy}
             onClick={() => setPending({ code: entry.code, action: "archive" })}>{entry.archived ? "Restaurar" : "Arquivar"}</button>}
           <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending({ code: entry.code, action: "delete" })}>Excluir</button>
-        </div> : pending.action === "edit" ? <CatalogEntryEditor entry={entry} disabled={disabled} task={task} onCancel={() => setPending(null)}
+        </div> : pending.action === "edit" ? <CatalogEntryEditor entry={entry} task={task} onCancel={() => setPending(null)}
           onSaved={value => finish(`Código ${value.code} salvo com o horário ${value.markings.join(" ")}. Escalas já salvas não mudaram.`,
             rows => rows.map(row => row.code === entry.code ? value : row))} /> : <div className={styles.stackSmall}>
           <p>{pending.action === "delete"
