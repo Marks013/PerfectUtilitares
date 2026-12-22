@@ -68,12 +68,13 @@ export function EscalasStatus({ busy, notice, cancellable, onCancel, cancelLabel
 }) {
   if (hasWorkspace && !busy && !notice && !error && !problem && !failed) return null;
   const stage = busy ? /cancelamento|Cancelando/.test(busy) ? "Cancelando" : "Processando" : notice.startsWith("Cálculo cancelado.") ? "Cancelado" : problem?.outcome === "not-generated" ? "Proposta não gerada" : failed || error || problem?.tone === "error" ? "Falha" : problem?.tone === "warning" || /avisos|alterado|cancelada|pendências/i.test(notice) ? "Concluído com avisos" : notice ? "Concluído" : "Pronto";
-  return <div className={busy ? styles.floatingStatus : styles.stackSmall}>
-    {!(stage === "Falha" && (error || problem?.message)) && <p className={styles.muted}><strong>{stage}.</strong>{!busy && !notice && !error && !problem && <span> Selecione a filial e o mês para planejar.</span>}</p>}
+  const body = <>
+    {!(stage === "Falha" && (error || problem?.message)) && <p className={busy ? "sr-only" : styles.muted}><strong>{stage}.</strong>{!busy && !notice && !error && !problem && <span> Selecione a filial e o mês para planejar.</span>}</p>}
     <WorkspaceFeedback busy={busy} notice={notice} error={error} problem={problem} onAction={onAction} administrator={administrator} canManageRules={canManageRules} context={context}
       noticeTone={stage === "Concluído com avisos" ? "warning" : stage === "Cancelado" ? "info" : "success"} />
     {busy && cancellable && <div className={styles.actions}><button type="button" className={buttonClass} onClick={onCancel}>{cancelLabel}</button></div>}
-  </div>;
+  </>;
+  return busy ? <div className={styles.floatingStatus}><div className={styles.floatingCard}>{body}</div></div> : <div className={styles.stackSmall}>{body}</div>;
 }
 
 export function EscalasWorkspace() {
