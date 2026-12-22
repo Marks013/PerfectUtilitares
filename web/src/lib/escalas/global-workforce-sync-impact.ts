@@ -51,6 +51,29 @@ function pendingKeys(issues: readonly EscalaIssue[]) {
     code === "DAY_PENDING" && employeeId && date ? [JSON.stringify([employeeId, date])] : []);
 }
 
+export type WorkforceEmploymentChange = { employeeId: string; registration: string; left: boolean;
+  activeFrom?: string; activeUntil?: string; removedDays: number; firstDate?: string; lastDate?: string };
+
+/** What the admission and dismissal dates take out of the draft, for the preview. No names: this also reaches the audit log. */
+function employmentChanges(before: EscalaInput, next: EscalaInput): WorkforceEmploymentChange[] {
+  const people = new Map(next.employees.map(person => [person.id, person]));
+  const kept = new Set(next.assignments.map(assignmentKey));
+  const removed = new Map<string, string[]>();
+  for (const day of before.assignments) {
+    const person = people.get(day.employeeId);
+    if (kept.has(assignmentKey(day)) || person && day.date >= person.activeFrom && (!person.activeUntil || day.date <= person.activeUntil)) continue;
+    removed.set(day.employeeId, [...removed.get(day.employeeId) ?? [], day.date]);
+  }
+  return before.employees.flatMap(old => {
+    const person = people.get(old.id);
+    const dates = removed.get(old.id)?.sort() ?? [];
+    if (person && !dates.length) return [];
+    return [{ employeeId: old.id, registration: old.registration, left: !person, removedDays: dates.length,
+      ...(person ? { activeFrom: person.activeFrom, ...(person.activeUntil ? { activeUntil: person.activeUntil } : {}) } : {}),
+      ...(dates.length ? { firstDate: dates[0], lastDate: dates.at(-1) } : {}) }];
+  });
+}
+
 export function planWorkforceDraftUpdate(before: EscalaInput, projected: EscalaInput) {
   if (before === projected) return {
     input: before, impact: { addedEmployees: 0, removedEmployees: 0, updatedEmployees: 0, addedAbsences: 0, removedAbsences: 0, changedDays: 0, pendingDays: 0 },
@@ -97,5 +120,7 @@ export function planWorkforceDraftUpdate(before: EscalaInput, projected: EscalaI
     && input.assignments.some(day => day.kind === "WORK" || day.kind === "DUTY")
     && isOperationallyReusable(beforeValidation) && isOperationallyReusable(nextValidation);
   const next = reusable ? refreshInformationalCoverage({ ...input, needsRegeneration: false, generationBasis: generationScenarioBasis(input) }) : input;
-  return { input: next, impact: { addedEmployees, removedEmployees, updatedEmployees, addedAbsences, removedAbsences, changedDays, pendingDays } };
+  const changes = employmentChanges(before, input);
+  return { input: next, impact: { addedEmployees, removedEmployees, updatedEmployees, addedAbsences, removedAbsences, changedDays, pendingDays,
+    ...(changes.length ? { employmentChanges: changes } : {}) } };
 }

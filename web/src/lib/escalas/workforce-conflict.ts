@@ -4,7 +4,7 @@ import { EscalaError } from "./errors";
 const reasons = {
   BASE_UNCONFIRMED: "Confirme a equipe da filial na Base Global antes de atualizar.",
   DUPLICATE_EMPLOYMENT: "Em Equipe, confira os vínculos que usam a mesma matrícula e suas datas.",
-  EMPLOYMENT_CONFLICT: "Compare a admissão ou o desligamento da Base Global com o vínculo e os dias protegidos no rascunho.",
+  EMPLOYMENT_CONFLICT: "Na Base Global, confira a filial e preencha a data de desligamento para o ajuste ser automático. Se houver realocação de treinamento, revise-a antes.",
   SHIFT_REFERENCE_MISSING: "Confira o horário padrão da matrícula na Base Global e a referência cadastrada na filial.",
   SHIFT_ID_CONFLICT: "Confira a referência do horário na Base Global. O mesmo identificador aponta para marcações diferentes no rascunho.",
   MANUAL_SHIFT_CONFLICT: "No cadastro do colaborador, compare o horário manual e sua vigência com o horário padrão na Base Global.",

@@ -236,6 +236,14 @@ export function workforcePeopleInDraft(snapshot: EscalaWorkforceSnapshot, branch
     person.employee.activeFrom <= endDate && (person.dismissedFrom === null || person.dismissedFrom > startDate));
 }
 
+/** Registrations whose admission or dismissal date leaves no day of employment inside the period. */
+export function workforceRegistrationsOutsideDates(snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string) {
+  const branch = canonicalBranchCode(branchCode);
+  return new Set(snapshot.people.filter(person => person.branchCode === branch && (person.dismissedFrom === person.employee.activeFrom
+    || person.employee.activeFrom > endDate || person.dismissedFrom !== null && person.dismissedFrom <= startDate))
+    .map(person => person.employee.registration));
+}
+
 /** Draft projection. The caller maps official registrations to draft IDs and enforces protected cells. */
 export function projectEscalaWorkforceDraft(
   snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string,

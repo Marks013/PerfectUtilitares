@@ -6,6 +6,9 @@ const count = z.number().int().nonnegative();
 const previewResponse = z.object({ preview: z.object({
   proof: z.string().min(1), addedEmployees: count, removedEmployees: count, updatedEmployees: count,
   addedAbsences: count, removedAbsences: count, changedDays: count, pendingDays: count,
+  employmentChanges: z.array(z.object({ employeeId: z.string(), registration: z.string(), left: z.boolean(),
+    activeFrom: z.string().optional(), activeUntil: z.string().optional(), removedDays: count,
+    firstDate: z.string().optional(), lastDate: z.string().optional() })).max(250).optional(),
   skippedPeople: z.array(z.object({ registration: z.string(), date: z.string().optional(), message: z.string(), action: z.string() })).max(40).optional(),
 }) });
 type WorkforceUpdatePreview = z.infer<typeof previewResponse>["preview"];

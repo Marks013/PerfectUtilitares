@@ -42,9 +42,15 @@ const snapshotSchema = z.object({
 });
 const mark = z.string().regex(/^\d{2}:\d{2}$/);
 const journeyMarkings = z.string().regex(/^(?:(?:[01]\d|2[0-3]):[0-5]\d ){3}(?:[01]\d|2[0-3]):[0-5]\d$/);
+const draftsSchema = z.object({
+  updated: z.number().int().nonnegative(),
+  blocked: z.array(z.object({ branchCode: z.string(), startDate: z.string(), registration: z.string(), dates: z.array(z.string()), message: z.string() })),
+  failed: z.array(z.object({ branchCode: z.string(), startDate: z.string() })),
+});
 const mutationSchema = z.object({
   revision,
   changed: z.boolean(),
+  drafts: draftsSchema.optional(),
   catalogEntry: z.object({
     code: z.number().int().min(1500),
     name: z.string(),

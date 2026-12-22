@@ -3,6 +3,7 @@ import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, 
 import { requireEscalaCapability } from "@/lib/escalas/access";
 import { requireEscalaAccess } from "@/lib/escalas/access.server";
 import { CsvImportDiagnosticsError } from "@/lib/escalas/csv-import-diagnostics";
+import { withAbsencePropagation } from "@/lib/escalas/global-workforce-absence-propagation";
 import { editEscalaWorkforce, importEscalaWorkforce, readEscalaWorkforceBranch } from "@/lib/escalas/global-workforce-service";
 import { isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
 import { escalaFailure, escalaJson } from "../http";
@@ -59,14 +60,16 @@ export async function POST(request: Request) {
   try {
     if (!upload) {
       const body = await readJsonBody(request);
-      return body.ok ? escalaJson(await editEscalaWorkforce(guard.actor, body.data)) : body.response;
+      return body.ok ? escalaJson(await withAbsencePropagation(guard.actor, body.data,
+        () => editEscalaWorkforce(guard.actor, body.data))) : body.response;
     }
     if (!guard.actor.admin) return jsonError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem importar para a base global.");
     await requireEscalaCapability(guard.actor, "import.manage");
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-workforce-import", limit: 10, windowMs: 60_000 });
     if (limited) return limited;
     const body = await readImport(request);
-    return body.ok ? escalaJson(await importEscalaWorkforce(guard.actor, body.data.metadata, body.data.buffer)) : body.response;
+    return body.ok ? escalaJson(await withAbsencePropagation(guard.actor, body.data.metadata,
+      () => importEscalaWorkforce(guard.actor, body.data.metadata, body.data.buffer))) : body.response;
   } catch (error) {
     if (error instanceof CsvImportDiagnosticsError) {
       return jsonError(error.status, error.code, error.message, { issues: error.issues });

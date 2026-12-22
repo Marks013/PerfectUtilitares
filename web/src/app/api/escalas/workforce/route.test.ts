@@ -455,6 +455,7 @@ describe("base global de Escalas por HTTP", () => {
     const returned = await POST(manual({ action: "SET_RETURN_DATE", branchCode: "02", registration: "0007", expectedRevision: 2,
       startDate: "2026-12-09", returnDate: "2026-12-12" }));
     expect(returned.status).toBe(200);
+    expect(await returned.json()).toMatchObject({ revision: 3, drafts: { updated: 0, blocked: [], failed: [] } });
     expect((await (await ownBranch()).json()).absences).toMatchObject([{ registration: "0007", startDate: "2026-12-09", endDate: "2026-12-11" }]);
   });
 });

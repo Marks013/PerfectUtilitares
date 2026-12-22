@@ -172,7 +172,7 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
       if (writer.current === controller) writer.current = null;
     }
   }
-  const hint = "A base da filial será atualizada. Rascunhos usam o novo período e escalas publicadas ficam preservadas.";
+  const hint = "A base da filial será atualizada. Os rascunhos recebem o novo período sozinhos e escalas publicadas ficam preservadas.";
   if (bulk) {
     const { period, days, onDone } = bulk;
     if ((member.employee.activeFrom && period.startDate < member.employee.activeFrom) ||
