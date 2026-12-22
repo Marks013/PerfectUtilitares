@@ -7,7 +7,7 @@ import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rul
 import { sortEmployees } from "@/lib/escalas/order";
 import styles from "./escalas.module.css";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { revealRecoveryTarget, type EscalaRecoveryRequest } from "./recovery-navigation";
 import type { EscalaEmployee, EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { indexEmployees, searchEmployees } from "./employee-search";
@@ -19,6 +19,7 @@ import { FixedRestFields, PreferredRestDays } from "./fixed-rest-fields";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { HistoryEditor } from "./employee-history-editor";
+import { PersonClock } from "./person-clock";
 import { PersonDrawer, TEAM_DRAWER_ID, type PersonTab } from "./person-drawer";
 import { HolidayRestToggle, PersonSummary } from "./person-summary";
 import { TeamTable } from "./team-table";
@@ -403,7 +404,7 @@ export function Employees({
   disabled,
   onChange,
   review,
-  onSwap,
+  renderSwap,
   onRemoveEmployee,
   managedTeam = false,
   swapDisabled = false,
@@ -416,7 +417,8 @@ export function Employees({
   disabled: boolean;
   onChange: (input: EscalaInput) => void;
   review?: EscalaRecoveryRequest;
-  onSwap?: (employee: EscalaEmployee) => void;
+  /** Troca de horário só nesta escala; `done` fecha a ficha depois de salvar ou desistir. */
+  renderSwap?: (employee: EscalaEmployee, done: () => void) => ReactNode;
   onRemoveEmployee?: (employeeId: string) => Promise<boolean>;
   managedTeam?: boolean;
   swapDisabled?: boolean;
@@ -506,12 +508,6 @@ export function Employees({
     setOpen(null);
   }
 
-  /** A troca de horário abre fora da ficha; a ficha sai da frente antes. */
-  function swapFrom(employee: EscalaEmployee) {
-    setOpen(null);
-    onSwap?.(employee);
-  }
-
   function startRemoval(employee: EscalaEmployee) {
     if (!canManage || !showRemoval || removalInFlight.current) return;
     removalTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -561,8 +557,8 @@ export function Employees({
     return <>
       {base ? button("Editar", "record", ` cadastro de ${name}`, employee)
         : button(managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : "Editar", "record", ` ${name}`, employee)}
-      {onSwap && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} aria-label={`Alterar horário de ${name}`}
-        disabled={swapDisabled} onClick={() => onSwap(employee)}>Horário</button>}
+      {(renderSwap && canAssignCatalogShift(employee) || base && !row.dismissed) && <button type="button" className={buttonClass} aria-label={`Alterar horário de ${name}`}
+        aria-haspopup="dialog" disabled={!base && swapDisabled} onClick={event => openDrawer(registration, "clock", event.currentTarget, employee)}>Horário</button>}
       {base && !row.dismissed && button("Afastar", "absences", ` ${name}`, employee)}
       {(base || onStandingHolidayRest && administrative && isEscalaPlanningParticipant(employee)) && button("Configurar", "settings", ` ${name}`, employee)}
       {base && !row.dismissed && button("Demitir", "dismissal", ` ${name}`, employee)}
@@ -583,7 +579,7 @@ export function Employees({
       employee={employee}
       input={input}
       managedTeam={managedTeam}
-      onOpenCatalog={!swapDisabled && onSwap && canAssignCatalogShift(employee) ? () => swapFrom(employee) : undefined}
+      onOpenCatalog={!swapDisabled && renderSwap && canAssignCatalogShift(employee) ? () => setOpen(value => value && { ...value, tab: "clock" }) : undefined}
       onCancel={closeDrawer}
       onSave={(saved) => {
         if (!canManage) return;
@@ -606,9 +602,13 @@ export function Employees({
 
   function drawerTabs() {
     if (!open) return [];
-    const record = (section: "record" | "absences" | "dismissal") => () => base ? <WorkforceRecord base={base} registration={open.registration} section={section} /> : null;
+    const record = (section: "record" | "clock" | "absences" | "dismissal") => () => base ? <WorkforceRecord base={base} registration={open.registration} section={section} /> : null;
+    const swap = renderSwap && subject && listed && canAssignCatalogShift(subject) ? () => renderSwap(subject, closeDrawer) : undefined;
+    const clockTab = (always?: () => ReactNode) => swap || always
+      ? [{ id: "clock" as const, label: "Horário", content: () => <PersonClock draft={swap} always={always} /> }] : [];
     if (base) return [
       { id: "record" as const, label: "Cadastro", content: record("record") },
+      ...clockTab(record("clock")),
       { id: "absences" as const, label: "Afastamentos", content: record("absences") },
       ...(subject ? [{ id: "settings" as const, label: "Configurações", content: () => <>
         {listed && holidayToggle(subject)}
@@ -620,6 +620,7 @@ export function Employees({
     if (!subject) return [];
     return [
       { id: "record" as const, label: "Cadastro", content: () => <>{editor(subject)}{listed && <PersonSummary input={input} employee={subject} />}</> },
+      ...clockTab(),
       ...(listed && holidayToggle(subject) ? [{ id: "settings" as const, label: "Configurações", content: () => holidayToggle(subject) }] : []),
     ];
   }

@@ -57,7 +57,7 @@ describe("independent explicit fixed rests", () => {
     expect(html).not.toMatch(/<form|type="submit"|<select/);
     expect(onSave).not.toHaveBeenCalled();
     const team = renderMarkup(<EscalaAccessProvider value={operator}>
-      <Employees managedTeam input={input} disabled={false} onChange={vi.fn()} onSwap={vi.fn()} />
+      <Employees managedTeam input={input} disabled={false} onChange={vi.fn()} renderSwap={() => null} />
     </EscalaAccessProvider>);
     expect(team).toContain("Consultar cadastro");
     expect(team).toContain("Alterar horário");

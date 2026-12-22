@@ -18,6 +18,7 @@ function LinkedEmployees({ refreshKey, onBaseChanged, ...props }: Props) {
   const branchCode = props.input.branchCode;
   const canChangeShift = canDisplayEscalaAction(access, "shift.manage", branchCode);
   const canEditSex = isEscalaAdministrator(access) && canDisplayEscalaAction(access, "settings.manage", branchCode);
-  const base = useBranchWorkforce(branchCode, { refreshKey, onChanged: onBaseChanged, canChangeShift });
-  return <Employees {...props} base={{ ...base, branchCode, canChangeShift, canEditSex }} />;
+  const canAddShifts = isEscalaAdministrator(access) && canChangeShift;
+  const base = useBranchWorkforce(branchCode, { refreshKey, onChanged: onBaseChanged, canChangeShift, canAddBranchShifts: canAddShifts });
+  return <Employees {...props} base={{ ...base, branchCode, canChangeShift, canAddShifts, canEditSex }} />;
 }

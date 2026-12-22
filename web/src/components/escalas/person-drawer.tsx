@@ -5,7 +5,7 @@ import { buttonClass } from "./controls";
 import styles from "./person-drawer.module.css";
 
 export const TEAM_DRAWER_ID = "escala-team-drawer";
-export type PersonTab = "record" | "absences" | "settings" | "dismissal";
+export type PersonTab = "record" | "clock" | "absences" | "settings" | "dismissal";
 
 /** Ficha lateral de uma pessoa. As abas já visitadas continuam montadas para não perder o que foi digitado. */
 export function PersonDrawer({ title, subtitle, tabs, active, onTab, onClose }: {

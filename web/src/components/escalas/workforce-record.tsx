@@ -5,12 +5,12 @@ import { buttonClass } from "./controls";
 import styles from "./escalas.module.css";
 import type { useBranchWorkforce } from "./use-branch-workforce";
 import { PersonAbsences, PersonDismissal, PersonForm } from "./workforce-person-forms";
-import { WorkforceShifts } from "./workforce-shifts";
+import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
-export type BaseTeam = ReturnType<typeof useBranchWorkforce> & { branchCode: string; canChangeShift: boolean; canEditSex: boolean };
+export type BaseTeam = ReturnType<typeof useBranchWorkforce> & { branchCode: string; canChangeShift: boolean; canAddShifts: boolean; canEditSex: boolean };
 
-/** Um assunto da ficha da Base Global: cadastro e horário padrão, afastamentos ou desligamento. */
-export function WorkforceRecord({ base, registration, section }: { base: BaseTeam; registration: string; section: "record" | "absences" | "dismissal" }) {
+/** Um assunto da ficha da Base Global: cadastro, horário padrão, afastamentos ou desligamento. */
+export function WorkforceRecord({ base, registration, section }: { base: BaseTeam; registration: string; section: "record" | "clock" | "absences" | "dismissal" }) {
   const { snapshot, loading, busy, error, notice, registeredClock, refresh, mutate, disabled, branchCode } = base;
   const person = snapshot?.people.find(item => item.employee.registration === registration);
   const absences = snapshot?.absences.filter(item => item.registration === registration) ?? [];
@@ -30,9 +30,13 @@ export function WorkforceRecord({ base, registration, section }: { base: BaseTea
       <h3 id={title} ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Ficha de {person.employee.name}</h3>
       <PersonForm key={JSON.stringify([person.employee.name, person.employee.sector, person.employee.role, person.employee.sex, person.employee.activeFrom])}
         person={person} disabled={disabled} canEditSex={base.canEditSex} mutate={mutate} />
-      <WorkforceShifts branchCode={branchCode} person={person} absences={absences} shifts={snapshot?.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? []}
-        registeredClock={registeredClock} canEdit={base.canChangeShift && (snapshot?.revision ?? 0) > 0} disabled={disabled} mutate={mutate} />
     </section>}
+    {snapshot && person && section === "clock" && <>
+      <WorkforceShifts expanded branchCode={branchCode} person={person} absences={absences} shifts={snapshot.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? []}
+        registeredClock={registeredClock} canEdit={base.canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
+      {base.canAddShifts && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
+        && <WorkforceNewBranchShift disabled={disabled} mutate={mutate} />}
+    </>}
     {person && section === "absences" && <PersonAbsences key={JSON.stringify(absences.map(({ startDate, endDate, source }) => [startDate, endDate, source]))}
       person={person} absences={absences} disabled={disabled} mutate={mutate} />}
     {person && section === "dismissal" && <PersonDismissal key={person.dismissedFrom ?? ""} person={person} disabled={disabled} mutate={mutate} />}

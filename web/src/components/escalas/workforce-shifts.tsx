@@ -60,7 +60,7 @@ function shiftRestriction(marks: TurnoClockMarks, today: string) {
   return null;
 }
 
-export function WorkforceShifts({ branchCode, person, absences, shifts, registeredClock, canEdit, disabled, mutate }: {
+export function WorkforceShifts({ branchCode, person, absences, shifts, registeredClock, canEdit, disabled, mutate, expanded = false }: {
   branchCode: string;
   person: WorkforcePerson;
   absences: WorkforceAbsence[];
@@ -69,6 +69,8 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
   canEdit: boolean;
   disabled: boolean;
   mutate: (command: WorkforceChange) => Promise<boolean>;
+  /** Na ficha, a troca do horário padrão já começa aberta. */
+  expanded?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState<TurnoCatalogPageDto | null>(null);
@@ -133,7 +135,7 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
     </dl>
     <p className={styles.muted}>Confira a proposta do mês em Montar escala.</p>
     {(unavailable || !canEdit) && <p className={styles.muted}>{unavailable ?? "Seu acesso permite consultar o horário padrão."}</p>}
-    {mayEdit && <details>
+    {mayEdit && <details open={expanded || undefined}>
       <summary className={styles.disclosureTrigger}>{fixed ? "Alterar horário padrão" : "Definir horário padrão"}</summary>
       <div className={styles.stackSmall}>
         <p className={styles.muted}>Escolha um horário do catálogo para este colaborador. Sincronize os rascunhos em “Atualizar somente o necessário” para usar o novo padrão.</p>
