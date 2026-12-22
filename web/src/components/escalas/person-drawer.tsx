@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { buttonClass } from "./controls";
 import styles from "./person-drawer.module.css";
 
@@ -16,7 +16,8 @@ export function PersonDrawer({ title, subtitle, tabs, active, onTab, onClose }: 
   const titleId = useId();
   const [visited, setVisited] = useState<ReadonlySet<PersonTab>>(() => new Set([active]));
   if (!visited.has(active)) setVisited(new Set([...visited, active]));
-  useEffect(() => {
+  // Antes dos efeitos do conteúdo, para o foco que a ficha pede não ser trocado pelo showModal().
+  useLayoutEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
   }, []);
