@@ -6,7 +6,7 @@ import { applyBranchRestCalendar, applyFixedWeekendProfile, fixedWeekendEditIssu
 import { escalaInputSchema } from "./schema";
 import { prepareGeneration } from "./generation";
 import { generationScenarioBasis } from "./hours-reference";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 import { reconcileImport } from "@/components/escalas/import-reconciliation";
 import type { EscalaInput } from "./types";
 
@@ -153,7 +153,9 @@ describe("v3 Sunday closure and variable patterns", () => {
   });
   it("accepts explicitly configured two rests and does not reinterpret a published snapshot", () => {
     const input = fixture();
-    expect(validateEscala(input).issues.map(issue => issue.code)).toContain("VARIABLE_REST_PATTERN_FIXED");
+    expect(validateEscalaProposal(input).issues.map(issue => issue.code)).toContain("VARIABLE_REST_PATTERN_FIXED");
+    // Manual edits, imports and publication neither block nor warn about repeated rest days.
+    expect(validateEscala(input).issues.map(issue => issue.code)).not.toContain("VARIABLE_REST_PATTERN_FIXED");
     expect(validateEscala(input, { publishedSnapshot: true }).issues.map(issue => issue.code)).not.toContain("VARIABLE_REST_PATTERN_FIXED");
     input.employees[0] = withFixedRestSlots(input.employees[0], [{ enabled: true, weekday: 2 }, { enabled: true, weekday: 6 }]);
     expect(variableRestIssues(input)).toEqual([]);

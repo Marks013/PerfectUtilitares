@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { refineRoster } from "./roster-refinement";
 import { compareRosterCoverage } from "./roster-quality";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 import type { EscalaInput } from "./types";
 
 function fixture(): EscalaInput {
@@ -146,7 +146,7 @@ describe("bounded roster refinement against fixed staffing references", () => {
       input.assignments.push(...sunday.assignments.map(day => ({ ...day, employeeId: `sunday-${day.employeeId}` })));
       input.demands.push(...sunday.demands.map(demand => ({ ...demand, sector: "Padaria" })));
     }
-    expect(validateEscala(input).issues.filter(issue => issue.severity === "ERROR").map(issue => issue.code))
+    expect(validateEscalaProposal(input).issues.filter(issue => issue.severity === "ERROR").map(issue => issue.code))
       .toEqual(["VARIABLE_REST_PATTERN_FIXED"]);
 
     const refined = refineRoster(input);
