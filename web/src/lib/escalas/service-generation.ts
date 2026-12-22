@@ -1,3 +1,4 @@
+import { restoreCheckedSaturdayClocks, revertSaturdayClocks } from "./saturday-clock";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { prisma } from "@/lib/prisma";
 import { EscalaError, type EscalaActor } from "./access";
@@ -70,8 +71,10 @@ function requireSolverSetup(input: EscalaInput) {
 export async function generateEscalaWith(deps: GenerationDependencies, actor: EscalaActor, id: string, expectedRevision: number, options?: import("./solver-transport").SolverOptions & { comparisonReference?: unknown }) {
   const { getEscala, assertRevision, parseEscalaInput, recheckEscalaGeneration } = deps;
   const { comparisonReference, ...solverOptions } = options ?? {};
-  const current = await getEscala(actor, id);
-  assertRevision(current, expectedRevision);
+  const saved = await getEscala(actor, id);
+  assertRevision(saved, expectedRevision);
+  // Calculation and its guards see one clock per person; the Saturday clock returns on the finished proposal.
+  const current = { ...saved, input: revertSaturdayClocks(saved.input) };
   await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode);
   if (current.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação como rascunho antes de gerar uma proposta.");
   checkWorkforceReady(current);
@@ -102,10 +105,11 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
     await requireCurrentMunicipalHolidays(actor.tenantId, proposalInput);
     const admission = admitCandidateReference(comparisonReference, scope, qualityReference, prepared.input, undefined, protectedRestFrom(prepared.input, protectionMode), officialFpre136EmployeeIds);
-    return { result: { status: "FEASIBLE" as const, outcome: { kind: "NEW_PROPOSAL" as const }, assignments: proposalInput.assignments, wallTimeSeconds: 0,
-      message: "Referências de horários preparadas. Nenhuma presença diária, folga ou cobertura foi gerada." }, proposalInput, validation, preparation: prepared.preparation,
+    const output = restoreCheckedSaturdayClocks(saved.input, proposalInput, validateEscalaProposal);
+    return { result: { status: "FEASIBLE" as const, outcome: { kind: "NEW_PROPOSAL" as const }, assignments: output.input.assignments, wallTimeSeconds: 0,
+      message: "Referências de horários preparadas. Nenhuma presença diária, folga ou cobertura foi gerada." }, proposalInput: output.input, validation: output.validation, preparation: prepared.preparation,
       comparison: admission.comparison, candidateReceipt: undefined,
-      proposalProof: signEscalaProposal(finalScope, proposalInput) };
+      proposalProof: signEscalaProposal(finalScope, output.input) };
   }
   requireSolverSetup(prepared.input);
   const [context, prior] = await Promise.all([
@@ -200,13 +204,20 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   // Recheck after selection, even for a terminal result with no proposal proof.
   const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
   await requireCurrentMunicipalHolidays(actor.tenantId, proposalInput);
-  if (result.status === "FEASIBLE" || result.status === "OPTIMAL") await assertTrainingBoundary(prisma, actor.tenantId, id, proposalInput);
+  const feasible = result.status === "FEASIBLE" || result.status === "OPTIMAL";
+  const output = feasible
+    ? restoreCheckedSaturdayClocks(saved.input, proposalInput, input => validateEscalaProposal(input, restProtection))
+    : { input: proposalInput, validation };
+  if (feasible) {
+    await assertTrainingBoundary(prisma, actor.tenantId, id, output.input);
+    result = { ...result, assignments: output.input.assignments };
+  }
   const extra: EscalaCandidateResponse = { comparison };
   if ((result.status === "FEASIBLE" || result.status === "OPTIMAL") && isOperationallyReusable(validation)) {
-    extra.candidateReceipt = issueCandidateReceipt(scope, qualityReference, contextual, proposalInput);
+    extra.candidateReceipt = issueCandidateReceipt(scope, qualityReference, contextual, output.input);
     const estimateNotice = protectedRestSpacing ? decemberEstimatedCoverageNotice(qualityReference, proposalInput) : undefined;
     if (estimateNotice) result = { ...result, message: `${result.message} ${estimateNotice}` };
   }
-  return { result, proposalInput, validation, preparation: prepared.preparation, ...extra,
-    ...((result.status === "FEASIBLE" || result.status === "OPTIMAL") ? { proposalProof: signEscalaProposal(finalScope, proposalInput) } : {}) };
+  return { result, proposalInput: output.input, validation: output.validation, preparation: prepared.preparation, ...extra,
+    ...((result.status === "FEASIBLE" || result.status === "OPTIMAL") ? { proposalProof: signEscalaProposal(finalScope, output.input) } : {}) };
 }

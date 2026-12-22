@@ -1,3 +1,4 @@
+import { restoreSaturdayClocks, revertSaturdayClocks, withWeekdayClockOnSaturdays } from "./saturday-clock";
 import { createHash } from "node:crypto";
 import { readSheet } from "read-excel-file/node";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
@@ -277,7 +278,10 @@ type ScheduleWorkbookStats = {
   legacyPrefix?: { cleared: number; protected: number; untouched?: number };
 };
 
-export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false, collected?: WorkbookIssue[], _replaceManualClockLines: ReadonlySet<number> = new Set(), clockOptions: WorkbookClockOptions = {}) {
+export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false, collected?: WorkbookIssue[], _replaceManualClockLines: ReadonlySet<number> = new Set(), clockOptions: WorkbookClockOptions = {}) {
+  // The plan is made with one clock per person; the FPRE136 Saturday clock returns on the imported days.
+  const input = revertSaturdayClocks(draft);
+  const rows = withWeekdayClockOnSaturdays(input, fileRows);
   const effectiveCalendar = applyBranchRestCalendar(input);
   const dates = visibleDates(input), visible = new Set(dates);
   const fullWeeks = planningWeeks(input).filter(week => week.dates.length === 7 && week.dates.every(day => visible.has(day)));
@@ -647,7 +651,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   }
   if (!collected && issues.length) throw workbookIssuesError({ issues });
   const onlyTraining = acceptedRows.length > 0 && acceptedRows.every(row => row.training?.only);
-  if (onlyTraining) return { input, stats, missing: [...missing.values()], usedClocks, acceptedRows, markingWarnings, manualClockChoices, holidayRestRemovals, onlyTraining };
+  if (onlyTraining) return { input: draft, stats, missing: [...missing.values()], usedClocks, acceptedRows, markingWarnings, manualClockChoices, holidayRestRemovals, onlyTraining };
   const importedDates = rows[0]?.dates;
   const transition = isDecember2026Cutover(input);
   const includesLegacyDecember = !isPayrollPeriod(input) && importedDates?.some(isLegacyWorkbookDate);
@@ -669,7 +673,12 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       : clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
-  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows, markingWarnings, manualClockChoices, holidayRestRemovals, onlyTraining };
+  const imported = new Set(acceptedRows.flatMap(row => {
+    const person = employees.get(row.registration);
+    return person ? row.dates.map(date => `${person.id}\0${date}`) : [];
+  }));
+  const output = restoreSaturdayClocks(draft, next, day => !imported.has(assignmentKey(day)));
+  return { input: { ...output, generationBasis: generationScenarioBasis(output) }, stats, missing: [...missing.values()], usedClocks, acceptedRows, markingWarnings, manualClockChoices, holidayRestRemovals, onlyTraining };
 }
 
 export function workbookClockKeys(rows: WorkbookRow[]) {

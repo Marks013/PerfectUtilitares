@@ -1,3 +1,4 @@
+import { isSaturdayClockDay, withoutAddedSaturdayShifts } from "./saturday-clock";
 import { applyLocalHolidayCalendar, closedHolidayDates } from "./calendar";
 import { EscalaError } from "./errors";
 import { manualRosterKey } from "./manual-roster-edit";
@@ -103,7 +104,8 @@ export function assertEscalaOperationalInput(previous: EscalaInput, next: Escala
     }
   }
   for (const field of new Set([...Object.keys(previous), ...Object.keys(next)])) {
-    if (!rootExceptions.has(field) && !same(previous[field as keyof EscalaInput], next[field as keyof EscalaInput])) forbidden();
+    const value = field === "shifts" ? withoutAddedSaturdayShifts(previous, next) : next[field as keyof EscalaInput];
+    if (!rootExceptions.has(field) && !same(previous[field as keyof EscalaInput], value)) forbidden();
   }
   if (previous.employees.length !== next.employees.length) forbidden();
   const oldById = new Map(previous.employees.map(person => [person.id, person]));
@@ -136,7 +138,8 @@ export function assertEscalaOperationalInput(previous: EscalaInput, next: Escala
     if (person && assignment.locked === true && previous.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
       && !manualEdits?.has(manualRosterKey(assignment))) continue;
     if (!person || !(person.shiftIds.includes(assignment.shiftId ?? "")
-      || person.manualShiftByDate?.[assignment.date] === assignment.shiftId)) forbidden();
+      || person.manualShiftByDate?.[assignment.date] === assignment.shiftId
+      || isSaturdayClockDay(person, assignment, new Map(next.shifts.map(shift => [shift.id, shift]))))) forbidden();
   }
   return fixedRestChanged;
 }

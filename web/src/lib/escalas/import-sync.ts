@@ -15,6 +15,7 @@ import { withoutOrphanMovementPriorities } from "./movement";
 import { ESCALA_CAPABILITIES } from "./permissions";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
+import { isSaturdayClockDay } from "./saturday-clock";
 import { manualAssignmentIssues, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed, MAX_IMPORT_SYNC_JOURNEY_CODES, type ImportSyncCommand, type ImportSyncApplyResult, type ImportSyncPreview,
   type ImportSyncProblem, type ImportSyncPersonChange } from "./import-sync-contracts";
@@ -314,7 +315,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
     if (manualShiftIssues(parsed).length || manualAssignmentIssues(parsed).length) block("MANUAL_REFERENCE_CONFLICT", "O resultado exige resolver referências ou atribuições manuais.");
     for (const day of input.assignments) if (day.kind === "WORK" && day.locked === true) {
       const person = parsed.employees.find(person => person.id === day.employeeId);
-      if (person && !person.shiftIds.includes(day.shiftId ?? "") && person.manualShiftByDate?.[day.date] !== day.shiftId) block("PROTECTED_ASSIGNMENT", "A referência importada retiraria o horário de um trabalho protegido.", { employeeId: day.employeeId, date: day.date });
+      if (person && !person.shiftIds.includes(day.shiftId ?? "") && person.manualShiftByDate?.[day.date] !== day.shiftId
+        && !isSaturdayClockDay(person, day, new Map(parsed.shifts.map(shift => [shift.id, shift])))) block("PROTECTED_ASSIGNMENT", "A referência importada retiraria o horário de um trabalho protegido.", { employeeId: day.employeeId, date: day.date });
     }
   } catch (error) {
     if (error instanceof EscalaError && error.code === "ESCALA_CALENDAR_BOUNDARY_CONFLICT") block("PROTECTED_ASSIGNMENT", error.message);
