@@ -14,7 +14,8 @@ export const temporaryExceptions = [
     id: "GHSA-rr9w-vmjp-9cg9",
     name: "pillow",
     version: "13.0.0",
-    // Exige ImageMath com divisor -1; nada aqui usa ImageMath.
+    // A falha fica no ImageMath, que o Dockerfile apaga da imagem. A auditoria
+    // olha só a versão, por isso o aviso continua até sair o Pillow corrigido.
     expiresAt: "2027-01-21T00:00:00Z",
   },
 ];
