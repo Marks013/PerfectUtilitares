@@ -17,7 +17,18 @@ const COMPRESSIBLE_JSON_PATHS = new Set([
   "/api/escalas/turnos/opcoes",
   "/api/escalas/workforce",
   "/api/escalas/workforce/training-preview",
+  "/api/unimed/beneficiaries",
+  "/api/unimed/calculation",
+  "/api/unimed/configuration",
+  "/api/unimed/email/reconciliacao",
 ]);
+
+// O Next copia os cabeçalhos definidos aqui também para o pedido: só define quando isso não muda o que a rota lê,
+// senão um envio de planilha (multipart) chegaria como JSON.
+function keepsRequestType(request: NextRequest) {
+  if (request.method === "GET") return true;
+  return request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() === "application/json";
+}
 
 function requestIdFor(request: NextRequest) {
   const received = request.headers.get("x-request-id")?.trim();
@@ -72,7 +83,7 @@ export function proxy(request: NextRequest) {
     : NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("x-request-id", requestId);
-  if (COMPRESSIBLE_JSON_PATHS.has(pathname)) response.headers.set("Content-Type", "application/json");
+  if (COMPRESSIBLE_JSON_PATHS.has(pathname) && keepsRequestType(request)) response.headers.set("Content-Type", "application/json");
   response.headers.delete("Server");
   response.headers.delete("X-Powered-By");
   return response;
