@@ -54,6 +54,18 @@ describe("vacation suggestion tab", () => {
     expect(sheetNames(exportEscalaXlsx(source, "hours"))).toEqual(["Horarios"]);
   });
 
+  it("groups people under a sector title, in alphabetical order, with the role in the first column", async () => {
+    const named = (index: number, name: string, sector: string, role: string) => person(index, { name, sector, role });
+    const source = workspace([named(0, "Zeca", "Caixa", "Operador"), named(1, "ana", "Caixa", "Fiscal"),
+      named(2, "Bruno", "Mercearia", "Repositor"), named(3, "Álvaro", "Mercearia", "Repositor")], weekends);
+    const rows = await readSheet(Buffer.from(exportEscalaXlsx(source, "rest")), TAB);
+    const header = rows.findIndex(row => row[1] === "Matrícula");
+    expect(rows[header].slice(0, 3)).toEqual(["Cargo", "Matrícula", "Colaborador"]);
+    expect(rows.slice(header + 1).filter(row => row[0]).map(row => [row[0], row[2] ?? ""])).toEqual([
+      ["Caixa", ""], ["Fiscal", "ana"], ["Operador", "Zeca"], ["Mercearia", ""], ["Repositor", "Álvaro"], ["Repositor", "Bruno"],
+    ]);
+  });
+
   it("saves the same answers as the system rule, without weekend columns", async () => {
     const source = mixed(), dates = operationalDates(source.input);
     const cells = await startCells(exportEscalaXlsx(source, "rest"));
