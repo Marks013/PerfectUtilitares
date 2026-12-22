@@ -31,6 +31,7 @@ import { StoreClosingOption } from "./store-closing-option";
 import { Proposals, Publication, ValidationResults, type ReviewSection } from "./results";
 import { WorkspacePlanPicker } from "./workspace-plan-picker";
 import { Roster } from "./roster";
+import { RestDistributionSummary } from "./rest-distribution-summary";
 import { TrainingRosterNotice } from "./training-roster-notice";
 import type { WorkforceTrainingStatus } from "./workforce-training-preview";
 import { ShiftSwap } from "./shift-catalog/shift-swap";
@@ -250,6 +251,8 @@ export function EscalasWorkspace() {
       if (revealRecoveryTarget(pendingReview.target, document, pendingReview)) {
         setPendingReview(current => current?.request === pendingReview.request ? null : current);
       } else if (++attempts < 8) frame = window.requestAnimationFrame(reveal);
+      // Sem o editor do dia (só consulta, treinamento), a tela ainda vai até a grade filtrada.
+      else if (pendingReview.target === "roster") revealRecoveryTarget("roster", document);
     };
     reveal();
     return () => window.cancelAnimationFrame(frame);
@@ -643,12 +646,11 @@ export function EscalasWorkspace() {
       {(visited.has("review") || visited.has("coverage")) && <section hidden={!reviewActive} inert={!reviewActive} id="escala-area-review" className={styles.stackSmall} aria-labelledby="escala-review-title"><AreaContent active={reviewActive}>
         <h2 id="escala-review-title" className={styles.sectionTitle}>Conferência da escala</h2>
         <div className={styles.sectionList}>
-          <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} />
+          <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} onOpenRoster={hasRoster ? resolve : undefined} />
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="review" key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onReopen={() => model.publish("REOPEN_PUBLICATION")} onRegenerate={generate ? () => setArea("generate") : undefined} candidatePending={Boolean(model.generated)} />}
-          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
-            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
-              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
+          <h3 className={styles.sectionTitle}>Consultas e ferramentas</h3>
+          <details className={panelClass}><summary className={styles.disclosureTrigger}>Distribuição das folgas</summary><RestDistributionSummary input={input} /></details>
           {canReadReports && !referencesOnly && <details className={panelClass} id="escala-coverage" open={area === "coverage" || undefined}
             onToggle={event => { if (event.currentTarget.open) setCoverageVisited(true); }}>
             <summary className={styles.disclosureTrigger}>Pessoas por horário</summary>
@@ -665,6 +667,9 @@ export function EscalasWorkspace() {
               return latest.resetKey === model.resetKey && !latest.conflict && !latest.pendingOpen && latest.isCurrentRevision(before)
                 && latest.acceptHolidayUpdate(before, saved);
             }} />
+          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
+            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
+              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
         </div></AreaContent>
       </section>}
 

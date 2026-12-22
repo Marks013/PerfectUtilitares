@@ -172,7 +172,7 @@ describe("actionable grouped validation", () => {
     expect(groups[0].guidance.target).toBe("generate");
     review.view = "reviews";
     const html = renderToStaticMarkup(<ValidationResults input={reference()} validation={{ valid: true, readyToPublish: false, issues, summaries: [], minimumCoverageMargin: null }} onResolve={vi.fn()} />);
-    expect(html).toContain("Pendências a conferir (1)");
+    expect(html).toContain("Avisos (1)");
     expect(html).toContain("Abrir Montar escala");
     expect(html).toContain("Escala ainda não gerada");
     expect(html).not.toContain("Ver detalhes (4000)");
