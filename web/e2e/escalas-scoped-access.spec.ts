@@ -28,7 +28,7 @@ async function warmDevelopmentRoutes(admin: Page) {
   // Compile routes using requests that never load a workspace, change permissions or warm the PDF cache.
   for (const [path, status] of [
     ["/escala", 200], ["/api/escalas/export", 400],
-    ["/api/escalas/operational-report", 400], ["/api/escalas/turnos/export/manifest", 405],
+    ["/api/escalas/operational-report", 400], ["/api/escalas/turnos/report", 400],
   ] as const) {
     const response = await admin.request.get(path, { maxRedirects: 0, timeout: 40_000 });
     try { expect(response.status(), "Development warmup " + path).toBe(status); }
@@ -311,7 +311,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     const reports = page.locator("#escala-area-files").getByRole("region", { name: "Relatórios e gráficos PDF", exact: true });
     await expect(reports).toBeVisible();
     await expect(page.getByRole("button", { name: "Empresa", exact: true, includeHidden: true })).toHaveCount(0);
-    await expect(page.getByText("Turnos e arquivos de integração", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Relatórios de horários", exact: true, includeHidden: true })).toHaveCount(0);
     await openEscalasArea(page, "team");
     await expect(page.getByText("Importar ou atualizar arquivos da equipe", { exact: true })).toHaveCount(0);
 
@@ -443,12 +443,12 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     const exportUrl = (format: "pdf" | "xlsx", projection = "BASIC_SCHEDULE") => `/api/escalas/export?id=${workspace.id}&revision=${workspace.revision}&format=${format}&mode=both&projection=${projection}`;
     // Warm the full administrative PDF first; a later basic request must not receive analytical cached bytes.
     const full = await scope.admin.request.get(exportUrl("pdf", "ADMIN_FULL")); expect(full.status()).toBe(200);
-    const [fullText, deniedFull, branchReport, deniedReport, deniedManifest] = await Promise.all([
+    const [fullText, deniedFull, branchReport, deniedReport, deniedScheduleReport] = await Promise.all([
       full.body().then(pdfText),
       page.request.get(exportUrl("pdf", "ADMIN_FULL")),
       page.request.get(`/api/escalas/operational-report?workspaceId=${workspace.id}&revision=${workspace.revision}&month=2026-12&section=journeys`),
       page.request.get(`/api/escalas/operational-report?workspaceId=${adminOnlyWorkspace.id}&revision=${adminOnlyWorkspace.revision}&month=2026-12&section=journeys`),
-      page.request.post("/api/escalas/turnos/export/manifest", { headers, data: { month: 12, year: 2026, selections: [{ workspaceId: workspace.id, revision: workspace.revision, employees: [{ employeeId: "person", localShiftId: "day" }] }] } }),
+      page.request.get(`/api/escalas/turnos/report?kind=changes&month=2026-12&plan=${workspace.id}:${workspace.revision}`),
     ]);
     expect(fullText).toContain("Desfalques de cobertura");
     expect(deniedFull.status()).toBe(403);
@@ -456,7 +456,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     expect(branchReport.headers()["content-type"]).toContain("application/pdf");
     expect(await pdfText(await branchReport.body())).toContain("Pessoa autorizada");
     expect(deniedReport.status()).toBe(403);
-    expect(deniedManifest.status()).toBe(403);
+    expect(deniedScheduleReport.status()).toBe(403);
     await expectBasicDownloads(page, workspace, "Pessoa autorizada");
 
     // Revoke between the visible preparation click and the real request reaching the server; no bytes/download may escape.

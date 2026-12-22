@@ -10,7 +10,8 @@ import { validateJourney, workJourney } from "../validation-time";
 import { isSaturdayClockDay } from "../saturday-clock";
 import { canStartShiftOnClosedSunday, manualCalendarProtection, manualRosterKey } from "../manual-roster-edit";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
-import { clockMinutes } from "./domain";
+import type { TurnoClockMarks } from "./contracts";
+import { clockMinutes, markingKey, markingsFromShift } from "./domain";
 
 export function resolveManualShiftWindow(input: Pick<EscalaInput, "startDate" | "endDate" | "scheduleWorkbookDates">,
   person: EscalaEmployee, effectiveFrom: string, requestedUntil?: string): Pick<EscalaManualShiftOverride, "effectiveFrom" | "effectiveUntil" | "continues"> {
@@ -61,6 +62,19 @@ export function manualCatalogShift(selection: EscalaManualShiftOverride): Escala
     throw new EscalaError(422, "MANUAL_SHIFT_MARKINGS", "O turno manual excede os limites estruturais de duração ou amplitude.");
   }
   return { id: selection.shiftId, name: selection.markings.join(" "), segments };
+}
+
+/**
+ * An administrator may change the clock of a code after a plan was saved with it. That saved shift
+ * stays as it is, and the new clock of the same code gets its own local id.
+ */
+export function catalogShiftId(source: "catalog" | "validator", code: number, markings: TurnoClockMarks, shifts: readonly EscalaShift[]) {
+  const id = `${source}-${code}`;
+  const taken = shifts.find(shift => shift.id === id);
+  const previous = taken && markingsFromShift(taken);
+  // Only a shift still named by its own clock came from a code; any other local shift keeps the collision guard.
+  if (!previous?.ok || taken?.name !== previous.markings.join(" ") || markingKey(previous.markings) === markingKey(markings)) return id;
+  return `${id}.${markings.join("").replaceAll(":", "")}`;
 }
 
 export function withManualShiftOverride(person: EscalaEmployee, selection: EscalaManualShiftOverride): EscalaEmployee {

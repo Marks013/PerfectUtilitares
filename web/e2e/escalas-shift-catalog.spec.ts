@@ -4,26 +4,38 @@ import { downloadBytes, ownedAccountScope } from "./escalas-access-fixtures";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
-import type { TurnoCatalogOptionsDto, TurnoSelectionManifestDto } from "../src/lib/escalas/shift-catalog/flow-contracts";
+import type { TurnoCatalogOptionsDto } from "../src/lib/escalas/shift-catalog/flow-contracts";
 import type { APIResponse, Locator, Page } from "@playwright/test";
-import { parse } from "csv-parse/sync";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 const previousPayroll = { report: "FPRE136" as const, code: "0026", description: "Referência anterior sintética",
   weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" };
 
-async function openIntegrationFiles(page: Page) {
+async function openScheduleReports(page: Page) {
   await discardOpeningPreview(page);
   const company = page.getByRole("button", { name: "Empresa", exact: true, includeHidden: true });
   await revealEscalasControl(company);
   await company.click();
-  const area = page.getByRole("region", { name: "TXT da folha", exact: true });
-  const summary = area.locator("summary").filter({ hasText: /^Turnos e arquivos de integração$/ });
-  const panel = summary.locator("..");
-  await revealEscalasControl(summary);
-  await expect(panel).toHaveAttribute("open", "");
+  const panel = page.getByRole("region", { name: "Relatórios para a folha", exact: true });
+  await expect(panel.getByRole("heading", { name: "Relatórios de horários", exact: true })).toBeVisible();
   return panel;
+}
+
+/** Choose only this planning and download one report through the real screen. */
+async function expectScheduleReport(page: Page, panel: Locator, workspace: EscalaWorkspace, button: string) {
+  await panel.getByLabel("Mês dos planejamentos", { exact: true }).selectOption("2026-12");
+  for (const select of await panel.getByLabel(/^Planejamento da filial /).all()) await select.selectOption("");
+  await panel.getByLabel(`Planejamento da filial ${workspace.input.branchCode}`, { exact: true }).selectOption(workspace.id);
+  const receiving = page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/turnos/report");
+  const downloading = page.waitForEvent("download");
+  await panel.getByRole("button", { name: button, exact: true }).click();
+  const response = await receiving;
+  expect(response.status()).toBe(200);
+  expect(new URL(response.url()).searchParams.getAll("plan")).toEqual([`${workspace.id}:${workspace.revision}`]);
+  const download = await downloading;
+  try { expect((await downloadBytes(download)).subarray(0, 4).toString()).toBe("%PDF"); }
+  finally { await download.delete(); }
 }
 
 const catalogTest = test.extend<{ catalogScope: Awaited<ReturnType<typeof ownedAccountScope>> }>({
@@ -78,81 +90,6 @@ test.describe("cópia administrativa das referências da folha", () => {
   });
 });
 
-async function queryReferences(panel: Locator, workspaces: EscalaWorkspace[]) {
-  await panel.getByLabel("O que deseja exportar?", { exact: true }).selectOption("EMPLOYEES");
-  await panel.getByLabel("Mês dos planejamentos", { exact: true }).fill("2026-12");
-  for (const workspace of workspaces) await panel.getByLabel(`Planejamento da filial ${workspace.input.branchCode}`, { exact: true }).selectOption(workspace.id);
-  await panel.getByRole("button", { name: "Consultar itens", exact: true }).click();
-  await expect(panel.getByRole("button", { name: /^Selecionar todos os/ })).toBeVisible();
-}
-
-async function markFilter(panel: Locator, label: string, name: string | RegExp) {
-  const group = panel.getByRole("group", { name: label, exact: true, includeHidden: true });
-  await revealEscalasControl(group);
-  await group.getByRole("checkbox", { name, exact: typeof name === "string" }).check();
-}
-
-async function conferFile(page: Page, panel: Locator) {
-  const receiving = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/escalas/turnos/export/manifest");
-  await panel.getByRole("button", { name: "Conferir seleção para arquivo", exact: true }).click();
-  const response = await receiving; expect(response.status()).toBe(201);
-  return response.json() as Promise<TurnoSelectionManifestDto>;
-}
-
-async function catalogFilePreview(page: Page, panel: Locator, code: number) {
-  await panel.getByLabel("O que deseja exportar?", { exact: true }).selectOption("CATALOG");
-  await panel.getByLabel("Quais turnos incluir?", { exact: true }).selectOption("ALL");
-  await panel.getByLabel("Mês de referência do arquivo", { exact: true }).fill("2026-12");
-  await panel.getByRole("button", { name: "Consultar itens", exact: true }).click();
-  await expect(panel.getByRole("button", { name: "Conferir seleção para arquivo", exact: true })).toBeDisabled();
-  await markFilter(panel, "Turno", new RegExp(`^${code} ·`));
-  await panel.locator("ul").getByRole("checkbox", { name: `${code} · 07:17 / 11:17 / 12:17 / 16:41`, exact: true }).check();
-  const manifest = await conferFile(page, panel);
-  expect(manifest).toMatchObject({ mode: "CATALOG", context: { scope: "ALL" }, counts: { includedCodes: 1 } });
-  await expect(panel.getByRole("button", { name: "Preparar cadastro em massa de jornadas", exact: true })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Preparar arquivo de colaboradores (TXT1)", exact: true })).toHaveCount(0);
-  return manifest;
-}
-
-const directCatalogDownload = (page: Page, manifest: TurnoSelectionManifestDto) =>
-  page.request.get("/api/escalas/turnos/export?" + new URLSearchParams({ manifestId: manifest.manifestId, format: "TXT2" }));
-
-const testFileLabels = {
-  TXT1: ["Preparar arquivo de colaboradores (TXT1)", "Baixar TXT1 conferido"],
-  TXT2: ["Preparar definições de turnos (TXT2)", "Baixar TXT2 conferido"],
-  CADASTRO: ["Preparar cadastro em massa de jornadas", "Baixar cadastro de jornadas"],
-  VINCULOS: ["Preparar alteração de jornadas dos colaboradores", "Baixar vínculos por matrícula"],
-} as const;
-
-async function expectTxt(page: Page, panel: Locator, manifest: TurnoSelectionManifestDto, format: keyof typeof testFileLabels) {
-  const [prepareLabel, downloadLabel] = testFileLabels[format];
-  const prepare = panel.getByRole("button", { name: prepareLabel, exact: true, includeHidden: true });
-  await revealEscalasControl(prepare);
-  const receiving = page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/turnos/export" && new URL(response.url()).searchParams.get("format") === format);
-  await prepare.click();
-  const response = await receiving; expect(response.status()).toBe(200); expect(new URL(response.url()).searchParams.get("manifestId")).toBe(manifest.manifestId);
-  const downloading = page.waitForEvent("download"); await panel.getByRole("link", { name: downloadLabel, exact: true }).click();
-  const download = await downloading;
-  try {
-    const bytes = await downloadBytes(download); expect(bytes).toEqual(await response.body());
-    const text = bytes.toString("utf8"); expect(text.endsWith("\r\n")).toBe(true); expect(text).not.toMatch(/(?<!\r)\n/);
-    const rows = parse(text, { delimiter: format === "VINCULOS" || format === "CADASTRO" ? ";" : ",", skip_empty_lines: true }) as string[][];
-    if (format === "TXT1") {
-      if (manifest.mode !== "EMPLOYEES") throw new Error("TXT1 requires explicit employee selection");
-      expect(rows).toEqual(manifest.rows.map(row => [row.registration, ...row.markings]));
-      expect(rows.map(row => row[0])).toContain("0001");
-    } else if (format === "VINCULOS") {
-      if (manifest.mode !== "EMPLOYEES") throw new Error("VINCULOS requires explicit employee selection");
-      expect(rows).toEqual(manifest.rows.map(row => [row.registration, String(row.code)]));
-      expect(rows.map(row => row[0])).toContain("0001");
-    } else {
-      const definitions = [...new Map(manifest.rows.map(row => [row.code, row])).values()].sort((a,b) => a.code-b.code);
-      expect(rows).toEqual(definitions.map(row => [String(row.code), row.markings.join(" "), ...row.markings]));
-    }
-    return rows;
-  } finally { await download.delete(); }
-}
-
 async function catalogPage(page: Page, cursor = "0", limit = 30) {
   const params = new URLSearchParams({ cursor, limit: String(limit) });
   const response = await page.request.get(`/api/escalas/turnos?${params}`);
@@ -173,7 +110,7 @@ async function catalogSnapshot(page: Page) {
 }
 
 function registerCatalogChoices() {
-catalogTest("catalog choices, two files and a revision conflict use real saved data", async ({ catalogScope: scope }) => {
+catalogTest("catalog choices, schedule reports and a revision conflict use real saved data", async ({ catalogScope: scope }) => {
   catalogTest.setTimeout(150_000);
   const page = scope.admin;
   const branch = "9" + Date.now().toString().slice(-7);
@@ -195,7 +132,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
   expect(create.status()).toBe(201);
   const workspace = scope.trackWorkspace(await create.json() as EscalaWorkspace);
   expect(workspace.revision).toBe(1);
-  await catalogTest.step("Conferir seleção, exportação e revisão", async () => {
+  await catalogTest.step("Conferir relatórios, troca de turno e revisão", async () => {
     const sync = await page.request.post("/api/escalas/turnos", { headers, data: { action: "SYNC", confirm: true, sources: [
       { workspaceId: workspace.id, expectedRevision: workspace.revision, localShiftIds: ["first", "second", "manual", "after-closing"] },
     ] } });
@@ -223,69 +160,9 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     await openEscalasArea(page, "hours");
     await expect(page.getByRole("region", { name: "Grade mensal da filial", exact: true })).toHaveCount(0);
     await expect(page.getByText("Nenhum dia de trabalho ou folga foi criado", { exact: false })).toBeVisible();
-    const exportPanel = await openIntegrationFiles(page);
-    const initialCatalog = await catalogFilePreview(page, exportPanel, firstCode);
-    const sealButton = exportPanel.getByRole("button", { name: "Fixar códigos e liberar arquivos", exact: true });
-    const tooEarly = await directCatalogDownload(page, initialCatalog);
-    if (initialCatalog.catalogPreparation) {
-      await expect(sealButton).toHaveCount(0);
-      await expect(exportPanel.getByText(/A primeira emissão precisa usar/)).toBeVisible();
-      await expect(exportPanel.getByRole("button", { name: "Preparar cadastro em massa de jornadas", exact: true })).toBeDisabled();
-      expect(tooEarly.status()).toBe(409);
-      expect(await tooEarly.json()).toMatchObject({ error: { code: "TURNO_CATALOG_PREPARATION" } });
-    } else if (tooEarly.status() === 409) {
-      // Another scenario in the same database can have sealed without issuing a file.
-      expect(await tooEarly.json()).toMatchObject({ error: { code: "TURNO_INITIAL_USED_ONLY" } });
-    } else {
-      expect(tooEarly.status()).toBe(200);
-    }
-    await queryReferences(exportPanel, [workspace]);
-    await markFilter(exportPanel, "Filial", `Filial ${branch}`);
-    await markFilter(exportPanel, "Colaborador", / · 0001 · Pessoa de teste$/);
-    await markFilter(exportPanel, "Setor", `${branch} · Loja`);
-    await markFilter(exportPanel, "Turno", new RegExp("^" + firstCode + " ·"));
-    await markFilter(exportPanel, "Matrícula", "0001");
-    await expect(exportPanel.getByText(/1 pessoa encontrada · 0 selecionados para conferir/)).toBeVisible();
-    await expect(exportPanel.getByRole("button", { name: "Conferir seleção para arquivo", exact: true })).toBeDisabled();
-    await markFilter(exportPanel, "Colaborador", / · 0002 · Pessoa excluída da geração$/); await markFilter(exportPanel, "Matrícula", "0002");
-    await exportPanel.getByLabel("Referência para 0001", { exact: true }).selectOption("first");
-    await exportPanel.getByRole("button", { name: "Selecionar todos os 2 resultados", exact: true }).click();
-    let manifest = await conferFile(page, exportPanel);
-    expect(manifest.mode).toBe("EMPLOYEES"); expect(manifest.counts.includedEmployees).toBe(2);
-    expect(manifest).toMatchObject({ unchanged: [], rows: [{ previous: { code: "0026" } }, { previous: { code: "0026" } }] });
-    expect(manifest.omissions).toEqual([]);
-    if (manifest.catalogPreparation) {
-      await expect(sealButton).toBeDisabled();
-      await exportPanel.getByRole("checkbox", { name: "Confirmei os planejamentos e não preciso mais excluir ou renumerar códigos", exact: true }).check();
-      const finalizing = page.waitForResponse(response => {
-        const request = response.request();
-        return request.method() === "POST" && new URL(response.url()).pathname === "/api/escalas/turnos/export/manifest"
-          && request.postDataJSON()?.action === "FINALIZE_CODES";
-      });
-      await sealButton.click();
-      const finalized = await finalizing;
-      expect(finalized.status()).toBe(201);
-      expect(finalized.request().postDataJSON()).toEqual({
-        action: "FINALIZE_CODES", manifestId: manifest.manifestId, confirm: true, acceptOmissions: false,
-      });
-      const finalManifest = await finalized.json() as TurnoSelectionManifestDto;
-      expect(finalManifest.catalogPreparation).toBeUndefined();
-      expect(finalManifest).toMatchObject({ mode: "EMPLOYEES", selectionDigest: manifest.selectionDigest, rows: manifest.rows });
-      await expect(sealButton).toHaveCount(0);
-      manifest = finalManifest;
-      const sealedButUnused = await directCatalogDownload(page, initialCatalog);
-      expect(sealedButUnused.status()).toBe(409);
-      expect(await sealedButUnused.json()).toMatchObject({ error: { code: "TURNO_INITIAL_USED_ONLY" } });
-    }
-    await expectTxt(page, exportPanel, manifest, "VINCULOS");
-    expect((await directCatalogDownload(page, initialCatalog)).status()).toBe(200);
-    for (const format of ["TXT1", "TXT2"] as const) {
-      await expectTxt(page, exportPanel, manifest, format);
-    }
-    const catalogManifest = await catalogFilePreview(page, exportPanel, firstCode);
-    expect(catalogManifest.catalogPreparation).toBeUndefined();
-    await expectTxt(page, exportPanel, catalogManifest, "TXT2");
-    await expectTxt(page, exportPanel, catalogManifest, "CADASTRO");
+    const reportPanel = await openScheduleReports(page);
+    await expectScheduleReport(page, reportPanel, workspace, "Alterações de horário (PDF)");
+    await expectScheduleReport(page, reportPanel, workspace, "Novas jornadas e turnos (PDF)");
     const unchanged: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
     expect(unchanged.input.assignments).toEqual(input.assignments);
     await openEscalasArea(page, "team");
@@ -357,20 +234,8 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     await expect(savedStatus).toBeVisible();
     await expect(savedStatus).toHaveAttribute("data-state", "saved");
     await expect(savedStatus).toHaveText(`Rascunho · revisão ${nextRevision} · Salvo`);
-    await openIntegrationFiles(page);
-    await queryReferences(exportPanel, [afterSwap]);
-    const manualChoice = exportPanel.getByLabel("Referência para 0001", { exact: true });
-    await expect(manualChoice.locator("option")).toHaveCount(4);
-    const manualOption = manualChoice.locator("option").filter({ hasText: "09:19" });
-    await expect(manualOption).toHaveCount(1);
-    await manualChoice.selectOption(await manualOption.getAttribute("value") ?? "");
-    await exportPanel.getByRole("checkbox", { name: /^0001 · Pessoa de teste/ }).check();
-    await exportPanel.getByRole("checkbox", { name: /^0002 · Pessoa excluída da geração/ }).check();
-    const manualResult = await conferFile(page, exportPanel);
-    expect(manualResult.counts.includedEmployees).toBe(2); expect(manualResult.omissions).toEqual([]);
-    const lines = await expectTxt(page, exportPanel, manualResult, "TXT1");
-    expect(lines.find(line => line[0] === "0001")?.slice(1)).toEqual(["09:19", "13:19", "14:19", "18:43"]);
-    expect(lines.find(line => line[0] === "0002")?.slice(1)).toEqual(["07:17", "11:17", "12:17", "16:41"]);
+    await openScheduleReports(page);
+    await expectScheduleReport(page, reportPanel, afterSwap, "Alterações de horário (PDF)");
     await openEscalasArea(page, "team");
     await revealEscalasControl(teamToggle);
     await expect(team).toHaveAttribute("open", "");
@@ -420,18 +285,11 @@ test("global catalog adds references atomically and stale pagination cannot poll
       expect(response.status()).toBe(201); workspaces.push(scope.trackWorkspace(await response.json() as EscalaWorkspace));
     }
     await page.goto("/escala"); await selectEscalasWorkspace(page, workspaces[0]);
-    const panel = await openIntegrationFiles(page);
-    await queryReferences(panel, [...workspaces].reverse());
-    await panel.getByRole("button", { name: "Selecionar todos os 32 resultados", exact: true }).click();
-    const manifest = await conferFile(page, panel); expect(manifest.omissions).toHaveLength(32);
-    expect(new Set(manifest.omissions.map(omission => omission.reason))).toEqual(new Set(["CATALOG_REQUIRED"]));
-    await panel.getByLabel(/Confirmo o cadastro das referências/).check();
-    let syncCount = 0;
-    page.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/escalas/turnos" && request.postDataJSON()?.action === "SYNC") syncCount++; });
-    const sync = page.waitForResponse(response => response.request().method() === "POST" && response.request().postDataJSON()?.action === "SYNC");
-    await panel.getByRole("button", { name: "Cadastrar referências confirmadas", exact: true }).click();
-    const result = await sync; expect(result.status()).toBe(201);
-    expect(result.request().postDataJSON().sources).toHaveLength(2); expect(syncCount).toBe(1);
+    await discardOpeningPreview(page);
+    const syncData = { action: "SYNC", confirm: true, sources: workspaces.map(workspace => ({ workspaceId: workspace.id,
+      expectedRevision: workspace.revision, localShiftIds: workspace.input.shifts.map(shift => shift.id) })) };
+    const result = await page.request.post("/api/escalas/turnos", { headers, data: syncData });
+    expect(result.status()).toBe(201);
     const batch = await result.json() as TurnoCatalogSyncResult;
     expect(batch).toMatchObject({ createdCount: 32, unchangedCount: 0 });
     expect(batch.entries.map(entry => entry.markings.join(" ")).sort()).toEqual(synthetic.map(shift => shift.signature).sort());
@@ -445,7 +303,7 @@ test("global catalog adds references atomically and stale pagination cannot poll
     expect([...page1.entries, ...page2.entries]).toEqual(complete.slice(0, 60));
     expect(complete).toEqual(expect.arrayContaining([...before, ...batch.entries]));
     const active = complete.filter(entry => !entry.archived);
-    const repeat = await page.request.post("/api/escalas/turnos", { headers, data: result.request().postDataJSON() });
+    const repeat = await page.request.post("/api/escalas/turnos", { headers, data: syncData });
     expect(repeat.status()).toBe(201);
     const repeated = await repeat.json() as TurnoCatalogSyncResult;
     expect(repeated).toEqual({ createdCount: 0, unchangedCount: 32, entries: batch.entries });

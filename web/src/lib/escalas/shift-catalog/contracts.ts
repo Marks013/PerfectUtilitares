@@ -91,32 +91,18 @@ export type TurnoSwapPreviewDto = {
   canApply: boolean;
 };
 
-export type TurnoExportSelection = {
-  workspaceId: string;
-  revision: number;
-  /** One explicit local shift reference per employee; no schedule variant is inferred. */
-  employees: { employeeId: string; localShiftId: string }[];
+/** A code an administrator can correct: payroll (1 to 1499) or Escalas catalog (1500 on). */
+export type TurnoCatalogEditableEntry = {
+  code: number;
+  markings: TurnoClockMarks;
+  source: "PAYROLL" | "CATALOG";
+  archived?: true;
 };
 
-export type TurnoExportManifestRequest = {
-  month: number;
-  year: number;
-  selections: TurnoExportSelection[];
-};
-
-export type TurnoExportOmissionDto = {
-  workspaceId: string;
-  employeeId: string;
-  registration: string;
-  reason: "NO_REFERENCE" | "MISSING" | "UNTIMED" | "ABSENT" | "CATALOG_REQUIRED" | "ALREADY_IN_JOURNEY_VALIDATOR" | "ZERO_MARKINGS" | "PARTIAL" | "OVERNIGHT" | "PAID_BREAK" | "TOO_MANY_PERIODS" | "DUPLICATE_REGISTRATION" | "DIVERGENT_WORK_CLOCKS" | "REDUCED_CLOCK_REVIEW" | "VALIDATOR_CODE_CONFLICT";
-};
-
-export type TurnoExportManifestDto = {
-  manifestId: string;
-  expiresAt: string;
-  month: number;
-  year: number;
-  rowCount: number;
-  omissions: TurnoExportOmissionDto[];
-  formats: readonly ["TXT1", "TXT2"];
+export type TurnoCatalogEditRequest = {
+  code: number;
+  nextCode: number;
+  /** The clock the administrator was looking at; a concurrent change is rejected. */
+  expectedMarkings: TurnoClockMarks;
+  markings: TurnoClockMarks;
 };

@@ -174,7 +174,7 @@ async function readReferences(tx: Prisma.TransactionClient) {
   if (await tx.escalaSolveOperation.findFirst({
     where: { state: { in: [...ACTIVE_SOLVES] }, expiresAt: { gt: now } }, select: { id: true },
   })) return { blockedReason: "Há uma geração de escala em andamento. Aguarde a conclusão e confira novamente." } as const;
-  // A preview manifest is not an emitted TXT; changing the catalog invalidates its stamp instead.
+  // A preview manifest is not a permanent code; changing the catalog invalidates its stamp instead.
 
   const digest = createHash("sha256");
   let count = 0;

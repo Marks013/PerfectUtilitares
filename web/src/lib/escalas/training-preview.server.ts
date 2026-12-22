@@ -153,7 +153,7 @@ function currentEditPlan(command: TrainingPreviewCommand, workspaces: TrainingDr
 
 const editCatalogCodes = (command: TrainingPreviewCommand) => (command.changes ?? []).flatMap(change => {
   if (change.kind !== "WORK") return [];
-  const code = /^catalog-([1-9]\d{3,9})$/.exec(change.shiftId)?.[1];
+  const code = /^catalog-([1-9]\d{3,9})(?:\.\d{16})?$/.exec(change.shiftId)?.[1];
   const value = Number(code);
   return value >= 1500 && value <= 2_147_483_647 ? [value] : [];
 });

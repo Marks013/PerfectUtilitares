@@ -12,7 +12,7 @@ describe("compressão das respostas do Escalas e da Unimed", () => {
   });
 
   it("não troca o tipo de arquivos nem de outras telas", () => {
-    for (const path of ["/api/escalas/export?format=PDF", "/api/escalas/turnos/export", "/api/escalas/import", "/api/unimed/documents/job12345678", "/escala"]) {
+    for (const path of ["/api/escalas/export?format=PDF", "/api/escalas/turnos/report", "/api/escalas/import", "/api/unimed/documents/job12345678", "/escala"]) {
       expect(respond(path).headers.get("content-type")).toBeNull();
     }
   });
