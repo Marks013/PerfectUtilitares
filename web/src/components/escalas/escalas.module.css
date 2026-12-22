@@ -88,8 +88,7 @@
 .secondaryPanel { min-inline-size: 0; padding: .5rem .75rem; border: 1px solid var(--app-border); border-radius: .75rem; background: var(--app-surface); }
 .secondaryPanel[open] { padding-block-end: .875rem; }
 .secondaryPanel[open] > summary { margin-block-end: .5rem; }
-/* Fica presa ao rodapé da tela: o filtro do colaborador pode ser tirado de qualquer ponto da grade. */
-.rosterFocusBar { position: fixed; inset-inline: .75rem; inset-block-end: calc(.75rem + env(safe-area-inset-bottom)); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; max-inline-size: 36rem; margin-inline: auto; padding: .5rem .75rem; border: 1px solid var(--app-action-blue); border-radius: .75rem; background: var(--app-surface); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .35); font-size: .875rem; }
+/* Ao abrir a grade por um aviso, o filtro fica visível abaixo do cabeçalho fixo. */
 .rosterFocusTarget { scroll-margin-block-start: 5rem; }
 .inlineActions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 @media (min-width: 58rem) {
