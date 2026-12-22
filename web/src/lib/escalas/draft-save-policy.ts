@@ -6,7 +6,7 @@ import { assignmentKey } from "./manual-absence";
 import { manualRosterKey } from "./manual-roster-edit";
 import { isValidatorIntegrationCode } from "./shift-catalog/domain";
 import { getValidatorTurnoClock } from "./shift-catalog/validator-registered-clocks";
-import { lockValidatorShiftRegistry, requireValidatorShiftWrites, savedValidatorShiftCovers } from "./shift-catalog/validator-swap";
+import { lockValidatorShiftRegistry, requireValidatorShiftWrites, savedShiftCovers } from "./shift-catalog/validator-swap";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
 /** Server-created intent only; no HTTP SAVE command accepts this object or its callback. */
@@ -55,8 +55,9 @@ export async function assertManualCatalogSelections(actor: EscalaActor, input: E
         && reference.effectiveUntil >= choice.effectiveUntil)) continue;
       throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Importe a planilha para criar um horário local sem código permanente.");
     }
+    // A choice already saved keeps its code and clock, even after an administrator corrects the code.
+    if (savedShiftCovers(oldPeople.get(person.id)?.manualShiftOverrides, choice)) continue;
     if (isValidatorIntegrationCode(choice.catalogCode)) {
-      if (savedValidatorShiftCovers(oldPeople.get(person.id)?.manualShiftOverrides, choice)) continue;
       requireValidatorShiftWrites();
       if (!validatorLocked) {
         await lockValidatorShiftRegistry(tx);

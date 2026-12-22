@@ -12,9 +12,7 @@ Este procedimento complementa [Release e recuperação](RELEASE_AND_RECOVERY.md)
 
 ## Conferir o que vai para a folha
 
-Na área **Turnos e arquivos de integração**, a prévia separa **Alterados**, **Sem mudança** e **Pendências**. A comparação usa o último FPRE136 da Base Global; se a matrícula não constar ali, usa a referência FPRE136 guardada no rascunho. Uma matrícula sem referência válida ou com marcações conflitantes para o mesmo código fica em Pendências. **Selecionar todos** não inclui nos arquivos pessoas sem mudança nem pessoas com pendências.
-
-Uma jornada reduzida alterada com código já cadastrado segue apenas em **Vínculos**. Uma nova jornada de 08:24 pode precisar de **Cadastro** antes de **Vínculos**. Não use folga, afastamento ou feriado como prova de troca. Se outro FPRE136 mudar a comparação depois da prévia, refaça a conferência antes de baixar. Baixar o TXT não é prova de recebimento pela folha.
+Na área **Relatórios para a folha**, os PDFs **Alterações de horário** e **Novas jornadas e turnos** listam o que precisa ser lançado na folha, comparando com o último FPRE136 da Base Global (ou, se a matrícula não constar ali, o guardado no planejamento). Confira a seção **Pendências para conferir** antes de usar o relatório. Gerar o PDF não altera a folha nem grava nada no planejamento.
 
 ## Cópia dos códigos da folha
 

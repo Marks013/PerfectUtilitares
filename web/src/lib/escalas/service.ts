@@ -194,7 +194,8 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       if (applicableApproval) assertApprovedWorkforceClocks(input, projection.input, applicableApproval, base?.snapshot);
       input = projection.input;
     }
-    await assertManualCatalogSelections(actor, input, undefined, tx);
+    // An upgrade from a saved draft keeps the choices that draft already had.
+    await assertManualCatalogSelections(actor, input, origin?.input, tx);
     const created = await tx.escalaWorkspace.create({ data: {
       tenantId: actor.tenantId, branchCode: input.branchCode, branchName: input.branchName,
       startDate: input.startDate, endDate: input.endDate, ...(projection ? { workforceState: projection.state } : {}),

@@ -1,6 +1,6 @@
 # Escalas 5×2 — operação e implantação
 
-Guia complementar: [Turnos e relatórios](TURNOS-E-RELATORIOS.md), com catálogo por empresa, troca por vigência, TXT e PDF operacional. A ampliação está em validação; testes e implantação dependem do gate final.
+Guia complementar: [Turnos e relatórios](TURNOS-E-RELATORIOS.md), com catálogo por empresa, troca por vigência, relatórios de horários e PDF operacional. A ampliação está em validação; testes e implantação dependem do gate final.
 
 ## Acesso e responsabilidades
 
@@ -170,3 +170,9 @@ O marcador JSON opcional needsRegeneration mantém a necessidade de recalcular a
 O fluxo oferece Folgas e horários (padrão), Só folgas e Só horários. Em Só horários, a grade existente conserva a classificação dos dias; sem grade, são preparadas apenas referências, sem presença ou folga inventada. Em Só folgas, o algoritmo mantém uma referência de entrada, intervalo e saída por duração necessária; na jornada mista ainda distribui os três dias de 8h e os dois dias de 9h. Dias bloqueados preservam o horário exato como exceção. As alternativas manuais permanecem no cadastro para retornar ao modo completo. Mudar o modo identifica a proposta anterior como desatualizada. Cobertura sem demanda operacional informada continua sendo estimativa; não se presume movimento de vendas por dia da semana.
 
 Nos modos horários e completo, PDF e XLSX resumem os desfalques em uma linha por setor, em ordem alfabética, com dias afetados, dias sem presença em alguma faixa e até três faixas prioritárias. Previstas e referência correspondem ao mesmo instante do pico; recorrência conta dias distintos com falta, e horas acumuladas da equipe não equivalem a pessoas a contratar. Desconhecido não é zero. O pico é simultâneo: não some diferenças de dias, horários ou referências sobrepostas. Falta de uma função não implica falta de pessoas no setor. Mínimos informados não atendidos são distinguidos de estimativas. A Central de revisão mantém as ocorrências exatas por setor e dia, inclusive as faixas fora do resumo.
+
+## Alterar código ou horário de um turno
+
+Somente administradores, em **Catálogo de turnos > Alterar código ou horário de um turno**. Vale para os códigos da folha (1 a 1499) e de Escalas (1500 a 9999). O código novo precisa estar livre e o horário não pode pertencer a outro código. Para trocar dois códigos entre si, use um código livre como passagem.
+
+Escalas já salvas, publicadas ou em rascunho, não são reescritas: continuam com o código e o horário gravados. A alteração vale para novas escolhas, importações e relatórios de horários. Se o horário mudou, a pessoa que usava o anterior precisa receber o turno novamente (Trocar turno ou Base Global); na abertura do mês seguinte ela aparece na lista de horários não herdados. A Base Global e o sistema da folha não são atualizados automaticamente. Cada alteração fica no registro de auditoria.

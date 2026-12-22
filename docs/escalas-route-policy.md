@@ -33,8 +33,7 @@ Prefixo das rotas: `/api/escalas`.
 | `/export` PDF/XLSX básico | Capacidade do formato | Escopo/revisão, HOURS_ONLY e projeção antes do cache. |
 | `/export` ADMIN_FULL | Capacidade do formato + `report.analytics` | Mesmas verificações; não restaura abas Capacidade/Desfalques do XLSX. |
 | `/operational-report` | `report.analytics` | Administrativo; seleção/revisão e estado de referências/grade. |
-| `/turnos/export/manifest` | `export.integration` | Administrativo; todas as seleções/revisões e propriedade do manifesto. |
-| `/turnos/export` TXT1/TXT2 | `export.integration` | Administrativo; proprietário, expiração, hash/revisões, omissões e rechecagem de acesso no download. |
+| `/turnos/report` GET | `export.integration` | Administrativo; todas as revisões selecionadas e rechecagem de acesso antes da entrega. |
 
 Rota, método, ação, propósito, formato ou projeção desconhecidos são negados. Seletores de outra rota também são negados. Métodos não classificados, inclusive HEAD/OPTIONS, não recebem permissão automática; o comportamento do framework deve ser conferido quando os handlers forem integrados.
 

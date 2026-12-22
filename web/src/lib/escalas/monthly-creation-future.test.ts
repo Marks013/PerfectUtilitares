@@ -18,7 +18,7 @@ vi.mock("./shift-catalog/validator-registered-clocks", () => ({ getValidatorTurn
 vi.mock("./shift-catalog/catalog", () => ({ getActiveTurnoCatalogEntry: mocks.global, lockGlobalTurnoCatalog: mocks.globalLock }));
 
 const actor = { userId: "admin", tenantId: "tenant", admin: true };
-const tx = { $executeRaw: vi.fn() };
+const tx = { $executeRaw: vi.fn(), auditLog: { findMany: vi.fn(async () => []) } };
 const db = tx as unknown as Prisma.TransactionClient;
 const baseClock = {
   id: "short-base", name: "6h da origem", segments: [

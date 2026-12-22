@@ -4,7 +4,7 @@ import { EscalaError } from "./errors";
 import { generationScenarioBasis, matchesGenerationScenarioBasis } from "./hours-reference";
 import type { TurnoCatalogEntryDto } from "./shift-catalog/contracts";
 import { fitsTurnoWorkBlockLimit, planningMealContext, turnoClockMealIssue } from "./shift-catalog/domain";
-import { manualCatalogShift, manualShiftSelectionAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { catalogShiftId, manualCatalogShift, manualShiftSelectionAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
 import { stableEscalaJson } from "./operational-input-policy";
@@ -37,7 +37,7 @@ function editableDays(period: TrainingPreviewCommand, unlinked: Unlinked, catalo
     const existing = new Map(draft.input.shifts.map(shift => [shift.id, shift]));
     const choices = !canAssignCatalogShift(person) ? [] : catalog.flatMap((entry): Clock[] => {
       if (entry.archived || entry.payrollLinkOnly || !fitsTurnoWorkBlockLimit(entry.markings) || turnoClockMealIssue(entry.markings, planningMealContext(draft.input))) return [];
-      const id = `${entry.fromValidator ? "validator" : "catalog"}-${entry.code}`;
+      const id = catalogShiftId(entry.fromValidator ? "validator" : "catalog", entry.code, entry.markings, draft.input.shifts);
       const clock = manualCatalogShift({ shiftId: id, catalogCode: entry.code, markings: entry.markings,
         effectiveFrom: period.startDate, effectiveUntil: period.startDate });
       const existingClock = existing.get(id);

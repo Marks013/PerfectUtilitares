@@ -15,6 +15,7 @@ import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
 import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
+import { workbookAbsenceRowError } from "./workbook-absence-blocks";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
 import { withConfirmedWorkbookIdentity } from "./schedule-workbook-planning-rules";
 import { fixedRestChanges } from "./fixed-rest-summary";
@@ -165,10 +166,13 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   const identityPeople = workbookIdentityChanges(configured.employees, rows);
   const confirmedIdentity = command.action === "APPLY" && command.confirmIdentityChanges === true && !issues.length
     ? identityTargets(identityPeople) : [];
-  const { complete, events } = resolveWorkbookAbsences(pending, issues.length ? [] : command.absenceConfirmations ?? [], configured);
+  // Confirmações de linhas deixadas de fora numa importação parcial não valem nesta passagem.
+  const confirmations = command.absenceConfirmations?.filter(item => !excluded.has(item.line)) ?? [];
+  const { complete, events } = resolveWorkbookAbsences(pending, issues.length ? [] : confirmations, configured);
   const confirmedEvents = complete && !issues.length ? events : [];
   const prepared = !issues.length && (confirmedEvents.length || registeredDays.length || confirmedIdentity.length)
-    ? await prepareWorkbookWorkforceAbsences(actor, current, confirmedEvents, dates, registeredDays, confirmedIdentity) : undefined;
+    ? await prepareWorkbookWorkforceAbsences(actor, current, confirmedEvents, dates, registeredDays, confirmedIdentity)
+      .catch(error => { throw workbookAbsenceRowError(error, rows); }) : undefined;
   const localAbsences = prepared && !prepared.intent && events.length ? events : undefined;
   const absenceInput = localAbsences
     ? prepareLocalWorkbookAbsences(configured, localAbsences, dates, actor.admin).input

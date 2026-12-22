@@ -1,3 +1,4 @@
+import { editDraftAbsences } from "./manual-absence";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2555,7 +2556,7 @@ describe("revisioned manual absences", () => {
     await expect(changeEscalaAbsence(scoped, "w1", 1, command)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT" });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
   });
-  it("protects dates outside the month, inactive people, locked work, closed holidays and dated manual work", async () => {
+  it("protects dates outside the month, inactive people, locked work and closed holidays, but not a hand-picked clock", async () => {
     const { scoped, baseline } = december();
     await expect(changeEscalaAbsence(scoped, "w1", 1, { ...command, endDate: "2027-01-01" })).rejects.toMatchObject({ code: "ESCALA_ABSENCE_PERIOD" });
     baseline.employees[0].activeFrom = "2026-12-02";
@@ -2572,8 +2573,9 @@ describe("revisioned manual absences", () => {
       catalogCode: 1500, shiftId: "catalog-1500", markings: ["08:00", "12:00", "13:00", "17:24"], effectiveFrom: "2026-12-02", effectiveUntil: "2026-12-02",
     });
     Object.assign(baseline, materializeManualShiftOverrides(baseline));
-    await expect(changeEscalaAbsence(scoped, "w1", 1, command)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT" });
     expect(mocks.transaction).not.toHaveBeenCalled();
+    // Horário escolhido à mão é preferência de dia trabalhado: o afastamento prevalece.
+    expect(editDraftAbsences(baseline, command, true).changedDates).toContain("2026-12-02");
   });
   it("does not let SAVE, APPLY_PROPOSAL or VALIDATE erase manual provenance", async () => {
     const { baseline } = december();

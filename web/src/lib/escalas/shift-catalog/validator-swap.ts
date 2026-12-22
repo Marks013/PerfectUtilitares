@@ -21,7 +21,7 @@ export function requireValidatorShiftWrites() {
   }
 }
 
-export function savedValidatorShiftCovers(previous: readonly EscalaManualShiftOverride[] | undefined, choice: EscalaManualShiftOverride) {
+export function savedShiftCovers(previous: readonly EscalaManualShiftOverride[] | undefined, choice: EscalaManualShiftOverride) {
   return previous?.some(old => old.catalogCode === choice.catalogCode && old.shiftId === choice.shiftId
     && markingKey(old.markings) === markingKey(choice.markings) && old.effectiveFrom <= choice.effectiveFrom
     && old.effectiveUntil >= choice.effectiveUntil && (!choice.continues || old.continues)) ?? false;
@@ -38,7 +38,7 @@ export function assertValidatorShiftIntent(previous: EscalaInput | undefined, ne
       requireValidatorShiftWrites();
       continue;
     }
-    if (savedValidatorShiftCovers(known.get(person.id), choice)) continue;
+    if (savedShiftCovers(known.get(person.id), choice)) continue;
     throw new EscalaError(403, "TURNO_VALIDATOR_INTENT_REQUIRED", "Use Alterar horário para conferir as novas atribuições da folha antes de salvar.");
   }
 }

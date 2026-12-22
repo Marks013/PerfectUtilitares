@@ -8,7 +8,7 @@ Atualizado em 13/11/2026. Este guia descreve os contratos e o fluxo de operaçã
 2. Importe a equipe pelo FPRE136 e confira filial, matrícula, cargo, setor, referências originais e exclusões. Afastamentos opcionais exigem conciliação inequívoca por matrícula/filial, com revisão do período. Quem não aparece no arquivo de afastamentos não é excluído.
 3. Escolha a carga semanal e o modo. A referência importada 6×1 permanece disponível para comparação; a operação 5×2 começa em **01/12/2026**. Novembro de teste não vira histórico real automaticamente. A carga proposta não altera um contrato de trabalho.
 4. Gere a proposta, confira os avisos e compare original/proposto antes de aplicar e salvar. Observe jornada, pausas, descanso, fechamento, cobertura e bloqueios. Sem grade, preparar referências não inventa calendário, presença ou folga.
-5. Exporte a revisão escolhida depois da conferência. Uma configuração ou revisão alterada exige nova preparação; confirmação antiga não aplica nem substitui dados atuais.
+5. Baixe os arquivos da revisão escolhida depois da conferência. Uma configuração ou revisão alterada exige nova preparação; confirmação antiga não aplica nem substitui dados atuais.
 
 | Modo | Resultado esperado |
 |---|---|
@@ -28,26 +28,14 @@ Fora da vigência, continuam as opções de base. Salvar, reabrir ou reimportar 
 
 Cada trecho contínuo de trabalho dos horários novos, alterados ou propostos em Escalas tem limite de **5h**. Somente um intervalo não remunerado separa os trechos; dividir o trabalho em marcações contíguas ou incluir uma pausa remunerada não reinicia a contagem. A regra é comum ao catálogo, à importação de planilhas e ao Solver. Ela não muda as regras de intervalo para jornadas reduzidas, o regime misto de 42h nem as referências históricas já cadastradas.
 
-## Exportar os dois TXT
+## Relatórios de horários para a folha
 
-Escolha mês/ano e **um planejamento/revisão por filial da empresa autorizada**. Se houver variantes por semana ou data, escolha explicitamente a referência de cada pessoa; não usar o primeiro turno ou resumir apenas pela duração. Ambos os arquivos usam o mesmo manifesto.
+A exportação TXT foi retirada. Na área **Empresa > Relatórios para a folha**, o administrador escolhe o mês e um planejamento por filial e baixa dois PDFs (`GET /api/escalas/turnos/report`, capacidade `export.integration`):
 
-Confira inclusões e confirme omissões com seus motivos. ENC, horários incompletos e referências irrepresentáveis não recebem zeros fictícios. Exclusão apenas da geração não impede exportar uma referência válida explicitamente selecionada. Matrículas conflitantes entre filiais precisam ser resolvidas porque o layout não informa filial.
+- **Alterações de horário:** filial, matrícula, colaborador, cargo, código do turno, turno, dia da alteração e horário anterior. A comparação parte do horário do FPRE136 (Base Global ou, sem ela, o planejamento). O dia da alteração é o primeiro dia em que o horário muda. Sábado e domingo são acompanhados à parte, para que um sábado diferente já habitual não apareça toda semana.
+- **Novas jornadas e turnos:** horários usados nos planejamentos que a folha ainda não tem, com código, filiais, quantidade de pessoas e primeira data.
 
-O manifesto possui validade limitada (TTL), expiração exibida e vínculo com ator, empresa e revisões. Manifesto expirado ou stale exige nova prévia e confirmação; não aplica uma seleção antiga.
-
-- **TXT1:** `matrícula,entrada,saída,entrada,saída`; matrícula textual com zeros iniciais preservados.
-- **TXT2:** `código,nome,entrada,saída,entrada,saída`; uma linha por código distinto. Nome padrão: quatro marcações separadas por espaços.
-- Ambos: UTF-8 sem BOM, CRLF, sem cabeçalho, horários HH:mm. Não há sistema destinatário identificado nem compatibilidade externa comprovada.
-
-Exemplo **sintético**, sem vínculo com cadastro ou código real:
-
-```text
-TXT1: 000000,08:00,12:00,14:00,18:24
-TXT2: 1500,08:00 12:00 14:00 18:24,08:00,12:00,14:00,18:24
-```
-
-Os prefixos TXT1/TXT2 acima são explicativos e não integram os arquivos.
+Os dois trazem **Pendências para conferir**: horário sem código, horário incompleto, cadastro que mudou de filial ou saiu da base, ou mais de uma referência sem grade. Nada é gravado ao gerar o relatório, e o PDF não altera o sistema da folha.
 
 ## PDF operacional e relatórios regulares
 

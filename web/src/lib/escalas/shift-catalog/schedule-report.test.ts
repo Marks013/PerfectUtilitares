@@ -4,9 +4,9 @@ import type { EscalaAssignment, EscalaShift, EscalaWorkspace } from "../types";
 import { buildScheduleReport } from "./schedule-report";
 import { exportScheduleReportPdf } from "./schedule-report-pdf";
 
-const state = vi.hoisted(() => ({ getEscala: vi.fn(), catalog: vi.fn(), payroll: vi.fn(), fpre113: vi.fn(), workforce: vi.fn(), capability: vi.fn() }));
+const state = vi.hoisted(() => ({ getEscala: vi.fn(), catalog: vi.fn(), payroll: vi.fn(), fpre113: vi.fn(), workforce: vi.fn(), capability: vi.fn(), edits: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalog },
-  escalaPayrollShiftReference: { findMany: state.payroll }, auditLog: { findFirst: state.fpre113 }, escalaWorkforce: { findUnique: state.workforce } } }));
+  escalaPayrollShiftReference: { findMany: state.payroll }, auditLog: { findFirst: state.fpre113, findMany: state.edits }, escalaWorkforce: { findUnique: state.workforce } } }));
 vi.mock("../service", () => ({ getEscala: state.getEscala }));
 vi.mock("../access", () => ({ requireEscalaCapability: state.capability }));
 
@@ -35,6 +35,7 @@ const report = () => buildScheduleReport(actor, "2026-12", [{ workspaceId: "w1",
 beforeEach(() => {
   vi.clearAllMocks();
   state.fpre113.mockResolvedValue(null);
+  state.edits.mockResolvedValue([]);
   state.workforce.mockResolvedValue(null);
   state.payroll.mockResolvedValue([]);
   state.catalog.mockResolvedValue([{ code: 1510, firstIn: 540, firstOut: 780, secondIn: 900, secondOut: 1164 }]);
@@ -50,6 +51,16 @@ describe("payroll schedule report", () => {
       code: "1510", clock: "09:00-13:00 / 15:00-19:24", date: "2026-12-21", previousCode: "0007", previousClock: "08:00-12:00 / 14:00-18:24" }]);
     expect(result.newShifts).toEqual([{ code: "1510", clock: "09:00-13:00 / 15:00-19:24", minutes: 504, branches: ["01"], people: 1, since: "2026-12-21" }]);
     expect(result.pending).toEqual([]);
+  });
+
+  it("follows a code the administrator renumbered and drops a code whose clock changed", async () => {
+    const before = ["08:00", "12:00", "14:00", "18:24"], after = ["09:00", "13:00", "15:00", "19:24"];
+    state.getEscala.mockResolvedValue(workspace([work("2026-12-14", "regular"), work("2026-12-21", "later")]));
+    state.edits.mockResolvedValue([{ metadata: { previousCode: 7, code: 9, previousMarkings: before, markings: before } }]);
+    expect((await report()).changes.map(row => row.previousCode)).toEqual(["0009"]);
+    state.edits.mockResolvedValue([{ metadata: { previousCode: 7, code: 7, previousMarkings: before, markings: after } }]);
+    const result = await report();
+    expect(result.changes.map(row => [row.date, row.code, row.previousCode])).toEqual([["2026-12-21", "1510", null]]);
   });
 
   it("reports one row when weekdays and Saturday move together, and the return to the old clock", async () => {

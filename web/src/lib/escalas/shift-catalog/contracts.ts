@@ -90,3 +90,19 @@ export type TurnoSwapPreviewDto = {
   validationLevel: "FULL_SCHEDULE" | "NO_SCHEDULE";
   canApply: boolean;
 };
+
+/** A code an administrator can correct: payroll (1 to 1499) or Escalas catalog (1500 on). */
+export type TurnoCatalogEditableEntry = {
+  code: number;
+  markings: TurnoClockMarks;
+  source: "PAYROLL" | "CATALOG";
+  archived?: true;
+};
+
+export type TurnoCatalogEditRequest = {
+  code: number;
+  nextCode: number;
+  /** The clock the administrator was looking at; a concurrent change is rejected. */
+  expectedMarkings: TurnoClockMarks;
+  markings: TurnoClockMarks;
+};

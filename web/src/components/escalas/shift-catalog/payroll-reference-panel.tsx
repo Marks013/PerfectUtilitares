@@ -110,7 +110,7 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
       {review.result.confirmedEscalaCodes && <p>Códigos de Escalas confirmados na folha: {review.result.confirmedEscalaCodes.length}.</p>}
       {review.request.fpre113 && review.result.rejected.length > 0 && <p>As linhas com pendência ficam de fora; as demais serão registradas.</p>}
       {review.result.cutoverPaused && <p>A troca do catálogo está em conferência. Copiar códigos não libera automaticamente as exportações.</p>}
-      {links > 0 && <p>{links} {links === 1 ? "código será usado" : "códigos serão usados"} só no TXT de vínculos. Os mesmos horários já têm turno em Escalas.</p>}
+      {links > 0 && <p>{links} {links === 1 ? "código será usado" : "códigos serão usados"} só como vínculo. Os mesmos horários já têm turno em Escalas.</p>}
       {review.result.additions.length > 0 && <details className={styles.disclosure}>
         <summary>Ver códigos que serão copiados</summary>
         <ul>{review.result.additions.slice(0, limits.additions).map(row =>

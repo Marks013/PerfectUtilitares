@@ -11,7 +11,7 @@ import { payrollCodeClockMinutes } from "../reduced-clock";
 import { getValidatorTurnoClock } from "./validator-registered-clocks";
 import { requireValidatorShiftWrites } from "./validator-swap";
 
-import { manualCatalogShift, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues, resolveCatalogShiftWindow, restoreManualShiftReference, withManualShiftOverride } from "./manual-override";
+import { catalogShiftId, manualCatalogShift, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues, resolveCatalogShiftWindow, restoreManualShiftReference, withManualShiftOverride } from "./manual-override";
 import { generationScenarioBasis } from "../hours-reference";
 import { escalaDuration, operationalDates } from "../dates";
 import { loadEscalaApproval } from "../approved-policy-service";
@@ -80,7 +80,7 @@ async function assignedShift(actor: EscalaActor, request: TurnoSwapRequest, empl
   if (fromValidator && turnoClockWorkMinutes(target.markings).reduce((sum, period) => sum + period, 0) !== duration) {
     throw new EscalaError(422, "TURNO_VALIDATOR_DURATION", "O horário da folha precisa manter a duração da jornada reduzida.");
   }
-  const candidate = manualCatalogShift({ catalogCode: target.code, shiftId: `${fromValidator ? "validator" : "catalog"}-${target.code}`, markings: target.markings, ...window });
+  const candidate = manualCatalogShift({ catalogCode: target.code, shiftId: catalogShiftId(fromValidator ? "validator" : "catalog", target.code, target.markings, existingShifts), markings: target.markings, ...window });
   const signature = stableEscalaJson(candidate.segments);
   const catalogShift = existingShifts.find(shift => shift.id === candidate.id);
   if (catalogShift && stableEscalaJson(catalogShift.segments) !== signature) {

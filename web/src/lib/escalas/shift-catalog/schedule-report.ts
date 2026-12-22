@@ -8,6 +8,7 @@ import { effectiveScheduleMode } from "../fpre136-schedule";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import type { EscalaEmployee, EscalaShift, EscalaWorkspace } from "../types";
 import type { TurnoClockMarks } from "./contracts";
+import { readShiftCodeHistory } from "./code-renumbering";
 import { clockMinutes, markingKey, markingsFromShift, minutesClock } from "./domain";
 import { readImportedClockMarks } from "./export-clock-integrity";
 import { turnoExportCompetence, turnoExportPeriodInput, turnoExportToday } from "./export-period";
@@ -53,18 +54,24 @@ function workMinutes(marks: TurnoClockMarks): number {
   return b - a + (d - c);
 }
 
+type CurrentCode = Awaited<ReturnType<typeof readShiftCodeHistory>>;
+
 /** The clock payroll currently holds. A Saturday without its own marks follows the weekday. */
-function payrollBaseline(source: EscalaEmployee["sourceSchedule"]): Baseline {
+function payrollBaseline(source: EscalaEmployee["sourceSchedule"], currentCode?: CurrentCode): Baseline {
   if (source?.report !== "FPRE136") return { code: null };
   const weekday = readImportedClockMarks(source.weekday), saturday = readImportedClockMarks(source.saturday);
-  const code = /^\d{1,10}$/.test(source.code) && Number(source.code) > 0 ? payrollText(Number(source.code)) : null;
+  const saved = /^\d{1,10}$/.test(source.code) && Number(source.code) > 0 ? Number(source.code) : null;
+  const current = saved !== null && weekday && currentCode ? currentCode(saved, weekday) : saved;
+  const code = current === null ? null : payrollText(current);
   return { code, ...(weekday ? { week: clockOf(weekday), saturday: clockOf(saturday ?? weekday) } : {}) };
 }
 
-function codeFor(clock: Clock, day: Day, employee: EscalaEmployee, baseline: Baseline, codes: Codes): string | null {
+function codeFor(clock: Clock, day: Day, employee: EscalaEmployee, baseline: Baseline, codes: Codes, currentCode: CurrentCode): string | null {
   const manual = employee.manualShiftOverrides?.find(entry => entry.shiftId === day.shiftId && day.date >= entry.effectiveFrom
     && day.date <= entry.effectiveUntil && entry.catalogCode !== null && markingKey(entry.markings) === clock.key);
-  if (manual?.catalogCode != null) return payrollText(manual.catalogCode);
+  // A code whose clock an administrator changed later no longer names this shift.
+  const chosen = manual?.catalogCode == null ? null : currentCode(manual.catalogCode, clock.marks);
+  if (chosen !== null) return payrollText(chosen);
   if (baseline.code && (baseline.week?.key === clock.key || baseline.saturday?.key === clock.key)) return baseline.code;
   const payroll = codes.payroll.get(clock.key)?.code ?? codes.catalog.get(clock.key);
   return payroll === undefined ? null : payrollText(payroll);
@@ -111,7 +118,7 @@ function personDays(employee: EscalaEmployee, activeDates: string[], work: Day[]
 
 /** One row per date on which the clock of a weekday, Saturday or Sunday stops matching what came before. */
 function personChanges(person: ScheduleReportPerson, employee: EscalaEmployee, days: Day[], shifts: ReadonlyMap<string, EscalaShift>,
-  baseline: Baseline, codes: Codes, seen: (clock: Clock, code: string | null, date: string) => void) {
+  baseline: Baseline, codes: Codes, currentCode: CurrentCode, seen: (clock: Clock, code: string | null, date: string) => void) {
   const current: Record<Track, { clock?: Clock; code: string | null }> = {
     week: { clock: baseline.week, code: baseline.code },
     saturday: { clock: baseline.saturday, code: baseline.code },
@@ -124,7 +131,7 @@ function personChanges(person: ScheduleReportPerson, employee: EscalaEmployee, d
     const result = shift && markingsFromShift(shift);
     if (!result?.ok) { unreadable.push(shortDate(day.date)); continue; }
     const clock = clockOf(result.markings), track = trackOf(day.date);
-    const code = codeFor(clock, day, employee, baseline, codes);
+    const code = codeFor(clock, day, employee, baseline, codes, currentCode);
     seen(clock, code, day.date);
     const before = current[track];
     if (before.clock?.key === clock.key) continue;
@@ -167,10 +174,11 @@ export async function buildScheduleReport(actor: EscalaActor, month: string, sou
   await requireEscalaCapability(actor, "export.integration");
   const workspaces = await loadSources(actor, month, sources);
   const today = turnoExportToday();
-  const [workforce, fpre113, codes] = await Promise.all([
+  const [workforce, fpre113, codes, currentCode] = await Promise.all([
     currentTurnoWorkforce(actor),
     readLatestFpre113Confirmation(actor.tenantId),
     readCodes(workspaces.flatMap(workspace => workspace.input.shifts)),
+    readShiftCodeHistory(prisma),
   ]);
   const payrollClocks = new Set<string>(codes.payroll.keys());
   // Every clock payroll informed for anyone is already registered there.
@@ -200,9 +208,9 @@ export async function buildScheduleReport(actor: EscalaActor, month: string, sou
         pending.push({ ...person, reason: "Cadastro mudou de filial ou saiu da base. Confira antes de alterar o horário." });
         continue;
       }
-      const baseline = payrollBaseline(current ? current.employee.sourceSchedule : employee.sourceSchedule);
+      const baseline = payrollBaseline(current ? current.employee.sourceSchedule : employee.sourceSchedule, currentCode);
       const identity = JSON.stringify([branchCode, employee.id]);
-      const result = personChanges(person, employee, days, index.shifts, baseline, codes, (clock, code, date) => {
+      const result = personChanges(person, employee, days, index.shifts, baseline, codes, currentCode, (clock, code, date) => {
         if (payrollClocks.has(clock.key)) return;
         let entry = newShifts.get(clock.key);
         if (!entry) {

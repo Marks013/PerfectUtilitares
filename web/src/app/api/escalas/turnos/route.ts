@@ -18,6 +18,7 @@ import { CATALOG_MAINTENANCE_OPERATIONS } from "@/lib/escalas/shift-catalog/cata
 import { applyPayrollReferencesCommand, previewPayrollReferencesCommand } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
 import { applyPayrollReferences, previewPayrollReferences } from "@/lib/escalas/shift-catalog/payroll-reference-copy";
 import { createTurnoCatalogEntryForClock } from "@/lib/escalas/shift-catalog/catalog-for-clock";
+import { readTurnoCatalogEditableEntry, updateTurnoCatalogEntry } from "@/lib/escalas/shift-catalog/catalog-edit";
 import { applyTurnoSwap, previewTurnoSwap } from "@/lib/escalas/shift-catalog/swap";
 import { PAYROLL_REFERENCE_MAX_CODE } from "@/lib/escalas/shift-catalog/domain";
 
@@ -32,6 +33,11 @@ const createCatalog = z.object({ action: z.literal("CREATE_CATALOG"), markings: 
 const createClock = z.object({ action: z.literal("CREATE_CLOCK"), workspaceId: id, expectedRevision: revision, employeeId: id, effectiveFrom: clockDate,
   markings: z.tuple([clock, clock, clock, clock]) }).strict();
 const changeCatalog = z.object({ action: z.literal("SET_CATALOG_ARCHIVED"), code: catalogCode, archived: z.boolean(), confirm: z.literal(true) }).strict();
+const editableCode = z.number().int().min(1).max(2_000_000_000);
+const clockMarks = z.tuple([clock, clock, clock, clock]);
+const findEntry = z.object({ action: z.literal("FIND_CATALOG_ENTRY"), code: editableCode }).strict();
+const updateEntry = z.object({ action: z.literal("UPDATE_CATALOG_ENTRY"), code: editableCode, nextCode: editableCode,
+  expectedMarkings: clockMarks, markings: clockMarks, confirm: z.literal(true) }).strict();
 const previewId = z.string().regex(/^[a-f0-9]{64}$/);
 const maintenanceOperation = z.enum(CATALOG_MAINTENANCE_OPERATIONS);
 const previewMaintenance = z.object({ action: z.literal("PREVIEW_CATALOG_MAINTENANCE"), operation: maintenanceOperation }).strict();
@@ -58,7 +64,7 @@ const validSwapSelection = (value: { restoreReference?: true; catalogCode?: numb
   ? value.catalogCode === undefined && value.effectiveUntil !== undefined : value.catalogCode !== undefined;
 const preview = z.object({ action: z.literal("PREVIEW_SWAP"), ...swapCore }).strict().refine(validSwapSelection);
 const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId, confirm: z.literal(true) }).strict().refine(validSwapSelection);
-const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, createClock, changeCatalog, previewMaintenance, applyMaintenance,
+const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, createClock, changeCatalog, findEntry, updateEntry, previewMaintenance, applyMaintenance,
   previewPayrollReferencesCommand, applyPayrollReferencesCommand]);
 
 export async function GET(request: Request) {
@@ -118,6 +124,8 @@ export async function POST(request: Request) {
     if (data.action === "CREATE_CATALOG") return escalaJson(await createTurnoCatalogEntry(guard.actor, data.markings), 201);
     if (data.action === "CREATE_CLOCK") return escalaJson(await createTurnoCatalogEntryForClock(guard.actor, data), 201);
     if (data.action === "SET_CATALOG_ARCHIVED") return escalaJson(await setTurnoCatalogArchived(guard.actor, data.code, data.archived));
+    if (data.action === "FIND_CATALOG_ENTRY") return escalaJson(await readTurnoCatalogEditableEntry(guard.actor, data.code));
+    if (data.action === "UPDATE_CATALOG_ENTRY") return escalaJson(await updateTurnoCatalogEntry(guard.actor, data));
     if (data.action === "PREVIEW_CATALOG_MAINTENANCE" || data.action === "APPLY_CATALOG_MAINTENANCE") {
       if (!guard.actor.admin) return jsonError(403, "ESCALA_ACTION_FORBIDDEN", "A manutenção do catálogo é exclusiva da administração.");
       return escalaJson(data.action === "PREVIEW_CATALOG_MAINTENANCE"

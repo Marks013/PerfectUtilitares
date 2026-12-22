@@ -5,6 +5,7 @@ import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from 
 import { fitsTurnoWorkBlockLimit, minutesClock, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
+import { CatalogEntryEditor } from "./catalog-entry-editor";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { PayrollReferencePanel } from "./payroll-reference-panel";
 import local from "./flow.module.css";
@@ -132,6 +133,11 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
     {result?.nextCursor && <button type="button" disabled={busy} className={buttonClass} onClick={() => void consult(result.nextCursor ?? undefined)}>Próxima página de horários</button>}
     {notice && <p role="status">{notice}</p>}
     </details>
+    <CatalogEntryEditor disabled={disabled} task={task} onChange={() => {
+      setResult(null);
+      setPending(null);
+      onChange();
+    }} />
     <CatalogMaintenancePanel disabled={disabled} sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={() => {
       setResult(null);
       setPending(null);

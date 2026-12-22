@@ -20,7 +20,8 @@ import { reducedClockMinutes } from "./reduced-clock";
 import { escalaInputSchema } from "./schema";
 import { applyFixedWeekendProfile, usesFixedWeekendProfile } from "./rest-configuration";
 import { isValidatorIntegrationCode, markingKey, markingsFromShift, turnoClockWorkMinutes } from "./shift-catalog/domain";
-import { manualAssignmentIssues, manualCatalogShift, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { catalogShiftId, manualAssignmentIssues, manualCatalogShift, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { readShiftCodeRenumbering } from "./shift-catalog/code-renumbering";
 import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
 import { outboundTrainingDates } from "./training-coverage";
 import type { EscalaInput } from "./types";
@@ -92,6 +93,7 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
   }
   const catalog = new Map<number, readonly string[] | null>();
   const training = outboundTrainingDates(source);
+  let currentCode: Awaited<ReturnType<typeof readShiftCodeRenumbering>> | undefined;
   let lockedGlobalCatalog = false, lockedValidator = false;
   for (const [registration, person] of people(target)) {
     const old = previous.get(registration);
@@ -108,8 +110,11 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
     const continuedThroughTraining = lastTraining?.has(previousEnd) && [...oldChoices].reverse().find(choice => choice.continues
       && choice.effectiveUntil < previousEnd
       && dateRange(addDays(choice.effectiveUntil, 1), previousEnd).every(date => lastTraining.has(date)));
-    const selection = exact?.continues ? exact : continuedThroughTraining || (publishedSource && !lastTraining?.has(previousEnd) ? exact : undefined);
-    if (!selection || selection.catalogCode === null) continue;
+    const saved = exact?.continues ? exact : continuedThroughTraining || (publishedSource && !lastTraining?.has(previousEnd) ? exact : undefined);
+    if (!saved || saved.catalogCode === null) continue;
+    currentCode ??= await readShiftCodeRenumbering(db);
+    // A code renumbered by an administrator, with the same clock, is still the same choice.
+    const selection = { ...saved, catalogCode: currentCode(saved.catalogCode, saved.markings) };
     if (!selection.continues) {
       // Older published workbooks did not store a continuation choice. Adopt
       // the observed closing clock as a new reference, never extend the old snapshot.
@@ -186,7 +191,7 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
       leave("NOT_APPROVED");
       continue;
     }
-    const shiftId = local?.id ?? `${fromValidator ? "validator" : "catalog"}-${selection.catalogCode}`;
+    const shiftId = local?.id ?? catalogShiftId(fromValidator ? "validator" : "catalog", selection.catalogCode, selection.markings, [...shifts.values()]);
     if (!local && shifts.has(shiftId)) {
       leave("LOCAL_ID_CONFLICT");
       continue;

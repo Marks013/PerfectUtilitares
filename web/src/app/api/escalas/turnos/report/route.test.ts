@@ -9,7 +9,7 @@ vi.mock("@/lib/api/security", async original => ({ ...await original<typeof impo
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: vi.fn() }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: state.getEscala }));
 vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: async () => [] },
-  escalaPayrollShiftReference: { findMany: async () => [] }, auditLog: { findFirst: async () => null }, escalaWorkforce: { findUnique: async () => null } } }));
+  escalaPayrollShiftReference: { findMany: async () => [] }, auditLog: { findFirst: async () => null, findMany: async () => [] }, escalaWorkforce: { findUnique: async () => null } } }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const url = (query: string) => new Request(`http://localhost/api/escalas/turnos/report?${query}`);
