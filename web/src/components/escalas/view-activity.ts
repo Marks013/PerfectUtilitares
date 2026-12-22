@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, type ReactNode, useRef } from "react";
+import { type ReactNode, useDeferredValue, useRef } from "react";
 
 /** Keep an inactive area's existing DOM/state without processing newer draft snapshots. */
 export function useActiveSnapshot<T>(value: T, active: boolean): T {
@@ -14,7 +14,11 @@ export function inactiveViewPropsEqual(previous: { active?: boolean }, next: { a
   return previous.active === false && next.active === false;
 }
 
-/** Conteúdo de uma área já visitada: enquanto escondida, mantém DOM e estado sem ser recalculada a cada ação em outra área. */
-export const AreaContent = memo(function AreaContent({ children }: { active: boolean; children: ReactNode }) {
-  return children;
-}, inactiveViewPropsEqual);
+/**
+ * Conteúdo de uma área já visitada. Escondida, continua recebendo os dados novos, mas depois e com prioridade baixa,
+ * sem atrasar a resposta na área em uso. Não congelar: a conferência e os arquivos dependem de ver cada revisão.
+ */
+export function AreaContent({ active, children }: { active: boolean; children: ReactNode }) {
+  const deferred = useDeferredValue(children);
+  return active ? children : deferred;
+}
