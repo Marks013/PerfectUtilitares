@@ -313,8 +313,9 @@ describe("projeção da base global no rascunho", () => {
     addAbsence(snapshot, 10, null);
     expect(() => materializeEscalaWorkforceDraft(workspace, snapshot)).toThrow("conflita com um dia bloqueado");
     snapshot.people[0].dismissedFrom = day(9);
+    // After the dismissal there is no employment left to protect.
     workspace.input.assignments = [absence(10)];
-    expect(() => materializeEscalaWorkforceDraft(workspace, snapshot)).toThrow("atingiria um dia bloqueado ou protegido");
+    expect(materializeEscalaWorkforceDraft(workspace, snapshot).input.assignments).toEqual([]);
     expect(workspace.input.assignments).toEqual([absence(10)]);
   });
 
@@ -630,5 +631,43 @@ describe("projeção da base global no rascunho", () => {
     workspace.input.assignments[0] = work(2);
     workspace.input.generationMode = "HOURS_ONLY";
     expect(() => materializeEscalaWorkforceDraft(workspace, snapshot)).toThrow("não é compatível com o turno");
+  });
+
+  const past = (date: number): EscalaAssignment => ({ ...off(date, true), date: `2026-11-${date}` });
+
+  it("retira sozinho quem foi desligado antes do período ou admitido depois dele, mesmo com ajuste manual e histórico", () => {
+    for (const dates of [{ dismissedFrom: day(1), activeFrom: "2026-11-01" }, { dismissedFrom: null, activeFrom: "2027-01-10" }]) {
+      const { workspace, snapshot } = fixture([{ ...work(2), locked: true }, off(3, true), absence(4)]);
+      const person = workspace.input.employees[0];
+      Object.assign(person, { activeFrom: "2026-11-01", history: [past(30)],
+        manualShiftOverrides: [{ shiftId: shift.id, catalogCode: null, markings: ["08:00", "09:00", "10:00", "12:00"],
+          effectiveFrom: day(1), effectiveUntil: day(31) }], manualShiftBaseIds: [shift.id] });
+      snapshot.people[0].dismissedFrom = dates.dismissedFrom;
+      snapshot.people[0].employee.activeFrom = dates.activeFrom;
+      const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, { preserveSavedWorkClocks: true });
+      expect(projected.input.employees).toEqual([]);
+      expect(projected.input.assignments).toEqual([]);
+    }
+  });
+
+  it("corta os dias fora do vínculo novo e mantém os de dentro", () => {
+    const dismissed = fixture([off(9, true), off(10, true), absence(11), { ...work(12), locked: true }]);
+    dismissed.snapshot.people[0].dismissedFrom = day(10);
+    expect(materializeEscalaWorkforceDraft(dismissed.workspace, dismissed.snapshot).input.assignments).toEqual([off(9, true)]);
+
+    const admitted = fixture([off(2, true), work(5)]);
+    admitted.workspace.input.employees[0].activeFrom = "2026-11-01";
+    admitted.workspace.input.employees[0].history = [past(29), past(30)];
+    admitted.snapshot.people[0].employee.activeFrom = day(5);
+    const projected = materializeEscalaWorkforceDraft(admitted.workspace, admitted.snapshot);
+    expect(projected.input.employees[0]).toMatchObject({ activeFrom: day(5), history: [] });
+    expect(projected.input.assignments).toEqual([work(5)]);
+  });
+
+  it("mantém manual quem participa de uma realocação de treinamento", () => {
+    const { workspace, snapshot } = fixture([off(10, true)]);
+    workspace.input.trainingTransfers = [{ registration: "0007" } as NonNullable<EscalaInput["trainingTransfers"]>[number]];
+    snapshot.people[0].dismissedFrom = day(10);
+    expect(() => materializeEscalaWorkforceDraft(workspace, snapshot)).toThrow("atingiria um dia bloqueado ou protegido");
   });
 });

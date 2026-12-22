@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { addDays } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
+import { absencePropagationNotice } from "./absence-propagation-notice";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
 import { AbsenceReasonField } from "./absence-reason-field";
@@ -134,7 +135,7 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
     } else if (action === "SET_PERSON_SHIFT" && result.changed) {
       setNotice("Horário padrão salvo. Para levá-lo a uma grade já montada, abra o rascunho e confira “Atualizar somente o necessário”.");
     } else {
-      setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
+      setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.${absencePropagationNotice(result.drafts)}` : "Nenhuma alteração na base de pessoal.");
     }
     if (!result.changed) return;
     await refresh();
@@ -510,7 +511,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         dismissals: Object.entries(chosenDismissalDays).map(([registration, lastDay]) => ({ registration, lastDay })) }));
     if (!result) return;
     resetDetails();
-    setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
+    setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.${absencePropagationNotice(result.drafts)}` : "Nenhuma alteração na base de pessoal.");
     if (!result.changed) return;
     try { await onChanged(); }
     catch { setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho."); }

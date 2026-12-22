@@ -47,6 +47,7 @@ import { ApprovedEmployeeForm } from "./approved-forms";
 import { MUNICIPAL_HOLIDAYS_ID, MunicipalHolidaySettingsPanel } from "./municipal-holiday-settings";
 import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { WorkforceEmploymentChanges } from "./workforce-employment-changes";
 import { WorkforceSkippedPeople } from "./workforce-skipped-people";
 import { ApprovalAdministration, CatalogManagement, DeletePlan, OperationalReports, OperatorAdministration, PeriodReport, RevisionHistory, ScheduleReports, ScheduleWorkbookImport, VacationReportDownload } from "./lazy-panels";
 
@@ -506,12 +507,13 @@ export function EscalasWorkspace() {
               onClick={model.keepWorkforceDraft}>Manter equipe do rascunho como está</button></div>
           {model.workforcePreview && model.workforcePreview.scope !== "ABSENCES" && <div className={styles.stackSmall}>
             <h3 ref={workforceReviewHeading} tabIndex={-1} className={styles.sectionTitle}>Confira antes de aplicar</h3>
-            <p className={styles.muted}>Um novo horário padrão pode atualizar os dias de trabalho editáveis. Dias protegidos, seleções manuais e datas fora do recorte da planilha mantêm suas marcações.</p>
+            <p className={styles.muted}>Um novo horário padrão pode atualizar os dias de trabalho editáveis. Dias protegidos, seleções manuais e datas fora do recorte da planilha mantêm suas marcações. Dias antes da admissão ou depois do desligamento saem do rascunho, mesmo ajustados à mão.</p>
             <ul>
               <li>Equipe · {model.workforcePreview.addedEmployees} inclusões, {model.workforcePreview.removedEmployees} retiradas e {model.workforcePreview.updatedEmployees} atualizações</li>
               <li>Dias de afastamento · {model.workforcePreview.addedAbsences} inclusões e {model.workforcePreview.removedAbsences} retiradas</li>
               <li>Marcações · {model.workforcePreview.changedDays} mudanças e {model.workforcePreview.pendingDays} novas pendências</li>
             </ul>
+            <WorkforceEmploymentChanges changes={model.workforcePreview.employmentChanges} people={input.employees} />
             <WorkforceSkippedPeople people={model.workforcePreview.skippedPeople} />
             <div className={styles.actions}>
               <button type="button" className={primaryClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}

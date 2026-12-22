@@ -306,6 +306,12 @@ describe("/api/escalas", () => {
     expect(previewResponse.status).toBe(200);
     const { preview: plan } = await previewResponse.json();
     expect(plan).toMatchObject({ proof: expect.any(String), addedAbsences: 1, removedAbsences: 0, addedEmployees: 0, removedEmployees: 0 });
+    // A dismissal date before the period takes the person out on its own and the preview says so.
+    candidateDb.workforce.mockResolvedValue({ ...workforce, snapshot: { ...workforce.snapshot, people: workforce.snapshot.people
+      .map(item => item.employee.registration === timed.registration ? { ...item, dismissedFrom: value.startDate } : item) } });
+    expect((await (await preview(1)).json()).preview).toMatchObject({ removedEmployees: 1,
+      employmentChanges: [{ employeeId: "timed", registration: timed.registration, left: true }] });
+    candidateDb.workforce.mockResolvedValue(workforce);
     expect(candidateDb.updateWorkspace).not.toHaveBeenCalled();
     expect(candidateDb.appendRevision).not.toHaveBeenCalled();
 

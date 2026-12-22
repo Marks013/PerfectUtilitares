@@ -79,4 +79,13 @@ describe("impacto de atualizar apenas o necessário", () => {
     const ended = { ...before, employees: [{ ...before.employees[0], activeUntil: "2027-02-07" }], assignments: [] };
     expect(planWorkforceDraftUpdate(before, ended).input.assignments).toEqual([]);
   });
+
+  it("lista o que a admissão e o desligamento retiram, sem nomes", () => {
+    const before = fixture();
+    const ended = { ...before, employees: [{ ...before.employees[0], activeUntil: "2027-02-09" }], assignments: [work] };
+    expect(planWorkforceDraftUpdate(before, ended).impact.employmentChanges).toEqual([{ employeeId: "e1", registration: "0001",
+      left: false, activeFrom: "2027-02-01", activeUntil: "2027-02-09", removedDays: 1, firstDate: rest.date, lastDate: rest.date }]);
+    expect(planWorkforceDraftUpdate(before, { ...before, employees: [], assignments: [] }).impact.employmentChanges)
+      .toEqual([{ employeeId: "e1", registration: "0001", left: true, removedDays: 2, firstDate: day, lastDate: rest.date }]);
+  });
 });

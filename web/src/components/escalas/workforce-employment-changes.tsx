@@ -1,0 +1,26 @@
+import type { BoundWorkforcePreview } from "./workspace-workforce-actions";
+
+const dateLabel = (date: string) => date.split("-").reverse().join("/");
+
+function describe(change: NonNullable<BoundWorkforcePreview["employmentChanges"]>[number]) {
+  const days = change.removedDays && change.firstDate && change.lastDate
+    ? `${change.removedDays === 1 ? "1 marcação removida" : `${change.removedDays} marcações removidas`}, de ${dateLabel(change.firstDate)} a ${dateLabel(change.lastDate)}`
+    : "sem marcações para remover";
+  if (change.left) return `sai do rascunho, pois não tem vínculo neste período (${days}).`;
+  const employment = [change.activeFrom ? `admissão em ${dateLabel(change.activeFrom)}` : "",
+    change.activeUntil ? `último dia em ${dateLabel(change.activeUntil)}` : ""].filter(Boolean).join(", ");
+  return `${days}${employment ? ` (${employment})` : ""}.`;
+}
+
+/** Days and people that the Base Global's admission and dismissal dates take out of this draft. */
+export function WorkforceEmploymentChanges({ changes, people }: {
+  changes: BoundWorkforcePreview["employmentChanges"]; people: readonly { id: string; name: string }[];
+}) {
+  if (!changes?.length) return null;
+  const names = new Map(people.map(person => [person.id, person.name]));
+  return <div role="note">
+    <p>Ajuste pela admissão e desligamento:</p>
+    <ul>{changes.map(change => <li key={change.employeeId}>
+      Matrícula {change.registration}{names.get(change.employeeId) ? ` · ${names.get(change.employeeId)}` : ""}: {describe(change)}</li>)}</ul>
+  </div>;
+}

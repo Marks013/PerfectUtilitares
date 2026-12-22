@@ -6,7 +6,7 @@ import { addDays, planningWeekDates, workbookHistoryDates } from "./dates";
 import { shortFpre136Minutes } from "./eligibility";
 import { EscalaError } from "./errors";
 import { effectiveScheduleMode, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "./fpre136-schedule";
-import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
+import { projectEscalaWorkforceDraft, workforceRegistrationsOutsideDates, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { hasChosenWorkforceShift } from "./global-workforce-shift-rules";
 import { mealMinutes, paidMinutes } from "./generation-references";
 import { effectiveWeeklyHours, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
@@ -26,7 +26,9 @@ type Draft = Pick<EscalaWorkspace, "status" | "input">;
 type ManagedEmploymentEnd = { employeeId: string; localActiveUntil: string | null; baseActiveUntil: string };
 /** `skipRegistrations`: people whose conflict was isolated; their draft data stays exactly as saved. */
 /** `absencesOnly`: only the base's absences are projected; people, clocks, shifts and employment dates stay as saved. */
-export type WorkforceProjectionOptions = { preserveSavedWorkClocks?: boolean; skipRegistrations?: ReadonlySet<string>; absencesOnly?: boolean };
+/** `absenceDays`: with `absencesOnly`, only these `registration\0date` days are touched. */
+export type WorkforceProjectionOptions = { preserveSavedWorkClocks?: boolean; skipRegistrations?: ReadonlySet<string>; absencesOnly?: boolean;
+  absenceDays?: ReadonlySet<string> };
 const keyOf = (entry: Pick<EscalaAssignment, "employeeId" | "date">) => `${entry.employeeId}\0${entry.date}`;
 const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJson(b);
 const inEmployment = (person: EscalaEmployee, day: string) =>
@@ -34,6 +36,18 @@ const inEmployment = (person: EscalaEmployee, day: string) =>
 
 function conflict(reason: WorkforceConflictContext["reason"], message: string, registration?: string, date?: string): never {
   throw new WorkforceDraftConflict(message, { reason, registration, date });
+}
+
+/** Continuity records on days a new admission or dismissal date takes away leave together with those days. */
+function trimContinuity(old: EscalaEmployee, next: EscalaEmployee, trainingLinked: boolean): EscalaEmployee {
+  const stays = (entry: EscalaAssignment) => {
+    if (!inEmployment(old, entry.date) || inEmployment(next, entry.date)) return true;
+    if (trainingLinked) conflict("EMPLOYMENT_CONFLICT", "A vigência da base conflita com uma decisão de continuidade do rascunho.", old.registration, entry.date);
+    return false;
+  };
+  return { ...next, history: next.history.filter(stays),
+    ...(next.planningHistory ? { planningHistory: next.planningHistory.filter(stays) } : {}),
+    ...(next.planningFuture ? { planningFuture: next.planningFuture.filter(stays) } : {}) };
 }
 
 function hasContinuity(person: EscalaEmployee) {
@@ -99,11 +113,12 @@ function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
 }
 
 function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, activeUntil: string | undefined,
-  preserveSavedWorkClocks: boolean, keepChosenClock: boolean, updateAroundManualShift: boolean, defaultHours: EscalaInput["defaultWeeklyHours"]): EscalaEmployee {
+  preserveSavedWorkClocks: boolean, keepChosenClock: boolean, updateAroundManualShift: boolean, defaultHours: EscalaInput["defaultWeeklyHours"],
+  trainingLinked: boolean): EscalaEmployee {
   const sourceSchedule = source.sourceSchedule ?? old.sourceSchedule;
   const updatedReference = { ...old, sourceSchedule, scheduleMode: source.scheduleMode ?? old.scheduleMode };
   const importedForty = hasFpre136FortyHourWeek(updatedReference);
-  const next = {
+  const dated = {
     ...old,
     ...(old.weeklyHoursMode !== "INDIVIDUAL" && (importedForty || hasFpre136FortyHourWeek(old))
       ? { weeklyHours: importedForty ? 40 as const : defaultHours, weeklyHoursMode: "BRANCH" as const }
@@ -116,11 +131,7 @@ function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, active
     sex: source.sex ?? old.sex,
     leadership: old.leadership?.source === "MANUAL" ? old.leadership : source.leadership,
   };
-  for (const entry of [...old.history, ...(old.planningHistory ?? []), ...(old.planningFuture ?? [])]) {
-    if (inEmployment(old, entry.date) && !inEmployment(next, entry.date)) {
-      conflict("EMPLOYMENT_CONFLICT", "A vigência da base conflita com uma decisão de continuidade do rascunho.", old.registration, entry.date);
-    }
-  }
+  const next = trimContinuity(old, dated, trainingLinked);
 
   // The current import guides new proposals while existing work keeps its saved shift IDs.
   if (preserveSavedWorkClocks) {
@@ -181,7 +192,7 @@ export function materializeEscalaWorkforceDraft(
   snapshot: EscalaWorkforceSnapshot,
   previousManagedAbsenceKeys: ReadonlySet<string> = new Set(),
   previousManagedEmploymentEnds: readonly ManagedEmploymentEnd[] = [],
-  { preserveSavedWorkClocks = false, skipRegistrations = new Set<string>(), absencesOnly = false }: WorkforceProjectionOptions = {},
+  { preserveSavedWorkClocks = false, skipRegistrations = new Set<string>(), absencesOnly = false, absenceDays }: WorkforceProjectionOptions = {},
 ) {
   if (workspace.status !== "DRAFT") {
     throw new EscalaError(409, "ESCALA_WORKFORCE_PUBLISHED", "Reabra a publicação como rascunho antes de sincronizar a base.");
@@ -202,6 +213,10 @@ export function materializeEscalaWorkforceDraft(
     oldByRegistration.set(old.registration, old);
   }
   const sourceByRegistration = new Map(sources.map(person => [person.registration, person]));
+  // The dates filled in the base settle these exits. A transfer, a delisting without date or a training link still needs a person.
+  const outsideDates = workforceRegistrationsOutsideDates(snapshot, branch, input.startDate, input.endDate);
+  const trainingLinked = new Set((input.trainingTransfers ?? []).map(link => link.registration));
+  const leavesByDate = (registration: string) => outsideDates.has(registration) && !trainingLinked.has(registration);
   const peopleWithSavedWork = preserveSavedWorkClocks && input.generationMode !== "HOURS_ONLY"
     ? new Set(input.assignments.filter(entry => entry.kind === "WORK").map(entry => entry.employeeId))
     : undefined;
@@ -223,7 +238,7 @@ export function materializeEscalaWorkforceDraft(
     }
     const source = sourceByRegistration.get(old.registration);
     if (!source) {
-      if (old.manualShiftOverrides?.length || hasContinuity(old)) {
+      if (!leavesByDate(old.registration) && (old.manualShiftOverrides?.length || hasContinuity(old))) {
         conflict("EMPLOYMENT_CONFLICT", "A retirada de um vínculo atingiria um ajuste manual ou registro de continuidade.", old.registration);
       }
       continue;
@@ -249,7 +264,7 @@ export function materializeEscalaWorkforceDraft(
     // A new admission or dismissal date trims the dated clock choices to the employment instead of refusing the whole base.
     employees.push(withManualShiftsInsideEmployment(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
       employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault),
-      preserveSavedWorkClocks && Boolean(newChosenDefault), input.defaultWeeklyHours)));
+      preserveSavedWorkClocks && Boolean(newChosenDefault), input.defaultWeeklyHours, trainingLinked.has(old.registration))));
   }
   const newEmployeeIds = new Set<string>();
   for (const source of absencesOnly ? [] : sources) {
@@ -267,11 +282,12 @@ export function materializeEscalaWorkforceDraft(
   const closed = new Set(calendar.closedDates);
   const holidays = new Set(calendar.holidayDates);
   const historicalDays = preserveSavedWorkClocks ? workbookHistoryDates(input) : new Set<string>();
+  const inScope = (registration: string | undefined, date: string) => !absenceDays || absenceDays.has(`${registration}\0${date}`);
   const desiredAbsence = new Map<string, EscalaAssignment>();
   for (const person of employees) {
     if (skipRegistrations.has(person.registration)) continue;
     for (const date of absenceDates.get(person.registration) ?? []) {
-      if (!inEmployment(person, date) || historicalDays.has(date)) continue;
+      if (!inEmployment(person, date) || historicalDays.has(date) || !inScope(person.registration, date)) continue;
       const reason = absenceReasons?.get(person.registration)?.get(date);
       const entry = { employeeId: person.id, date, kind: "ABSENCE", ...(reason ? { absenceReason: reason } : {}) } as const;
       desiredAbsence.set(keyOf(entry), entry);
@@ -291,8 +307,8 @@ export function materializeEscalaWorkforceDraft(
       if (previousManagedAbsenceKeys.has(key)) managedAbsenceKeys.add(key);
       continue;
     }
-    if (absencesOnly && (!person || !inEmployment(person, entry.date))) {
-      // People are not touched here, so a day outside their saved employment stays as it is.
+    if (absencesOnly && (!person || !inEmployment(person, entry.date) || !inScope(person.registration, entry.date))) {
+      // People are not touched here, so a day outside their saved employment (or outside the asked days) stays as it is.
       assignments.set(key, entry);
       if (previousManagedAbsenceKeys.has(key)) managedAbsenceKeys.add(key);
       continue;
@@ -304,9 +320,11 @@ export function materializeEscalaWorkforceDraft(
     // The absences-only update aligns the draft with the Base Global: an unlocked absence the base does not list goes away.
     const ownedAbsence = entry.kind === "ABSENCE" && !entry.locked && (absencesOnly || !entry.absenceSource && previousManagedAbsenceKeys.has(key));
     if (!person || !inEmployment(person, entry.date)) {
-      if (historical || entry.locked || entry.kind === "ABSENCE" && !ownedAbsence || entry.kind === "HOLIDAY" && !officialHoliday) {
-        conflict("EMPLOYMENT_CONFLICT", "A vigência da base atingiria um dia bloqueado ou protegido.",
-          previousPeople.get(entry.employeeId)?.registration, entry.date);
+      // Days before the admission or after the dismissal leave the draft, adjusted by hand or not.
+      const registration = previousPeople.get(entry.employeeId)?.registration ?? "";
+      const byDate = person ? !trainingLinked.has(registration) : leavesByDate(registration);
+      if (!byDate && (historical || entry.locked || entry.kind === "ABSENCE" && !ownedAbsence || entry.kind === "HOLIDAY" && !officialHoliday)) {
+        conflict("EMPLOYMENT_CONFLICT", "A vigência da base atingiria um dia bloqueado ou protegido.", registration || undefined, entry.date);
       }
       continue;
     }
