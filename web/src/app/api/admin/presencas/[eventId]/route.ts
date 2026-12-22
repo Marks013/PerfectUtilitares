@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { defaultPresenceAccessExpiry } from "@/lib/presence/access-expiry";
 import { checkCover, missingCover } from "@/lib/presence/cover-access";
 import { Prisma } from "@/generated/prisma/client";
 import {
@@ -313,43 +314,51 @@ export async function PATCH(request: Request, context: RouteContext) {
   const problem = await checkCover(tenantId, parsed.data.theme?.coverPhotoId);
   if (problem) return problem;
   try {
-    const event = await prisma.presenceEvent.update({
-      where: { id: current.id, tenantId },
-      data: {
-        ...parsed.data,
-        coverPhotoId: parsed.data.theme ? parsed.data.theme.coverPhotoId ?? null : undefined,
-        startsAt: parsed.data.startsAt ? startsAt : undefined,
-        confirmationDeadline: parsed.data.confirmationDeadline
-          ? confirmationDeadline
-          : undefined,
-        reminderAt:
-          parsed.data.reminderAt === undefined ? undefined : reminderAt,
-        reminderProcessedAt:
-          parsed.data.reminderAt === undefined ? undefined : null,
-        retentionUntil:
-          parsed.data.retentionUntil === undefined ? undefined : retentionUntil,
-        publicRevision: { increment: 1 },
-        activities: {
-          create: {
-            actorUserId: guard.session.user.id,
-            action: "UPDATE",
-            entityType: "PresenceEvent",
-            entityId: current.id,
-            metadata: { status: nextStatus },
+    const movesDate = startsAt.getTime() !== current.startsAt.getTime();
+    const [event] = await prisma.$transaction([
+      prisma.presenceEvent.update({
+        where: { id: current.id, tenantId },
+        data: {
+          ...parsed.data,
+          coverPhotoId: parsed.data.theme ? parsed.data.theme.coverPhotoId ?? null : undefined,
+          startsAt: parsed.data.startsAt ? startsAt : undefined,
+          confirmationDeadline: parsed.data.confirmationDeadline
+            ? confirmationDeadline
+            : undefined,
+          reminderAt:
+            parsed.data.reminderAt === undefined ? undefined : reminderAt,
+          reminderProcessedAt:
+            parsed.data.reminderAt === undefined ? undefined : null,
+          retentionUntil:
+            parsed.data.retentionUntil === undefined ? undefined : retentionUntil,
+          publicRevision: { increment: 1 },
+          activities: {
+            create: {
+              actorUserId: guard.session.user.id,
+              action: "UPDATE",
+              entityType: "PresenceEvent",
+              entityId: current.id,
+              metadata: { status: nextStatus },
+            },
           },
         },
-      },
-      select: {
-        id: true,
-        eventSlug: true,
-        title: true,
-        startsAt: true,
-        confirmationDeadline: true,
-        status: true,
-        publicRevision: true,
-        updatedAt: true,
-      },
-    });
+        select: {
+          id: true,
+          eventSlug: true,
+          title: true,
+          startsAt: true,
+          confirmationDeadline: true,
+          status: true,
+          publicRevision: true,
+          updatedAt: true,
+        },
+      }),
+      // Os links dos convidados acompanham a nova data. Validade definida à mão fica como está.
+      ...(movesDate ? [prisma.presenceGuest.updateMany({
+        where: { eventId: current.id, accessExpiresAt: defaultPresenceAccessExpiry(current.startsAt) },
+        data: { accessExpiresAt: defaultPresenceAccessExpiry(startsAt) },
+      })] : []),
+    ]);
 
     return NextResponse.json(event, {
       headers: { "Cache-Control": "private, no-store" },

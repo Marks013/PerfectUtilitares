@@ -4,17 +4,26 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   findFirst: vi.fn(),
   groupBy: vi.fn(),
+  update: vi.fn(),
+  updateGuests: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    presenceEvent: { findFirst: mocks.findFirst },
+    presenceEvent: { findFirst: mocks.findFirst, update: mocks.update },
+    presenceGuest: { updateMany: mocks.updateGuests },
+    $transaction: (steps: Promise<unknown>[]) => Promise.all(steps),
     presenceDelivery: { groupBy: mocks.groupBy },
   },
 }));
 
-import { GET } from "./route";
+vi.mock("@/lib/api/security", async () => ({
+  ...await vi.importActual<typeof import("@/lib/api/security")>("@/lib/api/security"),
+  enforcePersistentRateLimit: vi.fn().mockResolvedValue(null),
+}));
+
+import { GET, PATCH } from "./route";
 
 const context = { params: Promise.resolve({ eventId: "event-1" }) };
 
@@ -113,5 +122,21 @@ describe("/api/admin/presencas/[eventId] route", () => {
     expect(mocks.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "event-1", tenantId: "tenant-1" } }),
     );
+  });
+
+  it("moves the guest links with the event date and leaves them alone otherwise", async () => {
+    mocks.update.mockResolvedValue({ id: "event-1", title: "Formatura" });
+    const patch = (body: unknown) => PATCH(new Request("http://localhost/api/admin/presencas/event-1", {
+      method: "PATCH", headers: { origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify(body),
+    }), context);
+    const moved = await patch({ startsAt: "2027-01-20T22:00:00.000Z" });
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    expect(await moved.json()).toMatchObject({ id: "event-1" });
+    expect(mocks.updateGuests).toHaveBeenCalledExactlyOnceWith({
+      where: { eventId: "event-1", accessExpiresAt: new Date("2026-12-21T22:00:00.000Z") },
+      data: { accessExpiresAt: new Date("2027-01-21T22:00:00.000Z") },
+    });
+    expect((await patch({ title: "Formatura 2026" })).status).toBe(200);
+    expect(mocks.updateGuests).toHaveBeenCalledOnce();
   });
 });
