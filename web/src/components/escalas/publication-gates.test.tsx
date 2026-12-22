@@ -212,7 +212,7 @@ describe("publication accessibility guidance", () => {
     expect(area).toContain("Confira a planilha e ajuste somente os dias indicados na grade");
     expect(area).toContain("Mínimos confirmados não atendidos (4)");
     expect(area).toContain("28/11/2026 · Setor Caixa: presença 1, mínimo 2.");
-    expect(area).toContain("Veja os demais em Conferir avisos e orientações (1).");
+    expect(area).toContain("A lista completa está em Erros e Avisos, no topo desta aba (1 a mais).");
     expect(area).not.toContain("Referência documental.");
     expect(area).toContain("Setor Deli: sem estimativa.");
     expect(area).toContain("Confira a equipe e os horários das faixas indicadas.");

@@ -1,10 +1,12 @@
-import { operationalDates } from "./dates";
+import { dateRange, operationalDates } from "./dates";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { NIGHT_CREDIT_NOTICE } from "./reference-notices";
 
 export type EscalaDiagnosticNotice = {
   code: string; severity: EscalaIssue["severity"]; label: string; message: string; count: number;
   dates: string[]; employeeIds: string[]; global: boolean;
+  /** Datas de cada pessoa: um aviso geral reúne várias, e a lista mostra uma linha por pessoa. */
+  datesByEmployee: Record<string, string[]>;
 };
 
 const globalNotices: Record<string, { code?: string; label: string; message: string }> = {
@@ -39,7 +41,7 @@ const coverageCodes = new Set(["COVERAGE_DEFICIT", "ESTIMATED_COVERAGE_GAP"]);
 export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly EscalaIssue[]) {
   const dates = operationalDates(input);
   const visible = new Set(dates);
-  const groups = new Map<string, Omit<EscalaDiagnosticNotice, "dates" | "employeeIds"> & { dates: Set<string>; employeeIds: Set<string> }>();
+  const groups = new Map<string, Omit<EscalaDiagnosticNotice, "dates" | "employeeIds" | "datesByEmployee"> & { dates: Set<string>; employeeIds: Set<string>; datesByEmployee: Map<string, Set<string>> }>();
   for (const issue of issues) {
     const definition = input.simulation && issue.code === "HOLIDAY_WORK" && issue.severity !== "ERROR"
       ? { label: "Trabalho em feriados", message: "Há jornadas propostas em feriados sem autorização informada. Essa autorização não foi presumida; confira antes da aplicação." }
@@ -52,16 +54,24 @@ export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly Esca
     const code = definition?.code ?? issue.code, global = Boolean(definition);
     const key = JSON.stringify([code, global ? "" : issue.severity, global ? "" : issue.message, global ? "" : issue.employeeId ?? ""]);
     const group = groups.get(key) ?? { code, severity: issue.severity, label: definition?.label ?? issueLabels[code] ?? (issue.severity === "ERROR" ? "Impedimento" : issue.severity === "PENDING" ? "Atenção" : "Informação"),
-      message: definition?.message ?? issue.message, count: 0, dates: new Set<string>(), employeeIds: new Set<string>(), global };
+      message: definition?.message ?? issue.message, count: 0, dates: new Set<string>(), employeeIds: new Set<string>(), datesByEmployee: new Map<string, Set<string>>(), global };
     if (["ERROR", "PENDING", "WARNING"].indexOf(issue.severity) < ["ERROR", "PENDING", "WARNING"].indexOf(group.severity)) group.severity = issue.severity;
     group.count++;
     if (issue.date) group.dates.add(issue.date);
     if (issue.periodEnd) group.dates.add(issue.periodEnd);
-    if (issue.employeeId) group.employeeIds.add(issue.employeeId);
+    if (issue.employeeId) {
+      group.employeeIds.add(issue.employeeId);
+      const own = group.datesByEmployee.get(issue.employeeId) ?? new Set<string>();
+      // Uma ocorrência de período (semana) vale para todos os dias do intervalo.
+      const span = issue.date && issue.periodEnd ? dateRange(issue.date, issue.periodEnd) : [issue.date, issue.periodEnd];
+      for (const date of span) if (date) own.add(date);
+      group.datesByEmployee.set(issue.employeeId, own);
+    }
     groups.set(key, group);
   }
   const notices: EscalaDiagnosticNotice[] = Array.from(groups.values(), group => ({
     ...group, dates: [...group.dates].sort(), employeeIds: [...group.employeeIds].sort(),
+    datesByEmployee: Object.fromEntries([...group.datesByEmployee].map(([id, own]) => [id, [...own].sort()])),
   }));
   notices.sort((left, right) => ["ERROR", "PENDING", "WARNING"].indexOf(left.severity) - ["ERROR", "PENDING", "WARNING"].indexOf(right.severity) || Number(left.global) - Number(right.global) || left.label.localeCompare(right.label, "pt-BR"));
   return { notices };

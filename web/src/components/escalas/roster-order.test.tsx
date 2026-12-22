@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   review: undefined as EscalaRecoveryRequest | undefined,
   reviewEffect: undefined as (() => void) | undefined,
   setPage: vi.fn(),
+  focus: null as string | null, setFocus: vi.fn(),
   captureBulk: false, nullState: 0, bulk: null as unknown,
   buttons: new Map<string, { disabled?: boolean; pressed?: boolean; click?: () => void }>(),
 }));
@@ -45,6 +46,8 @@ vi.mock("react/jsx-dev-runtime", async (importOriginal) => {
     return actual.jsxDEV(...args);
   } };
 });
+
+vi.mock("./roster-focus", () => ({ useRosterFocus: () => [state.focus, state.setFocus] }));
 
 function fixture() {
   const input = newInput("06", "Loja sintética", "2026-12", 42);
@@ -86,6 +89,7 @@ beforeEach(() => {
   state.filter = ""; state.sector = ""; state.page = 0; state.textState = 0;
   state.review = undefined; state.reviewEffect = undefined; state.setPage.mockClear();
   state.captureBulk = false; state.nullState = 0; state.bulk = null; state.buttons.clear();
+  state.focus = null; state.setFocus.mockClear();
 });
 
 function multiPageFixture() {
@@ -585,7 +589,7 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
     expect(render(fixture()).html).not.toContain('aria-label="Páginas da grade"');
   });
 
-  it.each(["rest", "hours"] as const)("opens the requested person's page in %s even when filters hide the row", mode => {
+  it.each(["rest", "hours"] as const)("filtra a grade de %s no colaborador pedido, mesmo com filtros escondendo a linha", mode => {
     const input = multiPageFixture();
     state.filter = "Pessoa 01";
     state.sector = "Padaria";
@@ -593,17 +597,25 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
     render(input, mode, "name");
     expect(state.reviewEffect).toBeTypeOf("function");
     state.reviewEffect?.();
-    expect(state.setPage).toHaveBeenCalledOnce();
-    expect(state.setPage).toHaveBeenCalledWith(1);
+    expect(state.setFocus).toHaveBeenCalledWith("p0");
+    expect(state.setPage).toHaveBeenCalledWith(0);
   });
 
-  it("does not change the page when the requested date is outside the visible range", () => {
+  it("filtra no colaborador mesmo quando a data pedida está fora do período visível", () => {
     const input = multiPageFixture();
     input.scheduleWorkbookDates = Array.from({ length: 19 }, (_, index) => `2026-12-${13 + index}`);
     state.review = { target: "roster", request: 1, employeeId: "p0", date: "2026-12-12" };
     render(input);
-    expect(state.reviewEffect).toBeTypeOf("function");
     state.reviewEffect?.();
-    expect(state.setPage).not.toHaveBeenCalled();
+    expect(state.setFocus).toHaveBeenCalledWith("p0");
+  });
+
+  it.each(["rest", "hours", "both"] as const)("mostra só o colaborador focado na visão %s, com saída para a equipe toda", mode => {
+    state.focus = "p0";
+    const { html } = render(multiPageFixture(), mode);
+    expect(html).toContain("Mostrando só 1 - Pessoa 21");
+    expect(html).toContain("Ver toda a equipe");
+    expect(html).toContain("1 colaborador encontrado");
+    expect(html).not.toContain("Pessoa 01");
   });
 });

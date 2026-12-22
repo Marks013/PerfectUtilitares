@@ -36,6 +36,7 @@ import { VacationAdvisor } from "./vacation-advisor";
 import { clock, displayDate, WEEKDAYS } from "./workspace-model";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 import type { AbsenceCommand } from "./workspace-team-actions";
+import { useRosterFocus } from "./roster-focus";
 import { RosterClockSummary } from "./roster-clock-summary";
 
 export { CellEditor } from "./roster-editor";
@@ -171,6 +172,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   useEffect(() => () => window.cancelAnimationFrame(focusFrame.current), []);
   const [undo, setUndo] = useState<{ previous: EscalaInput; applied: EscalaInput } | null>(null);
   const [notice, setNotice] = useState("");
+  const [focusedId, setFocusedId] = useRosterFocus();
   const shiftSummary = useMemo(() => active && shiftSummaryOpen ? <ShiftSummary input={input} usedOnly /> : null, [active, input, shiftSummaryOpen]);
   const dates = useMemo(() => operationalDates(input), [input]);
   const visible = useMemo(() => new Set(dates), [dates]);
@@ -205,7 +207,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     .flatMap(link => link.days.map(day => [`${link.employeeId}:${day.date}`, { day, branchCode: link.peerBranchCode }] as const))), [input.trainingTransfers]);
   const searchIndex = useMemo(() => indexEmployees(input.employees), [input.employees]);
   const searchMatches = useMemo(() => filter.trim() ? new Set(searchEmployees(searchIndex, filter).map(person => person.id)) : null, [searchIndex, filter]);
-  const matches = (person: EscalaInput["employees"][number]) => (!sector || person.sector === sector) && (!searchMatches || searchMatches.has(person.id));
+  const focused = focusedId ? input.employees.find(person => person.id === focusedId) : undefined;
+  const matches = (person: EscalaInput["employees"][number]) => focused ? person.id === focused.id : (!sector || person.sector === sector) && (!searchMatches || searchMatches.has(person.id));
   const ordered = useMemo(() => sortHoursEmployees(input, order), [input, order]);
   const restByEmployee = useMemo(() => new Map(presentation.restPeople.map(({ employee }) => [employee.id, employee])), [presentation.restPeople]);
   const restRoster = useMemo(() => order ? ordered.flatMap(({ id }) => {
@@ -225,20 +228,24 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const displayedHours = hoursEmployees.slice(pageStart, pageStart + PAGE_SIZE);
   const reviewedRequest = useRef(0);
   useEffect(() => {
-    if (!active || !review?.employeeId || !review.date || reviewedRequest.current === review.request || !input.employees.some(person => person.id === review.employeeId && isEscalaPlanningParticipant(person))) return;
-    if (!dates.includes(review.date)) return;
+    if (!active || !review?.employeeId || reviewedRequest.current === review.request || !input.employees.some(person => person.id === review.employeeId)) return;
     reviewedRequest.current = review.request;
     editorOrigin.current = null;
     setBulkSelection(null);
     setFilter("");
     setSector("");
     setWeek("");
-    const personIndex = (view === "hours" ? hoursRoster : restRoster).findIndex(person => person.id === review.employeeId);
-    setPage(Math.floor(Math.max(0, personIndex) / PAGE_SIZE));
-    setSelected(trainingDays.has(`${review.employeeId}:${review.date}`) ? null : { employeeId: review.employeeId, date: review.date });
-    if (onHoursDateChange) onHoursDateChange(review.date);
-    else setLocalHoursDate(review.date);
-  }, [review, input.employees, dates, active, onHoursDateChange, view, restRoster, hoursRoster, trainingDays]);
+    setPage(0);
+    // Quem veio de um aviso ou botão aparece sozinho na grade, sem os demais em volta.
+    setFocusedId(review.employeeId);
+    const date = review.date && dates.includes(review.date) ? review.date : undefined;
+    const openable = date && !trainingDays.has(`${review.employeeId}:${date}`)
+      && input.employees.some(person => person.id === review.employeeId && isEscalaPlanningParticipant(person));
+    setSelected(openable ? { employeeId: review.employeeId, date } : null);
+    if (!date) return;
+    if (onHoursDateChange) onHoursDateChange(date);
+    else setLocalHoursDate(date);
+  }, [review, input.employees, dates, active, onHoursDateChange, trainingDays, setFocusedId]);
   const selectedEmployee = selected && dates.includes(selected.date) && !trainingDays.has(`${selected.employeeId}:${selected.date}`)
     ? restByEmployee.get(selected.employeeId) ?? input.employees.find((person) => person.id === selected.employeeId)
     : undefined;
@@ -277,6 +284,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       aria-label={`Alterar horário de ${employee.name}`} onClick={() => openSchedule(employee, start)}>Alterar horário</button>;
   }
   function clearFilters() {
+    setFocusedId(null);
     setFilter("");
     setSector("");
     setPage(0);
@@ -445,16 +453,20 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         {!hoursOnly && <option value="rest">Somente folgas</option>}<option value="hours">Somente horários</option>{!hoursOnly && <option value="both">Folgas e horários</option>}
       </select>}</Field>
     </div>}
+    {focused && <div id="escala-roster-focus" tabIndex={-1} className={`${styles.inlineActions} ${styles.feedbackFocus}`}>
+      <p role="status"><strong>Mostrando só {focused.registration} - {focused.name}</strong>{matchedCount ? "" : ". Essa pessoa não aparece nesta visualização."}</p>
+      <button type="button" className={buttonClass} onClick={clearFilters}>Ver toda a equipe</button>
+    </div>}
     <fieldset className={filtersStyles.rosterFilters}>
       <legend className="sr-only">Filtros da grade</legend>
       <div className={filtersStyles.rosterFields}>
         <div className={filtersStyles.rosterSearch}>
-          <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={filter} className={controlClass} onChange={(event) => { setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
+          <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={filter} className={controlClass} onChange={(event) => { setFocusedId(null); setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
         </div>
         <button type="button" className={`${buttonClass} ${filtersStyles.rosterFilterToggle}`} aria-expanded={filtersExpanded}
           aria-controls={rosterOptionsId} onClick={() => setFiltersExpanded(expanded => !expanded)}>{sector ? "Filtros (1)" : "Filtros"}</button>
         <div id={rosterOptionsId} className={filtersStyles.rosterOptions} data-expanded={filtersExpanded}>
-          <Field label="Filtrar setor">{(id) => <select id={id} value={sector} className={controlClass} onChange={(event) => { setSector(event.target.value); setPage(0); setSelected(null); }}>
+          <Field label="Filtrar setor">{(id) => <select id={id} value={sector} className={controlClass} onChange={(event) => { setFocusedId(null); setSector(event.target.value); setPage(0); setSelected(null); }}>
             <option value="">Todos os setores</option>
             {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))].sort(compareSectors).map((value) => <option key={value} value={value}>{value || "Sem setor informado"}</option>)}
           </select>}</Field>
@@ -474,7 +486,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         <p role="status" className={styles.muted}>{matchedCount > 0
           ? `${matchedCount} ${matchedCount === 1 ? "colaborador encontrado" : "colaboradores encontrados"}`
           : hasFilters ? "Nenhum colaborador corresponde aos filtros. Ajuste a busca ou limpe os filtros." : "Nenhum colaborador nesta visualização."}</p>
-        {hasFilters && <button type="button" className={buttonClass} onClick={clearFilters}>Limpar filtros</button>}
+        {hasFilters && !focused && <button type="button" className={buttonClass} onClick={clearFilters}>Limpar filtros</button>}
       </div>
     </fieldset>
     {view !== "hours" && !!restOmissions?.length && <p className={styles.muted}>Quem tem afastamento sem previsão de retorno não aparece na grade de folgas.</p>}
