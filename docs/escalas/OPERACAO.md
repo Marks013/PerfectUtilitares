@@ -179,8 +179,15 @@ O fluxo oferece Folgas e horários (padrão), Só folgas e Só horários. Em Só
 
 Nos modos horários e completo, PDF e XLSX resumem os desfalques em uma linha por setor, em ordem alfabética, com dias afetados, dias sem presença em alguma faixa e até três faixas prioritárias. Previstas e referência correspondem ao mesmo instante do pico; recorrência conta dias distintos com falta, e horas acumuladas da equipe não equivalem a pessoas a contratar. Desconhecido não é zero. O pico é simultâneo: não some diferenças de dias, horários ou referências sobrepostas. Falta de uma função não implica falta de pessoas no setor. Mínimos informados não atendidos são distinguidos de estimativas. A Central de revisão mantém as ocorrências exatas por setor e dia, inclusive as faixas fora do resumo.
 
-## Alterar código ou horário de um turno
+## Consultar, editar, arquivar e excluir turnos
 
-Somente administradores, em **Catálogo de turnos > Alterar código ou horário de um turno**. Vale para os códigos da folha (1 a 1499) e de Escalas (1500 a 9999). O código novo precisa estar livre e o horário não pode pertencer a outro código. Para trocar dois códigos entre si, use um código livre como passagem.
+Somente administradores, em **Catálogo de turnos > Turnos cadastrados**. A lista junta os códigos da folha (1 a 1499) e de Escalas (1500 em diante), com busca por código ou horário e filtro por origem ou arquivados.
+
+- **Arquivar** (só Escalas): o turno deixa de ser oferecido; código e escalas são preservados.
+- **Excluir**: só quando nenhuma escala salva, a base ou uma política aprovada usa o código ou o horário. Turno em uso é recusado. A exclusão não tem desfazer; um código da folha excluído volta se o arquivo FPRE113 for importado de novo.
+
+### Alterar código ou horário
+
+Use **Editar** na linha do turno. Vale para os códigos da folha (1 a 1499) e de Escalas (1500 a 9999). O código novo precisa estar livre e o horário não pode pertencer a outro código. Para trocar dois códigos entre si, use um código livre como passagem.
 
 Escalas já salvas, publicadas ou em rascunho, não são reescritas: continuam com o código e o horário gravados. A alteração vale para novas escolhas, importações e relatórios de horários. Se o horário mudou, a pessoa que usava o anterior precisa receber o turno novamente (Trocar turno ou Base Global); na abertura do mês seguinte ela aparece na lista de horários não herdados. A Base Global e o sistema da folha não são atualizados automaticamente. Cada alteração fica no registro de auditoria.

@@ -29,7 +29,8 @@ async function readJson<T>(response: Response, signal: AbortSignal): Promise<T> 
     const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : null;
     const catalogConflict = code === "TURNO_DUPLICATE" || code === "TURNO_ARCHIVED" || code === "TURNO_CODE_LIMIT"
       || code === "TURNO_PAYROLL_CUTOVER_PAUSED" || code === "TURNO_PAYROLL_LINK_ONLY" || code === "TURNO_PAYROLL_COPY_STALE"
-      || code === "TURNO_CODE_IN_USE" || code === "TURNO_CATALOG_STALE";
+      || code === "TURNO_CODE_IN_USE" || code === "TURNO_CATALOG_STALE" || code === "TURNO_IN_USE"
+      || code === "TURNO_MAINTENANCE_BUSY" || code === "TURNO_MAINTENANCE_BLOCKED";
     throw new CatalogRequestError(response.status, response.status === 409 && !catalogConflict ? `${message} Atualize a revisão e confira novamente.` : message);
   }
   if (!body || typeof body !== "object") throw new CatalogRequestError(response.status, "O servidor não confirmou a operação. Atualize e confira o resultado.");

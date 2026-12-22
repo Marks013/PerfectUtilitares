@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace-model";
 import { buildEscalaApprovedPolicy } from "../approved-policy";
 import type { EscalaEmployee, EscalaShift } from "../types";
-import { applyCatalogMaintenance, getTurnoCatalogSeal, previewCatalogMaintenance } from "./catalog-maintenance";
+import { applyCatalogMaintenance, getTurnoCatalogSeal, previewCatalogMaintenance, readShiftCodeUsage } from "./catalog-maintenance";
 
 const access = vi.hoisted(() => ({ lock: vi.fn(), capability: vi.fn(), global: vi.fn() }));
 vi.mock("../access", () => ({ lockEscalaAccess: access.lock, requireEscalaCapability: access.capability }));
@@ -68,6 +68,15 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
     tx.escalaWorkforce.findMany.mockResolvedValue([]);
     tx.escalaImportedTeam.findMany.mockResolvedValue([]);
     tx.escalaWorkspace.findMany.mockResolvedValue([]);
+  });
+
+  it("reports a code or clock found in a saved schedule as used, with references held still", async () => {
+    tx.escalaRevision.findMany.mockResolvedValue([revision([shift(660, "catalog-1504"), shift(480, "linked")], [person("linked")])]);
+    const used = await readShiftCodeUsage(tx as never);
+    expect(used(1504, ["01:00", "02:00", "00:00", "00:00"])).toBe(true);
+    expect(used(341, ["08:00", "12:00", "00:00", "00:00"])).toBe(true);
+    expect(used(1500, ["09:00", "13:00", "00:00", "00:00"])).toBe(false);
+    expect(tx.$executeRaw.mock.calls[0]?.[0].join("")).toContain("LOCK TABLE");
   });
 
   it("preserves explicit IDs and archives but orders geographies linked without a code", async () => {
