@@ -20,7 +20,8 @@ describe("shared Escalas presentation", () => {
   it("distinguishes missing information, absence, exclusion and employment boundaries", () => {
     expect(assignmentPresentation(person, date, undefined, codes).code).toBe("NP");
     expect(assignmentPresentation({ ...person, activeFrom: "2026-11-02" }, date, undefined, codes).code).toBe("FV");
-    expect(assignmentPresentation({ ...person, activeUntil: "2026-10-31" }, date, undefined, codes).code).toBe("FV");
+    expect(assignmentPresentation({ ...person, activeUntil: "2026-10-31" }, date, undefined, codes)).toEqual({ code: "AF", description: "Desligado: fora do vínculo a partir desta data", outside: true });
+    expect(assignmentPresentation({ ...person, activeUntil: date }, date, undefined, codes).code).toBe("NP");
     expect(assignmentPresentation({ ...person, planningEnabled: false, planningExclusionReason: "Horário não preparado" }, date, undefined, codes)).toEqual({ code: "X", description: "Horário não preparado" });
     expect(assignmentPresentation(person, date, { employeeId: "a", date, kind: "ABSENCE" }, codes).code).toBe("AF");
     expect(assignmentPresentation(person, date, { employeeId: "a", date, kind: "OFF" }, codes).code).toBe("F");

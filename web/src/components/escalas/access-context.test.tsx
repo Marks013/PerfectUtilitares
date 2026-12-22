@@ -9,7 +9,6 @@ import { EscalasWorkspace } from "./escalas-workspace";
 import { Publication } from "./publication";
 import { CellEditor } from "./roster-editor";
 import { EmployeeEditor } from "./employees";
-import { Proposals, ValidationResults } from "./results";
 import { newEmployee, newInput } from "./workspace-model";
 
 const mocked = vi.hoisted(() => ({ model: vi.fn() }));
@@ -38,19 +37,6 @@ describe("branch-scoped display permissions", () => {
       dirty: true, recovery: { baseRevision: 1, input: workspace.input }, busy: "", notice: "Prior access notice", error: "Prior access failure", localBackup: false, saveState: "conflict" });
     const html = contextMarkup(other, <EscalasWorkspace />);
     for (const text of ["Pessoa teste", "Comparar conflito de revisão", "Rascunho recuperável", "Prior access notice", "Prior access failure"]) expect(html).not.toContain(text);
-  });
-  it("shows operational coverage in the granted branch but not when the grant is absent", () => {
-    const workspace = plan();
-    const review = contextMarkup(operator, <ValidationResults input={workspace.input} validation={workspace.validation} section="coverage" />);
-    expect(review).toContain(">Desfalques (");
-    const other = { ...operator, branches: [{ ...operator.branches[0], code: "08" }] };
-    expect(contextMarkup(other, <ValidationResults input={workspace.input} validation={workspace.validation} section="coverage" />)).not.toContain(">Desfalques (");
-    if (!workspace.validation) throw new Error("Fixture requires validation");
-    const proposal = { proposalInput: workspace.input, validation: workspace.validation, result: { status: "FEASIBLE", message: "Proposta" } };
-    const html = contextMarkup(operator, <Proposals input={workspace.input} generated={proposal} disabled={false} onGenerated={vi.fn()} onDismiss={vi.fn()} />);
-    expect(html).toContain("Aplicar proposta à grade");
-    expect(html).toContain("Conferir capacidade e desfalques");
-    expect(contextMarkup(other, <Proposals input={workspace.input} generated={proposal} disabled={false} onGenerated={vi.fn()} onDismiss={vi.fn()} />)).not.toContain("Conferir capacidade e desfalques");
   });
   it("fails closed without context, for another branch and ambiguous duplicate grants", () => {
     expect(canDisplayEscalaAction(null, "settings.manage", "07")).toBe(false);

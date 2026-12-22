@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
-import { buildCoveragePresence, coverageAt, sectorPresenceGaps } from "./coverage-presence";
+import { buildCoveragePresence, coverageAt } from "./coverage-presence";
 import { prepareGeneration } from "./generation";
 import { assignmentPresentation } from "./presentation";
 import { escalaInputSchema } from "./schema";
@@ -68,11 +68,6 @@ describe("legacy untimed consumption", () => {
     expect(prepared.input.assignments).toEqual(before.assignments);
     expect(prepared.input.shifts).toEqual(before.shifts);
     expect(input).toEqual(before);
-  });
-
-  it("does not classify a legacy ENC-only sector as a team missing timed coverage", () => {
-    const input = fixture(); input.assignments[0] = { employeeId: "legacy", date: "2026-11-03", kind: "OFF" };
-    expect(sectorPresenceGaps(input)).toEqual([]);
   });
 
   it("preserves locked work and historical clocks without counting them as ENC coverage", () => {

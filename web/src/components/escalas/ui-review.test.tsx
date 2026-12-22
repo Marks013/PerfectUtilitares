@@ -3,8 +3,6 @@ import { EscalaAccessProvider } from "./access-context";
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
 import { describe, expect, it, vi } from "vitest";
 import { visibleDates } from "@/lib/escalas/dates";
-import { coverageBasis } from "@/lib/escalas/automatic-coverage";
-import { buildEscalaDiagnostics } from "@/lib/escalas/diagnostics";
 import type { EscalaValidation } from "@/lib/escalas/types";
 import { Employees, EmployeeEditor } from "./employees";
 import { Shifts, Rules } from "./configuration";
@@ -119,7 +117,7 @@ describe("Escalas readable operational review", () => {
     expect(shifts).not.toContain("não continua após");
   });
 
-  it("separates blocking, review and informational cases, showing affected people and dates", () => {
+  it("separates blocking and review cases, showing affected people and dates", () => {
     const {input, date} = sample();
     const validation: EscalaValidation = {valid:false,readyToPublish:false,summaries:[],minimumCoverageMargin:0,issues:[
       {code:"WORK_STREAK",severity:"ERROR",employeeId:"a",date,message:"Sequência de seis dias precisa de folga."},
@@ -129,42 +127,12 @@ describe("Escalas readable operational review", () => {
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} onResolve={vi.fn()} />);
     expect(html).toContain("Exige correção (1)");
     expect(html).toContain("Avisos (1)");
-    expect(html).toContain("Informações (1)");
+    expect(html).not.toContain("Informações");
     expect(html).toContain("101 · Pessoa incluída"); expect(html).not.toContain("102 · Outra pessoa");
-    const informational = renderToStaticMarkup(<ValidationResults input={input} validation={{ ...validation, issues: validation.issues.filter(issue => issue.severity === "WARNING") }} onResolve={vi.fn()} />);
-    expect(informational).toContain("Informações desta revisão (1)");
-    expect(informational).toContain("102 · Outra pessoa");
     expect(html).toContain("Período afetado");
-    expect(informational).toContain("Nenhuma correção é necessária por esse tratamento");
     expect(html).toContain("Conferir sequência na escala");
     expect(html).not.toContain("Atenção");
     expect(html).not.toContain("exige regra específica");
-  });
-
-  it("summarizes each sector once with exact priority clocks and keeps daily details closed initially", () => {
-    const {input,date} = sample();
-    input.demands = [{id:"estimate",date,sector:"Reposição",role:"Repositor",start:836,end:845,minimum:1,estimated:true}, {id:"minimum",date,sector:"Caixas",role:"Operador",start:810,end:815,minimum:1,estimated:false}];
-    const validation: EscalaValidation={valid:false,readyToPublish:false,issues:[],summaries:[],minimumCoverageMargin:-1};
-    const incomplete = renderToStaticMarkup(<ValidationResults input={input} validation={validation} onResolve={vi.fn()} />);
-    expect(incomplete).toContain("Referência de cobertura indisponível ou desatualizada");
-    expect(incomplete).not.toContain("14:00–14:05");
-    for (const day of visibleDates(input).filter(value => value !== date)) {
-      for (const employeeId of ["a", "b"]) input.assignments.push({ employeeId, date: day, kind: "OFF" });
-    }
-    input.coverageBasis = coverageBasis(input);
-    const diagnostics = buildEscalaDiagnostics(input, []);
-    expect(diagnostics.coverageGroups.some((row) => row.start === 840)).toBe(true);
-    const html=renderToStaticMarkup(<ValidationResults input={input} validation={validation} onResolve={vi.fn()} />);
-    expect(html).toContain("14:00–14:05");
-    expect(html).toContain("Referência estimada");
-    expect(html).toContain("Rever mínimo informado");
-    expect(html).toContain("Desfalques (2)");
-    expect(html.match(/Consultar dias e horários/g)).toHaveLength(2);
-    expect(html.match(/<h4 class="font-semibold">Caixas<\/h4>/g)).toHaveLength(1);
-    expect(html).toContain("Ajustar este setor");
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain("Conferir funções nesta faixa");
-    expect(html).not.toContain("Dia para conferir em");
   });
 
   it("maps recovery to concrete model, availability and short-meal causes", () => {

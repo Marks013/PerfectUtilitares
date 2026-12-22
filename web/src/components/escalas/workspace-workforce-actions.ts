@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { z } from "zod";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaRequestError, type EscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
@@ -9,7 +10,8 @@ const previewResponse = z.object({ preview: z.object({
   employmentChanges: z.array(z.object({ employeeId: z.string(), registration: z.string(), left: z.boolean(),
     activeFrom: z.string().optional(), activeUntil: z.string().optional(), removedDays: count,
     firstDate: z.string().optional(), lastDate: z.string().optional() })).max(250).optional(),
-  skippedPeople: z.array(z.object({ registration: z.string(), date: z.string().optional(), message: z.string(), action: z.string() })).max(40).optional(),
+  skippedPeople: z.array(z.object({ registration: z.string(), date: z.string().optional(), dates: z.array(z.string()).optional(),
+    name: z.string().optional(), message: z.string(), action: z.string() })).max(40).optional(),
 }) });
 type WorkforceUpdatePreview = z.infer<typeof previewResponse>["preview"];
 type WorkspaceTarget = { id: string; revision: number };
@@ -17,11 +19,14 @@ type WorkspaceTarget = { id: string; revision: number };
 export type WorkforceUpdateScope = "ALL" | "ABSENCES";
 export type BoundWorkforcePreview = WorkforceUpdatePreview & { target: WorkspaceTarget; scope?: WorkforceUpdateScope };
 
+/** People an applied update left as saved; kept on screen until closed, so they can be adjusted by hand. */
+export type WorkforcePendingPeople = { workspaceId: string; people: NonNullable<WorkforceUpdatePreview["skippedPeople"]> };
+
 export function sameWorkforceTarget(current: WorkspaceTarget | null, target: WorkspaceTarget) {
   return current?.id === target.id && current.revision === target.revision;
 }
 
-export function workforceSyncActions({ eligibleTarget, preview, setPreview, post, run, acceptWorkspace, setNotice, setProblem }: {
+export function useWorkforceSyncActions({ eligibleTarget, preview, setPreview, post, run, acceptWorkspace, setNotice, setProblem }: {
   eligibleTarget: (scope: WorkforceUpdateScope) => WorkspaceTarget | null;
   preview: BoundWorkforcePreview | null;
   setPreview: (preview: BoundWorkforcePreview | null) => void;
@@ -31,6 +36,8 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
   setNotice: (notice: string) => void;
   setProblem: (problem: EscalaProblem) => void;
 }) {
+  const [workforcePending, setWorkforcePending] = useState<WorkforcePendingPeople | null>(null);
+
   function startPreview(scope: WorkforceUpdateScope) {
     const target = eligibleTarget(scope);
     if (!target) return;
@@ -67,6 +74,7 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
           throw new EscalaRequestError("ESCALA_WORKFORCE_PREVIEW_STALE", 409, "A Base Global mudou durante a atualização.");
         }
         acceptWorkspace(saved);
+        setWorkforcePending(preview.skippedPeople?.length ? { workspaceId: target.id, people: preview.skippedPeople } : null);
         setNotice(scope === "ABSENCES" ? saved.revision === target.revision ? "Os afastamentos já estavam atualizados."
           : "Afastamentos atualizados. Equipe, horários e demais marcações ficaram como estavam."
           : saved.revision === target.revision ? "A equipe já está atualizada nesta revisão."
@@ -98,5 +106,5 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
     });
   }
 
-  return { keepWorkforceDraft, previewWorkforceUpdate: () => startPreview("ALL"), previewAbsencesUpdate: () => startPreview("ABSENCES"), applyWorkforceUpdate, dismissWorkforceUpdate: () => setPreview(null) };
+  return { workforcePending, dismissWorkforcePending: () => setWorkforcePending(null), keepWorkforceDraft, previewWorkforceUpdate: () => startPreview("ALL"), previewAbsencesUpdate: () => startPreview("ABSENCES"), applyWorkforceUpdate, dismissWorkforceUpdate: () => setPreview(null) };
 }

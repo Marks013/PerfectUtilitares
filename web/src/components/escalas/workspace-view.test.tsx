@@ -104,7 +104,7 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Gerar XLSX/);
     expect(html).not.toContain("/api/escalas/export?");
   });
-  it("keeps coverage shortages out of the grade and available in the dedicated review", () => {
+  it("keeps coverage shortages out of the grade and the review", () => {
     const { input, validation } = sample();
     const date = visibleDates(input)[0];
     input.demands = [{ id: "minimum", date, sector: "Reposição", start: 480, end: 600, minimum: 2 }];
@@ -114,10 +114,9 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(roster).not.toMatch(/Cobertura a conferir|abaixo da cobertura|escala-cobertura-/i);
 
     const review = renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
-      <ValidationResults section="coverage" input={input} validation={validation} />
+      <ValidationResults input={input} validation={validation} />
     </EscalaAccessProvider>);
-    expect(review).toContain("Desfalques (1)");
-    expect(review).toContain("Reposição");
+    expect(review).not.toContain("Desfalques");
   });
 
   it("includes untimed managers in the day-off rotation and renders DUTY without inventing credited hours", () => {
@@ -133,9 +132,6 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(html).toContain("5 dias trabalhados · 2 folgas");
     expect(html).not.toContain("42h por semana");
     expect(html).not.toContain("Turno não encontrado");
-    const result = renderToStaticMarkup(<ValidationResults section="information" input={input} validation={validation} />);
-    expect(result).toContain("Sem horário fixo");
-    expect(result).not.toContain('class="p-2 tabular-nums">00:00');
   });
 
   it("distinguishes missing clock information from confirmed untimed status without crediting fictitious hours", () => {
@@ -367,10 +363,10 @@ describe("Escalas practical accessibility and publication states", () => {
     const { input, validation, workspace } = sample();
     validation.issues = [{ severity: "WARNING", code: "HISTORY_UNKNOWN", employeeId: "a", message: "Histórico anterior não verificado." }];
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
-    expect(html).toContain("Informações desta revisão (1)");
+    expect(html).not.toContain("Informações");
     expect(html).toContain("0 erro(s)");
     expect(html).toContain("0 pendência(s)");
-    expect(html).toContain("Histórico anterior não verificado.");
+    expect(html).not.toContain("Histórico anterior não verificado.");
     expect(html).not.toContain("Ana: Histórico anterior não verificado.");
     expect(html).not.toContain("HISTORY_UNKNOWN");
     expect(html).not.toContain("Referência técnica:");
@@ -413,42 +409,8 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(pending).toContain("A edição ainda não foi conferida");
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
     expect(html).toContain("Pendências e orientações");
-    expect(html).toContain("Informações (0)");
+    expect(html).not.toContain("Informações");
     expect(html).not.toContain("Apuração por colaborador");
-    expect(html).not.toMatch(/<details[^>]*\sopen/);
-  });
-
-  it("shows explicit continuity reservations in canonical sector/cargo/name order, initially collapsed", () => {
-    const { input, validation } = sample();
-    input.employees.push({
-      ...newEmployee(42, "turno-inicial"),
-      id: "b",
-      registration: "03",
-      name: "Bruno",
-      sector: "Açougue",
-      role: "Açougueiro",
-      activeFrom: "2020-01-01",
-    });
-    const html = renderToStaticMarkup(
-      <ValidationResults section="information"
-        input={input}
-        validation={{
-          ...validation,
-          boundaryReservations: [
-            { employeeId: "z", date: "2026-11-02", kind: "OFF" },
-            { employeeId: "a", date: "2026-11-02", kind: "OFF" },
-            { employeeId: "b", date: "2026-11-02", kind: "OFF" },
-          ],
-        }}
-      />,
-    );
-    expect(html).toContain("Folgas fixas reservadas para continuidade");
-    expect(html).toContain("02/11/2026");
-    expect(html).toContain("03 · Bruno");
-    expect(html).toContain("01 · Ana");
-    expect(html).toContain("02 · Zélia");
-    expect(html.indexOf("Bruno")).toBeLessThan(html.indexOf("Ana"));
-    expect(html.indexOf("Ana")).toBeLessThan(html.indexOf("Zélia"));
     expect(html).not.toMatch(/<details[^>]*\sopen/);
   });
 

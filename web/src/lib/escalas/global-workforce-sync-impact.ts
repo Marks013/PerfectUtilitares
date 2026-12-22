@@ -17,6 +17,7 @@ function restoreWorkDays(before: EscalaInput, projected: EscalaInput): EscalaInp
   const shifts = new Map(projected.shifts.map(shift => [shift.id, shift]));
   const days = new Map(projected.assignments.map(day => [assignmentKey(day), day]));
   const visible = new Set(operationalDates(projected));
+  const blocked: { registration: string; date: string }[] = [];
   const restored = before.assignments.flatMap(day => {
     const key = assignmentKey(day);
     if (day.kind !== "WORK" || days.has(key)) return [];
@@ -26,12 +27,17 @@ function restoreWorkDays(before: EscalaInput, projected: EscalaInput): EscalaInp
     const mode = effectiveScheduleMode(person);
     if (!visible.has(day.date) || !isEscalaPlanningParticipant(person) || mode === "UNTIMED" || mode === "MISSING"
       || day.locked !== false || !clock) {
-      throw new WorkforceDraftConflict("O horário novo conflita com um dia de trabalho já preenchido.", {
-        reason: "PROTECTED_WORK", registration: person.registration, date: day.date,
-      });
+      blocked.push({ registration: person.registration, date: day.date });
+      return [];
     }
     return [[key, { ...day, shiftId: clock.id }] as const];
   });
+  if (blocked.length) {
+    const { registration } = blocked[0];
+    const dates = blocked.filter(item => item.registration === registration).map(item => item.date).sort();
+    throw new WorkforceDraftConflict("O horário novo conflita com um dia de trabalho já preenchido.",
+      { reason: "PROTECTED_WORK", registration, date: dates[0], dates: dates.slice(0, 62) });
+  }
   if (!restored.length) return projected;
   for (const [key, day] of restored) days.set(key, day);
   const assignments = before.assignments.flatMap(day => {
@@ -107,9 +113,11 @@ export function planWorkforceDraftUpdate(before: EscalaInput, projected: EscalaI
   const nextIssues = nextValidation.issues;
   if (input !== projected) {
     const priorErrors = new Set(beforeIssues.filter(issue => issue.severity === "ERROR").map(issueKey));
-    const error = nextIssues.find(issue => issue.severity === "ERROR" && !priorErrors.has(issueKey(issue)));
+    const errors = nextIssues.filter(issue => issue.severity === "ERROR" && !priorErrors.has(issueKey(issue)));
+    const [error] = errors;
+    const dates = [...new Set(errors.flatMap(issue => issue.employeeId === error.employeeId && issue.date ? [issue.date] : []))].sort();
     if (error) throw new WorkforceDraftConflict("O horário novo causaria uma inconsistência na escala preenchida.", {
-      reason: "NEW_RULE_VIOLATION", date: error.date, rule: error.code,
+      reason: "NEW_RULE_VIOLATION", date: error.date, rule: error.code, ...(dates.length ? { dates: dates.slice(0, 62) } : {}),
       registration: error.employeeId ? currentPeople.get(error.employeeId)?.registration : undefined,
       condition: error.message.slice(0, 480),
     });

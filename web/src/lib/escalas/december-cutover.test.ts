@@ -7,7 +7,6 @@ import { planningMonthPeriod, planningWeekEnd, planningWeeks, planningWeekStart 
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 import { findGenerationConflicts } from "./generation-conflicts";
-import { weeklySectorCapacity } from "./weekly-capacity";
 import { mixedWeeklyApplication } from "./mixed-week-report";
 import { validateEscala } from "./validation";
 import { repairCompetingRestCoverage } from "./competing-rest-coverage";
@@ -154,14 +153,6 @@ describe("December 2026 planning transition", () => {
       expect.objectContaining({ code: "FIVE_BY_TWO", date: "2026-12-06" }),
       expect.objectContaining({ code: "WEEKLY_LIMIT", date: "2026-12-06" }),
     ]));
-  });
-
-  it("separates nominal capacity from the clipped opening and counts the monthly roster once", () => {
-    const input = fixture();
-    expect(weeklySectorCapacity(input)).toEqual([expect.objectContaining({
-      people: 1, currentHours: 42, currentHoursMax: 42, availableHoursMin: 25.2,
-      availableHoursMax: 42, timedPeopleDays: 21, scheduledHours: expect.closeTo(176.4),
-    })]);
   });
 
   it("reports the opening minimum against three workdays and ends the week on the fifth", () => {

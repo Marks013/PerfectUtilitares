@@ -48,7 +48,7 @@ import { MUNICIPAL_HOLIDAYS_ID, MunicipalHolidaySettingsPanel } from "./municipa
 import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import { WorkforceEmploymentChanges } from "./workforce-employment-changes";
-import { WorkforceSkippedPeople } from "./workforce-skipped-people";
+import { WorkforcePendingPeople, WorkforceSkippedPeople } from "./workforce-skipped-people";
 import { ApprovalAdministration, CatalogManagement, DeletePlan, OperationalReports, OperatorAdministration, PeriodReport, RevisionHistory, ScheduleReports, ScheduleWorkbookImport, VacationReportDownload } from "./lazy-panels";
 
 type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments" | "company";
@@ -485,6 +485,7 @@ export function EscalasWorkspace() {
     {model.recovery && workspace && canSaveDraft && !needsWorkforceSync && <section className={panelClass} role="alert" aria-label="Rascunho recuperável"><h2 className={styles.sectionTitle}>Há um rascunho preservado neste navegador</h2><p>Originado na revisão {model.recovery.baseRevision}; a revisão salva atual é {workspace.revision}. {model.recovery.baseRevision !== workspace.revision ? "Restaurar usará seu rascunho como conteúdo da próxima revisão, substituindo o conteúdo atual após o salvamento. Confira antes de escolher. O histórico será mantido." : "Você pode retomar a edição sem refazer a importação."}</p><div className={styles.actions}><button type="button" className={primaryClass} disabled={Boolean(model.busy)} onClick={model.recoverDraft}>Restaurar meu rascunho sobre a revisão {workspace.revision}</button><button type="button" className={buttonClass} onClick={model.ignoreRecovery}>Manter somente a revisão salva</button></div></section>}
     </>}
     <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>{(!workspace || readable) && <EscalasStatus hasWorkspace={Boolean(workspace)} busy={model.busy} notice={model.notice} error={model.error} problem={model.problem} onAction={recover} failed={Boolean(model.error)} cancellable={model.cancellable} onCancel={model.cancelAnalysis} cancelLabel={model.cancelLabel} administrator={unrestricted} canManageRules={manageSettings} context={workspace && input ? { branch: input.branchCode, revision: workspace.revision } : undefined} />}
+    <WorkforcePendingPeople pending={model.workforcePending} workspaceId={readable ? workspace?.id : undefined} onClose={model.dismissWorkforcePending} />
       {workspace && canSwapShift && <MissingClockPanel key={`${workspace.id}:${clockPromptEpoch}`} workspace={workspace}
         clock={model.problem?.diagnostic?.restOnlyClock} superseded={Boolean(model.generated || model.problem && !model.problem.diagnostic?.restOnlyClock)} allowed={canSwapShift} disabled={swapDisabled || Boolean(model.busy)}
         onApplied={saved => latestModel.current.acceptShiftSwap(workspace, saved)} onContinue={() => { setClockPromptEpoch(value => value + 1); model.generate(); }} />}</div>

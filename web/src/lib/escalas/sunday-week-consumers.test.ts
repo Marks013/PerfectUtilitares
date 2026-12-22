@@ -6,7 +6,6 @@ import { findGenerationConflicts } from "./generation-conflicts";
 import { effectiveWeeklyHours, effectiveWeeklyMinutes, transitionWeeks, usesMixed42Week } from "./labor-rules";
 import type { EscalaAssignment, EscalaInput, WeeklyHours } from "./types";
 import { validateEscala } from "./validation";
-import { weeklySectorCapacity } from "./weekly-capacity";
 
 function fixture(hours: WeeklyHours = 42): EscalaInput {
   const startDate = "2026-12-06", endDate = "2026-12-19";
@@ -112,14 +111,6 @@ describe("versioned Sunday weeks in production TypeScript consumers", () => {
     expect(effectiveWeeklyHours(person, "2026-12-13", { planningWeekStartsOn: "MONDAY" })).toBe(44);
     expect(transitionWeeks({ startDate: "2026-12-06", endDate: "2026-12-19", planningWeekStartsOn: "SUNDAY" })).toEqual(["2026-12-13"]);
     expect(transitionWeeks({ startDate: "2026-12-07", endDate: "2026-12-20" })).toEqual(["2026-12-14"]);
-  });
-
-  it("changes nominal capacity in the correct Sunday transition week", () => {
-    const input = fixture(44);
-    input.startDate = "2026-12-13"; input.endDate = "2026-12-19"; input.assignments = [];
-    expect(weeklySectorCapacity(input)[0]).toMatchObject({ currentHours: 42, currentHoursMax: 42, scenarioWeeklyHours: 42 });
-    input.startDate = "2026-12-07"; input.endDate = "2026-12-13"; delete input.planningWeekStartsOn;
-    expect(weeklySectorCapacity(input)[0]).toMatchObject({ currentHours: 44, currentHoursMax: 44, scenarioWeeklyHours: 44 });
   });
 
   it("keeps the optional three 8h and two 9h days inside one selected week", () => {

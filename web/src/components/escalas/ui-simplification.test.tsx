@@ -45,20 +45,17 @@ describe("guided draft defaults", () => {
     expect(html).not.toContain('checked=""');
   });
 
-  it("keeps publication paperwork available as information, not a draft error or an empty correction button", () => {
+  it("keeps publication paperwork out of the draft review", () => {
     const input = newInput("02", "Centro", "2026-11", 42);
     const validation = { valid:true, readyToPublish:false, minimumCoverageMargin:0, summaries:[], issues:[
       {code:"POLICY_PENDING",severity:"PENDING" as const,message:"Regras da filial: norma e responsável pela conferência ainda não informados."},
       {code:"MISSING_SCHEDULE",severity:"PENDING" as const,message:"Horários não apurados."},
       {code:"SHORT_REFERENCE_PRESERVED",severity:"WARNING" as const,message:"A carga contratual individual não foi presumida."},
     ] };
-    const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} section="information" onResolve={vi.fn()} />);
+    const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} onResolve={vi.fn()} />);
     expect(html).toContain("Avisos (0)");
-    expect(html).toContain("Informações (3)");
-    expect(html).toContain("Horário reduzido mantido");
-    expect(html).toContain("Folgas planejadas, sem horário fixo");
+    expect(html).not.toContain("Informações");
     expect(html).not.toContain(">Conferir regras da filial<");
-    expect(html).toContain("Detalhes da conferência");
   });
 
   it("routes an insufficient short pause to its actual option rather than an unrelated employee form", () => {
