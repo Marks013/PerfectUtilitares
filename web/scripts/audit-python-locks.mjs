@@ -7,6 +7,33 @@ const lockfiles = [
   "ops/pdf-worker/office-requirements.txt",
 ];
 
+// Avisos sem versão corrigida, liberados pelo responsável do sistema. Cada
+// exceção vale para um aviso em uma versão exata e volta a bloquear no prazo.
+export const temporaryExceptions = [
+  {
+    id: "GHSA-rr9w-vmjp-9cg9",
+    name: "pillow",
+    version: "13.0.0",
+    // Exige ImageMath com divisor -1; nada aqui usa ImageMath.
+    expiresAt: "2027-01-21T00:00:00Z",
+  },
+];
+
+export function splitAcceptedIssues(issues, now = new Date(), exceptions = temporaryExceptions) {
+  const isAccepted = (issue) =>
+    exceptions.some(
+      ({ expiresAt, id, name, version }) =>
+        id === issue.id &&
+        name === issue.name.toLowerCase() &&
+        version === issue.version &&
+        now < new Date(expiresAt),
+    );
+  return {
+    accepted: issues.filter(isAccepted),
+    blocking: issues.filter((issue) => !isAccepted(issue)),
+  };
+}
+
 export function readPythonPins(text) {
   const pins = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -60,10 +87,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }
     }
     const pins = [...versions.values()];
-    const issues = await auditPythonPins(pins);
-    for (const issue of issues) console.error(`${issue.name}@${issue.version}: ${issue.id}`);
-    if (issues.length) process.exitCode = 1;
-    else console.log(`OK: ${pins.length} dependências Python fixadas, sem avisos conhecidos no OSV.`);
+    const { accepted, blocking } = splitAcceptedIssues(await auditPythonPins(pins));
+    for (const issue of accepted) console.warn(`Liberado com prazo: ${issue.name}@${issue.version}: ${issue.id}`);
+    for (const issue of blocking) console.error(`${issue.name}@${issue.version}: ${issue.id}`);
+    if (blocking.length) process.exitCode = 1;
+    else console.log(`OK: ${pins.length} dependências Python fixadas, sem avisos bloqueantes no OSV.`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Falha na auditoria Python.");
     process.exitCode = 1;
