@@ -125,7 +125,10 @@ function workbookLineLabel(lines: number[]) {
   return (lines.length === 1 ? "Linha " : "Linhas ") + ranges.map(({ start, end }) => start === end ? String(start) : `${start} a ${end}`).join(", ");
 }
 
-function WorkbookIssueLocations({ byLine }: { byLine: IssueGroup["byLine"] }) {
+/** "3689 · NOME" de quem está na linha, quando o arquivo ou o rascunho informam. */
+const linePerson = ({ registration, name }: { registration?: string; name?: string }) => [registration, name].filter(Boolean).join(" · ");
+
+function WorkbookIssueLocations({ byLine, people }: { byLine: IssueGroup["byLine"]; people: ReadonlyMap<number, string> }) {
   const byDate = new Map<string, { dates: string[]; lines: number[] }>();
   for (const [line, days] of byLine) {
     const dates = [...days].sort();
@@ -135,15 +138,27 @@ function WorkbookIssueLocations({ byLine }: { byLine: IssueGroup["byLine"] }) {
     byDate.set(key, item);
   }
   return <ul className={styles.workbookList} aria-label="Linhas e datas afetadas">
-    {[...byDate].map(([key, { dates, lines }]) => <li key={key}>
-      <strong>{workbookLineLabel(lines)}</strong>{dates.length > 0 && ` · ${dates.map(workbookDateLabel).join(", ")}`}
-    </li>)}
+    {[...byDate].map(([key, { dates, lines }]) => {
+      const single = lines.length === 1 ? people.get(lines[0]) : undefined;
+      const named = lines.length > 1 ? [...lines].sort((a, b) => a - b).filter(line => people.has(line)) : [];
+      const list = <ul className={styles.workbookList} aria-label="Colaboradores das linhas">
+        {named.map(line => <li key={line}>Linha {line} · {people.get(line)}</li>)}
+      </ul>;
+      return <li key={key}>
+        <strong>{workbookLineLabel(lines)}{single && ` · ${single}`}</strong>{dates.length > 0 && ` · ${dates.map(workbookDateLabel).join(", ")}`}
+        {named.length > 5 ? <details className={styles.disclosure}>
+          <summary className={styles.disclosureTrigger}>Ver {named.length} colaboradores</summary>
+          {list}
+        </details> : named.length > 0 && list}
+      </li>;
+    })}
   </ul>;
 }
 
 function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagnostics: ScheduleWorkbookDiagnostics; actionLabel?: string }) {
   const repeated = repeatedWorkbookIssues(diagnostics.issues);
   const issuesByLine = new Map<number, WorkbookIssue[]>();
+  const people = new Map(diagnostics.issues.flatMap(issue => linePerson(issue) ? [[issue.line, linePerson(issue)] as const] : []));
   for (const issue of diagnostics.issues) {
     const checks = issue.checks?.length ? issue.checks.filter(check => !repeated.has(checkKey(check))) : undefined;
     if (checks ? !checks.length : repeated.has(issueKey(issue))) continue;
@@ -153,7 +168,7 @@ function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagnostics:
   }
   const individual = <ul className={styles.workbookIssues} aria-label="Linhas para conferir">
     {[...issuesByLine].sort(([left], [right]) => left - right).map(([line, issues]) => <li key={line}>
-      <strong>Linha {line}</strong>
+      <strong>Linha {line}{people.has(line) && ` · ${people.get(line)}`}</strong>
       {issues.map(issue => <WorkbookIssueDetails key={JSON.stringify(issue)} issue={issue} actionLabel={actionLabel} />)}
     </li>)}
   </ul>;
@@ -161,7 +176,7 @@ function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagnostics:
     {diagnostics.general?.length ? <WorkbookChecks checks={diagnostics.general} actionLabel={actionLabel} /> : null}
     {repeated.size > 0 && <ul className={styles.workbookIssues} aria-label="Problemas que se repetem">
       {[...repeated].map(([key, group]) => <li key={key}>
-        <WorkbookIssueLocations byLine={group.byLine} />
+        <WorkbookIssueLocations byLine={group.byLine} people={people} />
         {group.check
           ? <WorkbookChecks checks={[{ ...group.check, dates: undefined }]} actionLabel={actionLabel} />
           : <WorkbookIssueDetails issue={group.issue} actionLabel={actionLabel} />}
@@ -204,6 +219,7 @@ export function WorkbookError({ id, message, diagnostics, focusAlert = true }: I
     + (diagnostics?.issues.reduce((count, issue) => count + (issue.checks?.length || 1), 0) ?? 0);
   return <div className={`${styles.feedback} ${styles.feedbackError}`}>
     <p id={id} ref={alert} className={styles.workbookErrorSummary} role="alert" tabIndex={-1}>{message}</p>
+    {summarized && linePerson(summarized) && <p><strong>Linha {summarized.line} · {linePerson(summarized)}</strong></p>}
     {summarized?.clock && <WorkbookIssueDetails issue={summarized} hideMessage />}
     {categories.length > 0 && <div className={styles.stackSmall}>
       <p>Confira onde corrigir cada item. Se ajustar o arquivo no Excel ou no LibreOffice, selecione a versão atualizada.</p>

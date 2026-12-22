@@ -11,6 +11,7 @@ import { WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 
 import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./shift-catalog/reference-choices";
+import { latestClockChange } from "./latest-clock";
 const ESCALA_LEGEND = "F = Folga | FE = Feriado, loja fechada | T = Trabalho | ENC = Sem horário fixo | NP = Não processado | AF = Afastado | FV = Fora do vínculo | X = Não incluído ou não considerado";
 export const CARRIED_HOLIDAY_REST_LEGEND = "* na célula: feriado que coincide com folga mensal herdada";
 export type EscalaExportMode = "rest" | "hours" | "both";
@@ -152,7 +153,15 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
       : hasUndatedWorkbookVariants || (!editableVariants.length && proposedVariants.length > 0) ? noTimedWork
         : editableVariants.some(entry => hasPaidBreak(entry.shiftId)) ? workbookSchedule + WORKBOOK_PAID_BREAK_MARKER : workbookSchedule;
     const baseReferenceOnly = proposedVariants.length > 0 && choices.every(choice => choice.source === "BASE");
-    return { employee, cells, proposedSchedule, workbookProposedSchedule, hasUndatedWorkbookVariants, proposedVariants, baseReferenceOnly };
+    // Sem grade (só horários), a mudança vem das vigências salvas; com grade, das próprias células.
+    const base = employee.manualShiftBaseIds ?? employee.shiftIds;
+    const latestReference = cells.length || !employee.manualShiftOverrides?.length ? undefined
+      : latestClockChange(references.activeDates(employee).map(date => {
+        const chosen = employee.manualShiftOverrides?.find(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil);
+        const shift = byShift.get(chosen?.shiftId ?? (base.length === 1 ? base[0] : ""));
+        return { date, shiftId: shift?.id, schedule: shift ? scheduleText(shift, false) : "" };
+      }));
+    return { employee, cells, proposedSchedule, workbookProposedSchedule, hasUndatedWorkbookVariants, proposedVariants, baseReferenceOnly, latestReference };
   });
   const people = allPeople.filter(person => person.employee.planningEnabled !== false);
   const excluded = sortEmployees(employees.filter((employee) => employee.planningEnabled === false))

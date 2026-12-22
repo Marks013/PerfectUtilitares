@@ -1,5 +1,7 @@
 import { addDays } from "@/lib/escalas/dates";
+import { latestClockLabel } from "@/lib/escalas/latest-clock";
 import { escalaAbsenceReasonLabels, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
+import { savedEmployeeClocks } from "./saved-employee-clocks";
 import { displayDate } from "./workspace-model";
 
 const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -22,9 +24,10 @@ function absencePeriods(input: Pick<EscalaInput, "assignments">, employeeId: str
 const period = (from: string, to: string) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`;
 
 /** One read-only record per person: data, clocks, rests, authorizations and absences, in the same order everywhere. */
-export function personCardSections(input: Pick<EscalaInput, "assignments" | "shifts">, person: EscalaEmployee): Section[] {
+export function personCardSections(input: EscalaInput, person: EscalaEmployee): Section[] {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift.name]));
-  const clocks = (person.manualShiftOverrides ?? []).map(choice =>
+  const { current } = savedEmployeeClocks(person, new Map(input.shifts.map(shift => [shift.id, shift])), input);
+  const clocks = current ? [] : (person.manualShiftOverrides ?? []).map(choice =>
     `${period(choice.effectiveFrom, choice.effectiveUntil)}: ${choice.markings.join(" ")}${choice.catalogCode === null ? "" : ` (código ${choice.catalogCode})`}`);
   const fixed = person.fixedOffDays.map(day => WEEKDAYS[day]).join(", ");
   const absences = absencePeriods(input, person.id).map(item => `${period(item.from, item.to)}: ${item.reason}`);
@@ -37,6 +40,7 @@ export function personCardSections(input: Pick<EscalaInput, "assignments" | "shi
     ] },
     { title: "Horários", lines: [
       person.scheduleMode === "UNTIMED" ? "ENC · sem horário fixo" : person.scheduleMode === "MISSING" ? "Horário não informado"
+        : current ? current.since ? latestClockLabel({ schedule: current.schedule, since: current.since }) : current.schedule
         : person.shiftIds.map(id => shifts.get(id) ?? id).join(" | ") || "Sem horário de referência",
       ...(person.sourceSchedule ? [`Origem FPRE136: ${person.sourceSchedule.code} · ${person.sourceSchedule.description}`] : []),
       ...clocks.map(line => `Horário manual ${line}`),

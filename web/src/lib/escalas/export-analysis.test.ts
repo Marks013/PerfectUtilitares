@@ -98,7 +98,8 @@ describe("central coverage analysis in real operational files", () => {
     const bytes = Buffer.from(exportEscalaXlsx(workspace, "hours"));
     expect(central.confirmed?.peakSectorMissing).toBe(1);
     expect(central.knownWorkPersonMinutes / 60).toBe(32);
-    expect((await readSheet(bytes, "Horarios")).slice(4)).toHaveLength(3);
+    // Uma linha por pessoa: quem mudou de horário aparece só com o atual.
+    expect((await readSheet(bytes, "Horarios")).slice(4)).toHaveLength(2);
     const text = await pdfText(await exportEscalaPdf(workspace, "hours"));
     expect(text).toContain("Confirmada"); expect(text).toContain("Estimada");
     expect(text).toMatch(exportedPdfRowPattern(["Setor A", "Confirmada", "02/11/2026", "09:00-10:00", 2, 3, 2, "01:00", 1, escalaDuration(confirmedDeficit)]));

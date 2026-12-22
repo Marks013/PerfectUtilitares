@@ -168,8 +168,8 @@ describe("/api/escalas/export", () => {
       ...current.input.employees[0], id: "learner", registration: "0099", name: "Aprendiz sintético", role: "AUX. DE SERVIÇOS EM SUPER",
     });
     current.input.assignments = [
-      { employeeId: "e1", date: "2026-10-26", kind: "WORK", shiftId: "registered" },
-      { employeeId: "e1", date: "2026-10-27", kind: "WORK", shiftId: "new" },
+      { employeeId: "e1", date: "2026-10-26", kind: "WORK", shiftId: "new" },
+      { employeeId: "e1", date: "2026-10-27", kind: "WORK", shiftId: "registered" },
       { employeeId: "e1", date: "2026-10-28", kind: "OFF" },
       { employeeId: "learner", date: "2026-10-26", kind: "WORK", shiftId: "registered" },
       { employeeId: "learner", date: "2026-10-27", kind: "WORK", shiftId: "new" },
@@ -183,20 +183,20 @@ describe("/api/escalas/export", () => {
     const mainRows = await readSheet(bytes, "Escala");
     const rest = mainRows.find(row => row[1] === "0001");
     expect(rest?.slice(5, 8)).toEqual(["T", "T", "F"]);
-    expect(rest?.[4]).toEqual(expect.stringContaining("07:00-11:00"));
-    expect(rest?.[4]).toEqual(expect.stringContaining("09:00-13:00"));
+    expect(rest?.[4]).toBe("07:00-11:00\nÚltima alteração dia 27/10");
     expect(mainRows.some(row => row[1] === "0099" || row[0] === "Detalhes de horários (somente consulta)")).toBe(false);
     expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toContain('name="Horarios"');
     const request = () => new Request(`${url}&mode=hours`);
     const response = await GET(request());
     expect(response.status).toBe(200);
     const firstHours = (await readSheet(Buffer.from(await response.arrayBuffer()), "Horarios")).filter(row => row[1] === "0001");
-    expect(firstHours.map(row => row[4])).toEqual(["T03"]);
+    // O horário atual já está registrado: o anterior não volta como se fosse o atual.
+    expect(firstHours).toEqual([]);
     mocks.jornada.mockResolvedValue([]);
     const updated = await GET(request());
     expect(updated.status).toBe(200);
     const updatedHours = (await readSheet(Buffer.from(await updated.arrayBuffer()), "Horarios")).filter(row => row[1] === "0001");
-    expect(updatedHours.map(row => row[4])).toEqual(["T02", "T03"]);
+    expect(updatedHours.map(row => row[4])).toEqual(["T02"]);
     const updatedCombined = await GET(new Request(`${url}&mode=both`));
     expect(updatedCombined.status).toBe(200);
     const updatedMainRows = await readSheet(Buffer.from(await updatedCombined.arrayBuffer()), "Escala");

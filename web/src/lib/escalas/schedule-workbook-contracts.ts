@@ -59,6 +59,8 @@ const workbookConflict = z.object({
 export const scheduleWorkbookDiagnosticsSchema = z.object({
   issues: z.array(z.object({
     line: z.number().int().positive(),
+    registration: z.string().optional(),
+    name: z.string().optional(),
     message: z.string(),
     source: workbookIssueSource.optional(),
     checks: z.array(workbookConflict).min(1).optional(),

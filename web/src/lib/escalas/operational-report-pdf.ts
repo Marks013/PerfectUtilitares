@@ -12,6 +12,13 @@ import type { OperationalCoverageMap } from "./operational-coverage-map";
 import { HOLIDAY_WORK_CATEGORY_LABELS, holidayWorkDurationLabel, type HolidayWorkReportRow } from "./export";
 import { coverageObservation, coverageReportRows, type OperationalReportModel, type OperationalPresenceRow } from "./operational-report";
 import { OPERATIONAL_REPORT_SECTION_LABELS } from "./operational-report-contracts";
+import { lastChangeLine, latestVariant } from "./latest-clock";
+
+/** Quem mudou de horário entra só com o atual. */
+function currentVariants(person: OperationalReportModel["people"][number]) {
+  const current = latestVariant(person);
+  return current ? [current] : person.proposedVariants.map(variant => ({ ...variant, changedOn: undefined }));
+}
 
 type PeriodPdfHeader = { period: string; sources: string; encOnly: boolean };
 type OperationalPdfPart = { model: OperationalReportModel; sector?: string; sourcePeriod?: string; holidayWorkRows?: readonly HolidayWorkReportRow[] };
@@ -447,10 +454,10 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
         }
       }
       if (section === "journeys") {
-        paragraph("Horários previstos para cada colaborador. Quando houver mais de um horário, todos são apresentados.");
-        const rows = people.flatMap(person => person.proposedVariants.length ? person.proposedVariants.map(variant => [
+        paragraph("Horários previstos para cada colaborador. Quando o horário mudou no período, aparece o atual e o dia da última alteração.");
+        const rows = people.flatMap(person => person.proposedVariants.length ? currentVariants(person).map(variant => [
           `${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nSetor: ${person.employee.sector}`, variant.code, variant.schedule, variant.interval, variant.daily,
-          variant.dates.length ? variant.dates.map(date => `${date.slice(8)}/${date.slice(5, 7)}`).join(", ") : "Referência sem datas",
+          variant.changedOn ? lastChangeLine(variant.changedOn) : variant.dates.length ? variant.dates.map(date => `${date.slice(8)}/${date.slice(5, 7)}`).join(", ") : "Referência sem datas",
         ]) : [[`${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nSetor: ${person.employee.sector}`, period?.encOnly ? "ENC" : "—", stateText(person.proposedSchedule), "Não se aplica", "Não apurada", model.referencesOnly ? "Sem datas" : "Sem trabalho com horário definido"]]);
         table(["Colaborador", "Turno", "Horários", "Intervalos", "Jornada", "Dias previstos"], rows, [2.2, 0.7, 2.3, 1.8, 0.8, 1.8]);
       }
@@ -464,7 +471,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
         }
         paragraph("Cada linha reúne colaboradores do mesmo setor, cargo e horário. Uma pessoa pode aparecer em mais de um horário; os totais não devem ser somados. Confira os dias de cada colaborador na seção de jornadas.");
         const groups = new Map<string, { sector: string; role: string; variant: OperationalReportModel["people"][number]["proposedVariants"][number]; people: Set<string>; dates: Set<string> }>();
-        for (const person of people) for (const variant of person.proposedVariants) {
+        for (const person of people) for (const variant of currentVariants(person)) {
           const key = `${person.employee.sector}\0${person.employee.role}\0${variant.shiftId}`;
           const group = groups.get(key) ?? { sector: person.employee.sector, role: person.employee.role, variant, people: new Set<string>(), dates: new Set<string>() };
           group.people.add(person.employee.id); variant.dates.forEach(date => { group.dates.add(date); }); groups.set(key, group);

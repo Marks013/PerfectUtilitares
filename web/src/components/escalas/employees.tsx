@@ -618,7 +618,7 @@ export function Employees({
                 {" · Sábado: "}{employee.sourceSchedule.saturday || "não informado"}
               </p>}
               {Boolean(employee.manualShiftOverrides?.length) && <div className="break-words text-xs">
-                <SavedEmployeeClocks {...savedEmployeeClocks(employee, shiftsById)} />
+                <SavedEmployeeClocks {...savedEmployeeClocks(employee, shiftsById, input)} />
                 <p className={styles.muted}>O horário salvo vale se houver trabalho na data.</p>
               </div>}
               <PersonCard input={input} person={employee} />

@@ -4,7 +4,7 @@ import { personCardSections } from "./person-card-model";
 import styles from "./escalas.module.css";
 
 /** Single record of a person, read-only; each change still goes through the controls next to it. */
-export function PersonCard({ input, person }: { input: Pick<EscalaInput, "assignments" | "shifts">; person: EscalaEmployee }) {
+export function PersonCard({ input, person }: { input: EscalaInput; person: EscalaEmployee }) {
   // A lista da equipe tem uma ficha por pessoa; o conteúdo só é montado quando alguém abre.
   return <LazyDetails className="text-sm" summaryClassName="min-h-11 cursor-pointer py-2 font-semibold"
     summary={<>Ficha da pessoa<span className="sr-only"> {person.name}</span></>}>{() =>

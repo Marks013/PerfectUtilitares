@@ -44,7 +44,7 @@ function fixture(): EscalaWorkspace {
 }
 
 const restOrder = ["01", "02", "09", "05", "08", "06", "07", "04", "03", "10"];
-const hoursOrder = ["01", "02", "03", "04", "05", "06", "07", "08", "07", "09", "10"];
+const hoursOrder = ["01", "02", "03", "04", "05", "06", "08", "07", "09", "10"];
 
 // Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
 describe("role order in real operational exports", { timeout: 30_000 }, () => {
@@ -88,7 +88,7 @@ describe("role order in real operational exports", { timeout: 30_000 }, () => {
     if (mode !== "hours") {
       const rows = (await readSheet(bytes, "Escala")).slice(4);
       expect(rows.map(row => row[1])).toEqual(restOrder);
-      expect(rows.find(row => row[1] === "07")?.[4]).toBe("08:00-12:00 / 13:00-17:00\n10:00-14:00 / 15:00-19:00");
+      expect(rows.find(row => row[1] === "07")?.[4]).toBe("10:00-14:00 / 15:00-19:00\nÚltima alteração dia 03/11");
       expect(rows.find(row => row[1] === "03")?.[4]).toBe("06:00-10:00 / 11:00-15:00");
       expect(rows.find(row => row[1] === "09")?.slice(5, 7)).toEqual(["ENC", "ENC"]);
     }
@@ -97,7 +97,7 @@ describe("role order in real operational exports", { timeout: 30_000 }, () => {
       expect(report[3].slice(4, 6)).toEqual(["Código", "Horário"]);
       const rows = report.slice(4);
       expect(rows.map(row => row[1])).toEqual(hoursOrder);
-      expect(rows.filter(row => row[1] === "07").map(row => row[5])).toEqual(["08:00-12:00 / 13:00-17:00", "10:00-14:00 / 15:00-19:00"]);
+      expect(rows.filter(row => row[1] === "07").map(row => row[5])).toEqual(["10:00-14:00 / 15:00-19:00\nÚltima alteração dia 03/11"]);
       const manual = rows.find(row => row[1] === "03");
       expect(manual?.[5]).toBe("06:00-10:00 / 11:00-15:00 — Aplicado: 02/11/2026 a 03/11/2026 (escolha manual)");
       expect(manual?.[5]).not.toContain("Referência manual");
