@@ -106,6 +106,27 @@ describe("lançamento XLSX vinculado à Base Global", () => {
     expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
   });
 
+  it("lança o afastamento sobre trabalho com horário escolhido à mão e mantém a escolha para o retorno", async () => {
+    const { workspace } = fixture();
+    const person = workspace.input.employees[0];
+    person.manualShiftOverrides = [{ catalogCode: null, shiftId: person.shiftIds[0], markings: ["08:00", "12:00", "14:00", "18:24"],
+      effectiveFrom: first, effectiveUntil: last }];
+    person.manualShiftByDate = { [first]: person.shiftIds[0], [last]: person.shiftIds[0] };
+    const preview = await prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates);
+    expect(preview.input.assignments.filter(day => day.kind === "ABSENCE").map(day => day.date)).toEqual([first, last]);
+    expect(preview.input.employees[0].manualShiftOverrides).toEqual(person.manualShiftOverrides);
+  });
+
+  it("diz a matrícula, os dias e como destravar quando o dia está fixado na grade", async () => {
+    const { workspace } = fixture();
+    workspace.input.assignments[0].locked = true;
+    workspace.input.assignments[2].locked = true;
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({
+      code: "ESCALA_ABSENCE_CONFLICT",
+      message: "Matrícula 0007, 24/12/2026, 26/12/2026: O dia está fixado na grade. Abra o dia e use “Retirar proteção deste dia”. Nenhum afastamento foi alterado.",
+    });
+  });
+
   it("keeps an official beginning before the import window and rejects absence before the employment", async () => {
     const { workspace } = fixture();
     const earlier = { ...event, startDate: "2026-12-20", endDate: first };

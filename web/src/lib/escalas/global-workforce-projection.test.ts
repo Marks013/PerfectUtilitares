@@ -233,7 +233,12 @@ describe("projeção da base global no rascunho", () => {
     const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, options);
     expect(projected.input.assignments).toEqual([absence(19), absence(20)]);
     expect(projected.input.employees[0].manualShiftOverrides).toEqual([manual]);
-    workspace.input.assignments = [{ ...work(19), shiftId: manual.shiftId }];
+    // Horário manual em dia de trabalho não fixado não segura o afastamento; a escolha continua salva para o retorno.
+    workspace.input.assignments = [{ ...work(19), shiftId: manual.shiftId }, { ...work(21), shiftId: manual.shiftId }];
+    const overWork = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, options);
+    expect(overWork.input.assignments).toEqual([absence(19), { ...work(21), shiftId: manual.shiftId }, absence(20)]);
+    expect(overWork.input.employees[0].manualShiftOverrides).toEqual([manual]);
+    workspace.input.assignments = [{ ...work(19), shiftId: manual.shiftId, locked: true }];
     expect(() => materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, options))
       .toThrow(expect.objectContaining({ context: expect.objectContaining({ reason: "PROTECTED_ABSENCE" }) }));
   });

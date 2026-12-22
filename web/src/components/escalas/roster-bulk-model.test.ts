@@ -97,7 +97,7 @@ describe("seleção em lote na grade", () => {
     expect(allowed({ ...day, locked: undefined })).toBe(false);
     expect(allowed({ ...day, kind: "OFF", shiftId: undefined, locked: true })).toBe(false);
     person.manualShiftByDate = { [first]: "day" };
-    expect(allowed(day)).toBe(false);
+    expect(allowed(day)).toBe(true);
   });
 
   it("deixa a Base Global receber afastamento sobre folga fixa, folga travada e feriado dentro do período", () => {

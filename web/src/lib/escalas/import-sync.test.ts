@@ -528,16 +528,25 @@ describe("administrative replacement with real service and authorization", () =>
     expect(value.employees[1].activeFrom).toBe("");
     expect(value.assignments.every(day => day.kind === "ABSENCE")).toBe(true);
   });
-  it.each(["lock", "lock on a closure", "manual shift"] as const)("does not replace work protected by %s with FPHI105", async protection => {
+  it.each(["lock", "lock on a closure"] as const)("does not replace work protected by %s with FPHI105", async protection => {
     value = december();
-    value.assignments = [{ employeeId: "e2", date: "2026-12-03", kind: "WORK", shiftId: "day", locked: protection !== "manual shift" }];
+    value.assignments = [{ employeeId: "e2", date: "2026-12-03", kind: "WORK", shiftId: "day", locked: true }];
     if (protection === "lock on a closure") value.policy.closedDates = ["2026-12-03"];
-    if (protection === "manual shift") value.employees[1].manualShiftOverrides = [{ catalogCode: 1500, shiftId: "day", markings: ["08:00", "12:00", "13:00", "17:24"], effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-05" }];
     const settings = decemberCommand("ABSENCES"), source = absenceFile();
     const preview = await previewAdminImport(actor, settings, source);
     expect(preview.blockers).toEqual([expect.objectContaining({ code: "PROTECTED_ASSIGNMENT", date: "2026-12-03" })]);
     await expect(apply(settings, source, preview)).rejects.toMatchObject({ status: 422 });
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+  it("replaces unlocked work of a hand-picked clock with FPHI105 and keeps the choice", async () => {
+    value = december();
+    value.assignments = [{ employeeId: "e2", date: "2026-12-03", kind: "WORK", shiftId: "day", locked: false }];
+    value.employees[1].manualShiftOverrides = [{ catalogCode: 1500, shiftId: "day", markings: ["08:00", "12:00", "13:00", "17:24"], effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-05" }];
+    const overrides = structuredClone(value.employees[1].manualShiftOverrides);
+    const result = await apply(decemberCommand("ABSENCES"), absenceFile());
+    expect(result.summary.blockers).toEqual([]);
+    expect(value.assignments.filter(day => day.date === "2026-12-03")).toEqual([expect.objectContaining({ employeeId: "e2", kind: "ABSENCE" })]);
+    expect(value.employees[1].manualShiftOverrides).toEqual(overrides);
   });
   it.each([false, true])("applies FPHI105 around holiday closures (holiday locked: %s) and preserves existing canonical absences", async locked => {
     value = december();

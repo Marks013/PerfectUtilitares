@@ -25,7 +25,7 @@ function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: 
   return operationalDates(input).includes(date) && person.planningEnabled !== false
     && date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
     && assignment?.kind !== "HOLIDAY" && !input.policy.closedDates.includes(date) && !holidayRestDates(input).has(date)
-    && !person.manualShiftByDate?.[date] && assignment?.locked !== true
+    && assignment?.locked !== true
     && (!assignment || assignment.kind === "ABSENCE" || assignment.locked === false);
 }
 

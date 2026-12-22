@@ -11,7 +11,7 @@ import type { EscalaAssignment, EscalaInput } from "./types";
 export function assignmentKey(item: EscalaAssignment) { return `${item.employeeId}\0${item.date}`; }
 
 function conflict(date: string) {
-  return new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `O dia ${date} tem feriado, fechamento, bloqueio ou ajuste protegido. Nenhum afastamento foi alterado.`);
+  return new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `O dia ${date} tem feriado, fechamento, bloqueio ou publicação. Nenhum afastamento foi alterado.`);
 }
 
 export function editDraftAbsences(input: EscalaInput, command: EscalaAbsenceCommand, administrator: boolean) {
@@ -63,8 +63,7 @@ function changeDraftAbsence(input: EscalaInput, command: Exclude<EscalaAbsenceCo
         if (overlap === "reject") throw new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `Já existe outro afastamento em ${date}. Escolha datas livres para editar este lançamento.`);
         continue;
       }
-      if (closed.has(date) || existing?.kind === "HOLIDAY" || (existing && existing.locked !== false)
-        || person.manualShiftByDate?.[date]) throw conflict(date);
+      if (closed.has(date) || existing?.kind === "HOLIDAY" || (existing && existing.locked !== false)) throw conflict(date);
       changedDates.add(date);
     }
   } else {

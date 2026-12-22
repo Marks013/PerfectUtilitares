@@ -127,7 +127,7 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (code === "ESCALA_STALE_REVISION" || status === 409 && !code) return problem("Este planejamento foi atualizado em outra aba.", "Confira a revisão mais recente. Suas alterações locais só serão descartadas após sua confirmação.", "reload", "Conferir revisão atual");
   if (code === "ESCALA_ABSENCE_PERIOD" || code === "ESCALA_ABSENCE_EMPLOYEE") return problem(
     "Confira o colaborador e as datas do afastamento.", "Informe um período válido dentro das datas visíveis do rascunho. Para incluir um afastamento, o colaborador precisa estar ativo nesse período.");
-  if (code === "ESCALA_ABSENCE_CONFLICT") return problem("O período inclui dias protegidos.", "Confira os bloqueios, feriados fechados e ajustes manuais da escala. Nenhum dia foi alterado.");
+  if (code === "ESCALA_ABSENCE_CONFLICT") return problem("O período inclui dias protegidos.", "Confira os dias fixados e os feriados fechados da escala. Nenhum dia foi alterado.");
   if (code === "ESCALA_ABSENCE_DRAFT_REQUIRED") return problem("Esta escala já foi publicada.", "Selecione um rascunho para lançar ou excluir afastamentos. A escala publicada foi preservada.");
   if (code === "ESCALA_REDUCED_CLOCK_REFRESH_REQUIRED") return problem(
     "O horário reduzido da equipe foi atualizado.",

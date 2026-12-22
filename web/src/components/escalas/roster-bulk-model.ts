@@ -1,7 +1,6 @@
 import { operationalDates } from "@/lib/escalas/dates";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
-import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { applyRosterChanges, inspectRosterChanges, isFixedRosterRest, rosterWorkShift } from "./roster-model";
 
@@ -27,7 +26,6 @@ export function canSelectRosterBulkDay({
     // Imported grids come filled with folgas: an unlocked folga may be turned into a workday on request.
     return !assignment || assignment.kind === "OFF" && assignment.locked === false;
   }
-  if (person.manualShiftByDate?.[date] || manualShiftAt(person, date)) return false;
   if (managed) {
     // The base keeps official holidays as they are and lets the absence win over folgas, locked or not.
     return !assignment || assignment.kind === "OFF" || assignment.kind === "HOLIDAY"

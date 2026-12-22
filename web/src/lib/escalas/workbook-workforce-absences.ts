@@ -11,8 +11,8 @@ import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workfo
 import { assignmentKey, editDraftAbsences } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
 import { escalaInputSchema } from "./schema";
-import { manualShiftAt } from "./shift-catalog/manual-override";
 import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
+import { type WorkbookAbsenceBlock, WorkbookAbsenceBlockedError } from "./workbook-absence-blocks";
 import { withWorkbookIdentity, type WorkbookIdentityTarget } from "./schedule-workbook-identity";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
@@ -45,8 +45,6 @@ const unmanagedOpen = () => new EscalaError(422, "ESCALA_WORKBOOK_ABSENCE_REQUIR
   "Um afastamento sem previsão de retorno precisa de uma Base Global vinculada à filial.");
 const adminOnlyIdentity = () => new EscalaError(403, "ESCALA_WORKBOOK_IDENTITY_ADMIN_ONLY",
   "Somente administradores podem atualizar cargo e setor pela planilha.");
-const protectedDay = (date: string) => new EscalaError(409, "ESCALA_ABSENCE_CONFLICT",
-  `Há um afastamento existente, ajuste protegido ou publicação incompatível em ${date.split("-").reverse().join("/")}. Nenhum afastamento foi alterado.`);
 const covers = (event: Pick<WorkbookAbsenceEvent, "startDate" | "endDate">, date: string) =>
   date >= event.startDate && (event.endDate === null || date <= event.endDate);
 
@@ -69,7 +67,10 @@ export function prepareLocalWorkbookAbsences(input: EscalaInput, events: readonl
     const conflicting = scoped.assignments.find(day => day.employeeId === event.employeeId && day.kind === "ABSENCE" && covers(event, day.date)
       && (edit.changedDates.size || claimed.has(assignmentKey(day)) || day.absenceSource !== "MANUAL"
         || event.reason !== undefined && day.absenceReason !== event.reason));
-    if (conflicting) throw protectedDay(conflicting.date);
+    if (conflicting) {
+      const registration = scoped.employees.find(person => person.id === event.employeeId)?.registration ?? "";
+      throw new WorkbookAbsenceBlockedError([{ registration, date: conflicting.date, cause: "RECORDED" }]);
+    }
     for (const key of changed) claimed.add(key);
     scoped = { ...edit.input, scheduleWorkbookDates: [...dates], assignments: event.reason === undefined ? edit.input.assignments
       : edit.input.assignments.map(day => changed.has(assignmentKey(day)) ? { ...day, absenceReason: event.reason } : day) };
@@ -152,16 +153,23 @@ function projectManaged(input: EscalaInput, state: WorkforceState, base: Workfor
   const closed = new Set(applyLocalHolidayCalendar(input).policy.closedDates);
   const managed = new Map(state.managedAbsenceKeys.map(([employeeId, date]) => [`${employeeId}\0${date}`, [employeeId, date] as [string, string]]));
   const addedKeys = new Set<string>();
+  const blocks: WorkbookAbsenceBlock[] = [];
   const projectDay = (person: EscalaInput["employees"][number], date: string, reason: WorkforceAbsenceReason | undefined, newlyRecorded: boolean) => {
     const assignment = { employeeId: person.id, date, kind: "ABSENCE", ...(reason ? { absenceReason: reason } : {}) } as const;
     const key = assignmentKey(assignment);
     const current = assignments.get(key);
     if (current?.kind === "ABSENCE") {
-      if (newlyRecorded && !addedKeys.has(key)) throw protectedDay(date);
+      // O afastamento existente prevalece; só um motivo diferente pede decisão.
+      if (newlyRecorded && !addedKeys.has(key) && reason && current.absenceReason && reason !== current.absenceReason)
+        blocks.push({ registration: person.registration, date, cause: "RECORDED" });
       return;
     }
     if (current?.kind === "HOLIDAY" || closed.has(date)) return;
-    if ((current && current.locked !== false) || person.manualShiftByDate?.[date] || manualShiftAt(person, date)) throw protectedDay(date);
+    // Horário manual é preferência de dia trabalhado: não impede afastamento e volta a valer no retorno.
+    if (current && current.locked !== false) {
+      blocks.push({ registration: person.registration, date, cause: "LOCKED" });
+      return;
+    }
     assignments.set(key, assignment);
     managed.set(key, [person.id, date]);
     addedKeys.add(key);
@@ -182,6 +190,7 @@ function projectManaged(input: EscalaInput, state: WorkforceState, base: Workfor
     const newlyRecorded = newEvents.has(eventKey(person.registration, event.startDate));
     for (const date of dates) if (covers(event, date)) projectDay(person, date, event.reason, newlyRecorded);
   }
+  if (blocks.length) throw new WorkbookAbsenceBlockedError(blocks);
   const nextState = { ...state, baseRevision: base.revision + Number(changed),
     managedAbsenceKeys: [...managed].sort(([left], [right]) => left.localeCompare(right)).map(([, value]) => value) };
   return { input: withWorkbookIdentity({ ...input, assignments: [...assignments.values()] }, identity), addedKeys, snapshot, added,
@@ -215,9 +224,12 @@ async function assertPublished(tx: Prisma.TransactionClient, tenantId: string, w
       ...(last ? { startDate: { lte: last } } : {}), revisions: { some: { tenantId, status: "PUBLISHED" } } },
     select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
+  const blocks: WorkbookAbsenceBlock[] = [];
+  const unreadable = () => new EscalaError(409, "ESCALA_ABSENCE_CONFLICT",
+    "Um planejamento publicado desta filial não pôde ser conferido. Nenhum afastamento foi alterado.");
   for (const peer of peers) {
     const parsed = escalaInputSchema.safeParse(peer.revisions[0]?.input);
-    if (!parsed.success || canonicalBranchCode(parsed.data.branchCode) !== canonicalBranchCode(branchCode)) throw protectedDay(first);
+    if (!parsed.success || canonicalBranchCode(parsed.data.branchCode) !== canonicalBranchCode(branchCode)) throw unreadable();
     const people = new Map(parsed.data.employees.map(person => [person.id, person.registration]));
     const overnight = new Set(parsed.data.shifts.filter(shift => shift.segments.some(segment => segment.kind !== "BREAK" && segment.end > 1440)).map(shift => shift.id));
     for (const day of [...parsed.data.assignments, ...fixedBoundaryReservations(parsed.data)]) {
@@ -225,9 +237,10 @@ async function assertPublished(tx: Prisma.TransactionClient, tenantId: string, w
       const personEvents = registration ? eventsByRegistration.get(registration) : undefined;
       const overlap = personEvents?.some(event => covers(event, day.date)
         || day.kind === "WORK" && day.shiftId && overnight.has(day.shiftId) && covers(event, addDays(day.date, 1)));
-      if (overlap) throw protectedDay(day.date);
+      if (registration && overlap) blocks.push({ registration, date: day.date, cause: "PUBLISHED" });
     }
   }
+  if (blocks.length) throw new WorkbookAbsenceBlockedError(blocks);
 }
 
 export async function prepareWorkbookWorkforceAbsences(actor: EscalaActor, workspace: Draft, events: readonly WorkbookAbsenceEvent[],
