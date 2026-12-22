@@ -30,10 +30,9 @@ function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
   return <div id="escala-publication-estimates" className={styles.stackSmall}>
     <p><strong>Avisos de cobertura estimada ({unique.length})</strong></p>
     <p>Confira a necessidade real da operação. Estes avisos não impedem a aprovação interna.</p>
-    <ul className="list-disc pl-5">
-      {unique.slice(0, 3).map(message => <li key={message}>{message}</li>)}
-      {unique.length > 3 && <li>E mais {unique.length - 3}.</li>}
-    </ul>
+    <ul className="list-disc pl-5">{unique.slice(0, 3).map(message => <li key={message}>{message}</li>)}</ul>
+    {unique.length > 3 && <details><summary className={styles.disclosureTrigger}>Ver mais {unique.length - 3}</summary>
+      <ul className="list-disc pl-5">{unique.slice(3).map(message => <li key={message}>{message}</li>)}</ul></details>}
   </div>;
 }
 
@@ -113,6 +112,8 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
     setReviewed(previous => canReview && isReviewedRevisionCurrent(previous, workspace, dirty, reviewOutdated) ? previous : null);
   }, [workspace, dirty, reviewOutdated, canReview]);
   const [exporting, setExporting] = useState<Format | null>(null);
+  const [exportHidden, setExportHidden] = useState(false);
+  if (!exporting && exportHidden) setExportHidden(false);
   const [files, setFiles] = useState<Partial<Record<Format, FileState>>>({});
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
@@ -241,7 +242,10 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
         : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}</p>
       {canRegenerate && <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>Ir para montar escala</button>}
     </div> : !needsSync && dirty && canSaveDraft && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
-    {exporting && <div className={styles.floatingStatus}><div className={styles.floatingCard}><p className={styles.feedbackHeader}>Preparando {exporting.toUpperCase()}…</p><ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} /></div></div>}
+    {exporting && <div className={exportHidden ? undefined : styles.floatingStatus}><div className={exportHidden ? styles.stackSmall : styles.floatingCard}>
+      <p className={styles.feedbackHeader}>Preparando {exporting.toUpperCase()}…</p><ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} />
+      {!exportHidden && <div className={styles.actions}><button type="button" className={buttonClass} onClick={() => setExportHidden(true)}>Ocultar janela</button></div>}
+    </div></div>}
     <p role="status" aria-live="polite" className="sr-only">{exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}</p>
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
   </>;

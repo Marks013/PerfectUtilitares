@@ -15,10 +15,6 @@
   background-color: var(--app-surface);
 }
 
-.app-bg-surface-strong {
-  background-color: var(--app-surface-strong);
-}
-
 .app-border {
   border-color: var(--app-border);
 }
@@ -87,10 +83,6 @@
 
 .app-text-success {
   color: var(--app-success-text);
-}
-
-.app-text-warning {
-  color: var(--app-warning-text);
 }
 
 .app-focus-border:focus {

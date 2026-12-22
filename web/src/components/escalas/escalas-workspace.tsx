@@ -40,9 +40,9 @@ import { ShiftSwap } from "./shift-catalog/shift-swap";
 import { AreaContent } from "./view-activity";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import type { ReviewTarget } from "./validation-guidance";
-import { WorkspaceFeedback } from "./workspace-feedback";
+import { EscalasStatus } from "./escalas-status";
 import { MissingClockPanel } from "./missing-clock-prompt";
-import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
+import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaRecoveryAction } from "./workspace-feedback-model";
 import { changeBranchWeeklyHours, clock, displayDate, pruneMixed42Sectors, weeklyHoursOptions } from "./workspace-model";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
@@ -65,22 +65,6 @@ const AREAS: { id: Area; label: string }[] = [
 ];
 // Só para quem pode mudar as regras deste planejamento.
 const ADJUSTMENTS_AREA = { id: "adjustments" as const, label: "Ajustes desta escala" };
-
-export function EscalasStatus({ busy, notice, cancellable, onCancel, cancelLabel = "Cancelar análise", failed = false, error = "", problem, onAction, hasWorkspace = false, administrator, canManageRules, context }: {
-  busy: string; notice: string; cancellable: boolean; onCancel: () => void; cancelLabel?: string; failed?: boolean;
-  error?: string; problem?: EscalaProblem | null; hasWorkspace?: boolean; onAction?: (action: EscalaRecoveryAction, context?: EscalaRecoveryContext) => void;
-  administrator?: boolean; canManageRules?: boolean; context?: { branch: string; revision: number };
-}) {
-  if (hasWorkspace && !busy && !notice && !error && !problem && !failed) return null;
-  const stage = busy ? /cancelamento|Cancelando/.test(busy) ? "Cancelando" : "Processando" : notice.startsWith("Cálculo cancelado.") ? "Cancelado" : problem?.outcome === "not-generated" ? "Proposta não gerada" : failed || error || problem?.tone === "error" ? "Falha" : problem?.tone === "warning" || /avisos|alterado|cancelada|pendências/i.test(notice) ? "Concluído com avisos" : notice ? "Concluído" : "Pronto";
-  const body = <>
-    {!(stage === "Falha" && (error || problem?.message)) && <p className={busy ? "sr-only" : styles.muted}><strong>{stage}.</strong>{!busy && !notice && !error && !problem && <span> Selecione a filial e o mês para planejar.</span>}</p>}
-    <WorkspaceFeedback busy={busy} notice={notice} error={error} problem={problem} onAction={onAction} administrator={administrator} canManageRules={canManageRules} context={context}
-      noticeTone={stage === "Concluído com avisos" ? "warning" : stage === "Cancelado" ? "info" : "success"} />
-    {busy && cancellable && <div className={styles.actions}><button type="button" className={buttonClass} onClick={onCancel}>{cancelLabel}</button></div>}
-  </>;
-  return busy ? <div className={styles.floatingStatus}><div className={styles.floatingCard}>{body}</div></div> : <div className={styles.stackSmall}>{body}</div>;
-}
 
 export function EscalasWorkspace() {
   const model = useEscalasWorkspace();
@@ -277,6 +261,7 @@ export function EscalasWorkspace() {
     });
   }
   function selectArea(next: Area) {
+    if (next === "files") setFilesTab("download");
     setArea(next === "roster" ? lastGradeArea : next);
   }
   function openWorkforceUpdate() {

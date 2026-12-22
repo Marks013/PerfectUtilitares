@@ -9,7 +9,7 @@ import { PersonSummary } from "./person-summary";
 import { EmployeeClockChoices, employeeClockGroups } from "./employee-clock-choices";
 import { Coverage, ImportEmployees } from "./coverage-import";
 import { LaborPolicyFields } from "./labor-policy-fields";
-import { EscalasStatus } from "./escalas-workspace";
+import { EscalasStatus } from "./escalas-status";
 import { Proposals, Publication, ValidationResults } from "./results";
 import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";

@@ -220,15 +220,19 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const hoursEmployees = hoursRoster.filter(matches);
   const employees = view === "hours" ? hoursEmployees : restEmployees;
   const matchedCount = view === "both" ? new Set([...restEmployees, ...hoursEmployees].map(person => person.id)).size : employees.length;
-  const hasFilters = Boolean(sector || filter.trim());
+  const hasFilters = Boolean(focused || sector || filter.trim());
   const pages = Math.max(1, Math.ceil((view === "both" ? Math.max(restEmployees.length, hoursEmployees.length) : employees.length) / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
   const pageStart = currentPage * PAGE_SIZE;
   const displayed = restEmployees.slice(pageStart, pageStart + PAGE_SIZE);
   const displayedHours = hoursEmployees.slice(pageStart, pageStart + PAGE_SIZE);
   const reviewedRequest = useRef(0);
+  const showFilter = useRef(false);
   useEffect(() => {
-    if (!active || !review?.employeeId || reviewedRequest.current === review.request || !input.employees.some(person => person.id === review.employeeId)) return;
+    if (!active || !review || reviewedRequest.current === review.request) return;
+    // Um aviso sem pessoa volta a mostrar a equipe toda.
+    if (!review.employeeId) { reviewedRequest.current = review.request; setFocusedId(null); return; }
+    if (!input.employees.some(person => person.id === review.employeeId)) return;
     reviewedRequest.current = review.request;
     editorOrigin.current = null;
     setBulkSelection(null);
@@ -238,6 +242,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     setPage(0);
     // Quem veio de um aviso ou botão aparece sozinho na grade, sem os demais em volta.
     setFocusedId(review.employeeId);
+    showFilter.current = true;
     const date = review.date && dates.includes(review.date) ? review.date : undefined;
     const openable = date && !trainingDays.has(`${review.employeeId}:${date}`)
       && input.employees.some(person => person.id === review.employeeId && isEscalaPlanningParticipant(person));
@@ -246,6 +251,13 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     if (onHoursDateChange) onHoursDateChange(date);
     else setLocalHoursDate(date);
   }, [review, input.employees, dates, active, onHoursDateChange, trainingDays, setFocusedId]);
+  // O editor do dia rola a tela ao abrir; este efeito roda depois dele e deixa o filtro à vista.
+  useEffect(() => {
+    if (!showFilter.current || !active || !selected) return;
+    showFilter.current = false;
+    const frame = window.requestAnimationFrame(() => searchInput.current?.scrollIntoView?.({ block: "center" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [active, selected]);
   const selectedEmployee = selected && dates.includes(selected.date) && !trainingDays.has(`${selected.employeeId}:${selected.date}`)
     ? restByEmployee.get(selected.employeeId) ?? input.employees.find((person) => person.id === selected.employeeId)
     : undefined;
@@ -453,15 +465,11 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         {!hoursOnly && <option value="rest">Somente folgas</option>}<option value="hours">Somente horários</option>{!hoursOnly && <option value="both">Folgas e horários</option>}
       </select>}</Field>
     </div>}
-    {focused && <div id="escala-roster-focus" tabIndex={-1} className={`${styles.inlineActions} ${styles.feedbackFocus}`}>
-      <p role="status"><strong>Mostrando só {focused.registration} - {focused.name}</strong>{matchedCount ? "" : ". Essa pessoa não aparece nesta visualização."}</p>
-      <button type="button" className={buttonClass} onClick={clearFilters}>Ver toda a equipe</button>
-    </div>}
-    <fieldset className={filtersStyles.rosterFilters}>
+    <fieldset id={focused ? "escala-roster-focus" : undefined} tabIndex={focused ? -1 : undefined} className={`${filtersStyles.rosterFilters} ${styles.rosterFocusTarget}`}>
       <legend className="sr-only">Filtros da grade</legend>
       <div className={filtersStyles.rosterFields}>
         <div className={filtersStyles.rosterSearch}>
-          <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={filter} className={controlClass} onChange={(event) => { setFocusedId(null); setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
+          <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={focused ? `${focused.registration} ${focused.name}` : filter} className={controlClass} onFocus={event => { if (focused) event.target.select(); }} onChange={(event) => { setFocusedId(null); setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
         </div>
         <button type="button" className={`${buttonClass} ${filtersStyles.rosterFilterToggle}`} aria-expanded={filtersExpanded}
           aria-controls={rosterOptionsId} onClick={() => setFiltersExpanded(expanded => !expanded)}>{sector ? "Filtros (1)" : "Filtros"}</button>
@@ -486,7 +494,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         <p role="status" className={styles.muted}>{matchedCount > 0
           ? `${matchedCount} ${matchedCount === 1 ? "colaborador encontrado" : "colaboradores encontrados"}`
           : hasFilters ? "Nenhum colaborador corresponde aos filtros. Ajuste a busca ou limpe os filtros." : "Nenhum colaborador nesta visualização."}</p>
-        {hasFilters && !focused && <button type="button" className={buttonClass} onClick={clearFilters}>Limpar filtros</button>}
+        {hasFilters && <button type="button" className={buttonClass} onClick={clearFilters}>Limpar filtros</button>}
       </div>
     </fieldset>
     {view !== "hours" && !!restOmissions?.length && <p className={styles.muted}>Quem tem afastamento sem previsão de retorno não aparece na grade de folgas.</p>}

@@ -5,7 +5,7 @@ import { applyLocalHolidayCalendar } from "./calendar";
 import { operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
-import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot, workforcePeopleInDraft } from "./global-workforce-domain";
+import { inCompanyTeam, projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot, workforcePeopleInDraft } from "./global-workforce-domain";
 import { stableEscalaJson } from "./operational-input-policy";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
@@ -26,7 +26,7 @@ export function confirmedFpre136EmployeeIds(input: EscalaInput, snapshot: Escala
 /** Only local employees with an actual visible absence in the confirmed branch. */
 export function openEndedAbsenceEmployeeIds(input: EscalaInput, snapshot: EscalaWorkforceSnapshot): string[] {
   const branch = canonicalBranchCode(input.branchCode);
-  const official = new Map(snapshot.people.filter(person => person.branchCode === branch && person.listed !== false)
+  const official = new Map(snapshot.people.filter(person => person.branchCode === branch && inCompanyTeam(person))
     .map(person => [person.employee.registration, person]));
   const openStarts = new Map<string, string>();
   for (const event of snapshot.absences) {

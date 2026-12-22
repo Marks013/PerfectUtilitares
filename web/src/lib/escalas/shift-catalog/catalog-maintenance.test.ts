@@ -79,6 +79,15 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
     expect(tx.$executeRaw.mock.calls[0]?.[0].join("")).toContain("LOCK TABLE");
   });
 
+  it("counts a payroll code named by a saved choice as used, with the payroll reference locked first", async () => {
+    const chosen = { ...person("local"), manualShiftOverrides: [{ shiftId: "local", catalogCode: 100, markings: ["11:00", "15:00", "00:00", "00:00"] as const,
+      effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31" }] };
+    tx.escalaRevision.findMany.mockResolvedValue([revision([shift(660)], [chosen as unknown as EscalaEmployee])]);
+    const used = await readShiftCodeUsage(tx as never, true);
+    expect(used(100, ["09:00", "13:00", "00:00", "00:00"])).toBe(true);
+    expect(tx.$executeRaw.mock.calls[0]?.[0].join("")).toContain("EscalaPayrollShiftReference");
+  });
+
   it("preserves explicit IDs and archives but orders geographies linked without a code", async () => {
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1500, 540), row(1501, 480), row(1503, 600, archived), row(1504, 660)]);
     tx.escalaRevision.findMany.mockResolvedValue([revision([shift(660, "catalog-1504"), shift(480, "linked")], [person("linked")])]);

@@ -2,7 +2,6 @@ import { z } from "zod";
 import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
 
 export const OPERATIONAL_REPORT_PATH = "/api/escalas/operational-report";
-export const OPERATIONAL_REPORT_METHOD = "GET";
 export const OPERATIONAL_REPORT_CONTENT_TYPE = "application/pdf";
 export const OPERATIONAL_REPORT_SECTIONS = ["coverage-map", "summary", "calendar", "journeys", "variants", "presence", "coverage"] as const;
 export type OperationalReportSection = typeof OPERATIONAL_REPORT_SECTIONS[number];

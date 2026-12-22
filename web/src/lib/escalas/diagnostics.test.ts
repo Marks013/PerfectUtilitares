@@ -51,6 +51,12 @@ describe("actionable Escalas diagnostics", () => {
     expect(result.notices).toEqual([]);
   });
 
+  it("lists a confirmed deficit even when demands describe the intervals, because it blocks publication", () => {
+    const input = fixture(); input.demands = [{ id: "gap", date: "2026-11-02", sector: "Padaria", start: 480, end: 600, minimum: 3, estimated: false }];
+    const result = buildEscalaDiagnostics(input, [{ code: "COVERAGE_DEFICIT", severity: "ERROR", date: "2026-11-02", message: "Faltam pessoas." }]);
+    expect(result.notices).toMatchObject([{ code: "COVERAGE_DEFICIT", severity: "ERROR" }]);
+  });
+
   it("keeps an empty large proposal as one actionable generation notice instead of a wall of pending days", () => {
     const input = fixture(); input.assignments = [];
     const issues: EscalaIssue[] = Array.from({ length: 4000 }, (_, index) => ({ code: "DAY_PENDING", severity: "PENDING", employeeId: `person-${index % 160}`, date: "2026-11-02", message: "Dia de vínculo ainda sem trabalho, folga ou ausência definido." }));

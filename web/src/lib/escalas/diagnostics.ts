@@ -49,8 +49,8 @@ export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly Esca
     const firstDate = issue.date, lastDate = issue.periodEnd;
     if (!definition && firstDate && !visible.has(firstDate)
       && !(lastDate && dates.some(date => date >= firstDate && date <= lastDate))) continue;
-    // The demand panels show coverage in full, so the abbreviated messages stay only for data without demands.
-    if (input.demands.length && coverageCodes.has(issue.code)) continue;
+    // Estimated gaps stay out of the list when the demands describe them; a confirmed deficit blocks publication and must show.
+    if (input.demands.length && issue.severity !== "ERROR" && coverageCodes.has(issue.code)) continue;
     const code = definition?.code ?? issue.code, global = Boolean(definition);
     const key = JSON.stringify([code, global ? "" : issue.severity, global ? "" : issue.message, global ? "" : issue.employeeId ?? ""]);
     const group = groups.get(key) ?? { code, severity: issue.severity, label: definition?.label ?? issueLabels[code] ?? (issue.severity === "ERROR" ? "Impedimento" : issue.severity === "PENDING" ? "Atenção" : "Informação"),

@@ -23,7 +23,6 @@ html[data-theme="dark"] {
   --app-action-blue: #14b8a6;
   --app-action-blue-hover: #0d9488;
   --app-action-green: #84cc16;
-  --app-action-green-hover: #65a30d;
   --app-danger: #fb7185;
   --app-danger-text: #fda4af;
   --app-success-text: #bef264;
@@ -173,7 +172,6 @@ html[data-theme="light"] {
   --app-action-blue: #0f766e;
   --app-action-blue-hover: #115e59;
   --app-action-green: #4d7c0f;
-  --app-action-green-hover: #3f6212;
   --app-danger: #be123c;
   --app-danger-text: var(--app-danger);
   --app-success-text: var(--app-action-green);

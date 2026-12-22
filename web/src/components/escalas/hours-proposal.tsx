@@ -6,10 +6,8 @@ import { useState } from "react";
 import styles from "./escalas.module.css";
 import { escalaCatalogActions } from "@/lib/escalas/access-contracts";
 import { useEscalaClientAccess } from "./access-context";
-import { effectiveWeeklyMinutes } from "@/lib/escalas/labor-rules";
-import { planningWeekDates } from "@/lib/escalas/dates";
 import { sortEmployees } from "@/lib/escalas/order";
-import { planningWeeklyHours, requiresWorkBlockBalance } from "@/lib/escalas/preparation";
+import { requiresWorkBlockBalance } from "@/lib/escalas/preparation";
 import { reducedClockMinutes } from "@/lib/escalas/reduced-clock";
 import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesEntryOnlyClockProfile } from "@/lib/escalas/rest-configuration";
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
@@ -38,22 +36,6 @@ function duration(shift: EscalaShift) {
 }
 function shiftText(shift: EscalaShift) {
   return shift.segments.map((segment) => `${segment.kind === "BREAK" ? "intervalo " : ""}${clock(segment.start)}–${clock(segment.end)}`).join(" · ");
-}
-
-export function hoursArePrepared(input: EscalaInput) {
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
-  const weeks = planningWeekDates(input).map(week => week[0]);
-  return input.employees.filter((person) => isEscalaPlanningParticipant(person) && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING")
-    .every((person) => reducedClockMinutes(person, shifts) !== undefined || weeks.every((start) => {
-      const reference = planningWeeklyHours(person, input.defaultWeeklyHours, input.defaultWeeklyHours);
-      const target = effectiveWeeklyMinutes({ ...person, ...reference }, start, input) / 5;
-      return person.shiftIds.some((id) => { const shift = shifts.get(id); return shift && duration(shift) === target; });
-    }));
-}
-
-export function prepareHoursProposal(input: EscalaInput, anchor: Anchor, officialFpre136EmployeeIds?: readonly string[]): EscalaInput {
-  const strategy = anchor === "arrival" ? "PRESERVE_START" : anchor === "departure" ? "PRESERVE_END" : "BOTH";
-  return adaptCompatibleSchedules(input, strategy, officialFpre136EmployeeIds).input;
 }
 
 /** Group equivalent proposals so a branch review does not require editing each person. */

@@ -79,6 +79,8 @@
 .secondaryPanel { min-inline-size: 0; padding: .5rem .75rem; border: 1px solid var(--app-border); border-radius: .75rem; background: var(--app-surface); }
 .secondaryPanel[open] { padding-block-end: .875rem; }
 .secondaryPanel[open] > summary { margin-block-end: .5rem; }
+/* Ao abrir a grade por um aviso, o filtro fica visível abaixo do cabeçalho fixo. */
+.rosterFocusTarget { scroll-margin-block-start: 5rem; }
 .inlineActions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 @media (max-width: 39rem) {
   .navigationFrame { align-items: stretch; }
@@ -218,9 +220,9 @@
 .feedbackError { border-color: var(--app-danger-border); background: var(--app-danger-soft); }
 .feedbackSuccess { border-color: var(--app-success-border); background: var(--app-success-soft); }
 .feedback[data-tone="warning"] { border-color: var(--app-warning-border); background: var(--app-warning-soft); }
-/* Trabalho em andamento abre uma janela no centro da tela, visível em qualquer ponto da rolagem. */
-.floatingStatus { position: fixed; z-index: 35; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / .5); }
-.floatingCard { inline-size: min(26rem, 100%); max-block-size: 100%; overflow-y: auto; display: grid; gap: 1rem; border: 1px solid var(--app-border-strong); border-radius: .875rem; padding: 1.25rem; background: var(--app-surface); color: var(--app-fg); box-shadow: 0 1rem 3rem rgb(0 0 0 / .35); }
+/* Trabalho em andamento abre uma janela no centro da tela. Ela não bloqueia o resto: há ações que continuam disponíveis. */
+.floatingStatus { position: fixed; z-index: 35; inset: 0; display: grid; place-items: center; padding: 1rem; pointer-events: none; }
+.floatingCard { pointer-events: auto; inline-size: min(26rem, 100%); max-block-size: 100%; overflow-y: auto; display: grid; gap: 1rem; border: 1px solid var(--app-border-strong); border-radius: .875rem; padding: 1.25rem; background: var(--app-surface); color: var(--app-fg); box-shadow: 0 1rem 3rem rgb(0 0 0 / .45); }
 .floatingCard .feedback { border: 0; padding: 0; gap: .875rem; }
 .floatingCard .actions { justify-content: flex-end; }
 .loader { display: grid; gap: .875rem; }
@@ -233,7 +235,7 @@
 .loaderWeek span:nth-child(5) { animation-delay: .72s; }
 .loaderWeek span:nth-child(6) { animation-delay: .9s; }
 .loaderWeek span:nth-child(7) { animation-delay: 1.08s; }
-.progressTrack { position: relative; inline-size: 100%; block-size: .625rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-teal) 16%, var(--app-surface)); }
+.progressTrack { inline-size: 100%; block-size: .625rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-teal) 16%, var(--app-surface)); }
 .progressFill { display: block; inline-size: 45%; block-size: 100%; border-radius: inherit; background: repeating-linear-gradient(115deg, transparent 0 .5rem, rgb(255 255 255 / .28) .5rem 1rem), linear-gradient(90deg, var(--app-action-blue), var(--app-teal)); box-shadow: 0 0 .75rem var(--app-teal); animation: progress-slide 1.6s cubic-bezier(.45, .05, .55, .95) infinite; }
 .loaderTime { color: var(--app-muted); font-size: .8125rem; text-align: center; font-variant-numeric: tabular-nums; }
 

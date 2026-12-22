@@ -6,7 +6,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, isDate, operationalDates, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
-import { addWorkbookWorkforceAbsences, type EscalaWorkforceSnapshot, projectEscalaWorkforceDraft, type WorkforceAbsenceReason } from "./global-workforce-domain";
+import { inCompanyTeam, addWorkbookWorkforceAbsences, type EscalaWorkforceSnapshot, projectEscalaWorkforceDraft, type WorkforceAbsenceReason } from "./global-workforce-domain";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
 import { assignmentKey, editDraftAbsences } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
@@ -107,7 +107,7 @@ function assertWorkbookIdentityProjection(planned: EscalaInput, candidate: Escal
 }
 
 function workforceIdentityTargets(base: WorkforceBase, branch: string, identity: readonly WorkbookIdentityTarget[]) {
-  const listed = new Set(base.snapshot.people.filter(person => person.branchCode === branch && person.listed !== false)
+  const listed = new Set(base.snapshot.people.filter(person => person.branchCode === branch && inCompanyTeam(person))
     .map(person => person.employee.registration));
   if (identity.some(target => !listed.has(target.registration))) throw stale();
 }
@@ -117,7 +117,7 @@ function projectManaged(actor: EscalaActor, input: EscalaInput, state: Workforce
   assertWorkbookAbsenceDates(input, dates);
   const employees = new Map(input.employees.map(person => [person.id, person]));
   const branch = canonicalBranchCode(input.branchCode);
-  const official = new Map(base.snapshot.people.filter(person => person.branchCode === branch && person.listed !== false)
+  const official = new Map(base.snapshot.people.filter(person => person.branchCode === branch && inCompanyTeam(person))
     .map(person => [person.employee.registration, person]));
   const recorded = events.map(({ employeeId, ...event }) => {
     if (!isDate(event.startDate) || !dates.some(date => covers(event, date)) ||
@@ -139,7 +139,7 @@ function projectManaged(actor: EscalaActor, input: EscalaInput, state: Workforce
   const targets = new Map(identity.map(target => [target.registration, target]));
   let identityChanged = 0;
   const snapshot = !targets.size ? withAbsences.snapshot : { ...withAbsences.snapshot, people: withAbsences.snapshot.people.map(person => {
-    const target = person.branchCode === branch && person.listed !== false ? targets.get(person.employee.registration) : undefined;
+    const target = person.branchCode === branch && inCompanyTeam(person) ? targets.get(person.employee.registration) : undefined;
     if (!target || person.employee.sector === target.sector && person.employee.role === target.role) return person;
     identityChanged++;
     return { ...person, employee: { ...person.employee, sector: target.sector, role: target.role } };
