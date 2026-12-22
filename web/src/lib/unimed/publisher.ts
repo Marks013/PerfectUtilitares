@@ -501,21 +501,23 @@ export async function publishUnimedImport(
       if (addresses.length > 0) {
         await tx.unimedAddress.createMany({ data: addresses });
       }
-      const dependentIdsByHolder = new Map<string, string[]>();
+      const linkedDependentIds: string[] = [];
+      const linkedHolderIds: string[] = [];
       for (const beneficiary of reconciliation.beneficiaries) {
         if (!beneficiary.holderSourceKey) continue;
         const beneficiaryId = beneficiaryIds.get(beneficiary.sourceKey);
         const holderId = beneficiaryIds.get(beneficiary.holderSourceKey);
         if (!beneficiaryId || !holderId) continue;
-        const dependentIds = dependentIdsByHolder.get(holderId);
-        if (dependentIds) dependentIds.push(beneficiaryId);
-        else dependentIdsByHolder.set(holderId, [beneficiaryId]);
+        linkedDependentIds.push(beneficiaryId);
+        linkedHolderIds.push(holderId);
       }
-      for (const [holderId, dependentIds] of dependentIdsByHolder) {
-        await tx.unimedBeneficiary.updateMany({
-          where: { id: { in: dependentIds } },
-          data: { holderId },
-        });
+      if (linkedDependentIds.length > 0) {
+        // Um comando só: atualizar titular por titular fazia uma ida ao banco
+        // para cada família e era a parte mais lenta da publicação.
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE "UnimedBeneficiary" AS b SET "holderId" = link."holderId"
+          FROM unnest(${linkedDependentIds}::text[], ${linkedHolderIds}::text[]) AS link("id", "holderId")
+          WHERE b."id" = link."id" AND b."competencyId" = ${competency.id}`);
       }
       if (reconciliation.invoiceItems.length > 0) {
         await tx.unimedInvoiceItem.createMany({

@@ -9,6 +9,7 @@ import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import { summarizeCoverageGaps } from "@/lib/escalas/coverage-summary";
 import { sectorPresenceGaps } from "@/lib/escalas/coverage-presence";
 import { competingRestCoverageZeros, competingRestSectorCount } from "@/lib/escalas/competing-rest-coverage";
+import { LazyDetails } from "./lazy-details";
 import { LeadershipSummary } from "./leadership-summary";
 import { RestDistributionSummary, type RestDistributionSearch } from "./rest-distribution-summary";
 import { weeklyCapacityCaveat, weeklySectorCapacity } from "@/lib/escalas/weekly-capacity";
@@ -129,8 +130,9 @@ function PresenceGaps({ rows, onResolve }: { rows: ReturnType<typeof sectorPrese
   </div>;
 }
 
+const hoursFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 function coverageHours(minutes: number | null) {
-  return minutes === null ? "indisponível" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(minutes / 60)} h`;
+  return minutes === null ? "indisponível" : `${hoursFormat.format(minutes / 60)} h`;
 }
 
 function CoverageMeasure({ label, value }: { label: string; value: CoverageDemandMetrics | null }) {
@@ -356,13 +358,12 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
             <h4 className="font-semibold">{reviewNoticeText(group[0].code)?.title ?? group[0].label}</h4>
             {group.every(notice => notice.message === group[0].message) && <p>{reviewNoticeText(group[0].code)?.message ?? group[0].message}</p>}
             <p className={styles.muted}>{group.length} ocorrências, {new Set(group.flatMap(notice => notice.employeeIds)).size} pessoa(s).</p>
-            <details><summary className={styles.disclosureTrigger}>Ver as {group.length} ocorrências</summary>
+            <LazyDetails summary={`Ver as ${group.length} ocorrências`}>{() =>
               <ul className={styles.coverageGapList}>{group.map(notice => <ReviewNotice key={JSON.stringify([notice.code, notice.message, notice.employeeIds])} notice={notice} input={input} onResolve={onResolve} canManageRules={canManageRules} />)}</ul>
-            </details>
+            }</LazyDetails>
           </li>)}</ul>
       </>}
-      {view === "information" && <details className={styles.disclosure}>
-        <summary className={styles.disclosureTrigger}>Apuração por colaborador e observações ({employees.length})</summary>
+      {view === "information" && <LazyDetails className={styles.disclosure} summary={`Apuração por colaborador e observações (${employees.length})`}>{() =>
         <div className={styles.stackSmall}>
         <p className={styles.muted}>A simulação apoia o planejamento. A cobertura automática é estimativa; horários não informados e histórico indisponível limitam as conclusões correspondentes.</p>
         {reservations.length > 0 && <section><h3 className="font-semibold">Folgas fixas reservadas para continuidade</h3><ul>{employees.map(person => {
@@ -376,7 +377,7 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
           return summary ? <tr key={person.id}><th scope="row" className="p-2 font-normal">{person.sector} / {person.role}<span className="block font-semibold">{person.name} · {person.registration}</span></th><td className="p-2">{person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING" ? "Sem horário fixo" : clock(summary.workedMinutes)}</td><td className="p-2">{summary.workDays} / {summary.offDays}{!!summary.holidayOffDays && <span className="block text-xs">{summary.offDays - summary.holidayOffDays} comuns · {summary.holidayOffDays} em feriado</span>}</td><td className="p-2">{summary.maxStreak} dias</td><td className="p-2">{sunday?.off ?? 0} folga(s) / {sunday?.available ?? 0} disponíveis<span className="block text-xs text-[color:var(--app-muted)]">{sunday?.worked ?? 0} trabalhado(s) · {sunday?.absent ?? 0} afastado(s){sunday?.unknown ? ` · ${sunday.unknown} sem definição` : ""}</span></td></tr> : null;
         })}</tbody></table>
         </div>
-      </details>}
+      }</LazyDetails>}
     </section>
   </section>;
 }, inactiveViewPropsEqual);
