@@ -183,6 +183,26 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(commands()[2]).toMatchObject({ action: "APPLY", previewId: "parcial", allowPartial: true });
   });
 
+  it("avisa que o filtro deixa gente de fora, sem bloquear a aplicação", async () => {
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>().mockImplementation(async () => Response.json({ preview: {
+      previewId: "filtrada", people: 2, restChanges: 1, clockChanges: 0, preserved: 0, fixed: [], newShifts: [],
+      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }], ignoredHiddenRows: 5, ignoredHiddenSectors: ["Caixa", "Padaria"],
+    } }));
+    vi.stubGlobal("fetch", fetch);
+    const onApplied = vi.fn(() => true);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+    const html = render(onApplied);
+    expect(html).toContain("5 colaboradores não serão importados.");
+    expect(html).toContain("<bdi>Caixa, Padaria</bdi>");
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("cancela a importação com erro e limpa o arquivo e a escolha parcial", async () => {
     const onApplied = vi.fn(() => true);
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "ESCALA_WORKBOOK_CONTENT", message: "Linha 7: erro.",

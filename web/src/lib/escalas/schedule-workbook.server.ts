@@ -218,7 +218,7 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
     return { absenceRequests, ...absenceNotices };
   }
   const markingWarnings = workbookMarkingWarnings(next, plan.acceptedRows, plan.markingWarnings);
-  const ignoredHiddenRows = fileRows[0].ignoredHiddenRows;
+  const { ignoredHiddenRows, ignoredHiddenSectors } = fileRows[0];
   // A confirmação de cargo e setor não entra no código da prévia: ela vale para a mesma lista que a prévia mostrou.
   const { identity: _identity, ...managedAbsences } = prepared?.intent ?? { identity: undefined };
   const absenceIntent = prepared?.intent && (prepared.intent.events.length || prepared.intent.registeredDays?.length) ? managedAbsences : null;
@@ -230,7 +230,7 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   if (command.action === "PREVIEW") {
     const fixedRest = fixedRestChanges(current.input, next);
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
-      markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
+      markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows, ignoredHiddenSectors } : {}),
       ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
       ...absenceNotices,
       ...(ignored.length ? { ignoredRows: { issues: [...ignored].sort((a, b) => a.line - b.line) } } : {}),

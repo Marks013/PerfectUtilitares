@@ -90,7 +90,9 @@ export type ScheduleWorkbookPreview = {
   clockChanges: number;
   manualClockChoices?: z.infer<typeof workbookManualClockChoicesSchema>;
   preserved: number;
+  /** Linhas com colaborador escondidas por filtro ou à mão no Excel: ficam fora, com aviso que não bloqueia. */
   ignoredHiddenRows?: number;
+  ignoredHiddenSectors?: string[];
   fixed: { registration: string; days: string[] }[];
   /** Informational: changes to fixed weekday rest and holiday rest this file would make. Never blocks the import. */
   fixedRestChanges?: FixedRestChanges;
