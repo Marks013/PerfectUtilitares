@@ -55,9 +55,11 @@ describe("route-success: admin presencas fase 2", () => {
       ) => {
         if (typeof operations === "function") {
           return operations({
+            $queryRaw: vi.fn(async () => []),
             presenceGift: {
               aggregate: mocks.giftAggregate,
               create: mocks.giftCreate,
+              findFirst: mocks.giftFindFirst,
               update: mocks.giftUpdate,
             },
             presenceActivity: { create: mocks.activityCreate },
