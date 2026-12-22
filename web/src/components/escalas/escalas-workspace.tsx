@@ -12,6 +12,8 @@ import { isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from 
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { EscalaEmployee, WeeklyHours } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
+import { FilesArea, type FilesTab } from "./files-area";
+import filesStyles from "./files-area.module.css";
 import { AbsencesSyncPanel } from "./absences-sync-panel";
 import { ManualAbsences } from "./manual-absences";
 import { Rules, Shifts } from "./configuration";
@@ -133,6 +135,7 @@ export function EscalasWorkspace() {
   const canCreate = model.canCreate && (unrestricted || access?.branches.some(({ code }) =>
     canDisplayEscalaAction(access, "workspace.read", code) && canDisplayEscalaAction(access, "workspace.create", code)) === true);
   const [area, setArea] = useState<Area>("team");
+  const [filesTab, setFilesTab] = useState<FilesTab>("download");
   const [lastGradeArea, setLastGradeArea] = useState<"roster" | "hours">("roster");
   const [periodPanelOpen, setPeriodPanelOpen] = useState(false);
   const [periodAction, setPeriodAction] = useState<"open" | "create">();
@@ -585,7 +588,7 @@ export function EscalasWorkspace() {
             <button type="button" className={buttonClass} aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>Folgas</button>
             <button type="button" className={buttonClass} aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>Horários</button>
           </fieldset>}
-          {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => setArea("files")}>Importar planilha</button>}
+          {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => { setFilesTab("import"); setArea("files"); }}>Importar planilha</button>}
         </header>
         {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta se for usar a aprovação interna, que é opcional.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
@@ -616,28 +619,32 @@ export function EscalasWorkspace() {
         </div></AreaContent>
       </section>}
 
-      {visited.has("files") && <section hidden={area !== "files"} inert={area !== "files"} id="escala-area-files" className={styles.stackSmall} aria-labelledby="escala-files-title"><AreaContent active={area === "files"}>
+      {visited.has("files") && <section hidden={area !== "files"} inert={area !== "files"} id="escala-area-files" className={`${styles.stackSmall} ${filesStyles.section}`} aria-labelledby="escala-files-title"><AreaContent active={area === "files"}>
         <h2 id="escala-files-title" className={styles.sectionTitle}>Arquivos da escala</h2>
-        <div className={styles.sectionList}>
+        <FilesArea tab={filesTab} onTab={setFilesTab}
+          downloads={<>
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="files" workforceUpdateInWorkspace key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onRegenerate={generate ? () => setArea("generate") : undefined} onPrepare={model.flushDraft} isCurrent={model.isCurrentRevision} candidatePending={Boolean(model.generated)} canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)} onUseCandidate={model.applyGenerated}
               onExportStateChange={onExportStateChange} />}
           {(can("export.schedule.pdf") || !approvalRevoked && (canReadReports || can("export.schedule.xlsx"))) && <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
             <h3 id="escala-reports-title" className={styles.sectionTitle}>Relatórios</h3>
+            <div className={filesStyles.reports}>
             {area === "files" && can("export.schedule.pdf") && <VacationReportDownload key={workspace.id} workspace={workspace}
               blockedReason={vacationReportBlockedReason} isCurrent={model.isCurrentRevision} />}
             {canReadReports && !approvalRevoked && <OperationalReports key={`operational:${workspace.id}:${workspace.revision}`} workspace={workspace}
               blockedReason={reportBlockedReason} canUpdateTeam={canSaveDraft} workforceUpdateInWorkspace />}
             {area === "files" && !approvalRevoked && <PeriodReport key={`period:${workspace.id}`} workspace={workspace} plans={allowedPlans}
               disabled={Boolean(reportBlockedReason)} onExportStateChange={onExportStateChange} />}
+            </div>
           </section>}
-          {canImportWorkbook && <section className={styles.stackSmall} aria-label="Importar planilha de escala">
+          </>}
+          importer={canImportWorkbook && <section aria-label="Importar planilha de escala">
             <ScheduleWorkbookImport key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
               active={area === "files"} catalogVersion={catalogVersion}
               disabled={!editRoster || model.dirty || Boolean(model.generated || model.conflict)}
               onApplied={saved => latestModel.current.acceptWorkbookImport(workspace, saved)} />
-          </section>}
-        </div></AreaContent>
+          </section>} />
+        </AreaContent>
       </section>}
 
       {(visited.has("review") || visited.has("coverage")) && <section hidden={!reviewActive} inert={!reviewActive} id="escala-area-review" className={styles.stackSmall} aria-labelledby="escala-review-title"><AreaContent active={reviewActive}>

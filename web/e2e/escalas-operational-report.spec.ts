@@ -14,6 +14,8 @@ async function openOperationalReports(page: Page) {
   await openEscalasArea(page, "files");
   const reports = page.locator("#escala-area-files").getByRole("region", { name: "Relatórios e gráficos PDF", exact: true });
   await expect(reports).toBeVisible();
+  const heading = reports.getByRole("heading", { name: "Relatórios e gráficos PDF", exact: true });
+  if (!await reports.locator(":scope > details").evaluate(element => (element as HTMLDetailsElement).open)) await heading.click();
   return reports;
 }
 
@@ -157,7 +159,7 @@ for (const mode of ["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const) {
       await selectEscalasWorkspace(page, workspace);
       const panel = await openOperationalReports(page);
       await expect(panel.getByText("Sem grade calculada", { exact: false })).toBeVisible();
-      await panel.getByText("Outros relatórios e seções", { exact: true }).click();
+      await panel.getByText("Escolher seções do PDF", { exact: true }).click();
       await expect(panel.getByLabel("Jornadas e turnos")).toBeChecked();
       await expect(panel.getByLabel("Catálogo de variantes")).toBeChecked();
       await expect(panel.getByLabel("Calendário mensal")).toHaveCount(0);
