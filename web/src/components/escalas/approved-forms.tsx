@@ -8,10 +8,11 @@ import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
 import { approvedPoliciesFor } from "./operational-client";
+import { createPlanDefaults } from "./create-plan-defaults";
+import type { WorkspaceSummary } from "./use-escalas-workspace";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import { PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
 import type { CreateMonth } from "./workspace-team-actions";
-import { planningMonth } from "@/lib/escalas/planning-month";
 import styles from "./escalas.module.css";
 
 export function useApprovedPolicies(branchCode: string, startDate: string, endDate: string, enabled = true, revision = 0,
@@ -31,12 +32,15 @@ export function useApprovedPolicies(branchCode: string, startDate: string, endDa
   return { policies: state.key === key ? state.policies : [], loading: enabled && (state.key !== key || state.loading), error: state.key === key ? state.error : "", refresh: () => setRetry(value => value + 1) };
 }
 
-export function CreateApprovedPlan({ disabled, createMonth, embedded = false }: { disabled: boolean; createMonth: CreateMonth; embedded?: boolean }) {
+export function CreateApprovedPlan({ disabled, createMonth, embedded = false, plans = [], openId }: {
+  disabled: boolean; createMonth: CreateMonth; embedded?: boolean; plans?: readonly WorkspaceSummary[]; openId?: string;
+}) {
   const access = useEscalaClientAccess();
   const branches = access?.branches.filter(branch => branch.capabilities.includes("workspace.create") && branch.capabilities.includes("workspace.read")) ?? [];
   const [branchChoice, setBranch] = useState("");
   const branchCode = branches.some(branch => branch.code === branchChoice) ? branchChoice : branches.length === 1 ? branches[0].code : "";
-  const [month, setMonth] = useState(planningMonth);
+  const [chosenMonth, setMonth] = useState<string>();
+  const month = chosenMonth ?? createPlanDefaults(plans, branchCode, openId).month;
   const [periodMode, setPeriodMode] = useState<EscalaPeriodMode>("CALENDAR_MONTH");
   const [selected, setSelected] = useState("");
   const period = selectedPlanningPeriod(month, periodMode);
