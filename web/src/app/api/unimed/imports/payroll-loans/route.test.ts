@@ -5,24 +5,20 @@ import "@/test/unimed-route-rate-limit.mock";
 const mocks = vi.hoisted(() => ({
   parsePayrollLoanRows: vi.fn(),
   publishPayrollLoanImport: vi.fn(),
-  readXlsxFile: vi.fn(),
+  readPayrollLoanWorkbook: vi.fn(),
   requireUnimedAccess: vi.fn(),
-  validateUnimedXlsxArchive: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
 }));
-vi.mock("read-excel-file/node", () => ({ default: mocks.readXlsxFile }));
-vi.mock("@/lib/unimed/xlsx-security", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/unimed/xlsx-security")>();
-  return {
-    ...actual,
-    validateUnimedXlsxArchive: mocks.validateUnimedXlsxArchive,
-  };
-});
+vi.mock("@/lib/unimed/workbook-processing", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/unimed/workbook-processing")
+  >()),
+  readPayrollLoanWorkbook: mocks.readPayrollLoanWorkbook,
+}));
 vi.mock("@/lib/unimed/importer", () => ({
   UNIMED_IMPORT_LIMITS: {
     maxFiles: 50,
@@ -47,6 +43,7 @@ vi.mock("@/lib/unimed/publisher", () => ({
 }));
 
 import { POST } from "@/app/api/unimed/imports/payroll-loans/route";
+import { UnimedWorkbookError } from "@/lib/unimed/workbook-processing";
 
 let requestSequence = 1;
 
@@ -108,7 +105,7 @@ describe("Unimed payroll loan import route", () => {
     const request = oversizedMultipartRequest("/api/unimed/imports/payroll-loans", 11);
     const response = await POST(request);
     expect(response.status).toBe(413);
-    expect(mocks.readXlsxFile).not.toHaveBeenCalled();
+    expect(mocks.readPayrollLoanWorkbook).not.toHaveBeenCalled();
   });
 
   beforeEach(() => {
@@ -119,10 +116,10 @@ describe("Unimed payroll loan import route", () => {
       moduleSessionId: "module-session-1",
       accessLevel: "MANAGER",
     });
-    mocks.readXlsxFile.mockResolvedValue([
-      { sheet: "GERAL", data: [["unsafe"]] },
-      { sheet: "Planilha1", data: [["safe"]] },
-    ]);
+    mocks.readPayrollLoanWorkbook.mockResolvedValue({
+      sheet: "Planilha1",
+      rows: [["safe"]],
+    });
     mocks.parsePayrollLoanRows.mockReturnValue(parsedSource);
     mocks.publishPayrollLoanImport.mockResolvedValue({
       idempotent: false,
@@ -148,7 +145,7 @@ describe("Unimed payroll loan import route", () => {
     });
   });
 
-  it("prefers Planilha1 and publishes inside the module tenant", async () => {
+  it("reads the sheet outside the main thread and publishes inside the module tenant", async () => {
     const response = await POST(requestWith());
     expect(response.status).toBe(201);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -167,6 +164,28 @@ describe("Unimed payroll loan import route", () => {
         loans: parsedSource,
       }),
     );
+  });
+
+  it("keeps the previous base when the workbook cannot be read", async () => {
+    mocks.readPayrollLoanWorkbook.mockRejectedValue(
+      new UnimedWorkbookError("UNIMED_WORKBOOK_BUSY", "Aguarde.", 503),
+    );
+    const response = await POST(requestWith());
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "UNIMED_WORKBOOK_BUSY", message: "Aguarde." },
+    });
+    expect(mocks.publishPayrollLoanImport).not.toHaveBeenCalled();
+  });
+
+  it("refuses more rows than the safe limit", async () => {
+    mocks.readPayrollLoanWorkbook.mockResolvedValue({
+      sheet: "Planilha1",
+      rows: new Array(25_001).fill([]),
+    });
+    const response = await POST(requestWith());
+    expect(response.status).toBe(413);
+    expect(mocks.parsePayrollLoanRows).not.toHaveBeenCalled();
   });
 
   it("does not publish rejected rows", async () => {

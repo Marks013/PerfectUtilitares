@@ -9,6 +9,7 @@ import {
 } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import { prisma } from "@/lib/prisma";
+import { effectiveDocumentKind } from "@/lib/unimed/defaults";
 import { UnimedDocumentError } from "@/lib/unimed/documents";
 import {
   queueUnimedDocumentPdf,
@@ -89,7 +90,9 @@ export async function POST(request: Request) {
       },
       select: { documentKind: true },
     });
-    if (!reason || reason.documentKind === "NONE") {
+    const documentKind =
+      reason && effectiveDocumentKind(parsed.data.reasonCode, reason.documentKind);
+    if (!documentKind || documentKind === "NONE") {
       return jsonError(
         422,
         "UNIMED_DOCUMENT_REASON_UNSUPPORTED",
@@ -100,7 +103,7 @@ export async function POST(request: Request) {
       beneficiaryId: parsed.data.beneficiaryId,
       dependentIds: parsed.data.dependentIds,
       manualDependents: parsed.data.manualDependents,
-      documentKind: reason.documentKind,
+      documentKind,
       moduleSessionId: access.moduleSessionId,
       reasonCode: parsed.data.reasonCode,
       tenantId: access.tenantId,

@@ -91,6 +91,16 @@ export function extractFirstAndLast(horariosNormalizado: string) {
   };
 }
 
+/** As duas jornadas são de dias seguidos: a segunda sempre começa no dia depois da primeira. */
+export function calcularInterjornadaMinutos(
+  primeira: { first: number; last: number },
+  segunda: { first: number },
+) {
+  const viraMeiaNoite = primeira.last < primeira.first;
+  const descanso = segunda.first - primeira.last + (viraMeiaNoite ? 0 : 24 * 60);
+  return Math.max(0, descanso);
+}
+
 export function createInterjornadaMessage(intervaloMinutos: number, prefix = "Interjornada") {
   const minimoHoras = JORNADA_CONFIG.interjornadaMinimaMinutos / 60;
 

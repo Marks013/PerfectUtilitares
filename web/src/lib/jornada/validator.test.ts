@@ -314,14 +314,26 @@ describe("validarJornadaComInterjornada", () => {
   it("rejeita interjornada menor que 11 horas", () => {
     const result = validarJornadaComInterjornada({
       modo: "interjornada",
-      horarios1: "08:00 12:00 13:00 17:00",
-      horarios2: "17:30 21:30",
+      horarios1: "13:00 17:00 18:00 22:00",
+      horarios2: "06:00 10:00 11:00 15:00",
     });
 
     expect(result.jornada1.valido).toBe(true);
     expect(result.jornada2.valido).toBe(true);
     expect(result.valido).toBe(false);
+    expect(result.interjornadaMinutos).toBe(8 * 60);
     expect(result.mensagemInterjornada).toContain("Interjornada");
+  });
+
+  it("conta a segunda jornada no dia seguinte mesmo quando ela começa depois da saída da primeira", () => {
+    const result = validarJornadaComInterjornada({
+      modo: "interjornada",
+      horarios1: "06:00 10:00 11:00 14:20",
+      horarios2: "15:00 19:00 20:00 23:20",
+    });
+
+    expect(result.valido).toBe(true);
+    expect(result.interjornadaMinutos).toBe(24 * 60 + 40);
   });
 
   it("valida sexta e sabado combinado 8h + 4h", () => {
