@@ -331,7 +331,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }
   function toggleBulkDay(person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
     if (!bulk || bulk.review || bulk.employeeId && bulk.employeeId !== person.id
-      || !canSelectRosterBulkDay({ input, person, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam })) return;
+      || !canSelectRosterBulkDay({ input, person, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam, administrative })) return;
     setBulkSelection(current => {
       if (!current || current.source !== input || current.mode !== bulk.mode || current.review
         || current.employeeId && current.employeeId !== person.id) return current;
@@ -342,7 +342,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         const [from, to] = [current.dates[0] < date ? current.dates[0] : date, last > date ? last : date];
         const own = new Map(input.assignments.filter(day => day.employeeId === person.id).map(day => [day.date, day]));
         const range = dateRange(from, to);
-        if (range.every(day => canSelectRosterBulkDay({ input, person, date: day, assignment: own.get(day), mode: "ABSENCE", visible, protectedDates, managed: managedTeam }))) {
+        if (range.every(day => canSelectRosterBulkDay({ input, person, date: day, assignment: own.get(day), mode: "ABSENCE", visible, protectedDates, managed: managedTeam, administrative }))) {
           return { ...current, employeeId: person.id, dates: range, error: undefined };
         }
       }
@@ -543,7 +543,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
                 const pressed = Boolean(bulk && bulk.employeeId === employee.id && bulk.dates.includes(date));
                 const unavailableInBulk = Boolean(bulk && (bulk.review || bulk.employeeId && bulk.employeeId !== employee.id
-                  || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam })));
+                  || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam, administrative })));
                 const action = bulk ? unavailableInBulk ? "Indisponível nesta seleção" : "Selecionar para marcação em lote"
                   : holidayRest ? "Conferir feriado e exceção de folga"
                     : holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, date)), date, holidayRecord)

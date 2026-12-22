@@ -1,14 +1,13 @@
 import { operationalDates } from "@/lib/escalas/dates";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
-import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { applyRosterChanges, inspectRosterChanges, isFixedRosterRest, rosterWorkShift } from "./roster-model";
 
 export type RosterBulkMode = "WORK" | "ABSENCE";
 
 export function canSelectRosterBulkDay({
-  input, person, date, assignment, mode, visible, protectedDates, managed = false,
+  input, person, date, assignment, mode, visible, protectedDates, managed = false, administrative = false,
 }: {
   input: EscalaInput;
   person: EscalaEmployee;
@@ -19,6 +18,8 @@ export function canSelectRosterBulkDay({
   protectedDates: ReadonlySet<string>;
   /** Base Global absences cover a whole range, so folgas and official holidays inside it stay selectable. */
   managed?: boolean;
+  /** Um dia sem marca de fixação não aparece fixado: o administrador pode lançar afastamento sobre ele. */
+  administrative?: boolean;
 }): boolean {
   if (input.generationMode === "HOURS_ONLY" || !isEscalaPlanningParticipant(person)
     || !visible.has(date) || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)) return false;
@@ -27,15 +28,14 @@ export function canSelectRosterBulkDay({
     // Imported grids come filled with folgas: an unlocked folga may be turned into a workday on request.
     return !assignment || assignment.kind === "OFF" && assignment.locked === false;
   }
-  if (person.manualShiftByDate?.[date] || manualShiftAt(person, date)) return false;
+  const open = assignment && (administrative ? assignment.locked !== true : assignment.locked === false);
   if (managed) {
     // The base keeps official holidays as they are and lets the absence win over folgas, locked or not.
     return !assignment || assignment.kind === "OFF" || assignment.kind === "HOLIDAY"
-      || (assignment.locked === false && (assignment.kind === "WORK" || assignment.kind === "DUTY"));
+      || Boolean(open && (assignment.kind === "WORK" || assignment.kind === "DUTY"));
   }
   if (protectedDates.has(date)) return false;
-  return !assignment || (assignment.locked === false
-    && (assignment.kind === "WORK" || assignment.kind === "DUTY" || assignment.kind === "OFF"));
+  return !assignment || Boolean(open && (assignment.kind === "WORK" || assignment.kind === "DUTY" || assignment.kind === "OFF"));
 }
 
 export function prepareRosterBulkWork(

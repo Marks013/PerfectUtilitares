@@ -321,8 +321,8 @@ export function materializeEscalaWorkforceDraft(
     }
     if (requested && entry.kind !== "ABSENCE" && !officialHoliday) {
       // An existing absence wins over a day off, locked or not (e.g. a Sunday folga).
-      if (entry.kind !== "OFF" && entry.locked !== false || entry.kind === "HOLIDAY" || closed.has(entry.date) || entry.kind === "WORK" && manualShiftAt(person, entry.date)) {
-        conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado, fechamento ou ajuste manual.", person.registration, entry.date);
+      if (entry.kind !== "OFF" && entry.locked === true || entry.kind === "HOLIDAY" || closed.has(entry.date)) {
+        conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado ou um fechamento.", person.registration, entry.date);
       }
       assignments.set(key, requested);
       managedAbsenceKeys.add(key);
