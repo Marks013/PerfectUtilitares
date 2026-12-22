@@ -315,9 +315,12 @@ export function validarJornadaComInterjornada(
   );
   const endpoints1 = extractFirstAndLast(jornada1.horariosNormalizado);
   const endpoints2 = extractFirstAndLast(jornada2.horariosNormalizado);
+  // Sexta e sábado são dias seguidos: o descanso sempre atravessa a meia-noite.
   const interjornadaMinutos =
     endpoints1 && endpoints2
-      ? calcularDuracaoMinutos(endpoints1.last, endpoints2.first)
+      ? input.modo === "sabado-combinado"
+        ? 24 * 60 - endpoints1.last + endpoints2.first
+        : calcularDuracaoMinutos(endpoints1.last, endpoints2.first)
       : undefined;
 
   if (input.modo === "sabado-combinado") {

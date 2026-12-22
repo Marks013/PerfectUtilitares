@@ -208,17 +208,17 @@ export function JornadaExceptionsManager({
       </form>
 
       {Object.values(form.formState.errors).length ? (
-        <p className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
           Revise usuário e horários da exceção.
         </p>
       ) : null}
       {createMutation.isError ? (
-        <p className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
           {createMutation.error.message}
         </p>
       ) : null}
       {deactivateMutation.isError ? (
-        <p className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
           {deactivateMutation.error.message}
         </p>
       ) : null}

@@ -61,8 +61,8 @@ function columnIndex(reference: string) {
 }
 
 function richText(source: string) {
-  return [...source.matchAll(/<(?:\w+:)?t\b[^>]*>([\s\S]*?)<\/(?:\w+:)?t>/g)]
-    .map((match) => decodeXml(match[1]))
+  return [...source.matchAll(/<(?:\w+:)?t\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?t>)/g)]
+    .map((match) => decodeXml(match[1] ?? ""))
     .join("");
 }
 
@@ -70,8 +70,8 @@ function sharedStrings(entries: Record<string, Uint8Array>) {
   const bytes = entries["xl/sharedStrings.xml"];
   if (!bytes) return [];
   const xml = xmlText(bytes, "xl/sharedStrings.xml");
-  return [...xml.matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map(
-    (match) => richText(match[1]),
+  return [...xml.matchAll(/<(?:\w+:)?si\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?si>)/g)].map(
+    (match) => richText(match[1] ?? ""),
   );
 }
 
@@ -91,7 +91,7 @@ function cellValue(source: string, type: string | undefined, shared: string[]) {
 function parseSheet(xml: string, shared: string[]) {
   const rows: unknown[][] = [];
   for (const rowMatch of xml.matchAll(
-    /<(?:\w+:)?row\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?row>/g,
+    /<(?:\w+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?row>)/g,
   )) {
     const rowAttributes = attributes(rowMatch[1]);
     const rowNumber = Number(rowAttributes.get("r"));
@@ -105,7 +105,7 @@ function parseSheet(xml: string, shared: string[]) {
       );
     }
     const row: unknown[] = [];
-    for (const cellMatch of rowMatch[2].matchAll(
+    for (const cellMatch of (rowMatch[2] ?? "").matchAll(
       /<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g,
     )) {
       const cellAttributes = attributes(cellMatch[1]);

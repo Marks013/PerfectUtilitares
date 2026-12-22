@@ -16,10 +16,11 @@ import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-cata
 import { markingKey } from "./shift-catalog/domain";
 import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
+import { withConfirmedWorkbookIdentity } from "./schedule-workbook-planning-rules";
 import { fixedRestChanges } from "./fixed-rest-summary";
 import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-workbook-absences";
 import { readWorkbookCatalog } from "./schedule-workbook-catalog";
-import { identityTargets, withWorkbookIdentity, workbookIdentityChanges } from "./schedule-workbook-identity";
+import { identityTargets, workbookIdentityChanges } from "./schedule-workbook-identity";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import type { WorkbookIssue } from "./schedule-workbook-errors";
 import { withPartialRows } from "./schedule-workbook-partial";
@@ -256,7 +257,7 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   if (plan.onlyTraining) return { workspace: current };
   if (plan.missing.length && !actor.admin) throw workbookCatalogRequired(plan.missing);
   if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
-  const workspace = await saveEscala(actor, current.id, current.revision, withWorkbookIdentity(next, confirmedIdentity), false, {
+  const workspace = await saveEscala(actor, current.id, current.revision, withConfirmedWorkbookIdentity(next, confirmedIdentity), false, {
     scheduleWorkbook: {
       ...(confirmedIdentity.length ? { identity: confirmedIdentity } : {}),
       ...(plan.holidayRestRemovals.length ? { holidayRestRemovals: plan.holidayRestRemovals } : {}),

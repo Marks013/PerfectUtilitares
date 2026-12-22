@@ -7,6 +7,8 @@ import type {
 } from "@/lib/unimed/importer";
 import { prisma } from "@/lib/prisma";
 import { canUseUnimed } from "@/lib/unimed/access";
+import { publishUnimedBranches } from "@/lib/unimed/publisher-branches";
+import { normalizeHeader } from "@/lib/unimed/importer-shared";
 import {
   CORE_IMPORT_SOURCES,
   detachPayrollLoans,
@@ -432,31 +434,11 @@ export async function publishUnimedImport(
         information: reconciliation.information,
       };
 
-      const branchIds = new Map<string, string>();
-      for (const branch of reconciliation.branches) {
-        const saved = await tx.unimedBranch.upsert({
-          where: {
-            tenantId_code: { tenantId: input.tenantId, code: branch.code },
-          },
-          create: {
-            tenantId: input.tenantId,
-            code: branch.code,
-            name: branch.code,
-            cnpj: branch.cnpj,
-          },
-          update: { name: branch.code, cnpj: branch.cnpj, active: true },
-          select: { id: true },
-        });
-        branchIds.set(branch.code, saved.id);
-      }
-      await tx.unimedBranch.updateMany({
-        where: {
-          tenantId: input.tenantId,
-          code: { notIn: reconciliation.branches.map((branch) => branch.code) },
-          active: true,
-        },
-        data: { active: false },
-      });
+      const branchIds = await publishUnimedBranches(
+        tx,
+        input.tenantId,
+        reconciliation.branches,
+      );
       await tx.unimedInvoiceItem.deleteMany({
         where: { competencyId: competency.id },
       });
@@ -466,7 +448,7 @@ export async function publishUnimedImport(
       });
 
       for (const beneficiary of reconciliation.beneficiaries) {
-        if (!branchIds.has(beneficiary.branchCode)) {
+        if (!branchIds.has(normalizeHeader(beneficiary.branchCode))) {
           throw new UnimedPublishError(
             "MISSING_BRANCH",
             `A filial ${beneficiary.branchCode} não possui CNPJ válido.`,
@@ -477,7 +459,10 @@ export async function publishUnimedImport(
         data: reconciliation.beneficiaries.map((beneficiary) => ({
           tenantId: input.tenantId,
           competencyId: competency.id,
-          branchId: requireMapValue(branchIds, beneficiary.branchCode),
+          branchId: requireMapValue(
+            branchIds,
+            normalizeHeader(beneficiary.branchCode),
+          ),
           sourceKey: beneficiary.sourceKey,
           registration: beneficiary.registration,
           fullName: beneficiary.fullName,
@@ -516,13 +501,19 @@ export async function publishUnimedImport(
       if (addresses.length > 0) {
         await tx.unimedAddress.createMany({ data: addresses });
       }
+      const dependentIdsByHolder = new Map<string, string[]>();
       for (const beneficiary of reconciliation.beneficiaries) {
         if (!beneficiary.holderSourceKey) continue;
         const beneficiaryId = beneficiaryIds.get(beneficiary.sourceKey);
         const holderId = beneficiaryIds.get(beneficiary.holderSourceKey);
         if (!beneficiaryId || !holderId) continue;
-        await tx.unimedBeneficiary.update({
-          where: { id: beneficiaryId },
+        const dependentIds = dependentIdsByHolder.get(holderId);
+        if (dependentIds) dependentIds.push(beneficiaryId);
+        else dependentIdsByHolder.set(holderId, [beneficiaryId]);
+      }
+      for (const [holderId, dependentIds] of dependentIdsByHolder) {
+        await tx.unimedBeneficiary.updateMany({
+          where: { id: { in: dependentIds } },
           data: { holderId },
         });
       }
@@ -531,7 +522,7 @@ export async function publishUnimedImport(
           data: reconciliation.invoiceItems.map((item) => ({
             tenantId: input.tenantId,
             competencyId: competency.id,
-            branchId: branchIds.get(item.branchCode) ?? null,
+            branchId: branchIds.get(normalizeHeader(item.branchCode)) ?? null,
             beneficiaryId: item.beneficiarySourceKey
               ? (beneficiaryIds.get(item.beneficiarySourceKey) ?? null)
               : null,

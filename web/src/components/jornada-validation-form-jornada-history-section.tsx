@@ -115,7 +115,7 @@ export function JornadaHistorySection({ model }: { model: Model }) {
           </div>
         ) : null}
         {exportError ? (
-          <div className="jornada-alert jornada-alert--danger">
+          <div role="alert" className="jornada-alert jornada-alert--danger">
             {exportError}
           </div>
         ) : null}
@@ -139,12 +139,12 @@ export function JornadaHistorySection({ model }: { model: Model }) {
           </div>
         ) : null}
         {clearHistoryMutation.isError ? (
-          <div className="jornada-alert jornada-alert--danger">
+          <div role="alert" className="jornada-alert jornada-alert--danger">
             {clearHistoryMutation.error.message}
           </div>
         ) : null}
         {selectedDeleteMutation.isError ? (
-          <div className="jornada-alert jornada-alert--danger">
+          <div role="alert" className="jornada-alert jornada-alert--danger">
             {selectedDeleteMutation.error.message}
           </div>
         ) : null}

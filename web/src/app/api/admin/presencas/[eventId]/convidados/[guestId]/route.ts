@@ -109,10 +109,13 @@ export async function PATCH(request: Request, context: RouteContext) {
               : parsed.data.accessExpiresAt
                 ? new Date(parsed.data.accessExpiresAt)
                 : null,
-          adultCount,
-          childCount,
-          companionCount: Math.max(0, adultCount + childCount - 1),
-          companionLimit: Math.max(0, adultCount + childCount - 1),
+          // Só a mudança de resposta mexe na contagem: editar o nome não pode desfazer uma confirmação que chegou agora.
+          ...(parsed.data.rsvpStatus ? {
+            adultCount,
+            childCount,
+            companionCount: Math.max(0, adultCount + childCount - 1),
+            companionLimit: Math.max(0, adultCount + childCount - 1),
+          } : {}),
           respondedAt: parsed.data.rsvpStatus ? new Date() : undefined,
           activities: {
             create: {

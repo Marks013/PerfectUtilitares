@@ -92,6 +92,19 @@ describe("Unimed importer", () => {
     });
   });
 
+  it("reads a Windows-1252 file and names its branch without accents", () => {
+    const header = "CODIGO;NOME;MATRICULA;CATEGORIA;CPF;RG;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSÃO;CNPJ;GRAU DE PARENTESCO;ACOMODAÇÃO";
+    const row = "B001;José Conceição;10;Titular;52998224725;1;01/01/1990;PLANO A;08/01/2022;76361807000111;Titular;Enfermaria";
+    const result = parseBeneficiaryCsvFiles([
+      { name: "ICARAÍMA  LOJA.csv", bytes: Buffer.from(`${header}\n${row}`, "latin1") },
+    ]);
+
+    expect(result.rows[0]).toMatchObject({
+      branchCode: "ICARAIMA LOJA",
+      fullName: "José Conceição",
+    });
+  });
+
   it("skips invoice summary rows and keeps signed item values", () => {
     const result = parseInvoiceCsvFiles([
       csvFile("MATRIZ.csv", [
@@ -126,6 +139,17 @@ describe("Unimed importer", () => {
     ]);
     expect(result.rejectedCount).toBe(0);
     expect(result.skippedCount).toBe(1);
+  });
+
+  it("restores the leading zeros that Excel drops from numeric CPF and CEP", () => {
+    const result = parseAddressRows("enderecos.xlsx", [
+      ["CADASTRO", "NOME", "CPF", "ENDEREÇO", "N", "BAIRRO", "CEP", "CIDADE", "UF", "PIS"],
+      [10, "Pessoa Exemplo", 1234567890, "Rua", 1, "Centro", 1310100, "São Paulo", "SP", null],
+      [11, "Sem documento", null, "Rua", 1, "Centro", null, "Cidade", "PR", null],
+    ]);
+
+    expect(result.rows[0]).toMatchObject({ cpf: "01234567890", postalCode: "01310100" });
+    expect(result.rows[1]).toMatchObject({ cpf: null, postalCode: null });
   });
 
   it("finds the address header and normalizes address identifiers", () => {

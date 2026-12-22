@@ -12,6 +12,7 @@ import {
   PhotoWorkspaceError,
   getDownloadFileName,
   getEditorState,
+  getManualCrop,
   getFileKey,
   downloadResult,
   type ResultFile,
@@ -148,7 +149,7 @@ export function usePhotoProcessing({
           contrast: state.contrast,
           brightness: state.brightness,
         },
-        state.croppedArea,
+        getManualCrop(state),
         signal,
       );
     },

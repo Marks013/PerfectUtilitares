@@ -2,7 +2,6 @@
 // PERFECT_PDF_FULL32_V2_2
 // PERFECT_PDF_REVALIDATION_V1_2
 
-import { clientErrorMessage } from "@/lib/api/client-error-message";
 import {
   Archive,
   ArrowLeft,
@@ -32,6 +31,7 @@ import {
   type CompressionColorMode,
   type PdfCompressionAnalysis,
 } from "@/lib/pdf/client-compression-analysis";
+import { MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
 import {
   applyCompressionSettingsPatch,
   type CompressionQuality,
@@ -54,14 +54,16 @@ import {
   getMedianRounded,
   getDetectedDpiLabel,
   resolveCompressionCompletion,
-  triggerDownload,
-  uploadPdf
+  triggerDownload
 } from "./pdf-compress-workspace-model";
 export * from "./pdf-compress-workspace-model";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
 import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
+import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
+
+const fileLimitMessage = `Comprima até ${MAX_PDF_JOB_FILES} PDFs por vez.`;
 
 async function mapClientWithConcurrency<T, R>(
   items: readonly T[],
@@ -192,11 +194,13 @@ export function usePdfCompressWorkspaceController() {
       );
       setAnalyses(validAnalyses);
       if (validAnalyses.length) applyDocumentRecommendation(validAnalyses);
-      else setSettings(null);
+      // The server analyzes the file again, so a browser failure does not
+      // stop the compression: it starts from the balanced preset.
+      else applyPreset("BALANCED");
       if (failed) {
         setWarning(
           `${failed} arquivo(s) não puderam ser pré-analisados no navegador. ` +
-            "Os demais continuam; o servidor fará a análise autoritativa.",
+            "A análise final será feita no servidor.",
         );
       }
     } catch {
@@ -214,7 +218,11 @@ export function usePdfCompressWorkspaceController() {
     acceptedFiles.forEach((file) => {
       next.set(getFileKey(file), file);
     });
-    const nextFiles = [...next.values()].slice(0, 20);
+    const nextFiles = [...next.values()];
+    if (nextFiles.length > MAX_PDF_JOB_FILES) {
+      setError(fileLimitMessage);
+      return;
+    }
     const totalBytes = nextFiles.reduce((sum, file) => sum + file.size, 0);
     if (totalBytes > 500 * 1024 * 1024) {
       setError("O conjunto de arquivos ultrapassa o limite total de 500 MB.");
@@ -241,18 +249,17 @@ export function usePdfCompressWorkspaceController() {
     useDropzone({
       accept: { "application/pdf": [".pdf"] },
       disabled: busy || analyzing,
-      maxFiles: 20,
+      maxFiles: MAX_PDF_JOB_FILES,
       maxSize: 100 * 1024 * 1024,
       onDrop,
     });
 
   useEffect(() => {
     if (!fileRejections.length) return;
-    setError(
-      fileRejections[0]?.errors[0]?.code === "file-too-large"
-        ? "Cada PDF pode ter no máximo 100 MB."
-        : "Selecione somente arquivos PDF válidos.",
-    );
+    const code = fileRejections[0]?.errors[0]?.code;
+    if (code === "too-many-files") setError(fileLimitMessage);
+    else if (code === "file-too-large") setError("Cada PDF pode ter no máximo 100 MB.");
+    else setError("Selecione somente arquivos PDF válidos.");
   }, [fileRejections]);
 
   const inputBytes = useMemo(
@@ -321,6 +328,7 @@ export function usePdfCompressWorkspaceController() {
     processingRef.current = true;
     setWork({ phase: "UPLOADING", progress: 0, detail: "Preparando o envio dos arquivos" });
 
+    let unusedDraft: string | null = null;
     setError(null);
     setWarning(null);
     setOutputs([]);
@@ -358,9 +366,11 @@ export function usePdfCompressWorkspaceController() {
       }
 
       const currentJobId = createBody.job.id;
+      unusedDraft = currentJobId;
       pollController.signal.throwIfAborted();
       setJobId(currentJobId);
 
+      const claimedArtifactIds = new Set<string>();
       const uploadProgress = new Map<number, number>();
       await mapClientWithConcurrency(files, 3, async (file, index) => {
         pollController.signal.throwIfAborted();
@@ -373,21 +383,27 @@ export function usePdfCompressWorkspaceController() {
           ),
           detail: `Enviando ${file.name}`,
         });
-        await uploadPdf(currentJobId, file, (fileProgress) => {
-          if (pollController.signal.aborted) return;
-          uploadProgress.set(index, fileProgress);
-          const totalProgress = [...uploadProgress.values()].reduce(
-            (sum, value) => sum + value,
-            0,
-          );
-          setWork({
-            phase: "UPLOADING",
-            progress: Math.round(totalProgress / files.length),
-            detail: `Enviando ${file.name}`,
-          });
-        }, pollController.signal).catch((cause: unknown) => {
-          if (pollController.signal.aborted) throw cause;
-          throw new PdfWorkspaceError(clientErrorMessage(cause, `Falha ao enviar ${file.name}.`));
+        await uploadPdfInput({
+          claimedArtifactIds,
+          contentType: "application/pdf",
+          file,
+          jobId: currentJobId,
+          onProgress(fileProgress) {
+            if (pollController.signal.aborted) return;
+            uploadProgress.set(index, fileProgress);
+            const totalProgress = [...uploadProgress.values()].reduce(
+              (sum, value) => sum + value,
+              0,
+            );
+            setWork({
+              phase: "UPLOADING",
+              progress: Math.round(totalProgress / files.length),
+              detail: `Enviando ${file.name}`,
+            });
+          },
+          // A dropped connection fails the whole batch at once.
+          retryDroppedConnection: false,
+          signal: pollController.signal,
         });
         uploadProgress.set(index, 100);
       });
@@ -405,6 +421,7 @@ export function usePdfCompressWorkspaceController() {
         );
       }
 
+      unusedDraft = null;
       setWork({
         phase: "QUEUED",
         progress: queueBody.job.progress,
@@ -480,9 +497,12 @@ export function usePdfCompressWorkspaceController() {
         );
       }
     } catch (caught) {
-      if (pollController.signal.aborted) return;
+      const leftWorkspace = pollController.signal.aborted;
       // One rejected upload does not stop the other workers in Promise.all.
       pollController.abort();
+      if (unusedDraft) void discardPdfDraft(unusedDraft);
+      if (leftWorkspace) return;
+      if (unusedDraft) setJobId(null);
       setWork({ phase: "IDLE", progress: 0, detail: "" });
       setError(
         caught instanceof PdfWorkspaceError

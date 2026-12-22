@@ -19,12 +19,7 @@ import { getPdfInputFileLimit } from "@/lib/pdf/constants";
 import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
-import {
-  bindPdfUploadAbort,
-  markTransientUpload,
-  retryTransientUpload,
-  storedUploadReconciler,
-} from "./pdf-upload-abort";
+import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 
 type OfficeOperation =
   | "PDF_TO_WORD"
@@ -178,75 +173,6 @@ async function createJob(operation: OfficeOperation, signal: AbortSignal) {
     throw new PdfWorkspaceError(readApiError(body, "Não foi possível iniciar a conversão."));
   }
   return body.job.id;
-}
-
-function uploadFile(args: Parameters<typeof uploadFileOnce>[0]) {
-  return retryTransientUpload(() => uploadFileOnce(args), args.signal, {
-    reconcile: storedUploadReconciler(args, args.signal, () => undefined),
-  });
-}
-
-function uploadFileOnce({
-  file,
-  jobId,
-  mimeType,
-  onProgress,
-  route,
-  signal,
-}: {
-  file: File;
-  jobId: string;
-  mimeType: string;
-  onProgress: (progress: number) => void;
-  route: "documents" | "files";
-  signal: AbortSignal;
-}) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open("POST", `/api/pdf/jobs/${jobId}/${route}`);
-    request.setRequestHeader("Content-Type", mimeType);
-    request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-    request.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    });
-    request.addEventListener("load", () => {
-      if (request.status >= 200 && request.status < 300) {
-        resolve();
-        return;
-      }
-      let body: ApiError | null = null;
-      try {
-        body = JSON.parse(request.responseText) as ApiError;
-      } catch {
-        body = null;
-      }
-      reject(
-        markTransientUpload(
-          new PdfWorkspaceError(
-            readApiError(
-              body,
-              `Não foi possível enviar “${file.name}” (erro ${request.status || "de conexão"}).`,
-            ),
-          ),
-          request.status,
-          Boolean(body?.error?.message),
-        ),
-      );
-    });
-    request.addEventListener("error", () => {
-      reject(
-        markTransientUpload(
-          new PdfWorkspaceError("A conexão foi interrompida durante o envio."),
-          0,
-          false,
-        ),
-      );
-    });
-    bindPdfUploadAbort(request, signal, reject);
-    request.send(file);
-  });
 }
 
 function PdfOfficeConvertWorkspaceSession({
@@ -410,6 +336,7 @@ function PdfOfficeConvertWorkspaceSession({
     const controller = new AbortController();
     processingAbort.current = controller;
     const { signal } = controller;
+    let unusedDraft: string | null = null;
     setError(null);
     setOutputs([]);
 
@@ -421,15 +348,18 @@ function PdfOfficeConvertWorkspaceSession({
       setPhase("UPLOADING");
       setProgress(0);
       const currentJobId = await createJob(operation, signal);
+      unusedDraft = currentJobId;
       signal.throwIfAborted();
       setJobId(currentJobId);
+      const claimedArtifactIds = new Set<string>();
       for (const [index, file] of files.entries()) {
         setDetail(`Enviando ${file.name}`);
-        await uploadFile({
-          signal,
+        await uploadPdfInput({
+          claimedArtifactIds,
+          contentType: converter.mimeType,
           file,
           jobId: currentJobId,
-          mimeType: converter.mimeType,
+          signal,
           route: converter.uploadRoute,
           onProgress(uploadProgress) {
             setProgress(
@@ -442,12 +372,15 @@ function PdfOfficeConvertWorkspaceSession({
       }
 
       signal.throwIfAborted();
+      unusedDraft = null;
       resumableJob.current = currentJobId;
       setOfficeJobReference(currentJobId);
       setProgress(48);
       await watchConversion(currentJobId, signal, true);
     } catch (caught) {
+      if (unusedDraft) void discardPdfDraft(unusedDraft);
       if (signal.aborted) return;
+      if (unusedDraft) setJobId(null);
       setError(
         caught instanceof PdfWorkspaceError
           ? caught.message

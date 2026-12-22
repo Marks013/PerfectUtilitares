@@ -9,8 +9,13 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
+import {
+  getPdfOwnerContext,
+  pdfJobAccessWhere,
+  refreshPdfGuestAccess,
+} from "@/lib/pdf/access";
 import { acquirePdfJobLock } from "@/lib/pdf/capacity";
+import { getPdfJobExpiry } from "@/lib/pdf/constants";
 import { pdfJobUpdateSchema } from "@/lib/pdf/schema";
 import { serializePdfJob } from "@/lib/pdf/serialization";
 import { removePdfJobFiles } from "@/lib/pdf/storage";
@@ -185,7 +190,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     );
   }
 
-  return prisma.$transaction(
+  const response = await prisma.$transaction(
     async (tx) => {
       await acquirePdfJobLock(tx, id);
       const currentJob = await tx.pdfJob.findFirst({
@@ -245,13 +250,19 @@ export async function PATCH(request: Request, context: RouteContext) {
 
       const job = await tx.pdfJob.update({
         where: { id: currentJob.id },
-        data: { options: parsed.data },
+        data: {
+          // The draft lasts while the person keeps editing it.
+          expiresAt: getPdfJobExpiry(),
+          options: parsed.data,
+        },
         include: { artifacts: { orderBy: { createdAt: "asc" } } },
       });
       return NextResponse.json({ job: serializePdfJob(job) });
     },
     { maxWait: 5_000, timeout: 15_000 },
   );
+  if (response.ok) await refreshPdfGuestAccess(owner, "DRAFT");
+  return response;
 }
 
 export function POST() {

@@ -151,14 +151,23 @@ export function appendSettings(formData: FormData, values: PhotoSettings) {
   formData.set("convertToJpg", "false");
 }
 
+/** A crop drawn earlier stays stored, but only applies in manual mode. */
+export function getManualCrop(state: EditorState) {
+  return state.cropMode === "manual" ? state.croppedArea : null;
+}
+
 export function appendBatchPhotoEdits(
   formData: FormData,
   files: File[],
   editorStates: Record<string, EditorState>,
 ) {
   const edits = files.map((file) => {
-    const { brightness, contrast, croppedArea } = getEditorState(editorStates, getFileKey(file));
-    return { brightness, contrast, crop: croppedArea ?? undefined };
+    const state = getEditorState(editorStates, getFileKey(file));
+    return {
+      brightness: state.brightness,
+      contrast: state.contrast,
+      crop: getManualCrop(state) ?? undefined,
+    };
   });
   formData.set("photoEdits", JSON.stringify(edits));
 }

@@ -40,7 +40,7 @@ describe(routePath, () => {
           adultCount: 2,
           childCount: 1,
           respondedAt: new Date("2026-08-13T12:00:00.000Z"),
-          reservedGifts: [{ title: "Jogo de pratos" }],
+          giftReservations: [{ gift: { title: "Jogo de pratos" } }, { gift: { title: "Copos" } }],
           deliveries: [],
         },
       ],
@@ -50,7 +50,7 @@ describe(routePath, () => {
   it("does not return a silently truncated report beyond the supported limit", async () => {
     mocks.findFirst.mockResolvedValue({ eventSlug: "large-event", guests: Array.from({ length: 10_001 }, () => ({
       name: "Guest", email: "guest@example.test", rsvpStatus: "PENDING", adultCount: 1, childCount: 0,
-      respondedAt: null, reservedGifts: [], deliveries: [],
+      respondedAt: null, giftReservations: [], deliveries: [],
     })) });
     const response = await GET(new Request(`http://localhost${routePath}`), context);
     expect(response.status).toBe(413);
@@ -61,7 +61,7 @@ describe(routePath, () => {
   it("neutralizes spreadsheet formulas hidden behind whitespace", async () => {
     mocks.findFirst.mockResolvedValue({ eventSlug: "event", guests: [{
       name: "\t=1+1", email: "guest@example.test", rsvpStatus: "CONFIRMED", adultCount: 1, childCount: 0,
-      respondedAt: null, reservedGifts: [], deliveries: [],
+      respondedAt: null, giftReservations: [], deliveries: [],
     }] });
     const response = await GET(new Request(`http://localhost${routePath}`), context);
     expect(response.status).toBe(200);
@@ -81,6 +81,7 @@ describe(routePath, () => {
       "presencas-formatura-2026.csv",
     );
     expect(csv).toContain("\"'=Ana\"");
+    expect(csv).toContain('"Jogo de pratos | Copos"');
     expect(mocks.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "event-1", tenantId: "tenant-1" },
@@ -91,7 +92,7 @@ describe(routePath, () => {
   it("reports engagement without replacing the recorded delivery status", async () => {
     mocks.findFirst.mockResolvedValue({ eventSlug: "event", guests: [{
       name: "Ana", email: "guest@example.test", rsvpStatus: "CONFIRMED", adultCount: 1, childCount: 0,
-      respondedAt: null, reservedGifts: [], deliveries: [{
+      respondedAt: null, giftReservations: [], deliveries: [{
         kind: "INVITATION", status: "DELIVERED", providerStatus: "delivered",
         providerEventAt: new Date("2026-12-12T12:00:00Z"), clickedAt: new Date("2026-12-12T12:00:01Z"),
       }],

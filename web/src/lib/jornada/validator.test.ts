@@ -380,6 +380,22 @@ describe("validarJornadaComInterjornada", () => {
     expect(result.jornada2.horasMensais).toBe(220);
   });
 
+  it("conta o descanso de sexta a sábado em dias seguidos", () => {
+    const folgado = validarJornadaComInterjornada({
+      modo: "sabado-combinado",
+      horarios1: "06:00 10:00 11:00 15:00",
+      horarios2: "16:00 20:00",
+    });
+    expect(folgado).toMatchObject({ valido: true, interjornadaMinutos: 25 * 60 });
+
+    const curto = validarJornadaComInterjornada({
+      modo: "sabado-combinado",
+      horarios1: "13:00 17:00 18:00 22:00",
+      horarios2: "06:00 10:00",
+    });
+    expect(curto).toMatchObject({ valido: false, interjornadaMinutos: 8 * 60 });
+  });
+
   it("detalha duracao dos periodos em erro de intervalo excessivo", () => {
     const result = validarJornadaManual({
       horarios: "08:00 12:00 15:00 18:20",

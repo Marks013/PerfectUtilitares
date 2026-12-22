@@ -1,7 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { describe, expect, it, vi } from "vitest";
 import { cropWorkspacePages } from "./pdf-organizer-crop";
-import type { WorkspacePage } from "./pdf-organizer-workspace-model";
+import { rotateWorkspacePage, type WorkspacePage } from "./pdf-organizer-workspace-model";
 
 const page: WorkspacePage = {
   id: "first", artifactId: "source", sourcePage: 1, rotation: 0, fileName: "documento.pdf",
@@ -13,6 +13,22 @@ function documents(rotation = 0) {
 }
 
 describe("workspace crop snapshot", () => {
+  it("keeps the same cropped area when the page turns after the crop", async () => {
+    const margins = { top: 10, right: 20, bottom: 30, left: 40 };
+    const [cropped] = await cropWorkspacePages([page], new Set([page.id]), margins, documents());
+    const turned = rotateWorkspacePage(cropped);
+    expect(turned).toMatchObject({
+      rotation: 90,
+      cropMargins: { top: 40, right: 10, bottom: 20, left: 30 },
+    });
+    const [again] = await cropWorkspacePages([turned], new Set([page.id]),
+      turned.cropMargins ?? margins, documents());
+    expect(again.crop?.x).toBeCloseTo(cropped.crop?.x ?? 0);
+    expect(again.crop?.y).toBeCloseTo(cropped.crop?.y ?? 0);
+    expect(again.crop?.width).toBeCloseTo(cropped.crop?.width ?? 0);
+    expect(again.crop?.height).toBeCloseTo(cropped.crop?.height ?? 0);
+  });
+
   it("crops selected pages using the visible box without changing other pages", async () => {
     const other = { ...page, id: "second" };
     const result = await cropWorkspacePages([page, other], new Set([page.id]),

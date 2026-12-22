@@ -9,6 +9,7 @@ import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
 import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
 import { withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
+import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { validateEscala } from "@/lib/escalas/validation";
 import { DELETE, GET, POST } from "./route";
@@ -957,6 +958,21 @@ describe("multipart SCHEDULE_XLSX", () => {
       expect(workspace.input.assignments[0]).toMatchObject({ kind: "ABSENCE", absenceReason: "MEDICAL_CERTIFICATE" });
       expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
       expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+    });
+
+    it("mantém a grade pronta e tira a prioridade do setor que ficou sem ninguém", async () => {
+      const { current, file } = identityFixture();
+      current.input.movementPriorities = [
+        { startDate: dates[0], endDate: dates[1], sector: "Loja", level: "HIGH" }, { startDate: dates[0], endDate: dates[1], level: "LOW" }];
+      await useRealWorkbookSave(current);
+      const { preview } = await (await POST(scheduleUpload(file, command))).json();
+      const applied = await apply(file, preview.previewId, true);
+      expect(applied.status, await applied.clone().text()).toBe(200);
+      const { workspace } = await applied.json();
+      expect(workspace.input.needsRegeneration).toBeFalsy();
+      expect(workspace.validation.issues.map((issue: { code: string }) => issue.code)).not.toContain("SCENARIO_OUTDATED");
+      expect(workspace.input.movementPriorities).toEqual([{ startDate: dates[0], endDate: dates[1], level: "LOW" }]);
+      expect(escalaInputSchema.safeParse(workspace.input).success).toBe(true);
     });
 
     it("não deixa o operador confirmar a atualização e avisa que depende do administrador", async () => {

@@ -4,7 +4,8 @@ import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "./access-context";
-import { MissingClockPrompt } from "./missing-clock-prompt";
+import { visibleMissingClock } from "./missing-clock-model";
+import { MissingClockPanel, MissingClockPrompt } from "./missing-clock-prompt";
 import { newEmployee, newInput } from "./workspace-model";
 
 const access: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
@@ -40,5 +41,19 @@ describe("missing clock prompt", () => {
     expect(render({ allowed: false })).toBe("");
     const { workspace } = fixture("PUBLISHED");
     expect(render({ workspace })).toBe("");
+  });
+
+  it("keeps the list after the first saved clock clears the problem, until something replaces it", () => {
+    const { workspace, clock } = fixture();
+    const other = { ...clock, employeeId: "bia" };
+    expect(visibleMissingClock(clock, null, false)).toBe(clock);
+    expect(visibleMissingClock(undefined, clock, false)).toBe(clock);
+    expect(visibleMissingClock(undefined, clock, true)).toBeNull();
+    expect(visibleMissingClock(other, clock, false)).toBe(other);
+    const panel = (value: RestOnlyClockContext | undefined) => renderToStaticMarkup(<EscalaAccessProvider value={access}>
+      <MissingClockPanel workspace={workspace} clock={value} superseded={false} allowed disabled={false} onApplied={vi.fn()} onContinue={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(panel(undefined)).toBe("");
+    expect(panel(clock)).toContain("Informe um horário válido");
   });
 });

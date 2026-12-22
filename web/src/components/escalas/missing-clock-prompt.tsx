@@ -12,12 +12,30 @@ import { catalogPost, catalogRequest } from "./shift-catalog/client";
 import { ShiftSwapReviewFeedback } from "./shift-catalog/shift-swap";
 import { CatalogScope, useCatalogTask } from "./shift-catalog/use-catalog-task";
 import { saveTypedClock, type TypedClockOutcome } from "./missing-clock-flow";
-import { checkTypedClock, clockStartDate, missingClockPeople, type MissingClockPerson } from "./missing-clock-model";
+import { checkTypedClock, clockStartDate, missingClockPeople, visibleMissingClock, type MissingClockPerson } from "./missing-clock-model";
 import { displayDate } from "./workspace-model";
 
 type Marks = [string, string, string, string];
 const FIELDS = ["Entrada", "Saída para o intervalo", "Volta do intervalo", "Saída final"] as const;
 const EMPTY: Marks = ["", "", "", ""];
+
+/**
+ * Saving one person's clock clears the generation problem that opened this prompt. The list stays here until every
+ * person is done, or until another proposal or problem takes its place.
+ */
+export function MissingClockPanel({ clock, superseded, onApplied, ...props }: Omit<Parameters<typeof MissingClockPrompt>[0], "clock"> & {
+  clock: RestOnlyClockContext | undefined; superseded: boolean;
+}) {
+  const [kept, setKept] = useState<RestOnlyClockContext | null>(null);
+  if (kept && (superseded || clock && clock !== kept)) setKept(null);
+  const shown = visibleMissingClock(clock, kept, superseded);
+  if (!shown) return null;
+  return <MissingClockPrompt {...props} clock={shown} onApplied={saved => {
+    const accepted = onApplied(saved);
+    if (accepted) setKept(shown);
+    return accepted;
+  }} />;
+}
 
 /**
  * Opens when the rest suggestion cannot run because someone has no clock of the required length (typically a person back

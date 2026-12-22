@@ -1,7 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { uploadPdf as uploadCompression } from "./pdf-compress-workspace-model";
-import { uploadPdf as uploadEditor } from "./pdf-editor-workspace-model";
-import { uploadPdf as uploadOrganizer } from "./pdf-organizer-workspace-model";
+import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
+
+function upload(
+  jobId: string,
+  file: File,
+  onProgress: (progress: number) => void,
+  signal?: AbortSignal,
+  claimedArtifactIds?: Set<string>,
+) {
+  return uploadPdfInput({
+    claimedArtifactIds,
+    contentType: "application/pdf",
+    file,
+    jobId,
+    onProgress,
+    signal,
+  });
+}
 
 class UploadRequest extends EventTarget {
   static latest: UploadRequest;
@@ -21,11 +36,7 @@ class UploadRequest extends EventTarget {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe.each([
-  ["compressão", uploadCompression],
-  ["editor", uploadEditor],
-  ["organizador", uploadOrganizer],
-] as const)("cancelamento do envio: %s", (_name, upload) => {
+describe("cancelamento do envio", () => {
   it("interrompe o envio pendente quando o trabalho é limpo", async () => {
     vi.stubGlobal("XMLHttpRequest", UploadRequest);
     const controller = new AbortController();
@@ -58,10 +69,7 @@ describe.each([
   });
 });
 
-describe.each([
-  ["editor", uploadEditor],
-  ["organizador", uploadOrganizer],
-] as const)("falha sem corpo JSON: %s", (_name, upload) => {
+describe("falha sem corpo JSON", () => {
   const instances: UploadRequest[] = [];
 
   class TrackedRequest extends UploadRequest {
@@ -102,11 +110,7 @@ describe.each([
   });
 });
 
-describe.each([
-  ["compressão", uploadCompression],
-  ["editor", uploadEditor],
-  ["organizador", uploadOrganizer],
-] as const)("reenvio de falha transitória: %s", (_name, upload) => {
+describe("reenvio de falha transitória", () => {
   const instances: UploadRequest[] = [];
 
   class TrackedRequest extends UploadRequest {
@@ -199,7 +203,7 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
     );
     vi.stubGlobal("fetch", fetcher);
     vi.stubGlobal("XMLHttpRequest", TrackedRequest);
-    const result = uploadOrganizer(
+    const result = upload(
       "job-1",
       new File(["%PDF"], "a.pdf"),
       vi.fn(),
@@ -223,7 +227,7 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jobWith([])));
     vi.stubGlobal("XMLHttpRequest", TrackedRequest);
-    const result = uploadOrganizer("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
 
     instances[0].status = 499;
     instances[0].responseText = "";
@@ -237,7 +241,7 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
     await expect(result).resolves.toBe("ok");
   });
 
-  it("compactação também considera o envio gravado", async () => {
+  it("também adota quando a resposta de sucesso chega ilegível", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -245,13 +249,59 @@ describe("envio gravado pelo servidor mas relatado como 499", () => {
       ),
     );
     vi.stubGlobal("XMLHttpRequest", TrackedRequest);
-    const result = uploadCompression("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+    const result = upload("job-1", new File(["%PDF"], "a.pdf"), vi.fn());
+
+    instances[0].status = 200;
+    instances[0].responseText = "";
+    instances[0].dispatchEvent(new Event("load"));
+
+    await expect(result).resolves.toBe("x");
+    expect(instances).toHaveLength(1);
+  });
+
+  it("não adota o arquivo de mesmo tamanho que pertence a outro item", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      jobWith([{ id: "a", kind: "INPUT", originalName: "a.jpg", sizeBytes: "4" }])));
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const claimed = new Set<string>();
+    const result = upload("job-1", new File(["%PDF"], "b.jpg"), vi.fn(), undefined, claimed);
+
+    instances[0].status = 499;
+    instances[0].responseText = "";
+    instances[0].dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(instances).toHaveLength(2);
+    instances[1].status = 201;
+    instances[1].responseText = '{"artifactId":"b"}';
+    instances[1].dispatchEvent(new Event("load"));
+    await expect(result).resolves.toBe("b");
+    expect([...claimed]).toEqual(["b"]);
+  });
+
+  it.each([
+    [`${"Relatório ".repeat(20)}.pdf`, `${"Relatório ".repeat(20).slice(0, 176)}.pdf`],
+    ["foto.jpeg", "foto.jpg"],
+  ])("reconhece o nome que o servidor normalizou: %s", async (sent, stored) => {
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      jobWith([{ id: "gravado", kind: "INPUT", originalName: stored, sizeBytes: "4" }])));
+    vi.stubGlobal("XMLHttpRequest", TrackedRequest);
+    const result = upload("job-1", new File(["%PDF"], sent), vi.fn());
 
     instances[0].status = 499;
     instances[0].responseText = "";
     instances[0].dispatchEvent(new Event("load"));
 
-    await expect(result).resolves.toBeUndefined();
-    expect(instances).toHaveLength(1);
+    await expect(result).resolves.toBe("gravado");
+  });
+});
+
+describe("rascunho sem uso", () => {
+  it("pede a exclusão e tolera o servidor fora do ar", async () => {
+    const fetcher = vi.fn().mockRejectedValue(new TypeError("offline"));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(discardPdfDraft("job-1")).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith("/api/pdf/jobs/job-1", { keepalive: true, method: "DELETE" });
   });
 });

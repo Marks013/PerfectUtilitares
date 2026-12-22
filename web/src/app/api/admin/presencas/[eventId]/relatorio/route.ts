@@ -86,9 +86,10 @@ export async function GET(request: Request, context: RouteContext) {
           adultCount: true,
           childCount: true,
           respondedAt: true,
-          reservedGifts: {
-            orderBy: { position: "asc" },
-            select: { title: true },
+          // Um presente pode ter várias escolhas; `reservedGifts` guarda só a primeira pessoa.
+          giftReservations: {
+            orderBy: { gift: { position: "asc" } },
+            select: { gift: { select: { title: true } } },
           },
           deliveries: {
             orderBy: { createdAt: "desc" },
@@ -151,7 +152,7 @@ export async function GET(request: Request, context: RouteContext) {
         guest.childCount,
         guest.adultCount + guest.childCount,
         guest.respondedAt?.toISOString() ?? null,
-        guest.reservedGifts.map((gift) => gift.title).join(" | "),
+        guest.giftReservations.map(({ gift }) => gift.title).join(" | "),
         delivery ? deliveryKindLabel[delivery.kind] : null,
         delivery ? deliveryStatusLabel[delivery.status] : null,
         providerStatus

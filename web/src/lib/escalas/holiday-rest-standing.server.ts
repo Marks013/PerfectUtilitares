@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { canApproveClosedHolidayRest, editClosedHolidayRest, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
 import { changeClosedHolidayRest } from "./holiday-rest-approval.server";
+import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { getEscala, saveEscala } from "./service";
 import type { EscalaWorkspace } from "./types";
 
@@ -60,6 +61,11 @@ export async function setStandingHolidayRestAll(actor: EscalaActor, id: string, 
   if (workspace.status !== "DRAFT") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra o planejamento como rascunho antes de alterar a liberação.");
   const team = workspace.input.employees.filter(isEscalaPlanningParticipant);
   const changing = new Set(team.filter(person => (person.holidayRestStanding === true) !== enabled).map(person => person.id));
+  // The confirmations below refuse an outdated municipal calendar. Check it before the first save, so the team is not left half changed.
+  if (enabled) {
+    const closed = operationalClosedHolidayDates(workspace.input);
+    await requireCurrentMunicipalHolidays(actor.tenantId, workspace.input, undefined, operationalDates(workspace.input).filter(day => closed.has(day)));
+  }
   if (changing.size) {
     const employees = workspace.input.employees.map(person => {
       if (!changing.has(person.id)) return person;

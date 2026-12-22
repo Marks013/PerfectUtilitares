@@ -109,7 +109,7 @@ export async function buildStructuralPdf({
     );
     if (invalidPage) {
       throw new PdfStructureError(
-        "PAGE_NOT_FOUND",
+        "PDF_PAGE_NOT_FOUND",
         `A página ${invalidPage.sourcePage} não existe em ${artifact.originalName}.`,
       );
     }
@@ -194,11 +194,10 @@ export async function splitStructuralPdf({
       );
     }
 
+    const sourceBytes = await readPdfStorageFile(artifact.storageKey);
     let sourceDocument: PDFDocument;
     try {
-      sourceDocument = await PDFDocument.load(
-        await readPdfStorageFile(artifact.storageKey),
-      );
+      sourceDocument = await PDFDocument.load(sourceBytes);
     } catch {
       throw new PdfStructureError(
         "PDF_OPEN_FAILED",
@@ -210,7 +209,7 @@ export async function splitStructuralPdf({
       throwIfPdfExecutionAborted();
       if (instruction.sourcePage > sourceDocument.getPageCount()) {
         throw new PdfStructureError(
-          "PAGE_NOT_FOUND",
+          "PDF_PAGE_NOT_FOUND",
           `A página ${instruction.sourcePage} não existe em ${artifact.originalName}.`,
         );
       }

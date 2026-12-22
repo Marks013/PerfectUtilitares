@@ -51,7 +51,8 @@ vi.mock("@/lib/unimed/publisher", () => {
         | "IMPORT_REJECTED"
         | "IMPORT_IN_PROGRESS"
         | "INVALID_ACTOR"
-        | "MISSING_BRANCH",
+        | "MISSING_BRANCH"
+        | "DUPLICATE_BRANCH_CNPJ",
       message: string,
     ) {
       super(message);
@@ -247,6 +248,19 @@ describe("Unimed import API", () => {
     expect(response.status).toBe(403);
     expect(mocks.requireUnimedAccess).toHaveBeenCalledWith("PUBLISH");
     expect(mocks.parseBeneficiaryCsvFiles).not.toHaveBeenCalled();
+  });
+
+  it("names the files when two branches carry the same CNPJ", async () => {
+    mocks.publishUnimedImport.mockRejectedValueOnce(
+      new UnimedPublishError("DUPLICATE_BRANCH_CNPJ", "Lojas MATRIZ e COPIA"),
+    );
+
+    const response = await POST(importRequest());
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: { code: "DUPLICATE_BRANCH_CNPJ", message: "Lojas MATRIZ e COPIA" },
+    });
   });
 
   it("accepts one source independently and validates an address when present", async () => {

@@ -368,7 +368,8 @@ export async function fetchOwnJornadaExceptions() {
 }
 
 function todayInputValue() {
-  return new Date().toISOString().slice(0, 10);
+  // Data de Brasília: em UTC, depois das 21h já seria o dia seguinte.
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
 
 function createLocalId() {

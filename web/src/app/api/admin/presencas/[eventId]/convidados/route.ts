@@ -20,6 +20,7 @@ import {
   generatePresenceShortCode,
   hashPresenceSecret,
 } from "@/lib/presence/tokens";
+import { defaultPresenceAccessExpiry } from "@/lib/presence/access-expiry";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -87,7 +88,7 @@ export async function POST(request: Request, context: RouteContext) {
   const shortCode = generatePresenceShortCode();
   const accessExpiresAt = parsed.data.accessExpiresAt
     ? new Date(parsed.data.accessExpiresAt)
-    : new Date(event.startsAt.getTime() + 24 * 60 * 60 * 1_000);
+    : defaultPresenceAccessExpiry(event.startsAt);
 
   try {
     const guest = await prisma.presenceGuest.create({

@@ -158,7 +158,11 @@ describe("photo 3x4 workspace model helpers", () => {
         contrast: 1.5,
         croppedArea: { x: 1, y: 2, width: 100, height: 120 },
       },
-      "b.jpg": base,
+      "b.jpg": {
+        ...base,
+        cropMode: "auto",
+        croppedArea: { x: 9, y: 9, width: 50, height: 60 },
+      },
     };
 
     appendBatchPhotoEdits(formData, files, editorStates);

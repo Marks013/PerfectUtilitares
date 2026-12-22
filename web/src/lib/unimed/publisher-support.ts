@@ -51,6 +51,7 @@ export class UnimedPublishError extends Error {
       | "IMPORT_IN_PROGRESS"
       | "INVALID_ACTOR"
       | "MISSING_BRANCH"
+      | "DUPLICATE_BRANCH_CNPJ"
       | "COMPETENCY_OUTSIDE_RETENTION_WINDOW",
     message: string,
   ) {

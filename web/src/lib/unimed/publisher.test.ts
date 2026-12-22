@@ -26,11 +26,13 @@ const database = vi.hoisted(() => ({
       createMany: vi.fn(),
       deleteMany: vi.fn(),
       findMany: vi.fn(),
-      update: vi.fn(),
+      updateMany: vi.fn(),
     },
     unimedBranch: {
+      create: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
       updateMany: vi.fn(),
-      upsert: vi.fn(),
     },
     unimedCompetency: {
       deleteMany: vi.fn(),
@@ -159,10 +161,11 @@ beforeEach(() => {
   database.tx.unimedBeneficiary.createMany.mockResolvedValue({ count: 0 });
   database.tx.unimedBeneficiary.deleteMany.mockResolvedValue({ count: 0 });
   database.tx.unimedBeneficiary.findMany.mockResolvedValue([]);
-  database.tx.unimedBeneficiary.update.mockResolvedValue({});
+  database.tx.unimedBeneficiary.updateMany.mockResolvedValue({ count: 0 });
 
   database.tx.unimedBranch.updateMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedBranch.upsert.mockResolvedValue({ id: "branch-1" });
+  database.tx.unimedBranch.findMany.mockResolvedValue([]);
+  database.tx.unimedBranch.create.mockResolvedValue({ id: "branch-1" });
 
   database.tx.unimedCompetency.deleteMany.mockResolvedValue({ count: 0 });
   database.tx.unimedCompetency.findFirst.mockResolvedValue(null);
@@ -441,6 +444,16 @@ describe("Unimed publisher", () => {
           holderSourceKey: null,
           address: {},
         },
+        ...["dependent-1", "dependent-2"].map((sourceKey) => ({
+          sourceKey,
+          branchCode: " 001 ",
+          fullName: "DEPENDENTE",
+          birthDate: "2015-01-01",
+          inclusionDate: "2026-08-01",
+          category: "DEPENDENT",
+          holderSourceKey: "beneficiary-source",
+          address: {},
+        })),
       ],
       invoiceItems: [
         {
@@ -475,6 +488,8 @@ describe("Unimed publisher", () => {
           id: "beneficiary-db-1",
           sourceKey: "beneficiary-source",
         },
+        { id: "dependent-db-1", sourceKey: "dependent-1" },
+        { id: "dependent-db-2", sourceKey: "dependent-2" },
       ])
       .mockResolvedValueOnce([]);
     database.tx.unimedCompetency.findMany.mockResolvedValueOnce([
@@ -515,13 +530,16 @@ describe("Unimed publisher", () => {
       competencyId: "competency-1",
       batchId: "batch-1",
       summary: {
-        beneficiaries: 1,
+        beneficiaries: 3,
         invoiceItems: 1,
         branches: 1,
       },
     });
 
-    expect(database.tx.unimedBranch.upsert).toHaveBeenCalledOnce();
+    expect(database.tx.unimedBranch.create).toHaveBeenCalledOnce();
+    expect(database.tx.unimedBeneficiary.updateMany.mock.calls).toEqual([
+      [{ where: { id: { in: ["dependent-db-1", "dependent-db-2"] } }, data: { holderId: "beneficiary-db-1" } }],
+    ]);
     expect(database.tx.unimedBeneficiary.createMany).toHaveBeenCalledOnce();
     expect(database.tx.unimedInvoiceItem.createMany).toHaveBeenCalledOnce();
 

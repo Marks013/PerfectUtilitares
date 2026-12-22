@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { KeyRound, Save, UserRound } from "lucide-react";
+import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -116,6 +117,8 @@ export function AccountProfilePanel({
     },
     onSuccess() {
       passwordForm.reset();
+      // A troca de senha encerra a sessão no servidor; sem isto, a próxima ação falharia sem explicação.
+      void signOut({ callbackUrl: "/login" });
     },
   });
 
@@ -251,7 +254,7 @@ export function AccountProfilePanel({
         ) : null}
         {passwordMutation.isSuccess ? (
           <p role="status" className="mt-4 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
-            Senha atualizada.
+            Senha atualizada. Entre de novo com a nova senha.
           </p>
         ) : null}
 

@@ -2,8 +2,9 @@ import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), change: vi.fn(), capability: vi.fn(), work: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), change: vi.fn(), capability: vi.fn(), work: vi.fn(), holidays: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaHolidayWorkHours: { findMany: mocks.work } } }));
+vi.mock("./municipal-holiday-projection.server", () => ({ requireCurrentMunicipalHolidays: mocks.holidays }));
 vi.mock("./service", () => ({ getEscala: mocks.get, saveEscala: mocks.save }));
 vi.mock("./holiday-rest-approval.server", () => ({ changeClosedHolidayRest: mocks.change }));
 vi.mock("./access", async () => ({ ...await vi.importActual<typeof import("./access")>("./access"), requireEscalaCapability: mocks.capability }));
@@ -93,6 +94,15 @@ describe("folga permanente em feriado: toda a equipe de uma vez", () => {
     expect(mocks.save.mock.calls[1][5].holidayRest).toHaveLength(4);
     expect(result).toMatchObject({ people: 2, confirmedDays: 4, skippedDays: 0, workspace: { revision: 6 } });
     expect(result.workspace.input.assignments.every(day => day.holidayRestApproved === true)).toBe(true);
+  });
+
+  it("com o calendário municipal desatualizado recusa antes de gravar qualquer coisa", async () => {
+    mocks.get.mockResolvedValue(team());
+    const { EscalaError } = await import("./errors");
+    mocks.holidays.mockRejectedValue(new EscalaError(409, "ESCALA_MUNICIPAL_CALENDAR_CHANGED", "O calendário mudou."));
+    await expect(setStandingHolidayRestAll(admin, "w", 4, true)).rejects.toMatchObject({ code: "ESCALA_MUNICIPAL_CALENDAR_CHANGED" });
+    expect(mocks.holidays).toHaveBeenCalledWith("t", expect.anything(), undefined, dates);
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it("não força um dia com trabalho lançado: conta e segue com os demais", async () => {

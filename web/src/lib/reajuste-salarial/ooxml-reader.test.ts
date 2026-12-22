@@ -43,6 +43,12 @@ describe("payroll OOXML reader", () => {
     expect(sheets[0].data[1]).toEqual(["Cadastro", 42, "00042"]);
   });
 
+  it("keeps the row number after an empty formatted row", () => {
+    const sheets = readPayrollWorkbookSheets(workbook(
+      '<worksheet><sheetData><row r="1" s="1"/><row r="2"><c r="A2"><v>7</v></c></row></sheetData></worksheet>'));
+    expect(sheets[0].data).toEqual([[], [7]]);
+  });
+
   it("rejects extreme worksheet coordinates before creating sparse arrays", () => {
     expect(() =>
       readPayrollWorkbookSheets(

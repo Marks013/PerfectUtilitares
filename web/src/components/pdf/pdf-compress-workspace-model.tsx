@@ -9,12 +9,6 @@ import type {
   PdfCompressionAnalysis,
 } from "@/lib/pdf/client-compression-analysis";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
-import {
-  bindPdfUploadAbort,
-  markTransientUpload,
-  retryTransientUpload,
-  storedUploadReconciler,
-} from "./pdf-upload-abort";
 
 export type CompressionQuality = "AUTOMATIC" | "SCREEN" | "BALANCED" | "PRINT";
 export type CompressionColorPolicy = "KEEP_DETECTED" | CompressionColorMode;
@@ -306,68 +300,4 @@ export function triggerDownload(url: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-}
-
-export function uploadPdf(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal?: AbortSignal,
-) {
-  return retryTransientUpload(
-    () => uploadPdfOnce(jobId, file, onProgress, signal),
-    signal,
-    {
-      reconcile: storedUploadReconciler({ file, jobId }, signal, () => undefined),
-    },
-  );
-}
-
-function uploadPdfOnce(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal?: AbortSignal,
-) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open("POST", `/api/pdf/jobs/${jobId}/files`);
-    request.setRequestHeader("Content-Type", "application/pdf");
-    request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-    request.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    });
-    request.addEventListener("load", () => {
-      let body: ApiError | null = null;
-      try {
-        body = JSON.parse(request.responseText) as ApiError;
-      } catch {
-        body = null;
-      }
-      if (request.status >= 200 && request.status < 300) resolve();
-      else {
-        reject(
-          markTransientUpload(
-            new Error(
-              readApiError(
-                body,
-                `Falha ao enviar ${file.name} (erro ${request.status || "de conexão"}).`,
-              ),
-            ),
-            request.status,
-            Boolean(body?.error?.message),
-          ),
-        );
-      }
-    });
-    request.addEventListener("error", () => {
-      // A dropped connection fails the whole batch at once; only HTTP-level
-      // cuts (499/502/503/504) are retried here.
-      reject(new Error(`A conexão foi interrompida ao enviar ${file.name}.`));
-    });
-    bindPdfUploadAbort(request, signal, reject);
-    request.send(file);
-  });
 }

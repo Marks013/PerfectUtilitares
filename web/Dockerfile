@@ -138,6 +138,9 @@ FROM pdf-runtime AS pdf-office-deps
 USER root
 RUN apk add --no-cache py3-pip
 COPY ops/pdf-worker/office-requirements.txt ops/pdf-worker/runtime-requirements.txt /tmp/
+# Pillow 13.0.0 can crash inside ImageMath (CVE-2026-137940) and has no fixed
+# release yet. Nothing here uses that module, so both venvs ship without it.
+# Drop the removal together with the audit exception when Pillow is updated.
 RUN --mount=type=cache,id=perfectutilitares-office-pip-py314-arm64,target=/root/.cache/pip,sharing=locked \
     python3 -m venv /opt/pdf-runtime \
     && /opt/pdf-runtime/bin/pip install --require-hashes --only-binary=:all: -r /tmp/runtime-requirements.txt \
@@ -150,8 +153,13 @@ RUN --mount=type=cache,id=perfectutilitares-office-pip-py314-arm64,target=/root/
     && /opt/pdf-office/bin/python3 -c 'from importlib.metadata import version; import pdfplumber, openpyxl, docx; from pypdfium2 import raw; assert callable(raw.FPDFTextObj_GetTextRenderMode); assert [version(name) for name in ("pillow", "cryptography")] == ["13.0.0", "50.0.2"]' \
     && /opt/pdf-runtime/bin/python3 -m pip uninstall --yes pip \
     && /opt/pdf-office/bin/python3 -m pip uninstall --yes pip \
-    && /opt/pdf-runtime/bin/python3 -c 'from importlib.util import find_spec; import ocrmypdf, pikepdf; assert find_spec("pip") is None' \
-    && /opt/pdf-office/bin/python3 -c 'from importlib.util import find_spec; import pdfplumber, openpyxl, docx; assert find_spec("pip") is None'
+    && rm /opt/pdf-runtime/lib/python3.14/site-packages/PIL/ImageMath.py \
+      /opt/pdf-runtime/lib/python3.14/site-packages/PIL/_imagingmath.* \
+      /opt/pdf-office/lib/python3.14/site-packages/PIL/ImageMath.py \
+      /opt/pdf-office/lib/python3.14/site-packages/PIL/_imagingmath.* \
+    && /opt/pdf-runtime/bin/python3 -c 'from importlib.util import find_spec; import ocrmypdf, img2pdf, pikepdf, pi_heif; assert [find_spec(name) for name in ("pip", "PIL.ImageMath", "PIL._imagingmath")] == [None] * 3' \
+    && /opt/pdf-runtime/bin/ocrmypdf --version \
+    && /opt/pdf-office/bin/python3 -c 'from importlib.util import find_spec; import pdfplumber, openpyxl, docx; assert [find_spec(name) for name in ("pip", "PIL.ImageMath", "PIL._imagingmath")] == [None] * 3'
 
 FROM pdf-runtime AS pdf-worker
 # Keep security fixes even when an older PDF runtime layer is reused.

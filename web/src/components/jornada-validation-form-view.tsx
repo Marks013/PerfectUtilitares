@@ -390,12 +390,12 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
             </button>
 
             {batchMutation.isError ? (
-              <div className="jornada-alert jornada-alert--danger">
+              <div role="alert" className="jornada-alert jornada-alert--danger">
                 {batchMutation.error.message}
               </div>
             ) : null}
             {batchPdfError ? (
-              <div className="jornada-alert jornada-alert--danger">
+              <div role="alert" className="jornada-alert jornada-alert--danger">
                 {batchPdfError}
               </div>
             ) : null}

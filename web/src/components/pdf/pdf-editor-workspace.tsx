@@ -38,7 +38,6 @@ import {
   readApiError,
   triggerDownload,
   createJob,
-  uploadPdf,
   EditorCanvas
 } from "./pdf-editor-workspace-model";
 export * from "./pdf-editor-workspace-model";
@@ -46,6 +45,7 @@ import { PdfEditorWorkspaceView } from "./pdf-editor-workspace-view";
 import { PdfWorkspaceResetBoundary, type PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { createEditorPersistenceQueue } from "./pdf-editor-persistence";
 import { finishPdfEditingJob, savePdfEditingDraft } from "./pdf-editing-jobs";
+import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 
 export function usePdfEditorWorkspaceController({
   operation,
@@ -231,18 +231,25 @@ export function usePdfEditorWorkspaceController({
       if (!file) return;
       setError(null);
       setUploadProgress(0);
+      let unusedDraft: string | null = null;
+      let loadedDocument: PDFDocumentProxy | null = null;
 
       try {
-        const currentJobId = await createJob(operation, signal);
+        // Opened first: a protected or damaged file never creates a draft.
+        loadedDocument = await loadPdfPreviewDocument(file, signal);
         signal?.throwIfAborted();
-        const artifactId = await uploadPdf(
-          currentJobId,
+        const currentJobId = await createJob(operation, signal);
+        unusedDraft = currentJobId;
+        signal?.throwIfAborted();
+        const artifactId = await uploadPdfInput({
+          contentType: "application/pdf",
           file,
-          setUploadProgress,
+          jobId: currentJobId,
+          onProgress: setUploadProgress,
           signal,
-        );
-        const loadedDocument = await loadPdfPreviewDocument(file, signal);
-        if (signal?.aborted) { disposePdfPreviewDocument(loadedDocument); return; }
+        });
+        signal?.throwIfAborted();
+        unusedDraft = null;
         disposePdfPreviewDocument(documentRef.current);
         documentRef.current = loadedDocument;
         const importedPages = Array.from(
@@ -265,12 +272,17 @@ export function usePdfEditorWorkspaceController({
         future.current = [];
         setProcessing({ output: null, progress: 0, status: "IDLE" });
       } catch (caught) {
+        if (loadedDocument && documentRef.current !== loadedDocument) {
+          disposePdfPreviewDocument(loadedDocument);
+        }
+        if (unusedDraft) void discardPdfDraft(unusedDraft);
         if (signal?.aborted) return;
-        setError(
-          caught instanceof PdfWorkspaceError
-            ? caught.message
-            : "Não foi possível abrir o arquivo selecionado.",
-        );
+        if (caught instanceof PdfWorkspaceError) setError(caught.message);
+        else if (caught instanceof Error && caught.name === "PasswordException") {
+          setError("Este PDF exige senha. Use uma cópia sem proteção para editar.");
+        } else {
+          setError("Não foi possível abrir o arquivo selecionado.");
+        }
       } finally {
         setUploadProgress(null);
       }

@@ -10,14 +10,17 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { presenceGiftUpdateSchema, zodPresenceIssues } from "@/lib/presence/schema";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ eventId: string; giftId: string }> };
 
-async function ownedGift(eventId: string, giftId: string, tenantId: string) {
-  return prisma.presenceGift.findFirst({
+/** Trava o presente antes de contar as escolhas, na mesma ordem da reserva feita pelo convidado. */
+async function lockedGift(tx: Prisma.TransactionClient, eventId: string, giftId: string, tenantId: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PresenceGift" WHERE "id" = ${giftId} AND "eventId" = ${eventId} FOR UPDATE`);
+  return tx.presenceGift.findFirst({
     where: { id: giftId, eventId, event: { tenantId } },
     select: {
       id: true,
@@ -47,8 +50,8 @@ export async function PATCH(request: Request, context: RouteContext) {
   const parsed = presenceGiftUpdateSchema.safeParse(json.data);
   if (!parsed.success) return jsonError(400, "VALIDATION_ERROR", "Revise os dados do presente.", zodPresenceIssues(parsed.error));
   const { eventId, giftId } = await context.params;
-  const current = await ownedGift(eventId, giftId, tenantId);
-  if (!current) return jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado.");
+  const owned = await prisma.presenceGift.findFirst({ where: { id: giftId, eventId, event: { tenantId } }, select: { id: true } });
+  if (!owned) return jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado.");
 
   if (parsed.data.categoryId) {
     const category = await prisma.presenceGiftCategory.findFirst({
@@ -66,38 +69,36 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const { clearReservation, ...data } = parsed.data;
-  const targetQuantity =
-    data.quantity === undefined ? current.quantity : data.quantity;
-  const selectedReservation = data.reservedByGuestId
-    ? await prisma.presenceGiftReservation.findUnique({
-        where: { giftId_guestId: { giftId, guestId: data.reservedByGuestId } },
-        select: { id: true },
-      })
-    : null;
-  const clearAll =
-    Boolean(clearReservation) ||
-    (data.reservedByGuestId === null && data.reservedManually === false);
+  const result = await prisma.$transaction(async (tx) => {
+    const current = await lockedGift(tx, eventId, giftId, tenantId);
+    if (!current) return { status: "MISSING" as const };
+    const targetQuantity =
+      data.quantity === undefined ? current.quantity : data.quantity;
+    const selectedReservation = data.reservedByGuestId
+      ? await tx.presenceGiftReservation.findUnique({
+          where: { giftId_guestId: { giftId, guestId: data.reservedByGuestId } },
+          select: { id: true },
+        })
+      : null;
+    const clearAll =
+      Boolean(clearReservation) ||
+      (data.reservedByGuestId === null && data.reservedManually === false);
 
-  let reservationCount = clearAll ? 0 : current._count.reservations;
-  if (data.reservedByGuestId && !selectedReservation && !clearAll) {
-    reservationCount += 1;
-  }
-  const targetManual = clearAll
-    ? false
-    : data.reservedByGuestId
+    let reservationCount = clearAll ? 0 : current._count.reservations;
+    if (data.reservedByGuestId && !selectedReservation && !clearAll) {
+      reservationCount += 1;
+    }
+    const targetManual = clearAll
       ? false
-      : data.reservedManually ?? current.reservedManually;
-  const targetUsed = reservationCount + (targetManual ? 1 : 0);
+      : data.reservedByGuestId
+        ? false
+        : data.reservedManually ?? current.reservedManually;
+    const targetUsed = reservationCount + (targetManual ? 1 : 0);
 
-  if (targetQuantity !== null && targetUsed > targetQuantity) {
-    return jsonError(
-      409,
-      "GIFT_CAPACITY_TOO_SMALL",
-      `A quantidade não pode ser menor que as ${targetUsed} escolha(s) atuais.`,
-    );
-  }
+    if (targetQuantity !== null && targetUsed > targetQuantity) {
+      return { status: "CAPACITY" as const, used: targetUsed };
+    }
 
-  const gift = await prisma.$transaction(async (tx) => {
     if (clearAll) {
       await tx.presenceGiftReservation.deleteMany({ where: { giftId } });
     } else if (data.reservedByGuestId) {
@@ -144,8 +145,17 @@ export async function PATCH(request: Request, context: RouteContext) {
       where: { id: eventId },
       data: { publicRevision: { increment: 1 } },
     });
-    return updated;
+    return { status: "SAVED" as const, gift: updated };
   });
+  if (result.status === "MISSING") return jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado.");
+  if (result.status === "CAPACITY") {
+    return jsonError(
+      409,
+      "GIFT_CAPACITY_TOO_SMALL",
+      `A quantidade não pode ser menor que as ${result.used} escolha(s) atuais.`,
+    );
+  }
+  const { gift } = result;
 
   const reservedCount =
     gift._count.reservations + (gift.reservedManually ? 1 : 0);
@@ -167,15 +177,16 @@ export async function DELETE(request: Request, context: RouteContext) {
   const limited = await enforcePersistentRateLimit(request, { keyPrefix: "admin-presence-gifts-delete", limit: 60, windowMs: 60_000 });
   if (limited) return limited;
   const { eventId, giftId } = await context.params;
-  const gift = await ownedGift(eventId, giftId, tenantId);
-  if (!gift) return jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado.");
-  if (gift._count.reservations > 0 || gift.reservedManually) {
-    return jsonError(409, "GIFT_RESERVED", "Libere as escolhas antes de excluir este presente.");
-  }
-  await prisma.$transaction([
-    prisma.presenceGift.delete({ where: { id: gift.id } }),
-    prisma.presenceEvent.update({ where: { id: eventId }, data: { publicRevision: { increment: 1 } } }),
-  ]);
+  const outcome = await prisma.$transaction(async (tx) => {
+    const gift = await lockedGift(tx, eventId, giftId, tenantId);
+    if (!gift) return "MISSING";
+    if (gift._count.reservations > 0 || gift.reservedManually) return "RESERVED";
+    await tx.presenceGift.delete({ where: { id: gift.id } });
+    await tx.presenceEvent.update({ where: { id: eventId }, data: { publicRevision: { increment: 1 } } });
+    return "DELETED";
+  });
+  if (outcome === "MISSING") return jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado.");
+  if (outcome === "RESERVED") return jsonError(409, "GIFT_RESERVED", "Libere as escolhas antes de excluir este presente.");
   return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
 export function GET() { return methodNotAllowed(["PATCH", "DELETE"]); }

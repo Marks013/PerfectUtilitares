@@ -34,12 +34,7 @@ import { useDropzone } from "react-dropzone";
 import { JPG_TO_PDF_PRINT_DPI, type JpgToPdfImageMode } from "@/lib/pdf/constants";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
-import {
-  bindPdfUploadAbort,
-  markTransientUpload,
-  retryTransientUpload,
-  storedUploadReconciler,
-} from "./pdf-upload-abort";
+import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 import {
   getImageBatchCapacityError,
   MAX_JPG_TO_PDF_IMAGES,
@@ -71,73 +66,6 @@ function triggerDownload(url: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-}
-
-function uploadImage(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal: AbortSignal,
-) {
-  return retryTransientUpload(
-    () => uploadImageOnce(jobId, file, onProgress, signal),
-    signal,
-    {
-      reconcile: storedUploadReconciler({ file, jobId }, signal, () => undefined),
-    },
-  );
-}
-
-function uploadImageOnce(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal: AbortSignal,
-) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open("POST", `/api/pdf/jobs/${jobId}/images`);
-    request.setRequestHeader("Content-Type", file.type);
-    request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-    request.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    });
-    request.addEventListener("load", () => {
-      let body: ApiError | null = null;
-      try {
-        body = JSON.parse(request.responseText) as ApiError;
-      } catch {
-        body = null;
-      }
-      if (request.status >= 200 && request.status < 300) resolve();
-      else
-        reject(
-          markTransientUpload(
-            new PdfWorkspaceError(
-              readApiError(
-                body,
-                `Falha ao enviar ${file.name} (erro ${request.status || "de conexão"}).`,
-              ),
-            ),
-            request.status,
-            Boolean(body?.error?.message),
-          ),
-        );
-    });
-    request.addEventListener("error", () =>
-      reject(
-        markTransientUpload(
-          new PdfWorkspaceError(`A conexão foi interrompida ao enviar ${file.name}.`),
-          0,
-          false,
-        ),
-      ),
-    );
-    bindPdfUploadAbort(request, signal, reject);
-    request.send(file);
-  });
 }
 
 function SortableImage({
@@ -310,11 +238,12 @@ function ImagesToPdfWorkspaceSession({
   }
 
   async function createPdf() {
-    if (!items.length || busy) return;
-    processingAbort.current?.abort();
+    // React state alone cannot stop two clicks before the next render.
+    if (!items.length || busy || processingAbort.current) return;
     const controller = new AbortController();
     processingAbort.current = controller;
     const { signal } = controller;
+    let unusedDraft: string | null = null;
     setError(null);
 
     try {
@@ -336,20 +265,26 @@ function ImagesToPdfWorkspaceSession({
         );
       }
       const currentJobId = createBody.job.id;
+      unusedDraft = currentJobId;
       signal.throwIfAborted();
       setJobId(currentJobId);
 
+      const claimedArtifactIds = new Set<string>();
       for (const [index, item] of items.entries()) {
         setPhase("UPLOADING");
         setDetail(`Enviando ${item.file.name}`);
-        await uploadImage(currentJobId, item.file, (fileProgress) =>
-          setProgress(
-            Math.round(
-              ((index + fileProgress / 100) / items.length) * 100,
+        await uploadPdfInput({
+          claimedArtifactIds,
+          contentType: item.file.type,
+          file: item.file,
+          jobId: currentJobId,
+          onProgress: (fileProgress) =>
+            setProgress(
+              Math.round(((index + fileProgress / 100) / items.length) * 100),
             ),
-          ),
+          route: "images",
           signal,
-        );
+        });
       }
 
       const queueResponse = await fetch(
@@ -364,6 +299,7 @@ function ImagesToPdfWorkspaceSession({
           readApiError(queueBody, "Não foi possível criar o PDF."),
         );
       }
+      unusedDraft = null;
       setPhase("QUEUED");
       setDetail("Aguardando processamento");
       setProgress(0);
@@ -400,7 +336,9 @@ function ImagesToPdfWorkspaceSession({
       triggerDownload(`/api/pdf/jobs/${currentJobId}/outputs/${result.id}`);
       return;
     } catch (caught) {
+      if (unusedDraft) void discardPdfDraft(unusedDraft);
       if (signal.aborted) return;
+      if (unusedDraft) setJobId(null);
       setPhase("IDLE");
       setProgress(0);
       setError(
@@ -408,6 +346,8 @@ function ImagesToPdfWorkspaceSession({
           ? caught.message
           : "Não foi possível criar o PDF.",
       );
+    } finally {
+      if (processingAbort.current === controller) processingAbort.current = null;
     }
   }
 

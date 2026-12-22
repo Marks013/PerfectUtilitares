@@ -148,7 +148,7 @@ describe("organizer page order", () => {
     await drop.select([new File(["%PDF"], "novo.pdf")]);
 
     expect(render().error).toBe("PDF recusado");
-    expect(fetcher).toHaveBeenLastCalledWith("/api/pdf/jobs/novo", { method: "DELETE" });
+    expect(fetcher).toHaveBeenLastCalledWith("/api/pdf/jobs/novo", { keepalive: true, method: "DELETE" });
     expect(render().jobId).toBeNull();
   });
 
