@@ -21,12 +21,12 @@ type Period = { startDate: string; endDate: string | null; reason?: EscalaAbsenc
 type ClosedPeriod = { startDate: string; endDate: string };
 type LocalChange = (command: AbsenceCommand) => Promise<boolean>;
 
-function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
+function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: string, administrator: boolean, assignment?: EscalaAssignment) {
   return operationalDates(input).includes(date) && person.planningEnabled !== false
     && date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
     && assignment?.kind !== "HOLIDAY" && !input.policy.closedDates.includes(date) && !holidayRestDates(input).has(date)
     && assignment?.locked !== true
-    && (!assignment || assignment.kind === "ABSENCE" || assignment.locked === false);
+    && (administrator || !assignment || assignment.kind === "ABSENCE" || assignment.locked === false);
 }
 
 export function branchAbsenceChange(registration: string, next: Period, previous?: Period): WorkforceChange {
@@ -47,7 +47,7 @@ export function RosterCellAbsence({ input, person, date, assignment, administrat
   const legacy = managed && legacyDays?.some(([personId, day]) => personId === person.id && date === day);
   if (!canDisplayEscalaAction(access, "workspace.save", input.branchCode)
     || !canDisplayEscalaAction(access, "employee.manage", input.branchCode)
-    || !mayEditRosterAbsence(input, person, date, assignment)) return null;
+    || !mayEditRosterAbsence(input, person, date, administrator, assignment)) return null;
   const global = managed && !legacy;
   if (global ? !onGlobalChange : !onLocalChange) return null;
   const isAbsence = assignment?.kind === "ABSENCE";
@@ -62,7 +62,8 @@ export function RosterCellAbsence({ input, person, date, assignment, administrat
   </details>;
 }
 
-function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates: readonly string[], managed: boolean): ClosedPeriod | undefined {
+function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates: readonly string[], managed: boolean,
+  administrative: boolean): ClosedPeriod | undefined {
   const current = input.employees.find(employee => employee.id === person.id && employee.registration === person.registration);
   if (!current || dates.length < 2 || dates.some(date => !isDate(date))) return;
   const selected = [...dates].sort();
@@ -70,7 +71,7 @@ function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates
   const visible = new Set(operationalDates(input));
   const protectedDates = manualCalendarProtection(input);
   if (selected.some((date, index) => index > 0 && addDays(selected[index - 1], 1) !== date
-    || !canSelectRosterBulkDay({ input, person: current, date, assignment: savedDays.get(date), mode: "ABSENCE", visible, protectedDates, managed }))) return;
+    || !canSelectRosterBulkDay({ input, person: current, date, assignment: savedDays.get(date), mode: "ABSENCE", visible, protectedDates, managed, administrative }))) return;
   return { startDate: selected[0], endDate: selected[selected.length - 1] };
 }
 
@@ -81,7 +82,8 @@ export function RosterBulkAbsence({ input, person, dates, managed, onLocalChange
   const access = useEscalaClientAccess();
   if (!canDisplayEscalaAction(access, "workspace.save", input.branchCode)
     || !canDisplayEscalaAction(access, "employee.manage", input.branchCode)) return null;
-  const period = selectedAbsencePeriod(input, person, dates, managed);
+  const period = selectedAbsencePeriod(input, person, dates, managed,
+    canDisplayEscalaAction(access, "settings.manage", input.branchCode));
   if (!period) return <p role="alert">Selecione dias consecutivos e editáveis, sem incluir marcações protegidas.</p>;
   const key = JSON.stringify([input.branchCode, person.id, period.startDate, period.endDate]);
   if (managed && onGlobalChange) return <BranchAbsence key={key} branchCode={input.branchCode} person={person}

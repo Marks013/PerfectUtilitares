@@ -63,7 +63,8 @@ function changeDraftAbsence(input: EscalaInput, command: Exclude<EscalaAbsenceCo
         if (overlap === "reject") throw new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `Já existe outro afastamento em ${date}. Escolha datas livres para editar este lançamento.`);
         continue;
       }
-      if (closed.has(date) || existing?.kind === "HOLIDAY" || (existing && existing.locked !== false)) throw conflict(date);
+      if (closed.has(date) || existing?.kind === "HOLIDAY" || existing?.locked === true
+        || !administrator && existing && existing.locked !== false) throw conflict(date);
       changedDates.add(date);
     }
   } else {

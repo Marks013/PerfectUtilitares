@@ -127,6 +127,15 @@ describe("lançamento XLSX vinculado à Base Global", () => {
     });
   });
 
+  it("dia sem marca de fixação: o administrador lança o afastamento e o operador é avisado", async () => {
+    const { workspace } = fixture();
+    delete workspace.input.assignments[0].locked;
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({
+      message: expect.stringContaining("Só um administrador") });
+    const prepared = await prepareWorkbookWorkforceAbsences({ ...actor, admin: true }, workspace, [event], dates);
+    expect(prepared.input.assignments[0]).toMatchObject({ date: first, kind: "ABSENCE" });
+  });
+
   it("keeps an official beginning before the import window and rejects absence before the employment", async () => {
     const { workspace } = fixture();
     const earlier = { ...event, startDate: "2026-12-20", endDate: first };

@@ -1,11 +1,12 @@
 import { EscalaError } from "./errors";
 import { ScheduleWorkbookContentError, type WorkbookIssue } from "./schedule-workbook-errors";
 
-export type WorkbookAbsenceBlock = { registration: string; date: string; cause: "RECORDED" | "LOCKED" | "PUBLISHED" };
+export type WorkbookAbsenceBlock = { registration: string; date: string; cause: "RECORDED" | "LOCKED" | "ADMIN_ONLY" | "PUBLISHED" };
 
 const fixes: Record<WorkbookAbsenceBlock["cause"], string> = {
   RECORDED: "O rascunho já tem um afastamento com outro motivo. Use o mesmo motivo ou retire o afastamento do rascunho.",
   LOCKED: "O dia está fixado na grade. Abra o dia e use “Retirar proteção deste dia”.",
+  ADMIN_ONLY: "Só um administrador pode lançar afastamento sobre este dia.",
   PUBLISHED: "O dia já consta em um planejamento publicado. Reabra essa publicação para alterar.",
 };
 const label = (date: string) => date.split("-").reverse().join("/");

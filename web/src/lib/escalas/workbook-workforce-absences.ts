@@ -112,7 +112,7 @@ function workforceIdentityTargets(base: WorkforceBase, branch: string, identity:
   if (identity.some(target => !listed.has(target.registration))) throw stale();
 }
 
-function projectManaged(input: EscalaInput, state: WorkforceState, base: WorkforceBase, events: readonly WorkbookAbsenceEvent[],
+function projectManaged(actor: EscalaActor, input: EscalaInput, state: WorkforceState, base: WorkforceBase, events: readonly WorkbookAbsenceEvent[],
   dates: readonly string[], registeredDays: readonly WorkbookRegisteredAbsence[] = [], identity: readonly WorkbookIdentityTarget[] = []) {
   assertWorkbookAbsenceDates(input, dates);
   const employees = new Map(input.employees.map(person => [person.id, person]));
@@ -166,8 +166,9 @@ function projectManaged(input: EscalaInput, state: WorkforceState, base: Workfor
     }
     if (current?.kind === "HOLIDAY" || closed.has(date)) return;
     // Horário manual é preferência de dia trabalhado: não impede afastamento e volta a valer no retorno.
-    if (current && current.locked !== false) {
-      blocks.push({ registration: person.registration, date, cause: "LOCKED" });
+    // Dia sem marca de fixação não aparece fixado na grade: só o operador continua sem poder alterá-lo.
+    if (current && (current.locked === true || !actor.admin && current.locked !== false)) {
+      blocks.push({ registration: person.registration, date, cause: current.locked ? "LOCKED" : "ADMIN_ONLY" });
       return;
     }
     assignments.set(key, assignment);
@@ -253,7 +254,7 @@ export async function prepareWorkbookWorkforceAbsences(actor: EscalaActor, works
     if (events.some(event => event.endDate === null)) throw unmanagedOpen();
     return { input: workspace.input };
   }
-  const projected = projectManaged(workspace.input, source.state, source.base, events, dates, registeredDays);
+  const projected = projectManaged(actor, workspace.input, source.state, source.base, events, dates, registeredDays);
   workforceIdentityTargets(source.base, canonicalBranchCode(workspace.input.branchCode), identity);
   await assertPublished(prisma, actor.tenantId, workspace, projected.added);
   await assertNoTrainingAbsenceOverlap(prisma, actor.tenantId, projected.added);
@@ -269,7 +270,7 @@ export async function verifyWorkbookWorkforceAbsences(tx: Prisma.TransactionClie
   const source = await context(tx, actor, workspace);
   if (!source || source.base.revision !== intent.baseRevision
     || stableEscalaJson(intent.dates) !== stableEscalaJson(operationalDates(candidate))) throw stale();
-  const projected = projectManaged(workspace.input, source.state, source.base, intent.events, intent.dates, intent.registeredDays, intent.identity);
+  const projected = projectManaged(actor, workspace.input, source.state, source.base, intent.events, intent.dates, intent.registeredDays, intent.identity);
   assertWorkbookAbsenceProjection(projected.input, candidate);
   assertWorkbookIdentityProjection(projected.input, candidate);
   if (projected.added.length) {

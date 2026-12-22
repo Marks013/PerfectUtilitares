@@ -860,18 +860,22 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
-  it("lança AF sobre horário manual e, com um dia fixado, aponta a linha e importa só as outras", async () => {
+  it("lança AF sobre horário manual do mês e presença sem marca; com um dia fixado, aponta a linha e importa só as outras", async () => {
     const current = scheduleFixture("06"), dates = ["2027-01-04", "2027-01-05"];
     current.input = newInput("06", "Loja sintética", "2027-01", 42);
     const [shift] = current.input.shifts;
     const person = (index: number) => ({ ...newEmployee(42, shift.id), id: `p${index}`, registration: `000${index}`,
-      name: `Pessoa sintética ${index}`, sector: "Loja", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED" as const });
+      name: `Pessoa sintética ${index}`, sector: "Loja", role: "Operador", activeFrom: "2026-12-01",
+      ...(index === 2 ? { scheduleMode: "UNTIMED" as const, shiftIds: [] } : { scheduleMode: "TIMED" as const }) });
     current.input.scheduleWorkbookDates = dates;
     current.input.policy.calendarMode = "MANUAL";
     current.input.employees = [withManualShiftOverride(person(1), { catalogCode: 1500, shiftId: "catalog-1500",
-      markings: ["08:00", "12:00", "13:00", "17:24"], effectiveFrom: dates[0], effectiveUntil: dates[1] }), person(2)];
-    current.input.assignments = current.input.employees.flatMap(({ id }) => dates.map((date): EscalaAssignment =>
-      ({ employeeId: id, date, kind: "WORK", shiftId: id === "p1" ? "catalog-1500" : shift.id, locked: false })));
+      markings: ["08:00", "12:00", "13:00", "17:24"], effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31", continues: true }), person(2)];
+    // p2 é o caso "sem horário fixo": presença gravada sem marca de fixação.
+    current.input.assignments = dates.flatMap((date): EscalaAssignment[] => [
+      { employeeId: "p1", date, kind: "WORK", shiftId: "catalog-1500", locked: false },
+      { employeeId: "p2", date, kind: "DUTY" },
+    ]);
     current.input = materializeManualShiftOverrides(current.input);
     current.workforce = { needsSync: false };
     const source = structuredClone(current);
