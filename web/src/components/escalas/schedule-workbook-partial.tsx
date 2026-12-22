@@ -34,3 +34,12 @@ export function WorkbookIgnoredRows({ lines, children }: { lines: number; childr
     {children}
   </section>;
 }
+
+/** Filtro ou linha oculta no Excel importa só parte da equipe: avisa, sem impedir aplicar. */
+export function WorkbookHiddenRowsNotice({ rows, sectors = [] }: { rows: number; sectors?: string[] }) {
+  return <section className={styles.feedback} data-tone="warning" aria-label="Aviso de planilha filtrada">
+    <p role="status"><strong>A planilha está com filtro ou linhas ocultas: {rows === 1 ? "1 colaborador não será importado." : `${rows} colaboradores não serão importados.`}</strong></p>
+    {sectors.length > 0 && <p>{sectors.length === 1 ? "Setor com linhas ocultas" : "Setores com linhas ocultas"}: <bdi>{sectors.join(", ")}</bdi>.</p>}
+    <p>Para importar todos, limpe o filtro ou reexiba as linhas no Excel, salve e confira de novo. Se quer importar só o que está visível, pode aplicar.</p>
+  </section>;
+}

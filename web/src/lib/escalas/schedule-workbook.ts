@@ -28,7 +28,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaTrainingTrans
 type WorkbookHeldMark = "AF" | "FE" | "FV";
 type WorkbookTraining = { days: ReadonlySet<string>; changes: readonly string[]; only: boolean };
 type WorkbookRow = { line: number; registration: string; sector?: string; role?: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>;
-  workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; proposedClockEdited?: true; legacyClock?: true; paidBreak?: true; paidBreakDates?: Set<string>; training?: WorkbookTraining };
+  workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; ignoredHiddenSectors?: string[]; unmarkedCalendar?: true; omitsLegacyPrefix?: true; proposedClockEdited?: true; legacyClock?: true; paidBreak?: true; paidBreakDates?: Set<string>; training?: WorkbookTraining };
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -271,7 +271,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
   }
   if (!collected && issues.length) throw workbookIssuesError({ issues });
   const accepted = rows.filter(row => !repeated.has(row.registration));
-  if (ignoredHiddenRows && accepted[0]) accepted[0].ignoredHiddenRows = ignoredHiddenRows;
+  if (ignoredHiddenRows && accepted[0]) Object.assign(accepted[0], { ignoredHiddenRows,
+    ignoredHiddenSectors: [...new Set(employeeLines.filter(({ line }) => hiddenRows.has(line)).map(({ row }) => text(row[0])).filter(Boolean))] });
   return accepted;
 }
 
