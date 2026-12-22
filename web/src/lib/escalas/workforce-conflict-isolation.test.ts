@@ -79,6 +79,23 @@ describe("conflito isolado por pessoa na sincronização da Base Global", () => 
     expect(value.changed).toBe(true);
   });
 
+  it("junta todos os dias em conflito da mesma pessoa", async () => {
+    const { workspace, snapshot } = twoPeople([blocked, { ...work(21), locked: true }]);
+    addAbsence(snapshot, 19, 21);
+    const { skipped } = await isolateWorkforceConflicts(skip =>
+      projectWorkforceForDraft(workspace.input, null, { revision: 3, snapshot }, { skipRegistrations: skip }));
+    expect(skipped).toEqual([expect.objectContaining({ registration: "0007", date: day(19), dates: [day(19), day(21)] })]);
+  });
+
+  it("diz por que um vínculo com horário manual não pode ser retirado sozinho", async () => {
+    const { workspace, snapshot } = twoPeople([]);
+    workspace.input.employees[0].manualShiftOverrides = [{ shiftId: shift.id, effectiveFrom: day(1), effectiveUntil: day(31), catalogCode: 1500, markings: ["08:00", "12:00", "12:00", "12:00"] }];
+    snapshot.people[0].listed = false;
+    const { skipped } = await isolateWorkforceConflicts(skip =>
+      projectWorkforceForDraft(workspace.input, null, { revision: 3, snapshot }, { skipRegistrations: skip }));
+    expect(skipped[0]?.message).toContain("saiu da equipe desta filial sem data de desligamento");
+  });
+
   it("não isola conflito sem pessoa identificada", async () => {
     const { workspace, snapshot } = fixture([]);
     await expect(isolateWorkforceConflicts(() => materializeEscalaWorkforceDraft(

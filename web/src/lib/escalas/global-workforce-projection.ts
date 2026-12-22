@@ -54,6 +54,14 @@ function hasContinuity(person: EscalaEmployee) {
   return Boolean(person.history.length || person.planningHistory?.length || person.planningFuture?.length);
 }
 
+function whyNotInBranch(snapshot: EscalaWorkforceSnapshot, branch: string, registration: string, training: boolean) {
+  if (training) return "Há uma realocação de treinamento ligada à pessoa.";
+  const person = snapshot.people.find(item => item.employee.registration === registration);
+  if (!person) return "A matrícula não está na Base Global.";
+  if (person.branchCode !== branch) return `Na Base Global, está na filial ${person.branchCode}.`;
+  return "Na Base Global, saiu da equipe desta filial sem data de desligamento.";
+}
+
 function earlierEnd(local: string | undefined, base: string | undefined) {
   return local && (!base || local < base) ? local : base;
 }
@@ -239,7 +247,8 @@ export function materializeEscalaWorkforceDraft(
     const source = sourceByRegistration.get(old.registration);
     if (!source) {
       if (!leavesByDate(old.registration) && (old.manualShiftOverrides?.length || hasContinuity(old))) {
-        conflict("EMPLOYMENT_CONFLICT", "A retirada de um vínculo atingiria um ajuste manual ou registro de continuidade.", old.registration);
+        const cause = whyNotInBranch(snapshot, branch, old.registration, trainingLinked.has(old.registration));
+        conflict("EMPLOYMENT_CONFLICT", `A retirada de um vínculo atingiria um ajuste manual ou registro de continuidade. ${cause}`, old.registration);
       }
       continue;
     }
@@ -294,6 +303,14 @@ export function materializeEscalaWorkforceDraft(
     }
   }
 
+  // A person's days are collected before refusing, so the manual fix lists all of them at once.
+  const blockedDays = new Map<string, { reason: WorkforceConflictContext["reason"]; message: string; dates: Set<string> }>();
+  const blockDay = (reason: WorkforceConflictContext["reason"], message: string, registration: string | undefined, date: string) => {
+    if (!registration) conflict(reason, message, registration, date);
+    const blocked = blockedDays.get(registration) ?? { reason, message, dates: new Set<string>() };
+    blocked.dates.add(date);
+    blockedDays.set(registration, blocked);
+  };
   const assignments = new Map<string, EscalaAssignment>();
   const previousPeople = new Map(input.employees.map(person => [person.id, person]));
   // A clock retained for one protected date must not become a default for an editable date.
@@ -324,7 +341,7 @@ export function materializeEscalaWorkforceDraft(
       const registration = previousPeople.get(entry.employeeId)?.registration ?? "";
       const byDate = person ? !trainingLinked.has(registration) : leavesByDate(registration);
       if (!byDate && (historical || entry.locked || entry.kind === "ABSENCE" && !ownedAbsence || entry.kind === "HOLIDAY" && !officialHoliday)) {
-        conflict("EMPLOYMENT_CONFLICT", "A vigência da base atingiria um dia bloqueado ou protegido.", registration || undefined, entry.date);
+        blockDay("EMPLOYMENT_CONFLICT", "A vigência da base atingiria um dia bloqueado ou protegido.", registration || undefined, entry.date);
       }
       continue;
     }
@@ -340,7 +357,7 @@ export function materializeEscalaWorkforceDraft(
     if (requested && entry.kind !== "ABSENCE" && !officialHoliday) {
       // An existing absence wins over a day off, locked or not (e.g. a Sunday folga).
       if (entry.kind !== "OFF" && entry.locked === true || entry.kind === "HOLIDAY" || closed.has(entry.date)) {
-        conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado ou um fechamento.", person.registration, entry.date);
+        blockDay("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado ou um fechamento.", person.registration, entry.date);
       }
       assignments.set(key, requested);
       managedAbsenceKeys.add(key);
@@ -369,7 +386,7 @@ export function materializeEscalaWorkforceDraft(
         } else {
           if (entry.locked === false && !manual && !closed.has(entry.date) && !holidays.has(entry.date) &&
             input.generationMode !== "HOURS_ONLY") continue;
-          conflict("PROTECTED_WORK", "Uma atribuição existente não é compatível com o turno indicado pela base.", person.registration, entry.date);
+          blockDay("PROTECTED_WORK", "Uma atribuição existente não é compatível com o turno indicado pela base.", person.registration, entry.date);
         }
       }
     }
@@ -389,8 +406,15 @@ export function materializeEscalaWorkforceDraft(
     const nextDate = addDays(entry.date, 1);
     const nextKey = keyOf({ employeeId: entry.employeeId, date: nextDate });
     if (managedAbsenceKeys.has(nextKey) || person?.activeUntil === entry.date) {
-      conflict("OVERNIGHT_CONFLICT", "Um turno existente ultrapassa o início de um afastamento ou desligamento.", person?.registration, entry.date);
+      blockDay("OVERNIGHT_CONFLICT", "Um turno existente ultrapassa o início de um afastamento ou desligamento.", person?.registration, entry.date);
     }
+  }
+
+  const [blocked] = blockedDays;
+  if (blocked) {
+    const [registration, { reason, message, dates }] = blocked;
+    const sorted = [...dates].sort();
+    throw new WorkforceDraftConflict(message, { reason, registration, date: sorted[0], dates: sorted.slice(0, 62) });
   }
 
   const nextAssignments = [...assignments.values()];

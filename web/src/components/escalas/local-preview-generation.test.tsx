@@ -122,7 +122,7 @@ function model(): ReturnType<typeof useEscalasWorkspace> {
   };
   const action = vi.fn();
   return {
-    workforcePreview: null, previewWorkforceUpdate: action, previewAbsencesUpdate: action, keepWorkforceDraft: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action,
+    workforcePreview: null, previewWorkforceUpdate: action, previewAbsencesUpdate: action, keepWorkforceDraft: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action, workforcePending: null, dismissWorkforcePending: action,
     saveState: "saved", conflict: null, compareLatest: action, useServerRevision: action,
     rebaseDraft: action, closeConflict: action, localBackup: true, saveAndOpen: action,
     indexFailed: false, retryIndex: action, deferredRecovery: false,

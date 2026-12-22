@@ -76,7 +76,11 @@ async function collectWorkforcePlan(tx: Prisma.TransactionClient, actor: EscalaA
       securityVersion: actor.accountSecurityVersion, approvalId: source.approvedPolicyVersionId },
     previous: contextual, next, state: projected.state, skipped, ...(scope === "ABSENCES" ? { scope } : {}),
   });
-  return { ...plan, input: next, projected, where, source, fingerprint, skipped };
+  // Names are for the screen only; the audit log keeps registrations.
+  const names = new Map([...base.snapshot.people.map(person => person.employee), ...input.employees]
+    .map(person => [person.registration, person.name]));
+  const skippedPeople = skipped.map(person => ({ ...person, ...(names.has(person.registration) ? { name: names.get(person.registration) } : {}) }));
+  return { ...plan, input: next, projected, where, source, fingerprint, skipped: skippedPeople };
 }
 
 export async function previewEscalaWorkforceDraft(actor: EscalaActor, id: string, expectedRevision: number, scope: WorkforceSyncScope = "ALL") {

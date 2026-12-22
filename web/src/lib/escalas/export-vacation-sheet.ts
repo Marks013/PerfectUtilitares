@@ -63,8 +63,10 @@ function hiddenDays(input: EscalaInput, dates: readonly string[], rows: readonly
     if (!employee || !isEscalaPlanningParticipant(employee)) return { ...row, mask: "?".repeat(dates.length), next: "??" };
     const employed = (date: string) => employee.activeFrom <= date && (!employee.activeUntil || date <= employee.activeUntil);
     const fixedRest = (date: string) => employed(date) && (calendar.fixedWeekend ? [5, 6] : employee.fixedOffDays).includes(dayOfWeek(date));
+    // "-" marks a day outside the employment: its AF (dismissed) is missing information here, not an absence.
     const mask = dates.map(date => {
-      const kind = employed(date) ? assignments.get(`${employee.id}\0${date}`)?.kind : undefined;
+      if (!employed(date)) return "-";
+      const kind = assignments.get(`${employee.id}\0${date}`)?.kind;
       return kind === "WORK" || kind === "DUTY" ? "T" : !kind && fixedRest(date) ? "F" : "?";
     }).join("");
     const next = [1, 2].map(offset => {
@@ -82,6 +84,7 @@ function hiddenDays(input: EscalaInput, dates: readonly string[], rows: readonly
 function classify(person: Person, day: number) {
   if (day >= person.codes.length) return person.next[day - person.codes.length];
   const code = person.codes[day].trim().toUpperCase();
+  if (code === "AF" && person.mask[day] === "-") return "?";
   return CODES.find(([known]) => known === code)?.[1] ?? (code === "NP" ? person.mask[day] : "?");
 }
 
@@ -161,7 +164,7 @@ function dataSheet(dates: readonly string[], people: readonly Person[], order: R
       for (let day = 0; day < count + 2; day++) {
         const mark = `TRIM(INDEX(Escala!${column(5 + day)}:${column(5 + day)},$A${number}))`;
         cells.push({ ref: `${column(1 + day)}${number}`, value: person ? classify(person, day) : "?",
-          formula: day < count ? `IFERROR(VLOOKUP(${mark},${table},2,0),IF(${mark}="NP",MID($${maskColumn}${number},${day + 1},1),"?"))`
+          formula: day < count ? `IF(AND(${mark}="AF",MID($${maskColumn}${number},${day + 1},1)="-"),"?",IFERROR(VLOOKUP(${mark},${table},2,0),IF(${mark}="NP",MID($${maskColumn}${number},${day + 1},1),"?")))`
             : `MID($${nextColumn}${number},${day - count + 1},1)` });
       }
       cells.push({ ref: `${matColumn}${number}`, value: person?.registration, formula: `""&INDEX(Escala!$B:$B,$A${number})` });

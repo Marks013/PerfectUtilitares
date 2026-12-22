@@ -36,6 +36,16 @@ describe("read-only operational report adapter", () => {
     expect(model.calendar.days.find(day => day.date === "2026-12-02")).toMatchObject({ working: null, off: null, knownWorking: 0, unassigned: 2 });
     expect(workspace).toEqual(before);
   });
+  it("shows AF after the dismissal without counting it as absence or work", () => {
+    const workspace = fixture();
+    workspace.input.employees[0].activeUntil = "2026-12-01";
+    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["calendar"] });
+    const model = buildOperationalReport(workspace, options);
+    const row = model.calendar.people.find(person => person.employeeId === "a");
+    if (!row) throw new Error("Missing calendar employee");
+    expect(row.cells.find(cell => cell.date === "2026-12-02")).toMatchObject({ code: "AF", kind: null, outside: true });
+    expect(row.totals).toMatchObject({ worked: 1, absence: 0, unassigned: 0 });
+  });
   it("never subtracts a simultaneous minimum from distinct daily workers", () => {
     const workspace = fixture();
     workspace.input.employees[1].scheduleMode = "TIMED"; workspace.input.employees[1].shiftIds = ["late"];

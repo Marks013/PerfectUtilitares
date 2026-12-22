@@ -45,12 +45,12 @@ function personKey(employee: Person["employee"], workspaceId: string) {
   return registration ? `registration:${registration}` : `${workspaceId}:${employee.id}`;
 }
 
-function mergeBindingCells<Cell extends { date: string; code: string }>(first: readonly Cell[], second: readonly Cell[]): Cell[] {
+function mergeBindingCells<Cell extends { date: string; code: string; outside?: boolean }>(first: readonly Cell[], second: readonly Cell[]): Cell[] {
   const cells = new Map(first.map(cell => [cell.date, cell]));
   for (const cell of second) {
     const prior = cells.get(cell.date);
-    // Outside both bindings, keep FV; never let it hide the effective binding.
-    if (!prior || (prior.code === "FV" && cell.code !== "FV")) cells.set(cell.date, cell);
+    // Outside both bindings, keep the first; a day outside one binding never hides the effective one.
+    if (!prior || (prior.outside && !cell.outside)) cells.set(cell.date, cell);
   }
   return [...cells.values()].sort((left, right) => left.date.localeCompare(right.date));
 }
