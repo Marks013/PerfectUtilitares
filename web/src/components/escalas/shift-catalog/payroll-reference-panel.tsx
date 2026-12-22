@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { FPRE113_MAX_TEXT_LENGTH, payrollReferencePreviewSchema, payrollReferencesAppliedSchema, previewPayrollReferencesCommand,
   type PayrollReferencePreview } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
-import { buttonClass, Check, controlClass, panelClass, primaryClass } from "../controls";
+import { buttonClass, Check, controlClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
 import { catalogPost } from "./client";
 import type { useCatalogTask } from "./use-catalog-task";
@@ -26,9 +26,7 @@ export function canRegisterPayrollReview(review: { result: Pick<PayrollReference
 const api = "/api/escalas/turnos";
 const shown = 40;
 
-export function PayrollReferencePanel({ disabled, task, onChanged }: {
-  disabled: boolean; task: ReturnType<typeof useCatalogTask>; onChanged: () => void;
-}) {
+export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCatalogTask> }) {
   const id = useId();
   const [input, setInput] = useState("");
   const [file, setFile] = useState<File>();
@@ -78,15 +76,13 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
       setNotice(response.confirmed === undefined
         ? `Códigos copiados: ${response.copied}. Entradas pendentes de conferência: ${response.skipped}.`
         : `FPRE113 registrado. Novos códigos da folha: ${response.copied}. Códigos de Escalas confirmados na folha: ${response.confirmed}.`);
-      if (response.copied > 0 || response.confirmed !== undefined) onChanged();
     },
     { focusOnError: true });
   }
 
-  const blocked = disabled || Boolean(task.busy);
+  const blocked = Boolean(task.busy);
   const links = review?.result.additions.filter(row => row.linkOnly).length ?? 0;
-  return <details className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Importar códigos da folha para Escalas</summary>
+  return <div className={styles.stackSmall}>
     <div className={styles.field}>
       <label className={styles.fieldLabel} htmlFor={`${id}-fpre113`}>Arquivo FPRE113</label>
       <input id={`${id}-fpre113`} type="file" accept=".csv,.txt" className={controlClass} disabled={blocked}
@@ -130,5 +126,5 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
       </button>
     </section>}
     {notice && <p role="status">{notice}</p>}
-  </details>;
+  </div>;
 }

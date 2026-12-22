@@ -25,7 +25,6 @@ type Props = {
   disabled: boolean;
   onApplied: (saved: EscalaWorkspace) => boolean;
   active?: boolean;
-  catalogVersion?: number;
 };
 
 type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
@@ -274,14 +273,13 @@ function WorkbookRosterNotices({ absences, missingPeople }: { absences?: Schedul
   </>;
 }
 
-export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true, catalogVersion = 0 }: Props) {
+export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true }: Props) {
   const id = useId();
   const request = useRef<{ action: "PREVIEW" | "APPLY"; controller: AbortController } | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const focusNextPreview = useRef(false);
   const inputVersion = useRef(0);
-  const knownCatalogVersion = useRef(catalogVersion);
   const recentReviews = useRef<number[]>([]);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
@@ -336,12 +334,6 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
     setError(undefined);
   }, []);
 
-  useEffect(() => {
-    if (applying || knownCatalogVersion.current === catalogVersion) return;
-    knownCatalogVersion.current = catalogVersion;
-    if (file && !completed) invalidatePreview();
-  }, [applying, catalogVersion, completed, file, invalidatePreview]);
-
   function editAbsence(item: ScheduleWorkbookAbsenceRequest, patch: Partial<AbsenceDraft>) {
     const key = absenceKey(item);
     invalidatePreview();
@@ -350,7 +342,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
 
   const run = useCallback(async (action: "PREVIEW" | "APPLY", automatic = false) => {
     if (!active || disabled || busy || waitingForRetry || request.current || !file || completed || incompleteAbsences
-      || reviewVersion !== inputVersion.current || catalogVersion !== knownCatalogVersion.current
+      || reviewVersion !== inputVersion.current
       || action === "APPLY" && (!preview || reviewPending || preview.newShifts.length && (preview.registersNewShifts === false || !confirmed))) return;
     const target = { workspaceId: workspace.id, expectedRevision: workspace.revision,
       ...(absenceConfirmations.length ? { absenceConfirmations } : {}),
@@ -480,7 +472,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setPending(undefined);
       }
     }
-  }, [absenceConfirmations, active, busy, catalogVersion, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
+  }, [absenceConfirmations, active, busy, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
     partial, removeSavedClocks, replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {

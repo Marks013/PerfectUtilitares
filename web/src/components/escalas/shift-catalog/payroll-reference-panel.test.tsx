@@ -5,7 +5,7 @@ import type { useCatalogTask } from "./use-catalog-task";
 
 it("expõe a origem opcional e não apresenta confirmação antes da prévia", () => {
   const task = { busy: "", run: vi.fn() } as unknown as ReturnType<typeof useCatalogTask>;
-  const html = renderToStaticMarkup(<PayrollReferencePanel disabled={false} task={task} onChanged={() => {}} />);
+  const html = renderToStaticMarkup(<PayrollReferencePanel task={task} />);
   expect(html).toContain("Arquivo FPRE113");
   expect(html).toContain('accept=".csv,.txt"');
   expect(html).toContain("Incluir códigos atuais do Validador");

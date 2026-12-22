@@ -80,9 +80,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("configuração administrativa dos feriados globais", () => {
-  it("fica disponível apenas para o administrador, sem buscar ou editar automaticamente", () => {
+  it("fica disponível apenas para o administrador e não busca nem edita durante a renderização", () => {
     const render = (access: EscalaClientAccess) => renderToStaticMarkup(<EscalaAccessProvider value={access}><MunicipalHolidaySettingsPanel /></EscalaAccessProvider>);
-    expect(render(admin)).toContain("Feriados globais por município");
+    expect(render(admin)).toContain("Feriados e fechamentos");
     expect(render(admin)).toContain("Consultar calendários");
     expect(render(admin)).not.toContain("Salvar calendários da empresa");
     expect(render(operator)).toBe("");

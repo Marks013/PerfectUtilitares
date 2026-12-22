@@ -84,14 +84,12 @@ describe("workforce panel", () => {
     const onChanged = vi.fn();
     const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
     const operator = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador", branches: [] } as const;
-    expect(renderToStaticMarkup(<EscalaAccessProvider value={operator}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>)).toBe("");
-    const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>);
-    expect(html).toContain("Importações da empresa");
-    expect(html).toContain("todas as filiais");
+    expect(renderToStaticMarkup(<EscalaAccessProvider value={operator}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>)).toBe("");
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>);
     expect(html).toContain("com uma ou várias filiais");
-    expect(html).toContain("independentemente da filial aberta");
     expect(html).toContain("Conferir todas as filiais do arquivo");
-    expect(html).toContain("Sexo cadastral da equipe");
+    expect(html).toContain("Código da empresa na origem");
+    expect(renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="DEMOGRAPHICS" /></EscalaAccessProvider>)).toContain("FPRE129");
     expect(html).not.toContain("Base de pessoal · filial");
     expect(html).not.toContain("Confirmar importação");
     expect(onChanged).not.toHaveBeenCalled();
@@ -113,7 +111,7 @@ describe("workforce panel", () => {
     function render() {
       ui.cursor = 0; ui.refCursor = 0; ui.active = true;
       for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
-      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>); }
+      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>); }
       finally { ui.active = false; }
     }
     render();
@@ -155,7 +153,7 @@ describe("workforce panel", () => {
     function render() {
       ui.cursor = 0; ui.refCursor = 0; ui.active = true;
       for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
-      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>); }
+      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" onChanged={onChanged} /></EscalaAccessProvider>); }
       finally { ui.active = false; }
     }
     render();

@@ -31,31 +31,25 @@ export function UserInvitationForm({
     copyInviteError,
   } = model;
   return (
-    <section className={`${styles.panel} p-5`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold app-text">Convidar usuário</h2>
-          <p className="mt-1 max-w-2xl text-sm app-text-muted">
-            O administrador define perfil e módulos. A senha é criada pelo
-            próprio usuário no link de convite. Para uma conta já cadastrada,
-            use a recuperação de senha na tela de login.
-          </p>
-        </div>
-        <MailPlus className="size-5 app-text-muted" aria-hidden="true" />
-      </div>
+    <div>
+      <p className="text-sm app-text">
+        O administrador define perfil e módulos. A senha é criada pelo
+        próprio usuário no link de convite. Para uma conta já cadastrada,
+        use a recuperação de senha na tela de login.
+      </p>
 
       <form
         onSubmit={submitInvitation}
-        className="mt-5 grid gap-3 lg:grid-cols-6"
+        className="mt-4 grid gap-3 sm:grid-cols-2"
       >
-        <label className="block text-sm font-medium app-text lg:col-span-2">
+        <label className="block text-sm font-medium app-text">
           Nome
           <input
             {...invitationForm.register("name")}
             className={styles.control}
           />
         </label>
-        <label className="block text-sm font-medium app-text lg:col-span-2">
+        <label className="block text-sm font-medium app-text">
           E-mail
           <input
             type="email"
@@ -162,7 +156,7 @@ export function UserInvitationForm({
           {inviteMutation.error.message}
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }
 

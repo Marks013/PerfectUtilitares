@@ -104,7 +104,8 @@ describe("AppShell Jornada navigation", () => {
     expect(html).not.toContain('href="/jornada/regras"');
     expect(html).not.toContain('href="/jornada/codigos"');
     expect(html).not.toContain('href="/jornada/historico"');
-    expect(html).toContain('href="/admin/ferias"');
+    expect(html).toMatch(/<a[^>]+href="\/admin"[^>]*>Administração<\/a>/);
+    expect(html).not.toContain('href="/admin/');
     expect(html).toContain('href="/escala"');
     expect(html).not.toContain('href="/reajuste-salarial"');
   });
@@ -113,11 +114,11 @@ describe("AppShell Jornada navigation", () => {
     { role: "USER" as const, status: "ACTIVE" as const, tenantId: "tenant-test" },
     { role: "ADMIN" as const, status: "BLOCKED" as const, tenantId: "tenant-test" },
     { role: "ADMIN" as const, status: "ACTIVE" as const, tenantId: undefined },
-  ])("hides Ferias without an active tenant administrator: %j", async (access) => {
+  ])("shows the Administração entry only to an active administrator: %j", async (access) => {
     state.session = {
       user: { id: "user-test", name: "Usuário", email: "user@example.test", ...access },
     };
-    expect(await renderShell()).not.toContain('href="/admin/ferias"');
+    expect((await renderShell()).includes('href="/admin"')).toBe(access.role === "ADMIN" && access.status === "ACTIVE");
   });
 });
 

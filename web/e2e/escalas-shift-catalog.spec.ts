@@ -12,18 +12,19 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 const previousPayroll = { report: "FPRE136" as const, code: "0026", description: "Referência anterior sintética",
   weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" };
 
-async function openScheduleReports(page: Page) {
-  await discardOpeningPreview(page);
-  const company = page.getByRole("button", { name: "Empresa", exact: true, includeHidden: true });
-  await revealEscalasControl(company);
-  await company.click();
+/** Reports live in Administração; a second tab keeps the planning screen as it was. */
+async function openScheduleReports(planning: Page) {
+  await discardOpeningPreview(planning);
+  const page = await planning.context().newPage();
+  await page.goto("/admin/escalas/relatorios");
   const panel = page.getByRole("region", { name: "Relatórios para a folha", exact: true });
   await expect(panel.getByRole("heading", { name: "Relatórios de horários", exact: true })).toBeVisible();
   return panel;
 }
 
 /** Choose only this planning and download one report through the real screen. */
-async function expectScheduleReport(page: Page, panel: Locator, workspace: EscalaWorkspace, button: string) {
+async function expectScheduleReport(panel: Locator, workspace: EscalaWorkspace, button: string) {
+  const page = panel.page();
   await panel.getByLabel("Mês dos planejamentos", { exact: true }).selectOption("2026-12");
   for (const select of await panel.getByLabel(/^Planejamento da filial /).all()) await select.selectOption("");
   await panel.getByLabel(`Planejamento da filial ${workspace.input.branchCode}`, { exact: true }).selectOption(workspace.id);
@@ -161,8 +162,8 @@ catalogTest("catalog choices, schedule reports and a revision conflict use real 
     await expect(page.getByRole("region", { name: "Grade mensal da filial", exact: true })).toHaveCount(0);
     await expect(page.getByText("Nenhum dia de trabalho ou folga foi criado", { exact: false })).toBeVisible();
     const reportPanel = await openScheduleReports(page);
-    await expectScheduleReport(page, reportPanel, workspace, "Alterações de horário (PDF)");
-    await expectScheduleReport(page, reportPanel, workspace, "Novas jornadas e turnos (PDF)");
+    await expectScheduleReport(reportPanel, workspace, "Alterações de horário (PDF)");
+    await expectScheduleReport(reportPanel, workspace, "Novas jornadas e turnos (PDF)");
     const unchanged: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
     expect(unchanged.input.assignments).toEqual(input.assignments);
     await openEscalasArea(page, "team");
@@ -230,8 +231,10 @@ catalogTest("catalog choices, schedule reports and a revision conflict use real 
     await expect(savedStatus).toBeVisible();
     await expect(savedStatus).toHaveAttribute("data-state", "saved");
     await expect(savedStatus).toHaveText(`Rascunho · revisão ${nextRevision} · Salvo`);
-    await openScheduleReports(page);
-    await expectScheduleReport(page, reportPanel, afterSwap, "Alterações de horário (PDF)");
+    await reportPanel.page().close();
+    const updatedReportPanel = await openScheduleReports(page);
+    await expectScheduleReport(updatedReportPanel, afterSwap, "Alterações de horário (PDF)");
+    await updatedReportPanel.page().close();
     await openEscalasArea(page, "team");
     await expect(team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true })).toBeEnabled();
     await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();

@@ -7,7 +7,6 @@ import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../c
 import styles from "../escalas.module.css";
 import { CatalogEntryEditor } from "./catalog-entry-editor";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
-import { PayrollReferencePanel } from "./payroll-reference-panel";
 import local from "./flow.module.css";
 import { catalogPost, catalogRequest } from "./client";
 import { useCatalogTask } from "./use-catalog-task";
@@ -143,7 +142,6 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
       setPending(null);
       onChange();
     }} />
-    <PayrollReferencePanel disabled={disabled} task={task} onChanged={onChange} />
     {task.busy && <p role="status">{task.busy}</p>}
   </>;
 }

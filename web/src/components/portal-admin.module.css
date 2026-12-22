@@ -1,4 +1,5 @@
 .workspace {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   min-width: 0;
   gap: 1.125rem;
@@ -24,17 +25,10 @@
   line-height: 1.55;
 }
 
-.managementGrid {
-  display: grid;
-  gap: 1rem;
-  align-items: start;
-}
-
-.managementAside {
-  display: grid;
-  min-width: 0;
-  gap: 1rem;
-}
+.tabBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tab { min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid var(--app-border); border-radius: .625rem; font-size: .875rem; font-weight: 650; cursor: pointer; }
+.tab[aria-pressed="true"] { border-color: var(--app-action-blue); background: var(--app-input); box-shadow: inset 0 -2px 0 var(--app-action-blue); }
 
 .panel, .metric {
   min-width: 0;
@@ -78,8 +72,4 @@
 .workspace :is(button, input, select, a):focus-visible {
   outline: 2px solid var(--app-teal);
   outline-offset: 2px;
-}
-
-@media (min-width: 75rem) {
-  .managementGrid { grid-template-columns: minmax(0, 1fr) minmax(19rem, 0.55fr); }
 }

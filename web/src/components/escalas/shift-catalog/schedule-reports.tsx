@@ -14,7 +14,7 @@ const reports: { kind: ScheduleReportKind; label: string; file: string }[] = [
 ];
 
 /** One planning per branch: the published one when there is one, unless the person chose another. */
-export function selectedReportPlans(plans: readonly WorkspaceSummary[], month: string, choices: Readonly<Record<string, string>>) {
+function selectedReportPlans(plans: readonly WorkspaceSummary[], month: string, choices: Readonly<Record<string, string>>) {
   const branches = new Map<string, WorkspaceSummary[]>();
   for (const plan of plans) {
     const period = planPeriod(plan);
@@ -29,13 +29,13 @@ export function selectedReportPlans(plans: readonly WorkspaceSummary[], month: s
   });
 }
 
-export function scheduleReportQuery(kind: ScheduleReportKind, month: string, plans: readonly WorkspaceSummary[]) {
+function scheduleReportQuery(kind: ScheduleReportKind, month: string, plans: readonly WorkspaceSummary[]) {
   const query = new URLSearchParams({ kind, month });
   for (const plan of plans) query.append("plan", `${plan.id}:${plan.revision}`);
   return query;
 }
 
-export function ScheduleReports({ plans, disabled }: { plans: WorkspaceSummary[]; disabled: boolean }) {
+export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
   const months = [...new Set(plans.map(plan => planPeriod(plan).key))].sort().reverse();
   const [chosenMonth, setMonth] = useState("");
   const month = months.includes(chosenMonth) ? chosenMonth : months[0] ?? "";
@@ -82,27 +82,26 @@ export function ScheduleReports({ plans, disabled }: { plans: WorkspaceSummary[]
   }
 
   return <section className={`${panelClass} ${styles.stackSmall}`} aria-labelledby="escala-schedule-reports">
-    <h3 id="escala-schedule-reports" className={styles.sectionTitle}>Relatórios de horários</h3>
+    <h1 id="escala-schedule-reports" className={styles.title}>Relatórios de horários</h1>
     <p className={styles.muted}>Compara a grade salva com o horário que a folha informou (FPRE136) e mostra o que mudou e a partir de qual dia.</p>
     {!months.length ? <p>Nenhum planejamento disponível.</p> : <>
       <div className={styles.formGrid}>
-        <Field label="Mês dos planejamentos">{id => <select id={id} className={controlClass} value={month} disabled={disabled} onChange={event => { setMonth(event.target.value); setChoices({}); setFeedback(null); }}>
+        <Field label="Mês dos planejamentos">{id => <select id={id} className={controlClass} value={month} onChange={event => { setMonth(event.target.value); setChoices({}); setFeedback(null); }}>
           {months.map(value => <option key={value} value={value}>{value.slice(5)}/{value.slice(0, 4)}</option>)}
         </select>}</Field>
         {branches.map(({ branch, options, selected: current }) => <Field key={branch} label={`Planejamento da filial ${branch}`}>{id =>
-          <select id={id} className={controlClass} value={current?.id ?? ""} disabled={disabled} onChange={event => { setChoices(previous => ({ ...previous, [branch]: event.target.value })); setFeedback(null); }}>
+          <select id={id} className={controlClass} value={current?.id ?? ""} onChange={event => { setChoices(previous => ({ ...previous, [branch]: event.target.value })); setFeedback(null); }}>
             <option value="">Não incluir esta filial</option>
             {options.map(plan => <option key={plan.id} value={plan.id}>{plan.input.branchName} · revisão {plan.revision} · {plan.status === "PUBLISHED" ? "publicado" : "rascunho"}</option>)}
           </select>}</Field>)}
       </div>
       <div className={styles.inlineActions}>
         {reports.map((report, index) => <button key={report.kind} type="button" className={index ? buttonClass : primaryClass}
-          disabled={disabled || Boolean(busy) || !selected.length} onClick={() => void download(report.kind, report.file)}>
+          disabled={Boolean(busy) || !selected.length} onClick={() => void download(report.kind, report.file)}>
           {busy === report.kind ? "Preparando PDF…" : report.label}
         </button>)}
       </div>
     </>}
-    {disabled && <p role="status" className={styles.muted}>Aguarde o salvamento e o processamento da edição aberta.</p>}
     {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? styles.errorText : styles.muted}>{feedback.text}</p>}
   </section>;
 }

@@ -1,20 +1,15 @@
 "use client";
 
-import { X, Save } from "lucide-react";
-import type { Ref } from "react";
+import { Save } from "lucide-react";
 import { getFormErrorMessages } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 
 export function ManagedUserEditForm({
   model,
-  titleRef,
 }: {
-  titleRef: Ref<HTMLHeadingElement>;
   model: Pick<
     UsersManagerState,
-    | "editingUser"
-    | "setEditingUser"
     | "submitEdit"
     | "editForm"
     | "tenantOptions"
@@ -22,38 +17,13 @@ export function ManagedUserEditForm({
   >;
 }) {
   const {
-    editingUser,
-    setEditingUser,
     submitEdit,
     editForm,
     tenantOptions,
     saveMutation,
   } = model;
   return (
-    <section className={`${styles.panel} p-5`} aria-labelledby="edit-user-title">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 id="edit-user-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold app-text">Editar usuário</h2>
-          <p className="mt-1 text-sm app-text-muted">
-            {editingUser
-              ? "Ajuste os dados e o status da conta."
-              : "Selecione um usuário na tabela."}
-          </p>
-        </div>
-        {editingUser ? (
-          <button
-            type="button"
-            onClick={() => setEditingUser(null)}
-            className="grid size-11 place-items-center app-radius-md border app-border app-text-muted app-hover-surface"
-            title="Fechar edição"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        ) : null}
-      </div>
-
-      {editingUser ? (
-        <form onSubmit={submitEdit} className="mt-5 space-y-4">
+        <form onSubmit={submitEdit} className="space-y-4">
           <label className="block text-sm font-medium app-text">
             Nome
             <input
@@ -145,7 +115,5 @@ export function ManagedUserEditForm({
             {saveMutation.isPending ? "Salvando..." : "Salvar alterações"}
           </button>
         </form>
-      ) : null}
-    </section>
   );
 }

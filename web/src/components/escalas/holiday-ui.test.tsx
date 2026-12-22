@@ -44,7 +44,7 @@ describe("holiday calendar controls and closed-day visibility", () => {
   it("keeps saved holidays separate from branch closures and points admins to the shared registry", () => {
     const input = fixture();
     input.policy.holidayDates.push("2026-12-28");
-    const render = (disabled = false) => renderToStaticMarkup(<Rules input={input} disabled={disabled} onChange={vi.fn()} onManageHolidays={vi.fn()} />);
+    const render = (disabled = false) => renderToStaticMarkup(<Rules input={input} disabled={disabled} onChange={vi.fn()} holidaysHref="/admin/escalas/feriados" />);
     const html = render();
     expect(html).toContain("Feriados registrados neste planejamento");
     expect(html).toContain("Natal · Loja fechada");
@@ -52,7 +52,7 @@ describe("holiday calendar controls and closed-day visibility", () => {
     expect(html).toContain("28/12/2026");
     expect(html).toContain("Feriado manual desta revisão");
     expect(html).toContain("não foram copiadas automaticamente para o cadastro global");
-    expect(html).toContain("Abrir feriados globais por município");
+    expect(html).toMatch(/<a[^>]*href="\/admin\/escalas\/feriados"[^>]*>Abrir feriados globais por município<\/a>/);
     expect(html).not.toContain("Adicionar feriado manual");
     expect(html).not.toContain("Remover feriado manual");
     expect(html).not.toContain("Remover fechamento da filial de 25/12/2026");

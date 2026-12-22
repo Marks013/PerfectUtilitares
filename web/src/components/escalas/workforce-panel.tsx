@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { absencePropagationNotice } from "./absence-propagation-notice";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
+import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
 import importLayout from "./import-layout.module.css";
@@ -98,12 +98,14 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canEditPeople
   </section>;
 }
 
-export function EscalaCompanyImports({ onChanged }: { onChanged: () => void | Promise<void> }) {
-  const access = useEscalaClientAccess();
-  return isEscalaAdministrator(access) && canDisplayEscalaAction(access, "import.manage") ? <CompanyImportForm onChanged={onChanged} /> : null;
-}
+type CompanyImportProps = {
+  purpose: WorkforceImportPurpose; onChanged?: () => void; onBusyChange?: (busy: boolean) => void;
+};
 
-export const COMPANY_IMPORTS_ID = "escala-importacoes-empresa";
+export function EscalaCompanyImports(props: CompanyImportProps) {
+  const access = useEscalaClientAccess();
+  return isEscalaAdministrator(access) && canDisplayEscalaAction(access, "import.manage") ? <CompanyImportForm {...props} /> : null;
+}
 
 const reportHint: Record<WorkforceImportPurpose, string> = {
   EMPLOYEES: "Relatório FPRE136 em CSV, até 512 KB.",
@@ -113,9 +115,8 @@ const reportHint: Record<WorkforceImportPurpose, string> = {
 const employeeDetailsKey = ({ branchCode, registration }: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">) =>
   JSON.stringify([branchCode, registration]);
 
-function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void> }) {
+function CompanyImportForm({ purpose, onChanged, onBusyChange }: CompanyImportProps) {
   const [file, setFile] = useState<File>();
-  const [purpose, setPurpose] = useState<WorkforceImportPurpose>("EMPLOYEES");
   const [review, setReview] = useState<ImportReview>();
   const [corrections, setCorrections] = useState<Record<number, string>>({});
   const [employeeDetails, setEmployeeDetails] = useState<Record<string, WorkforceEmployeeDetails>>({});
@@ -134,9 +135,9 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const fileInput = useRef<HTMLInputElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const reviewSequence = useRef(0);
-  const fileId = useId();
   const disabled = Boolean(busy);
   useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(() => { onBusyChange?.(disabled); }, [disabled, onBusyChange]);
   useEffect(() => {
     if (error) (errorRef.current?.querySelector<HTMLElement>("[data-import-blockers]") ?? errorRef.current)?.focus();
   }, [error]);
@@ -232,15 +233,11 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     if (!result) return;
     resetDetails();
     setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.${absencePropagationNotice(result.drafts)}` : "Nenhuma alteração na base de pessoal.");
-    if (!result.changed) return;
-    try { await onChanged(); }
-    catch { setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho."); }
+    if (result.changed) onChanged?.();
   }
 
-  return <details id={COMPANY_IMPORTS_ID} className={`${panelClass} ${importLayout.companyLayout}`} aria-busy={disabled}>
-    <summary className={styles.disclosureTrigger}>Importações da empresa · todas as filiais</summary>
-    <div className={styles.stackSmall}>
-    <p className={styles.muted}>Envie um relatório da empresa vinculada, com uma ou várias filiais, independentemente da filial aberta. Confira as filiais na prévia antes de confirmar. Escalas publicadas permanecem intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.</p>
+  return <div className={`${styles.stackSmall} ${importLayout.companyLayout}`} aria-busy={disabled}>
+    <p className={styles.muted}>Envie um relatório da empresa vinculada, com uma ou várias filiais. Confira as filiais na prévia antes de confirmar. Escalas publicadas permanecem intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.</p>
     {busy && <p role="status">{busy}</p>}
     {error && <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>
       {error instanceof WorkforceImportFeedbackError
@@ -250,16 +247,8 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     {notice && <p role="status" className={styles.muted}>{notice}</p>}
     <form className={styles.stackSmall} onSubmit={preview}>
       <div className={`${styles.formGrid} ${importLayout.companyFields}`}>
-        <Field label="Tipo de importação">{id => <select id={id} className={controlClass} value={purpose} disabled={disabled} onChange={event => {
-          const selected = event.target.value;
-          if (selected !== "EMPLOYEES" && selected !== "ABSENCES" && selected !== "DEMOGRAPHICS") return;
-          setPurpose(selected);
-          setFile(undefined); reset();
-        }}>
-          <option value="EMPLOYEES">Colaboradores</option><option value="ABSENCES">Afastamentos</option><option value="DEMOGRAPHICS">Sexo cadastral da equipe</option>
-        </select>}</Field>
         <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <>
-          <input key={`${fileId}:${purpose}`} ref={fileInput} id={id} {...a11y} type="file" className={`${controlClass} ${importLayout.nativeFile}`} accept=".csv"
+          <input ref={fileInput} id={id} {...a11y} type="file" className={`${controlClass} ${importLayout.nativeFile}`} accept=".csv"
             required disabled={disabled} onChange={event => { setFile(event.target.files?.[0]); reset(); }} />
           {file && <p className={importLayout.selectedFileName} aria-hidden="true">Selecionado: <bdi>{file.name}</bdi></p>}
         </>}</Field>
@@ -361,6 +350,5 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
       {requiresRemovals && <Check label="Confirmo também as saídas da equipe indicadas por filial." checked={confirmedRemovals} onChange={setConfirmedRemovals} disabled={disabled} />}
       <div className={styles.actions}><button type="button" className={primaryClass} disabled={disabled || !confirmed || requiresRemovals && !confirmedRemovals} onClick={() => void apply()}>{purpose === "EMPLOYEES" ? "Importar todas as filiais do arquivo" : "Confirmar importação"}</button></div>
     </div>}
-    </div>
-  </details>;
+  </div>;
 }

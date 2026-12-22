@@ -76,8 +76,8 @@ function BranchClosures({ input, calendar, disabled, onChange }: {
   </fieldset>;
 }
 
-export function HolidayCalendarFields({ input, disabled, fixedWeekend, onChange, onManageHolidays }: {
-  input: EscalaInput; disabled: boolean; fixedWeekend: boolean; onChange: (input: EscalaInput) => void; onManageHolidays?: () => void;
+export function HolidayCalendarFields({ input, disabled, fixedWeekend, onChange, holidaysHref }: {
+  input: EscalaInput; disabled: boolean; fixedWeekend: boolean; onChange: (input: EscalaInput) => void; holidaysHref?: string;
 }) {
   const calendar = holidayCalendarFor(input);
   const local = input.policy.calendarMode === "LOCAL";
@@ -100,7 +100,7 @@ export function HolidayCalendarFields({ input, disabled, fixedWeekend, onChange,
     </div>
     {legacy.size > 0 && <p className={styles.muted}>As datas manuais desta revisão foram preservadas e não foram copiadas automaticamente para o cadastro global.</p>}
     <p className={styles.muted}>Ajuste feriados e fechamentos em feriados no cadastro global do município. O trabalho em feriado continua sujeito às regras e autorizações do planejamento.</p>
-    {onManageHolidays && <button type="button" className={buttonClass} onClick={onManageHolidays}>Abrir feriados globais por município</button>}
+    {holidaysHref && <a className={buttonClass} href={holidaysHref}>Abrir feriados globais por município</a>}
     <BranchClosures key={`closures-${input.startDate}-${input.endDate}`} input={input} calendar={calendar} disabled={disabled} onChange={onChange} />
   </section>;
 }

@@ -18,8 +18,8 @@ import { ShiftSummary } from "./shift-summary";
 import { exceedsShiftWorkBlock, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, type TurnoMealContext } from "@/lib/escalas/shift-catalog/domain";
 import { assertLocalShiftCatalogIntegrity, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
 
-export function Rules({ input, disabled, draft = false, onChange, onManageHolidays }: {
-  input: EscalaInput; disabled: boolean; draft?: boolean; onChange: (input: EscalaInput) => void; onManageHolidays?: () => void;
+export function Rules({ input, disabled, draft = false, onChange, holidaysHref }: {
+  input: EscalaInput; disabled: boolean; draft?: boolean; onChange: (input: EscalaInput) => void; holidaysHref?: string;
 }) {
   const hoursOnly = input.generationMode === "HOURS_ONLY";
   const fixedWeekend = usesFixedWeekendProfile(input);
@@ -34,7 +34,7 @@ export function Rules({ input, disabled, draft = false, onChange, onManageHolida
       {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Sequência máxima</dt><dd className="font-semibold">{effectiveWorkDayLimit(input.policy)} dias</dd></div>}
     </dl>
     {input.policy.maxConsecutiveWorkDays > 5 && <p className={styles.errorText}>Esta revisão usa um limite antigo de {input.policy.maxConsecutiveWorkDays} dias. O modelo 5×2 permite no máximo cinco dias consecutivos. Gere novamente para conferir a grade com esse limite.</p>}
-    <HolidayCalendarFields input={input} disabled={disabled} fixedWeekend={fixedWeekend} onChange={onChange} onManageHolidays={onManageHolidays} />
+    <HolidayCalendarFields input={input} disabled={disabled} fixedWeekend={fixedWeekend} onChange={onChange} holidaysHref={holidaysHref} />
     <fieldset disabled={disabled} className={styles.stackSmall}>
       {draft && transition && <DecemberTransitionRestOption input={input} onChange={onChange} />}
       <ShortMealSimulation input={input} onChange={onChange} />

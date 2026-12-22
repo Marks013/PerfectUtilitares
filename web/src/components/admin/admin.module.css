@@ -1,0 +1,14 @@
+.frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+.content { min-inline-size: 0; }
+.nav { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; padding-block-end: .75rem; border-block-end: 1px solid var(--app-border); }
+.group { display: flex; flex-wrap: wrap; align-content: start; gap: .25rem; }
+.groupLabel { inline-size: 100%; margin: 0; font-size: .75rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+.link { min-block-size: 2.75rem; display: flex; align-items: center; padding: .5rem .75rem; border-radius: .625rem; font-size: .9375rem; font-weight: 650; color: var(--app-fg); }
+.link:hover { background: var(--app-surface-strong); }
+.link[aria-current="page"] { background: var(--app-action-blue); color: var(--app-action-text); }
+.link:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 2px; }
+@media (min-width: 64rem) {
+  .frame { grid-template-columns: 14rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+  .nav { position: sticky; inset-block-start: 5rem; flex-direction: column; flex-wrap: nowrap; border-block-end: 0; padding-block-end: 0; }
+  .group { flex-direction: column; flex-wrap: nowrap; }
+}

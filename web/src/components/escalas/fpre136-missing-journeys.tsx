@@ -70,7 +70,7 @@ export function Fpre136MissingJourneys({ missing, creatable, disabled, onCancel,
   if (!missing.length) return null;
   return <section ref={panel} aria-labelledby={titleId} data-import-blockers tabIndex={-1} className={`${styles.stackSmall} ${styles.feedbackFocus}`}>
     <h4 id={titleId} className={styles.sectionTitle}>Horários sem código correspondente</h4>
-    <p>Você pode cadastrar aqui jornadas novas de 08:24 que estejam dentro das regras. Para os outros horários, confira as marcações ou regularize o código na Base Global, em <strong>Códigos de turno da empresa</strong>. Depois, confira o arquivo de novo.</p>
+    <p>Você pode cadastrar aqui jornadas novas de 08:24 que estejam dentro das regras. Para os outros horários, confira as marcações ou regularize o código em <strong>Administração › Turnos e códigos</strong>. Depois, confira o arquivo de novo.</p>
     <ul className={importLayout.journeyList}>{missing.map(markings => <li key={markings}>
       <span>{workPeriods(markings)}</span>
       {created.has(markings) ? <strong>Código {created.get(markings)} cadastrado. Confira o arquivo novamente.</strong>

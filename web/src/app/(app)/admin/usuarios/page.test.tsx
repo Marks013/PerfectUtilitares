@@ -19,7 +19,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/providers", () => ({ Providers: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/components/user-usage-panel", () => ({ UserUsagePanel: () => null }));
 vi.mock("@/components/users-manager", () => ({
-  UsersManager: (props: UsersManagerProps) => {
+  UsersManager: ({ usage: _usage, ...props }: UsersManagerProps & { usage: ReactNode }) => {
     mocks.manager(props);
     return <section aria-label="Gerenciar usuários">{props.initialUsers.length}</section>;
   },
