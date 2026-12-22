@@ -14,3 +14,9 @@ test("the keyboard skip link reveals the dashboard heading below the sticky head
     return heading.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
   })).toBeGreaterThanOrEqual(0);
 });
+
+test("as respostas JSON do Escalas saem compactadas", async ({ request }) => {
+  const response = await request.get("/api/escalas", { headers: { "accept-encoding": "gzip" } });
+
+  expect(response.headers()["content-encoding"]).toBe("gzip");
+});

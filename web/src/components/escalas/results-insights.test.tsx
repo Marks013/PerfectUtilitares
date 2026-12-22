@@ -1,9 +1,11 @@
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { visibleDates } from "@/lib/escalas/dates";
 import type { EscalaSolveResult, EscalaValidation } from "@/lib/escalas/types";
 import { Proposals, ValidationResults } from "./results";
 import { newEmployee, newInput } from "./workspace-model";
+
+vi.mock("./lazy-details", () => import("./lazy-details-test-support"));
 
 function fixture() {
   const input = newInput("02", "Centro", "2026-11", 42);

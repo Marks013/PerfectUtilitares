@@ -35,8 +35,10 @@ export function monthPeriod(month: string) {
   return monthBounds(month);
 }
 
+// Uma instância só: criar o formatador a cada chamada pesava em listas com milhares de datas.
+const civilDateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 export function displayDate(date: string) {
-  return new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+  return civilDateFormat.format(new Date(`${date}T12:00:00Z`));
 }
 
 export function clock(minutes: number) {

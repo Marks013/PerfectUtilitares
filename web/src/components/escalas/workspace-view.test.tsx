@@ -18,6 +18,8 @@ import { applyRosterChanges, canEditBranchRosterDay, rosterShiftOptions, swapRos
 import { addDays } from "@/lib/escalas/dates";
 import { assertEscalaOperationalInput } from "@/lib/escalas/operational-input-policy";
 
+vi.mock("./lazy-details", () => import("./lazy-details-test-support"));
+
 const administrator: EscalaClientAccess = {
   channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [],
 };

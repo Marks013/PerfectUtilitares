@@ -4,6 +4,21 @@ import { isReajusteSalarialEnabled, isReajusteSalarialPath } from "@/lib/reajust
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
+// Somente rotas que respondem sempre em JSON (nunca arquivo). O Next grava o Content-Type das rotas como lista,
+// e o filtro de compressão dele ignora listas: um planejamento saía com 1,5 MB sem gzip. Definido aqui, chega como texto.
+const COMPRESSIBLE_JSON_PATHS = new Set([
+  "/api/escalas",
+  "/api/escalas/approved-policy",
+  "/api/escalas/feriados",
+  "/api/escalas/fixed-rest-changes",
+  "/api/escalas/holiday-work-hours",
+  "/api/escalas/revisoes",
+  "/api/escalas/turnos",
+  "/api/escalas/turnos/opcoes",
+  "/api/escalas/workforce",
+  "/api/escalas/workforce/training-preview",
+]);
+
 function requestIdFor(request: NextRequest) {
   const received = request.headers.get("x-request-id")?.trim();
   return received && REQUEST_ID_PATTERN.test(received)
@@ -57,6 +72,7 @@ export function proxy(request: NextRequest) {
     : NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("x-request-id", requestId);
+  if (COMPRESSIBLE_JSON_PATHS.has(pathname)) response.headers.set("Content-Type", "application/json");
   response.headers.delete("Server");
   response.headers.delete("X-Powered-By");
   return response;

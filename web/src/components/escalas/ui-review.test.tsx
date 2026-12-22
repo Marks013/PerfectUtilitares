@@ -13,6 +13,8 @@ import { ValidationResults } from "./results";
 import { groupValidationIssues } from "./validation-guidance";
 import { newEmployee, newInput } from "./workspace-model";
 
+vi.mock("./lazy-details", () => import("./lazy-details-test-support"));
+
 function sample() {
   const input = newInput("2", "Centro", "2026-11", 42);
   input.employees = [

@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EscalaAssignment } from "@/lib/escalas/types";
 import { newEmployee, newInput } from "./workspace-model";
 import { PersonCard } from "./person-card";
 import { personCardSections } from "./person-card-model";
+
+vi.mock("./lazy-details", () => import("./lazy-details-test-support"));
 
 function fixture() {
   const input = newInput("07", "Loja sintética", "2026-12", 42);

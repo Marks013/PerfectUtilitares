@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { memo, type ReactNode, useRef } from "react";
 
 /** Keep an inactive area's existing DOM/state without processing newer draft snapshots. */
 export function useActiveSnapshot<T>(value: T, active: boolean): T {
@@ -13,3 +13,8 @@ export function useActiveSnapshot<T>(value: T, active: boolean): T {
 export function inactiveViewPropsEqual(previous: { active?: boolean }, next: { active?: boolean }): boolean {
   return previous.active === false && next.active === false;
 }
+
+/** Conteúdo de uma área já visitada: enquanto escondida, mantém DOM e estado sem ser recalculada a cada ação em outra área. */
+export const AreaContent = memo(function AreaContent({ children }: { active: boolean; children: ReactNode }) {
+  return children;
+}, inactiveViewPropsEqual);
