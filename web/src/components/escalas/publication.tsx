@@ -241,7 +241,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
         : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}</p>
       {canRegenerate && <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>Ir para montar escala</button>}
     </div> : !needsSync && dirty && canSaveDraft && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
-    {exporting && <ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} />}
+    {exporting && <div className={styles.floatingStatus}><div className={styles.floatingCard}><p className={styles.feedbackHeader}>Preparando {exporting.toUpperCase()}…</p><ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} /></div></div>}
     <p role="status" aria-live="polite" className="sr-only">{exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}</p>
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
   </>;
