@@ -6,10 +6,14 @@ import styles from "./escalas.module.css";
 import type { useBranchWorkforce } from "./use-branch-workforce";
 import { PersonAbsences, PersonDismissal, PersonForm } from "./workforce-person-forms";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
+import { WorkforceTrainingPreview, type WorkforceTrainingStatus } from "./workforce-training-preview";
 
-export type BaseTeam = ReturnType<typeof useBranchWorkforce> & { branchCode: string; canChangeShift: boolean; canAddShifts: boolean; canEditSex: boolean };
+export type BaseTeam = ReturnType<typeof useBranchWorkforce> & {
+  branchCode: string; canChangeShift: boolean; canAddShifts: boolean; canEditSex: boolean;
+  onTrainingStatus?: (status: WorkforceTrainingStatus) => void; trainingWritePending?: boolean;
+};
 
-/** Um assunto da ficha da Base Global: cadastro, horário padrão, afastamentos ou desligamento. */
+/** Um assunto da ficha da Base Global: cadastro, horário padrão, afastamentos ou vínculo. */
 export function WorkforceRecord({ base, registration, section }: { base: BaseTeam; registration: string; section: "record" | "clock" | "absences" | "dismissal" }) {
   const { snapshot, loading, busy, error, notice, registeredClock, refresh, mutate, disabled, branchCode } = base;
   const person = snapshot?.people.find(item => item.employee.registration === registration);
@@ -39,6 +43,10 @@ export function WorkforceRecord({ base, registration, section }: { base: BaseTea
     </>}
     {person && section === "absences" && <PersonAbsences key={JSON.stringify(absences.map(({ startDate, endDate, source }) => [startDate, endDate, source]))}
       person={person} absences={absences} disabled={disabled} mutate={mutate} />}
-    {person && section === "dismissal" && <PersonDismissal key={person.dismissedFrom ?? ""} person={person} disabled={disabled} mutate={mutate} />}
+    {person && section === "dismissal" && <>
+      <PersonDismissal key={person.dismissedFrom ?? ""} person={person} disabled={disabled} mutate={mutate} />
+      <WorkforceTrainingPreview allowed={base.canEditSex} branchCode={branchCode} registration={registration}
+        disabled={disabled || base.trainingWritePending === true} onTrainingStatus={base.onTrainingStatus} />
+    </>}
   </div>;
 }

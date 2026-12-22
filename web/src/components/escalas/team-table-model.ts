@@ -1,17 +1,19 @@
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { effectiveScheduleMode } from "@/lib/escalas/fpre136-schedule";
 import { latestClockLabel } from "@/lib/escalas/latest-clock";
 import { sortEmployees } from "@/lib/escalas/order";
 import { exclusionPresentation } from "@/lib/escalas/presentation";
 import { escalaAbsenceReasonLabels, type EscalaEmployee, type EscalaInput, type EscalaShift } from "@/lib/escalas/types";
 import { employeeClockLabel } from "./employee-clock-choices";
 import { savedEmployeeClocks } from "./saved-employee-clocks";
-import type { WorkforceSnapshot } from "./workforce-panel-client";
+import type { WorkforceBranchShift, WorkforcePerson, WorkforceSnapshot } from "./workforce-panel-client";
+import { clock } from "./workspace-model";
 
 export type TeamFilter = "all" | "away" | "out" | "dismissed";
 type TeamStatus = { label: string; tone: "ok" | "warn" | "muted" | "danger"; detail?: string };
 export type TeamRow = {
   registration: string; name: string; sector: string; role: string;
-  /** Ausente para quem foi desligado e já não está neste rascunho. */
+  /** Ausente para quem não está no rascunho aberto. */
   employee?: EscalaEmployee;
   clocks: string[]; status: TeamStatus; away: boolean; out: boolean; dismissed: boolean;
 };
@@ -40,7 +42,7 @@ function clockLines(employee: EscalaEmployee, shifts: ReadonlyMap<string, Escala
 }
 
 /** Afastamentos que tocam o período do planejamento: os da Base Global quando lidos, senão os dias do rascunho. */
-function periodAbsences(input: EscalaInput, base?: TeamBase) {
+function periodAbsences(input: EscalaInput | Pick<EscalaInput, "startDate" | "endDate">, base?: TeamBase) {
   const byRegistration = new Map<string, Absence>();
   if (base) {
     for (const item of [...base.absences].sort((a, b) => a.startDate.localeCompare(b.startDate))) {
@@ -49,6 +51,7 @@ function periodAbsences(input: EscalaInput, base?: TeamBase) {
     }
     return byRegistration;
   }
+  if (!("employees" in input)) return byRegistration;
   const registrations = new Map(input.employees.map(person => [person.id, person.registration]));
   for (const day of input.assignments) {
     const registration = registrations.get(day.employeeId);
@@ -79,7 +82,36 @@ function status(input: EscalaInput, employee: EscalaEmployee, absence?: Absence,
   return { label: "Ativo", tone: "ok" };
 }
 
-/** Uma linha por pessoa: primeiro o rascunho, depois os desligados que já saíram dele. */
+const byName = (a: WorkforcePerson, b: WorkforcePerson) => a.employee.name.localeCompare(b.employee.name, "pt-BR")
+  || a.employee.registration.localeCompare(b.employee.registration);
+
+/** Linha de quem está só na Base Global, sem cadastro no rascunho aberto. */
+function baseRow({ employee, dismissedFrom }: WorkforcePerson, current: TeamStatus, clocks: string[] = []): TeamRow {
+  return { registration: employee.registration, name: employee.name, sector: employee.sector, role: employee.role, clocks,
+    status: dismissedFrom ? { label: "Demitido", tone: "danger", detail: `sem vínculo desde ${shortDay(dismissedFrom)}` } : current,
+    away: !dismissedFrom && current.tone === "warn", out: false, dismissed: Boolean(dismissedFrom) };
+}
+
+function baseClocks(employee: WorkforcePerson["employee"], shifts: WorkforceBranchShift[]) {
+  if (effectiveScheduleMode(employee) === "UNTIMED") return ["Sem horário fixo"];
+  const shift = shifts.find(item => item.id === (employee.fixedImportedShiftId ?? employee.shiftIds?.[0]));
+  return shift ? shift.segments.filter(segment => segment.kind === "WORK")
+    .map(segment => `${clock(segment.start % 1440)}–${clock(segment.end % 1440)}`) : ["Sem horário definido"];
+}
+
+/** A Base Global de uma filial, sem planejamento: situação e horário padrão de hoje. */
+export function baseRows(base: TeamBase, shifts: WorkforceBranchShift[], today: string): TeamRow[] {
+  const absences = periodAbsences({ startDate: today, endDate: today }, base);
+  return [...base.people].sort(byName).map(person => {
+    const absence = absences.get(person.employee.registration);
+    const current: TeamStatus = person.listed === false ? { label: "Fora da lista atual", tone: "muted" }
+      : absence ? { label: absence.label, tone: "warn", detail: absence.until === null ? `desde ${shortDay(absence.from)}, sem retorno` : `até ${shortDay(absence.until)}` }
+        : { label: "Ativo", tone: "ok" };
+    return baseRow(person, current, person.dismissedFrom ? [] : baseClocks(person.employee, shifts));
+  });
+}
+
+/** Uma linha por pessoa: primeiro o rascunho, depois quem está só na base e, por fim, os desligados que já saíram. */
 export function teamRows(input: EscalaInput, base?: TeamBase): TeamRow[] {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const absences = periodAbsences(input, base);
@@ -93,17 +125,17 @@ export function teamRows(input: EscalaInput, base?: TeamBase): TeamRow[] {
     };
   });
   const listed = new Set(rows.map(row => row.registration));
-  const gone = (base?.people ?? []).filter(person => person.dismissedFrom && !listed.has(person.employee.registration))
-    .sort((a, b) => a.employee.name.localeCompare(b.employee.name, "pt-BR"));
-  return [...rows, ...gone.map(({ employee, dismissedFrom }): TeamRow => ({
-    registration: employee.registration, name: employee.name, sector: employee.sector, role: employee.role, clocks: [],
-    status: { label: "Demitido", tone: "danger", detail: `sem vínculo desde ${shortDay(dismissedFrom ?? "")}` }, away: false, out: false, dismissed: true,
-  }))];
+  const unlisted = (base?.people ?? []).filter(person => !listed.has(person.employee.registration)).sort(byName);
+  return [...rows,
+    ...unlisted.filter(person => !person.dismissedFrom).map(person => baseRow(person, { label: "Não está nesta escala", tone: "muted",
+      ...(person.listed === false ? { detail: "fora da lista atual da empresa" } : {}) })),
+    ...unlisted.filter(person => person.dismissedFrom).map(person => baseRow(person, { label: "Demitido", tone: "danger" })),
+  ];
 }
 
 export function matchesTeamFilter(row: TeamRow, filter: TeamFilter) {
   if (filter === "away") return row.away;
   if (filter === "out") return row.out;
   if (filter === "dismissed") return row.dismissed;
-  return Boolean(row.employee);
+  return Boolean(row.employee) || !row.dismissed;
 }

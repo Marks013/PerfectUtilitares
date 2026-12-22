@@ -247,7 +247,7 @@ describe("guided scheduling workspace", () => {
     expect(html).toContain("O que gerar?");
     expect(html).toContain("Fechamento da loja");
     expect(html).toContain("Alternar dias de 8h e 9h");
-    expect(html).toContain("Equipe da filial 07: cadastro, afastamentos e horários");
+    expect(html).toContain("Base de pessoal da filial 07");
     expect(html).not.toContain("Importar ou atualizar arquivos da equipe");
     expect(html).not.toContain("Equilibrar os dois períodos de trabalho em até 05:00 cada");
     expect(html).not.toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");

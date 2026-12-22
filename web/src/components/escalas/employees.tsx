@@ -22,11 +22,12 @@ import { HistoryEditor } from "./employee-history-editor";
 import { PersonClock } from "./person-clock";
 import { PersonDrawer, TEAM_DRAWER_ID, type PersonTab } from "./person-drawer";
 import { HolidayRestToggle, PersonSummary } from "./person-summary";
+import { matchesTeamText, TeamFilters, teamSectors } from "./team-filters";
 import { TeamList } from "./team-list";
 import { matchesTeamFilter, teamRows, type TeamFilter, type TeamRow } from "./team-table-model";
-import tableStyles from "./team-table.module.css";
 import { type BaseTeam, WorkforceRecord } from "./workforce-record";
 import { LeadershipFields } from "./leadership-fields";
+import { NewPerson } from "./new-person";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { displayDate, newEmployee, weeklyHoursOptions } from "./workspace-model";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
@@ -481,15 +482,11 @@ export function Employees({
   const rows = useMemo(() => teamRows(input, base?.snapshot), [input, base?.snapshot]);
   const found = useMemo(() => {
     const matches = new Set(searchEmployees(employeeIndex, search).map(person => person.registration));
-    const text = search.trim().toLocaleLowerCase("pt-BR");
-    return rows.filter(row => (row.employee ? matches.has(row.registration)
-      : !text || `${row.name} ${row.registration} ${row.sector} ${row.role}`.toLocaleLowerCase("pt-BR").includes(text))
+    return rows.filter(row => (row.employee ? matches.has(row.registration) : matchesTeamText(row, search))
       && (!sector || row.sector === sector));
   }, [employeeIndex, rows, search, sector]);
   const shown = found.filter(row => matchesTeamFilter(row, filter));
-  const sectors = [...new Set(rows.map(row => row.sector).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const filters: { id: TeamFilter; label: string }[] = [{ id: "all", label: "Todos" }, { id: "away", label: "Afastados" }, { id: "out", label: "Fora desta escala" },
-    ...(base ? [{ id: "dismissed" as const, label: "Demitidos" }] : [])];
+  const total = rows.filter(row => matchesTeamFilter(row, "all")).length;
   const teamSize = input.employees.length;
   const removingEmployee = showRemoval ? input.employees.find((employee) => employee.id === removing) : undefined;
   const protectedRemoval = removingEmployee && input.assignments.some(day => day.employeeId === removingEmployee.id &&
@@ -615,7 +612,7 @@ export function Employees({
         {editor(subject)}
         {listed && <PersonSummary input={input} employee={subject} />}
       </> }] : []),
-      { id: "dismissal" as const, label: "Demissão", content: record("dismissal") },
+      { id: "dismissal" as const, label: "Vínculo", content: record("dismissal") },
     ];
     if (!subject) return [];
     return [
@@ -646,6 +643,7 @@ export function Employees({
         >
           Adicionar colaborador
         </button>}
+        {base && canChangeTeam && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record", null)} />}
       </div>
       {managedTeam ? <p className={styles.muted}>Cadastro, afastamentos e demissão valem para todos os meses. {usesFixedWeekendProfile(input) || input.generationMode === "HOURS_ONLY" ? "Alterações de horário por vigência são feitas nesta proposta." : "Folgas semanais e mudanças de horário por vigência são ajustadas nesta proposta."}</p> : administrative ? <>
         <p className="text-sm text-[color:var(--app-muted)]">
@@ -653,28 +651,12 @@ export function Employees({
         </p>
         <BulkControls input={input} disabled={!canManage} onChange={onChange} />
       </> : <p className={styles.muted}>Para adicionar um colaborador, use um modelo de jornada aprovado pelo administrador.</p>}
-      <div className={tableStyles.toolbar}>
-        <Field label="Localizar colaborador, matrícula, setor ou cargo">
-          {(id) => <input id={id} type="search" ref={searchInput} value={search} onChange={(event) => setSearch(event.target.value)} className={controlClass} />}
-        </Field>
-        <Field label="Setor">
-          {(id) => <select id={id} value={sector} onChange={event => setSector(event.target.value)} className={controlClass}>
-            <option value="">Todos os setores</option>
-            {sectors.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>}
-        </Field>
-      </div>
-      {search && <button type="button" className={buttonClass} onClick={() => { setSearch(""); searchInput.current?.focus(); }}>Limpar busca de colaboradores</button>}
-      <fieldset className={tableStyles.filters}>
-        <legend className="sr-only">Filtrar a equipe</legend>
-        {filters.map(item => <button key={item.id} type="button" className={buttonClass} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
-          {item.label} {found.filter(entry => matchesTeamFilter(entry, item.id)).length}
-        </button>)}
-      </fieldset>
+      <TeamFilters search={search} onSearch={setSearch} searchRef={searchInput} sector={sector} onSector={setSector} sectors={teamSectors(rows)}
+        found={found} filters={base ? ["all", "away", "out", "dismissed"] : ["all", "away", "out"]} filter={filter} onFilter={setFilter} />
       <p role="status" className={styles.muted}>{!teamSize && !shown.length
         ? administrative ? "Nenhum colaborador cadastrado. Adicione a equipe ou importe o modelo abaixo." : "Nenhum colaborador cadastrado nesta filial."
         : shown.length ? filter === "dismissed" ? `${shown.length} ${shown.length === 1 ? "desligado" : "desligados"} na consulta.`
-          : `${shown.length} de ${teamSize} ${teamSize === 1 ? "colaborador" : "colaboradores"} na consulta.`
+          : `${shown.length} de ${total} ${total === 1 ? "colaborador" : "colaboradores"} na consulta.`
           : "Nenhum colaborador corresponde à busca. Tente parte do nome ou a matrícula."}</p>
       <TeamList rows={shown} actions={actions} input={input} canEdit={canManage} administrative={administrative} onChange={onChange}
         holiday={onStandingHolidayRestAll && administrative ? { disabled: standingHolidayRestDisabled, apply: onStandingHolidayRestAll } : undefined} />

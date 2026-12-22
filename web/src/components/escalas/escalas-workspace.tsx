@@ -117,7 +117,6 @@ export function EscalasWorkspace() {
   const workforceBranches = [...new Set([...(access?.branches.map(branch => branch.code) ?? []),
     ...allowedPlans.map(plan => plan.input.branchCode)])].filter(code => canDisplayEscalaAction(access, "employee.manage", code)).sort();
   const [workforceBranch, setWorkforceBranch] = useState<string | null>(null);
-  const [workforceFocus, setWorkforceFocus] = useState<{ workspaceId: string; revision: number; branchCode: string; registration?: string } | null>(null);
   const [workforceOpen, setWorkforceOpen] = useState(false);
   const workforceDetails = useRef<HTMLDetailsElement>(null);
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -203,7 +202,6 @@ export function EscalasWorkspace() {
       scenarioTitle.current?.focus();
     }
     setSwap(null);
-    setWorkforceFocus(null);
     setDefinitionTarget(null);
     setFocusArea(null);
     setDiscardTarget(null);
@@ -326,19 +324,6 @@ export function EscalasWorkspace() {
       && !latest.busy && !latest.dirty && !latest.generated && !latest.recovery && !latest.conflict && !latest.pendingOpen
       && latest.saveState === "saved") latest.open(workspace.id);
   }
-  function selectWorkforceBranch(branchCode: string) {
-    setWorkforceFocus(null);
-    setWorkforceBranch(branchCode);
-  }
-  function openWorkforceEditor() {
-    const details = workforceDetails.current;
-    if (!details || !workspace || !input || !globalTeam || !can("employee.manage")) return;
-    setSwap(null);
-    setWorkforceBranch(input.branchCode);
-    setWorkforceFocus({ workspaceId: workspace.id, revision: workspace.revision, branchCode: input.branchCode });
-    details.open = true;
-    setWorkforceOpen(true);
-  }
   function confirmDiscard() {
     const current = latestModel.current;
     if (!discardTarget || current.workspace?.id !== discardTarget.id || current.workspace.revision !== discardTarget.revision
@@ -376,6 +361,9 @@ export function EscalasWorkspace() {
     else next.delete(request);
     return next;
   });
+  // Com uma só filial e a equipe dela já editável na lista, a base separada seria a mesma tela duas vezes.
+  const branchTeamAlreadyListed = !unrestricted && readable && globalTeam && editTeam && Boolean(input?.employees.length)
+    && workforceBranches.length === 1 && workforceBranches[0] === input?.branchCode;
   return <div className={styles.workspace}>
     <header className={styles.moduleHeader}>
       <div className={styles.brand}>
@@ -429,16 +417,15 @@ export function EscalasWorkspace() {
         aria-controls={visited.has(item.id) ? `escala-area-${item.id}` : undefined} className={styles.toolOption} onClick={() => { setArea(item.id); closeTools(true); }}>{item.label}</button>)}</nav>
     </details>}
     </div>}
-    {(unrestricted || workforceBranches.length > 0) && <details ref={workforceDetails} id="escala-workforce" hidden={readable ? area !== "team" : area === "company"} className={styles.secondaryPanel} onToggle={event => {
+    {(unrestricted || workforceBranches.length > 0) && !branchTeamAlreadyListed && <details ref={workforceDetails} id="escala-workforce" hidden={readable ? area !== "team" : area === "company"} className={styles.secondaryPanel} onToggle={event => {
       setWorkforceOpen(event.currentTarget.open);
-      if (!event.currentTarget.open) setWorkforceFocus(null);
     }}>
-      <summary className={styles.disclosureTrigger}>{!unrestricted && workforceBranches.length === 1 ? `Equipe da filial ${workforceBranches[0]}: cadastro, afastamentos e horários` : "Equipe e horários por filial"}</summary>
+      <summary className={styles.disclosureTrigger}>{!unrestricted && workforceBranches.length === 1 ? `Base de pessoal da filial ${workforceBranches[0]}` : "Base de pessoal por filial"}</summary>
       {workforceOpen && <div className={styles.stackSmall}>
         {(unrestricted || workforceBranches.length > 1) && <Field label="Filial para consultar">
           {id => unrestricted
-            ? <input id={id} className={controlClass} list="escala-workforce-branches" value={effectiveWorkforceBranch} onChange={event => selectWorkforceBranch(event.target.value)} />
-            : <select id={id} className={controlClass} value={effectiveWorkforceBranch} onChange={event => selectWorkforceBranch(event.target.value)}>
+            ? <input id={id} className={controlClass} list="escala-workforce-branches" value={effectiveWorkforceBranch} onChange={event => setWorkforceBranch(event.target.value)} />
+            : <select id={id} className={controlClass} value={effectiveWorkforceBranch} onChange={event => setWorkforceBranch(event.target.value)}>
               {workforceBranches.map(code => <option key={code} value={code}>{code}</option>)}
             </select>}
         </Field>}
@@ -446,8 +433,6 @@ export function EscalasWorkspace() {
         {Boolean(effectiveWorkforceBranch.trim()) && <EscalaWorkforcePanel key={effectiveWorkforceBranch} branchCode={effectiveWorkforceBranch}
           onTrainingStatus={setTrainingStatus} trainingWritePending={trainingStatus?.phase === "pending"}
           canAddBranchShifts={unrestricted || canDisplayEscalaAction(access, "shift.manage", effectiveWorkforceBranch)}
-          focusRequest={workforceFocus && workspace?.id === workforceFocus.workspaceId && workspace.revision === workforceFocus.revision
-            && effectiveWorkforceBranch === workforceFocus.branchCode && can("employee.manage") ? workforceFocus : undefined}
           refreshKey={workforceRefresh} onChanged={() => { setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} />}
       </div>}
     </details>}
@@ -457,12 +442,12 @@ export function EscalasWorkspace() {
         <button type="button" className={buttonClass} aria-controls="escala-workforce" onClick={() => {
           setFocusArea("team");
           setArea("team");
-        }}>Voltar para equipe e horários por filial</button>
+        }}>Voltar para a equipe</button>
       </div>}
       {importTeam && <EscalaCompanyImports onChanged={() => { setWorkforceRefresh(previous => previous + 1); setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} />}
       {manageSettings && <details className={panelClass}>
         <summary className={styles.disclosureTrigger}>Códigos de turno da empresa</summary>
-        <p className={styles.muted}>Cadastre e organize os códigos reutilizáveis. Para atribuir horários a uma pessoa, use Equipe e horários por filial.</p>
+        <p className={styles.muted}>Cadastre e organize os códigos reutilizáveis. Para atribuir horários a uma pessoa, use o botão Horário na lista da equipe.</p>
         <CatalogScope allowed={unrestricted}><CatalogManagement disabled={catalogDisabled} onChange={() => setCatalogVersion(version => version + 1)} /></CatalogScope>
       </details>}
       <MunicipalHolidaySettingsPanel />
@@ -580,12 +565,8 @@ export function EscalasWorkspace() {
 
       {visited.has("team") && <section hidden={area !== "team"} inert={area !== "team"} id="escala-area-team" aria-labelledby="escala-team-title" className={styles.stackSmall}><AreaContent active={area === "team"}>
         <div id="escala-team" tabIndex={-1}><h2 id="escala-team-title" className={styles.sectionTitle}>Equipe da filial</h2><p className={styles.muted}>{included ? `${included} ${included === 1 ? "colaborador incluído" : "colaboradores incluídos"}. Confira os dados antes de montar a escala.` : emptyTeamHelp}</p></div>
-        {globalTeam && can("employee.manage") && <div className={styles.nextStep}>
-          <p className={styles.muted}>Em cada linha, “Editar” abre os dados e o horário padrão da pessoa e “Horário” muda só nesta escala. Para incluir alguém novo, abra as fichas da equipe.</p>
-          <button type="button" className={buttonClass} aria-controls="escala-workforce" onClick={() => openWorkforceEditor()}>Abrir fichas da equipe</button>
-        </div>}
       {canImportCompany && <div className={styles.inlineActions}>
-          <button type="button" className={primaryClass} aria-controls={visited.has("company") ? COMPANY_IMPORTS_ID : undefined} onClick={openCompanyImport}>Importar colaboradores · Todas as filiais do arquivo</button>
+          <button type="button" className={primaryClass} aria-controls={visited.has("company") ? COMPANY_IMPORTS_ID : undefined} onClick={openCompanyImport}>Importar arquivo da empresa</button>
         </div>}
         {importTeam && !globalTeam && workspace.status === "DRAFT" && <details className={styles.disclosure} open={!canImportCompany && !included || undefined}><summary className={styles.disclosureTrigger}>Substituir arquivos apenas deste rascunho</summary><div className={styles.stackSmall}>
           <ImportEmployees workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
@@ -600,7 +581,8 @@ export function EscalasWorkspace() {
           <div id="escala-team-review" tabIndex={-1} className="scroll-mt-24 rounded-md p-2 focus:outline-2 focus:outline-[color:var(--app-action-blue)]">
             {reviewContext?.target === "team" && <p className={styles.muted}>Confira as folgas fixas e os horários permitidos do colaborador indicado. Dias bloqueados e ausências aparecem na área Escala. Nada será alterado apenas por abrir esta conferência.</p>}
           </div>
-          <TeamEmployees linked={globalTeam && can("employee.manage")} refreshKey={teamRefresh} onBaseChanged={() => { setWorkforceRefresh(previous => previous + 1); refreshCurrentDraft(); }}
+          <TeamEmployees linked={globalTeam && can("employee.manage")} refreshKey={teamRefresh}
+            onTrainingStatus={setTrainingStatus} trainingWritePending={trainingStatus?.phase === "pending"} onBaseChanged={() => { setWorkforceRefresh(previous => previous + 1); refreshCurrentDraft(); }}
             input={input} disabled={!editTeam} managedTeam={globalTeam} swapDisabled={swapDisabled}
             onStandingHolidayRest={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRest : undefined}
             onStandingHolidayRestAll={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRestAll : undefined}

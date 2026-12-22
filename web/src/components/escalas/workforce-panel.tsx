@@ -11,20 +11,21 @@ import importLayout from "./import-layout.module.css";
 import { ImportDiagnostics } from "./import-diagnostics";
 import {
   applyWorkforceImport, previewWorkforceImport, WorkforceImportFeedbackError, WorkforceRequestFeedbackError,
-  type WorkforceAbsence, type WorkforceImportPreview, type WorkforceImportPurpose,
-  type WorkforceEmployeeDetails, type WorkforcePerson, type WorkforceRegistrationCorrection,
+  type WorkforceImportPreview, type WorkforceImportPurpose,
+  type WorkforceEmployeeDetails, type WorkforceRegistrationCorrection,
 } from "./workforce-panel-client";
-import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
-import { WorkforceTrainingPreview, type WorkforceTrainingStatus } from "./workforce-training-preview";
+import { NewPerson } from "./new-person";
+import { PersonDrawer, type PersonTab } from "./person-drawer";
+import { matchesTeamText, TeamFilters, teamSectors } from "./team-filters";
+import { TeamTable } from "./team-table";
+import { baseRows, matchesTeamFilter, type TeamFilter, type TeamRow } from "./team-table-model";
 import { useBranchWorkforce } from "./use-branch-workforce";
-import { EmployeeSexOptions, type Mutate, parseSex, PersonAbsences, PersonDismissal, PersonForm } from "./workforce-person-forms";
+import { type BaseTeam, WorkforceRecord } from "./workforce-record";
+import { EmployeeSexOptions, parseSex } from "./workforce-person-forms";
 
-type FocusRequest = { registration?: string };
 type PanelProps = {
-  branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; focusRequest?: FocusRequest; onChanged?: () => void | Promise<void>;
-  onTrainingStatus?: (status: WorkforceTrainingStatus) => void;
-  trainingWritePending?: boolean;
-};
+  branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; onChanged?: () => void | Promise<void>;
+} & Pick<BaseTeam, "onTrainingStatus" | "trainingWritePending">;
 type ImportReview = { sequence: number; file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
   employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
 export function EscalaWorkforcePanel(props: PanelProps) {
@@ -35,124 +36,66 @@ export function EscalaWorkforcePanel(props: PanelProps) {
   const canAddBranchShifts = Boolean(props.canAddBranchShifts && isEscalaAdministrator(access));
   const canEditSex = isEscalaAdministrator(access) && canDisplayEscalaAction(access, "settings.manage", branchCode);
   return branchCode ? <BranchWorkforcePanel key={`${branchCode}:${canChangeShift}:${canAddBranchShifts}:${canEditSex}`}
-    {...props} branchCode={branchCode} focusRequest={canEditPeople ? props.focusRequest : undefined}
+    {...props} branchCode={branchCode} canEditPeople={canEditPeople}
     canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} canEditSex={canEditSex} /> : null;
 }
 
-function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts, canEditSex, focusRequest, onTrainingStatus, trainingWritePending }:
-  PanelProps & { canChangeShift: boolean; canEditSex: boolean }) {
-  const { snapshot, loading, busy, error, notice, setNotice, registeredClock, refresh, mutate, disabled } =
-    useBranchWorkforce(branchCode, { refreshKey, onChanged, canChangeShift, canAddBranchShifts });
-  const [registration, setRegistration] = useState("");
+/** A Base Global de uma filial sem planejamento aberto: a mesma lista e a mesma ficha lateral da equipe. */
+function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canEditPeople, canChangeShift, canAddBranchShifts, canEditSex, onTrainingStatus, trainingWritePending }:
+  PanelProps & { canEditPeople: boolean; canChangeShift: boolean; canEditSex: boolean }) {
+  const workforce = useBranchWorkforce(branchCode, { refreshKey, onChanged, canChangeShift, canAddBranchShifts });
+  const { snapshot, loading, busy, error, notice, setNotice, refresh } = workforce;
+  const base: BaseTeam = { ...workforce, branchCode, canChangeShift, canAddShifts: Boolean(canAddBranchShifts), canEditSex, onTrainingStatus, trainingWritePending };
+  const [open, setOpen] = useState<{ registration: string; tab: PersonTab } | null>(null);
+  const [search, setSearch] = useState("");
+  const [sector, setSector] = useState("");
+  const [filter, setFilter] = useState<TeamFilter>("all");
+  const searchInput = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
-  const panel = useRef<HTMLDetailsElement>(null);
-  const picker = useRef<HTMLSelectElement>(null);
-  const handledFocus = useRef<FocusRequest | null>(null);
-  const createSection = useRef<HTMLDetailsElement>(null);
-  const personHeading = useRef<HTMLHeadingElement>(null);
-  const focusRegistration = useRef<string | null>(null);
-  const personTitle = useId();
+  const titleId = useId();
 
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
 
-  const people = [...snapshot?.people ?? []].sort((a, b) => a.employee.name.localeCompare(b.employee.name, "pt-BR") || a.employee.registration.localeCompare(b.employee.registration));
-  const person = people.find(item => item.employee.registration === registration);
-  const employee = person?.employee;
-  const absences = snapshot?.absences.filter(item => item.registration === registration) ?? [];
-  // Reload a form only when its saved fields change, not on unrelated catalog revisions.
-  const personFormKey = employee && JSON.stringify([registration, employee.name, employee.sector, employee.role, employee.sex, employee.activeFrom]);
-  const operationsKey = JSON.stringify([registration, person?.dismissedFrom, absences.map(({ startDate, endDate, source }) => [startDate, endDate, source])]);
-  const branchShifts = snapshot?.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? [];
-  useEffect(() => {
-    if (focusRequest && panel.current) panel.current.open = true;
-  }, [focusRequest]);
-  useEffect(() => {
-    if (!focusRequest || handledFocus.current === focusRequest || disabled || !snapshot) return;
-    handledFocus.current = focusRequest;
-    const requested = focusRequest.registration;
-    if (requested && snapshot.people.some(item => item.employee.registration === requested)) {
-      if (registration === requested) personHeading.current?.focus();
-      else {
-        focusRegistration.current = requested;
-        setRegistration(requested);
-      }
-    } else {
-      if (requested) {
-        setRegistration("");
-        setNotice("Este cadastro não está na Base de pessoal desta filial. Confira a lista de colaboradores.");
-      }
-      if (snapshot.people.length) picker.current?.focus();
-      else panel.current?.querySelector("summary")?.focus();
-    }
-  }, [disabled, focusRequest, registration, setNotice, snapshot]);
-  useEffect(() => {
-    if (person?.employee.registration !== focusRegistration.current) return;
-    personHeading.current?.focus();
-    focusRegistration.current = null;
-  }, [person]);
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const rows = snapshot ? baseRows(snapshot, snapshot.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? [], today) : [];
+  const found = rows.filter(row => matchesTeamText(row, search) && (!sector || row.sector === sector));
+  const shown = found.filter(row => matchesTeamFilter(row, filter));
+  const current = open ? rows.find(row => row.registration === open.registration) : undefined;
+  const openDrawer = (registration: string, tab: PersonTab) => { setNotice(""); setOpen({ registration, tab }); };
 
-  function openCreatedPerson(registration: string) {
-    focusRegistration.current = registration;
-    if (createSection.current) createSection.current.open = false;
-    setRegistration(registration);
+  function actions({ name, registration, dismissed }: TeamRow) {
+    const button = (label: string, tab: PersonTab) => <button type="button" className={buttonClass} aria-haspopup="dialog"
+      aria-label={`${label} ${name}`} onClick={() => openDrawer(registration, tab)}>{label}</button>;
+    if (dismissed || !canEditPeople) return button("Ver ficha", "record");
+    return <>{button("Editar", "record")}{button("Horário", "clock")}{button("Afastar", "absences")}{button("Demitir", "dismissal")}</>;
   }
 
-  return <details ref={panel} className={panelClass} aria-busy={busy || loading}>
-    <summary className={styles.disclosureTrigger}>Base de pessoal · filial {branchCode}</summary>
-    <div className={styles.stackSmall}>
-      <p className={styles.muted}>Colaboradores e afastamentos da filial são usados nos rascunhos em todos os meses. Alterações não modificam publicações anteriores.</p>
-      {snapshot && <p className={styles.statusTag}>{snapshot.revision ? `Revisão ${snapshot.revision} · ${people.length} colaborador(es)` : "Base ainda não inicializada"}</p>}
-      {(busy || loading) && <p role="status">{busy ? "Processando alteração na base de pessoal…" : "Carregando a base de pessoal…"}</p>}
-      {error && <p ref={errorRef} tabIndex={-1} role="alert" className={styles.errorText}>{error}</p>}
-      {notice && <p role="status" className={styles.muted}>{notice}</p>}
-      <div className={styles.actions}><button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>Atualizar base da filial</button></div>
-      {snapshot && <>
-        <Field label="Colaborador da filial">
-          {id => <select ref={picker} id={id} className={controlClass} value={registration} disabled={disabled || !people.length} onChange={event => setRegistration(event.target.value)}>
-            <option value="">{people.length ? "Selecione para abrir a ficha" : "Nenhum colaborador cadastrado"}</option>
-            {people.map(item => <option key={item.employee.registration} value={item.employee.registration}>
-              {item.employee.name} · {item.employee.registration}{item.dismissedFrom ? " · Desligado" : item.listed === false ? " · Fora da lista atual" : ""}
-            </option>)}
-          </select>}
-        </Field>
-        {snapshot.catalogs.length ? <details ref={createSection} className={styles.disclosure}>
-          <summary className={styles.disclosureTrigger}>Novo colaborador</summary>
-          <PersonForm disabled={disabled} mutate={mutate} onCreated={openCreatedPerson} />
-        </details> : <p className={styles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
-        {person && <section className={`${styles.stackSmall} ${styles.disclosure}`} aria-labelledby={personTitle}>
-          <h3 id={personTitle} ref={personHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Ficha de {person.employee.name}</h3>
-          <section className={styles.stackSmall} aria-label="Dados do colaborador">
-            <h4 className={styles.fieldLabel}>Dados do colaborador</h4>
-            <PersonForm key={personFormKey} person={person} disabled={disabled} canEditSex={canEditSex} mutate={mutate} />
-          </section>
-          <WorkforceShifts key={registration} branchCode={branchCode} person={person} absences={absences} shifts={branchShifts} registeredClock={registeredClock}
-            canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
-          <PersonOperations key={operationsKey} person={person} absences={absences} disabled={disabled} mutate={mutate} />
-          <WorkforceTrainingPreview key={`training:${registration}`} allowed={canEditSex} branchCode={branchCode} registration={registration}
-            disabled={disabled || trainingWritePending === true} onTrainingStatus={onTrainingStatus} />
-        </section>}
-        {canAddBranchShifts && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
-          && <WorkforceNewBranchShift disabled={disabled} mutate={mutate} />}
-      </>}
-    </div>
-  </details>;
-}
+  const tab = (id: "record" | "clock" | "absences" | "dismissal", label: string) => ({ id, label,
+    content: () => open && <WorkforceRecord base={base} registration={open.registration} section={id} /> });
 
-function PersonOperations({ person, absences, disabled, mutate }: {
-  person: WorkforcePerson; absences: WorkforceAbsence[]; disabled: boolean; mutate: Mutate;
-}) {
-  return <div className={styles.stackSmall}>
-    <details>
-      <summary className={styles.disclosureTrigger}>Afastamentos de {person.employee.name} ({absences.length})</summary>
-      <PersonAbsences person={person} absences={absences} disabled={disabled} mutate={mutate} />
-    </details>
-    <details>
-      <summary className={styles.disclosureTrigger}>Registrar desligamento</summary>
-      <PersonDismissal person={person} disabled={disabled} mutate={mutate} />
-    </details>
-  </div>;
+  return <section className={styles.stackSmall} aria-busy={busy || loading} aria-labelledby={titleId}>
+    <h3 id={titleId} className={styles.sectionTitle}>Base de pessoal · filial {branchCode}</h3>
+    <p className={styles.muted}>Colaboradores e afastamentos da filial são usados nos rascunhos em todos os meses. Alterações não modificam publicações anteriores.</p>
+    {snapshot && <p className={styles.statusTag}>{snapshot.revision ? `Revisão ${snapshot.revision} · ${snapshot.people.length} colaborador(es)` : "Base ainda não inicializada"}</p>}
+    {(busy || loading) && <p role="status">{busy ? "Processando alteração na base de pessoal…" : "Carregando a base de pessoal…"}</p>}
+    {error && <p ref={errorRef} tabIndex={-1} role="alert" className={styles.errorText}>{error}</p>}
+    {notice && <p role="status" className={styles.muted}>{notice}</p>}
+    <div className={styles.actions}>
+      {canEditPeople && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record")} />}
+      <button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>Atualizar base da filial</button>
+    </div>
+    {snapshot && <>
+      <TeamFilters search={search} onSearch={setSearch} searchRef={searchInput} sector={sector} onSector={setSector} sectors={teamSectors(rows)}
+        found={found} filters={["all", "away", "dismissed"]} filter={filter} onFilter={setFilter} />
+      {shown.length ? <TeamTable rows={shown} actions={actions} />
+        : <p role="status" className={styles.muted}>{rows.length ? "Nenhum colaborador corresponde à busca. Tente parte do nome ou a matrícula." : "Nenhum colaborador cadastrado."}</p>}
+    </>}
+    {open && current && <PersonDrawer key={open.registration} title={current.name} subtitle={`${current.registration} · ${current.sector} · ${current.role}`}
+      tabs={[tab("record", "Cadastro"), tab("clock", "Horário"), tab("absences", "Afastamentos"), tab("dismissal", "Vínculo")]}
+      active={open.tab} onTab={next => setOpen(value => value && { ...value, tab: next })} onClose={() => setOpen(null)} />}
+  </section>;
 }
 
 export function EscalaCompanyImports({ onChanged }: { onChanged: () => void | Promise<void> }) {

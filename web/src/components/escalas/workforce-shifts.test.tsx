@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { Field } from "./controls";
 import { EscalaWorkforcePanel } from "./workforce-panel";
+import { type BaseTeam, WorkforceRecord } from "./workforce-record";
 import { changeWorkforce, readWorkforce, type WorkforceMutation, type WorkforceSnapshot } from "./workforce-panel-client";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
@@ -44,7 +45,7 @@ const render = (canEdit = true, person = snapshot.people[0], registeredClock?: W
 };
 type Props = { children?: ReactNode | ((id: string) => ReactNode); disabled?: boolean; onChange?: (event: { target: { value: string } }) => void;
   type?: string; value?: string | number;
-  onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean; focusRequest?: { registration?: string } };
+  onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean };
 function nodes(node: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
   if (!isValidElement<Props>(node)) return [];
@@ -55,18 +56,6 @@ beforeEach(() => { state.slots = []; state.cursor = 0; state.scope = null; mutat
 afterEach(() => vi.unstubAllGlobals());
 
 describe("horário padrão da base global", () => {
-  it("recebe o atalho de cadastro apenas com permissão sobre a filial requisitada", () => {
-    const focusRequest = { registration: "042" };
-    const requested = (access: EscalaClientAccess, branchCode: string) => {
-      state.scope = access;
-      return nodes(EscalaWorkforcePanel({ branchCode, focusRequest }))[0].props.focusRequest;
-    };
-    expect(requested(admin, "08")).toBe(focusRequest);
-    expect(requested(operator, "07")).toBe(focusRequest);
-    expect(requested(operator, "08")).toBeUndefined();
-    expect(requested({ ...operator, branches: [{ ...operator.branches[0], capabilities: ["shift.manage"] }] }, "07")).toBeUndefined();
-  });
-
   it("autoriza edição a administrador ou a operador com os dois privilégios na filial selecionada", () => {
     function mayEdit(access: EscalaClientAccess, branchCode: string) {
       state.scope = access;
@@ -161,15 +150,17 @@ describe("horário padrão da base global", () => {
       sourceSchedule: { report: "FPRE136" as const, code: "010", description: "RH",
         weekday: "07:30-12:00 / 14:00-17:30", saturday: "00:00-00:00 / 00:00-00:00" },
     } };
-    const renderPanel = (registration: string) => {
+    const base: BaseTeam = { snapshot: { ...snapshot, people: [selected] }, loading: false, busy: false, error: "", notice: "",
+      setNotice: vi.fn(), registeredClock: undefined, refresh: vi.fn(), mutate, disabled: false,
+      branchCode: "07", canChangeShift: true, canAddShifts: false, canEditSex: false };
+    const record = (section: "record" | "clock") => {
       state.cursor = 0;
-      // snapshot, carregando, gravando, erro, aviso, horário registrado e falha de leitura (hook da base), depois a matrícula escolhida
-      state.slots = [{ ...snapshot, people: [selected] }, false, false, "", "", undefined, false, registration];
-      return renderToStaticMarkup(<EscalaWorkforcePanel branchCode="07" />);
+      state.slots = [];
+      return renderToStaticMarkup(<WorkforceRecord base={base} registration={selected.employee.registration} section={section} />);
     };
-    expect(renderPanel("")).not.toContain("Horários do colaborador");
-    const html = renderPanel(selected.employee.registration);
-    expect(html).toMatch(/Ficha de Pessoa A.*Dados do colaborador.*Salvar dados do colaborador.*Horários do colaborador/);
+    expect(record("record")).toMatch(/Ficha de Pessoa A.*Salvar dados do colaborador/);
+    const html = record("clock");
+    expect(html).toContain("Horários do colaborador");
     expect(html).toContain("Referência do RH (FPRE136)");
     expect(html).toContain("07:30-12:00 / 14:00-17:30");
     expect(html).toContain("Sábado · Sem expediente");
@@ -178,6 +169,14 @@ describe("horário padrão da base global", () => {
     expect(html).toContain("Confira a proposta do mês em Montar escala.");
     expect(html).toContain("Alterar horário padrão");
     expect(html).not.toContain("Editar cadastro de Pessoa A");
+
+    state.cursor = 0;
+    // snapshot, carregando, gravando, erro, aviso, horário registrado e falha de leitura (hook da base)
+    state.slots = [{ ...snapshot, people: [selected] }, false, false, "", "", undefined, false];
+    const list = renderToStaticMarkup(<EscalaWorkforcePanel branchCode="07" />);
+    expect(list).toMatch(/Pessoa A.*08:00–12:00.*14:00–18:24.*Ativo/);
+    for (const label of ["Editar", "Horário", "Afastar", "Demitir"]) expect(list).toContain(`aria-label="${label} Pessoa A"`);
+    expect(list).toContain("Incluir pessoa");
   });
 
   it("confere marcações, mostra o almoço e cadastra só após confirmação", () => {
