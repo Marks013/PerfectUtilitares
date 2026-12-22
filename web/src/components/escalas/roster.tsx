@@ -449,11 +449,11 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         {!hoursOnly && <option value="rest">Somente folgas</option>}<option value="hours">Somente horários</option>{!hoursOnly && <option value="both">Folgas e horários</option>}
       </select>}</Field>
     </div>}
-    {focused && <div id="escala-roster-focus" tabIndex={-1} className={`${styles.inlineActions} ${styles.feedbackFocus}`}>
-      <p role="status"><strong>Mostrando só {focused.registration} - {focused.name}</strong>{matchedCount ? "" : ". Essa pessoa não aparece nesta visualização."}</p>
-      <button type="button" className={buttonClass} onClick={clearFilters}>Ver toda a equipe</button>
+    {focused && <div className={styles.rosterFocusBar}>
+      <p role="status">Mostrando só <strong>{focused.registration} - {focused.name}</strong>{matchedCount ? "" : ". Essa pessoa não aparece nesta visualização."}</p>
+      <button type="button" className={primaryClass} onClick={clearFilters}>Tirar filtro</button>
     </div>}
-    <fieldset className={filtersStyles.rosterFilters}>
+    <fieldset id={focused ? "escala-roster-focus" : undefined} tabIndex={focused ? -1 : undefined} className={`${filtersStyles.rosterFilters} ${styles.rosterFocusTarget}`}>
       <legend className="sr-only">Filtros da grade</legend>
       <div className={filtersStyles.rosterFields}>
         <div className={filtersStyles.rosterSearch}>
