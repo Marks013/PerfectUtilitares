@@ -21,8 +21,6 @@ test("two personal fixed-rest controls save independently and retain disabled we
     await selectEscalasWorkspace(page, workspace);
     await discardOpeningPreview(page);
     await openEscalasArea(page, "team");
-    const restrictions = page.locator("#escala-team-restrictions");
-    if (await restrictions.getAttribute("open") === null) await restrictions.locator(":scope > summary").click();
     await page.getByRole("button", { name: "Editar Pessoa sintética de folgas", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Editar colaborador", exact: true })).toBeVisible();
   }

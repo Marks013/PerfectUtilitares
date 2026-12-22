@@ -73,6 +73,8 @@ export function EmployeeEditor({
     return validateEmployeeForm({ ...existing, ...Object.fromEntries(fields) }, input.employees);
   }, [draft, employee, existing, history, input.employees]);
   const fieldErrors = attempt ? checked.errors : {};
+  // Na equipe da Base Global os dados pessoais são só leitura e ficam nas abas Cadastro e Vínculo; aqui só voltam se houver erro neles.
+  const identity = (field: keyof typeof fieldErrors) => !managedTeam || Boolean(fieldErrors[field]);
   useEffect(() => {
     if (attempt) form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
   }, [attempt]);
@@ -136,10 +138,10 @@ export function EmployeeEditor({
   return (
     <form ref={form} noValidate id="escala-employee-editor" tabIndex={-1} aria-labelledby="escala-employee-editor-title" onSubmit={submit} className={`${panelClass} border-[color:var(--app-teal)] focus:outline-2 focus:outline-[color:var(--app-action-blue)]`}>
       <h3 id="escala-employee-editor-title" className="font-semibold">
-        {input.employees.some((item) => item.id === employee.id) ? "Editar colaborador" : "Novo colaborador"}
+        {!input.employees.some((item) => item.id === employee.id) ? "Novo colaborador" : managedTeam ? "Regras nesta escala" : "Editar colaborador"}
       </h3>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] items-start gap-4">
-        <Field label="Matrícula" error={fieldErrors.registration}>
+        {identity("registration") && <Field label="Matrícula" error={fieldErrors.registration}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -151,8 +153,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field label="Nome completo" error={fieldErrors.name}>
+        </Field>}
+        {identity("name") && <Field label="Nome completo" error={fieldErrors.name}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -164,7 +166,7 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
+        </Field>}
         <Field
           label="Carga semanal de referência"
           hint="O cálculo respeita o teto legal vigente em cada semana; uma carga menor é preservada."
@@ -184,7 +186,7 @@ export function EmployeeEditor({
             </select>
           )}
         </Field>
-        <Field label="Setor" error={fieldErrors.sector}>
+        {identity("sector") && <Field label="Setor" error={fieldErrors.sector}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -196,8 +198,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field label="Cargo" error={fieldErrors.role}>
+        </Field>}
+        {identity("role") && <Field label="Cargo" error={fieldErrors.role}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -209,8 +211,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field
+        </Field>}
+        {identity("activeFrom") && <Field
           label={existing ? "Data real de admissão (opcional)" : "Data real de admissão"}
           error={fieldErrors.activeFrom}
           hint={existing ? "Confira a data no cadastro de pessoal antes de preencher." : "Use a data registrada no cadastro de pessoal."}
@@ -228,8 +230,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field label="Sexo cadastral" error={fieldErrors.sex}>
+        </Field>}
+        {identity("sex") && <Field label="Sexo cadastral" error={fieldErrors.sex}>
           {(id, accessibility) => (
             <select id={id} {...accessibility} className={controlClass} required={!existing} disabled={managedTeam}
               value={draft.sex ?? ""} onChange={event => {
@@ -241,8 +243,8 @@ export function EmployeeEditor({
               <option value="M">Masculino</option>
             </select>
           )}
-        </Field>
-        <Field label="Fim do vínculo, se aplicável" error={fieldErrors.activeUntil}>
+        </Field>}
+        {identity("activeUntil") && <Field label="Fim do vínculo, se aplicável" error={fieldErrors.activeUntil}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -255,7 +257,7 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
+        </Field>}
         {fixedWeekend && <FixedRestFields employee={draft} input={input} onChange={setDraft} />}
         {!fixedWeekend && input.generationMode === "HOURS_ONLY" && <details>
           <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Consultar regras dos dias já registrados</summary>
@@ -413,6 +415,7 @@ export function Employees({
   onStandingHolidayRestAll,
   standingHolidayRestDisabled = true,
   base,
+  headerAction,
 }: {
   input: EscalaInput;
   disabled: boolean;
@@ -430,6 +433,8 @@ export function Employees({
   standingHolidayRestDisabled?: boolean;
   /** Base Global da filial: com ela a ficha lateral edita cadastro, afastamentos e desligamento. */
   base?: BaseTeam;
+  /** Ação do planejamento mostrada junto de “Incluir pessoa”. */
+  headerAction?: ReactNode;
 }) {
   const access = useEscalaClientAccess();
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
@@ -627,7 +632,7 @@ export function Employees({
     <section className={panelClass} aria-labelledby="escala-employees-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="escala-employees-title" className="text-lg font-bold">
-          1. Equipe da filial
+          Colaboradores
         </h2>
         {administrative && !managedTeam && <button
           type="button"
@@ -643,7 +648,10 @@ export function Employees({
         >
           Adicionar colaborador
         </button>}
-        {base && canChangeTeam && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record", null)} />}
+        <div className={styles.actions}>
+          {headerAction}
+          {base && canChangeTeam && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record", null)} />}
+        </div>
       </div>
       {managedTeam ? <p className={styles.muted}>Cadastro, afastamentos e demissão valem para todos os meses. {usesFixedWeekendProfile(input) || input.generationMode === "HOURS_ONLY" ? "Alterações de horário por vigência são feitas nesta proposta." : "Folgas semanais e mudanças de horário por vigência são ajustadas nesta proposta."}</p> : administrative ? <>
         <p className="text-sm text-[color:var(--app-muted)]">
