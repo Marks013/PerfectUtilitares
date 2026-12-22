@@ -153,7 +153,8 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
       };
       const proposed = setWeekly ? applyRosterFixedRest(input, employee.id, date, replace, !administrative)
         : applyRosterChanges(input, [next], mayUnlock, true);
-      setPreview({ source: input, input: proposed, assignment: next, fixedRest: setWeekly, replacementDate: replace,
+      const applied = proposed.assignments.find(day => day.employeeId === employee.id && day.date === date) ?? next;
+      setPreview({ source: input, input: proposed, assignment: applied, fixedRest: setWeekly, replacementDate: replace,
         impact: inspectRosterChanges(input, proposed, setWeekly ? employee.id : undefined) });
     } catch (cause) { setError(errorMessage(cause)); }
   }

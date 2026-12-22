@@ -1,3 +1,4 @@
+import { isSaturdayClockDay } from "./saturday-clock";
 import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
@@ -327,7 +328,7 @@ export function materializeEscalaWorkforceDraft(
       managedAbsenceKeys.add(key);
       continue;
     }
-    if (entry.kind === "WORK" && !absencesOnly) {
+    if (entry.kind === "WORK" && !absencesOnly && !isSaturdayClockDay(person, entry, localShiftById)) {
       const manual = manualShiftAt(person, entry.date);
       const timed = person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING";
       const allowed = projectedClocks.get(person.id);

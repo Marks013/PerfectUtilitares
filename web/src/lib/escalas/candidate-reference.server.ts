@@ -1,3 +1,4 @@
+import { revertSaturdayClocks } from "./saturday-clock";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { EscalaError } from "./errors";
@@ -50,15 +51,16 @@ export function admitCandidateReference(value: unknown, scope: Scope, base: Esca
   if (value === undefined) return unused("NOT_PROVIDED");
   const parsed = referenceSchema.safeParse(value);
   if (!parsed.success) throw invalid();
-  const { input, receipt } = parsed.data;
+  const { input: signed, receipt } = parsed.data;
   const { signature: received, ...unsigned } = receipt;
   const expected = signature(scope, unsigned);
   // Authenticate first, including expired receipts. Expiration must never disguise tampering.
   if (!timingSafeEqual(Buffer.from(received, "hex"), Buffer.from(expected, "hex"))
-    || receipt.workspaceId !== scope.workspaceId || receipt.inputHash !== inputDigest(input)
+    || receipt.workspaceId !== scope.workspaceId || receipt.inputHash !== inputDigest(signed)
     || receipt.expiresAt - receipt.issuedAt !== TTL || receipt.issuedAt > now + 30_000) throw invalid();
   if (receipt.expiresAt <= now) return unused("EXPIRED", "REFERENCE_EXPIRED");
   context = escalaInputSchema.parse(context);
+  const input = revertSaturdayClocks(signed);
   if (receipt.revision !== scope.revision || receipt.baseHash !== inputDigest(base) || receipt.contextHash !== digest(context)) return unused("SCENARIO_CHANGED", "CURRENT_CONTEXT_CHANGED");
   // The signed proposal must still be an admissible full roster of this exact authoritative context.
   const definition = ({ assignments: _days, needsRegeneration: _stale, generationBasis: _basis, ...rest }: EscalaInput) => rest;

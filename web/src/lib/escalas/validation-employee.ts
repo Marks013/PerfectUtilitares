@@ -1,3 +1,4 @@
+import { isSaturdayClockDay } from "./saturday-clock";
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "./dates";
 import { regularRestQuality } from "./rest-spacing";
 import { usesFixedWeekendProfile } from "./rest-configuration";
@@ -154,7 +155,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     }
     const lockedClock = assignment.locked === true && (fixedWeekend || Boolean(person.manualShiftOverrides?.length));
     if (assignment.kind === "WORK" && !person.shiftIds.includes(assignment.shiftId ?? "")
-      && manualShiftAt(person, day) !== assignment.shiftId && !lockedClock)
+      && manualShiftAt(person, day) !== assignment.shiftId && !lockedClock && !isSaturdayClockDay(person, assignment, new Map(input.shifts.map(shift => [shift.id, shift]))))
       issue("SHIFT_NOT_ALLOWED", "Turno não autorizado para este colaborador.", day);
     if ((assignment.kind === "DUTY") !== untimed && (assignment.kind === "DUTY" || assignment.kind === "WORK")) issue("SCHEDULE_MODE", "Dia de trabalho incompatível com o modo de horário do colaborador.", day);
     const weekday = dayOfWeek(day);
