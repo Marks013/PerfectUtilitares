@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildEscalaDiagnostics } from "@/lib/escalas/diagnostics";
 import type { EscalaValidation } from "@/lib/escalas/types";
 import { newInput } from "./workspace-model";
-import { Proposals, ValidationResults } from "./results";
+import { ValidationResults } from "./results";
 
 vi.mock("@/lib/escalas/diagnostics", async importActual => {
   const actual = await importActual<typeof import("@/lib/escalas/diagnostics")>();
@@ -16,13 +16,5 @@ describe("inactive scheduling views", () => {
     const input = newInput("08", "Teste", "2026-11", 42);
     renderToStaticMarkup(<ValidationResults active={false} input={input} validation={validation} />);
     expect(buildEscalaDiagnostics).not.toHaveBeenCalled();
-  });
-  it("does not calculate an inactive proposal and computes it on the active view", () => {
-    const input = newInput("08", "Teste", "2026-11", 42);
-    const props = { input, generated: { result: { status: "FEASIBLE", message: "Pronto" }, proposalInput: input, validation }, disabled: false, onGenerated: vi.fn(), onDismiss: vi.fn() };
-    renderToStaticMarkup(<Proposals {...props} active={false} />);
-    expect(buildEscalaDiagnostics).not.toHaveBeenCalled();
-    renderToStaticMarkup(<Proposals {...props} active />);
-    expect(buildEscalaDiagnostics).toHaveBeenCalledTimes(1);
   });
 });

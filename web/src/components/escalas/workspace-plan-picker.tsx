@@ -52,7 +52,8 @@ export function WorkspacePlanPicker({ model, plans, currentId, picker, show, can
       <button type="button" className={buttonClass} aria-pressed={action === "create"} onClick={() => onAction("create")}>Criar planejamento</button>
     </fieldset>}
     {action === "create" && show
-      ? unrestricted ? <CreatePlan disabled={createDisabled} createMonth={model.createMonth} /> : <CreateApprovedPlan embedded disabled={createDisabled} createMonth={model.createMonth} />
+      ? unrestricted ? <CreatePlan disabled={createDisabled} createMonth={model.createMonth} plans={plans} openId={currentId} />
+        : <CreateApprovedPlan embedded disabled={createDisabled} createMonth={model.createMonth} plans={plans} openId={currentId} />
       : action === "open" && (plans.length > 0 || showEmptySelection
         ? <PlanSelector plans={plans} selectedId={currentId} disabled={Boolean(busy || pendingId)}
           onSelect={id => { onRequest(id); model.open(id); }} showSummary={!currentId} />

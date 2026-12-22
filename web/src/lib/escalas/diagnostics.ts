@@ -1,6 +1,6 @@
 import { operationalDates } from "./dates";
 import type { EscalaInput, EscalaIssue } from "./types";
-import { buildCoveragePresence, coverageAt, coverageTimeline, sectorCoverageGaps, type CoveragePresence } from "./coverage-presence";
+import { buildCoveragePresence, coverageAt, coverageTimeline, type CoveragePresence } from "./coverage-presence";
 import { NIGHT_CREDIT_NOTICE } from "./reference-notices";
 
 export type CoverageGap = {
@@ -22,7 +22,7 @@ const globalNotices: Record<string, { code?: string; label: string; message: str
   NIGHT_CREDIT_PENDING: { code: "NIGHT_REVIEW", label: "Horários noturnos", message: NIGHT_CREDIT_NOTICE },
   POLICY_PENDING: { label: "Regras da filial", message: "Norma e responsável pela conferência ainda não informados. A proposta apoia a revisão, sem certificar conformidade." },
   POLICY_VALIDITY: { label: "Vigência das regras", message: "A norma informada não abrange todo o período do planejamento." },
-  COVERAGE_REVIEW_PENDING: { label: "Cobertura estimada", message: "A cobertura automática estima a distribuição da equipe; não comprova a necessidade operacional. Confira os desfalques identificados." },
+  COVERAGE_REVIEW_PENDING: { label: "Cobertura estimada", message: "A cobertura automática estima a distribuição da equipe; não comprova a necessidade operacional." },
   COVERAGE_PENDING: { label: "Cobertura não definida", message: "Parte do período ou dos setores não tem faixas de referência. A conferência de cobertura considera somente as faixas existentes." },
   COMPENSATION_REQUIRED: { label: "Distribuição acima de oito horas", message: "Há jornadas propostas acima de oito horas sem compensação confirmada. Essa autorização não foi presumida." },
   COLLECTIVE_AGREEMENT_REQUIRED: { label: "Acordo coletivo", message: "A distribuição acima de oito horas na transição depende de instrumento coletivo vigente ainda não conferido." },
@@ -89,7 +89,6 @@ function coverageGaps(input: EscalaInput, visible: ReadonlySet<string>, index: C
 export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly EscalaIssue[]) {
   const dates = operationalDates(input);
   const visible = new Set(dates), presence = buildCoveragePresence(input), coverage = coverageGaps(input, visible, presence);
-  const coverageGroups = sectorCoverageGaps(input, presence, dates);
   const groups = new Map<string, Omit<EscalaDiagnosticNotice, "dates" | "employeeIds"> & { dates: Set<string>; employeeIds: Set<string> }>();
   let technicalIssueCount = 0;
   for (const issue of issues) {
@@ -116,5 +115,5 @@ export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly Esca
     ...group, dates: [...group.dates].sort(), employeeIds: [...group.employeeIds].sort(),
   }));
   notices.sort((left, right) => ["ERROR", "PENDING", "WARNING"].indexOf(left.severity) - ["ERROR", "PENDING", "WARNING"].indexOf(right.severity) || Number(left.global) - Number(right.global) || left.label.localeCompare(right.label, "pt-BR"));
-  return { coverage, coverageGroups, notices, technicalIssueCount, totalIssueCount: issues.length };
+  return { coverage, notices, technicalIssueCount, totalIssueCount: issues.length };
 }
