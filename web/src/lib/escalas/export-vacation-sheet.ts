@@ -14,16 +14,21 @@ import { column, xml, type ExtraSheet, type ExtraSheets } from "./export-xlsx-wr
 export const VACATION_SHEET = "Sugestão de Férias";
 const DATA_SHEET = "_Ferias";
 const FIRST_ROW = 7;
-const SPARE_ROWS = 50;
+const SPARE_ROWS = 100;
 const WEEKDAYS = ["seg", "ter", "qua", "qui", "sex"];
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 // Folga, feriado, afastamento e trabalho como aparecem na grade; o que não estiver aqui vira "falta informação".
 const CODES: [string, "F" | "A" | "T"][] = [["F", "F"], ["FE", "F"], ["FOLGA", "F"], ["F*", "F"], ["FE*", "F"], ["AF", "A"],
   ["T", "T"], ["T8H", "T"], ["T9H", "T"], ["ENC", "T"]];
 
-export type VacationGridRow = { sector: string; registration: string; name: string; codes: string[] };
+// Linha vazia da aba Escala, lida pelas linhas de título e de sobra para não repetir ninguém.
+const EMPTY_ROW = 65000;
+
+export type VacationGridRow = { sector: string; registration: string; name: string; role: string; codes: string[] };
 type Cell = { ref: string; style?: number; value?: string | number; formula?: string };
 type Person = VacationGridRow & { mask: string; next: string };
+/** Uma linha da aba: o título de um setor, uma pessoa (com a posição dela na Escala) ou sobra. */
+type Line = { title?: string; person?: Person; source?: number };
 
 const cellXml = ({ ref, style, value = "", formula }: Cell) => {
   const attributes = `r="${ref}"${style === undefined ? "" : ` s="${style}"`}`;
@@ -104,40 +109,83 @@ function dayColumns(dates: readonly string[]) {
   return { days, gaps, last: index - 1 };
 }
 
-function dataSheet(dates: readonly string[], people: readonly Person[], slots: number) {
+/**
+ * Ordem da aba: setores na ordem em que aparecem na Escala e, dentro deles, nomes de A a Z. A chave numérica
+ * é a mesma conta das fórmulas da aba oculta, que refazem a ordem quando a Escala muda.
+ */
+function arrange(people: readonly Person[]) {
+  const collator = new Intl.Collator("pt-BR", { sensitivity: "accent" });
+  const fold = (value: string) => value.toLocaleLowerCase("pt-BR");
+  const firstOfSector = new Map<string, number>();
+  people.forEach((person, index) => {
+    if (!firstOfSector.has(fold(person.sector))) firstOfSector.set(fold(person.sector), index + 1);
+  });
+  const keys = people.map((person, index) => {
+    const before = people.filter(other => fold(other.sector) === fold(person.sector) && collator.compare(other.name, person.name) < 0).length;
+    // A posição na Escala desempata, então duas linhas nunca têm a mesma chave, mesmo sem nome ou repetidas.
+    return (firstOfSector.get(fold(person.sector)) as number) * 1000000 + before * 1000 + index + 1;
+  });
+  let position = 0, previous = "";
+  const lines: Line[] = [];
+  const sorted = keys.map((key, index) => ({ key, index })).sort((left, right) => left.key - right.key).map(({ index }) => {
+    const person = people[index];
+    if (fold(person.sector) !== previous) { lines.push({ title: person.sector }); position++; }
+    previous = fold(person.sector);
+    lines.push({ person, source: index + 1 });
+    return { index: index + 1, sector: person.sector, position: ++position };
+  });
+  return { keys, sorted, lines };
+}
+
+function dataSheet(dates: readonly string[], people: readonly Person[], order: ReturnType<typeof arrange>, slots: number) {
   const count = dates.length;
-  const [matColumn, nameColumn, sectorColumn, labelColumn, maskColumn, nextColumn] = [0, 1, 2, 3, 4, 5].map(offset => column(count + 3 + offset));
+  const [matColumn, nameColumn, roleColumn, titleColumn, maskColumn, nextColumn] = [0, 1, 2, 3, 4, 5].map(offset => column(count + 3 + offset));
   const [regColumn, masksColumn, nextsColumn] = [0, 1, 2].map(offset => column(count + 10 + offset));
   const [codeColumn, kindColumn] = [column(count + 14), column(count + 15)];
+  const [eMat, eSector, eName, key, found, foundSector, position] = [0, 1, 2, 3, 4, 5, 6].map(offset => column(count + 17 + offset));
   const table = `$${codeColumn}$1:$${kindColumn}$${CODES.length}`;
   const lookup = (values: string, row: number) => `INDEX($${values}:$${values},MATCH($${matColumn}${row},$${regColumn}:$${regColumn},0))&""`;
-  const total = Math.max(FIRST_ROW + slots - 1, people.length, CODES.length);
-  let previousSector = "";
+  const last = FIRST_ROW + slots - 1;
+  const block = (name: string) => `$${name}$${FIRST_ROW}:$${name}$${last}`;
+  const total = Math.max(last, people.length, CODES.length);
   const rows = Array.from({ length: total }, (_, index) => {
     const number = index + 1;
     const cells: Cell[] = [];
     if (number === 1) cells.push({ ref: "A1", value: 4, formula: 'IFERROR(MATCH("Matrícula",Escala!$B:$B,0),4)' });
     const slot = number - FIRST_ROW;
     if (slot >= 0 && slot < slots) {
-      const person = people[slot];
-      const label = person && person.sector !== previousSector ? person.sector : "";
-      previousSector = person?.sector ?? "";
-      cells.push({ ref: `A${number}`, value: 5 + slot, formula: `$A$1+${slot + 1}` });
+      // Primeiro a linha da aba: quem aparece nela, ou o título do setor que começa na linha seguinte.
+      const { title = "", person, source } = order.lines[slot] ?? {};
+      const at = `MATCH(${slot + 1},${block(position)},0)`;
+      cells.push({ ref: `A${number}`, value: source ? 4 + source : EMPTY_ROW, formula: `IFERROR($A$1+INDEX(${block(found)},${at}),${EMPTY_ROW})` });
       for (let day = 0; day < count + 2; day++) {
-        const source = `TRIM(INDEX(Escala!${column(5 + day)}:${column(5 + day)},$A${number}))`;
+        const mark = `TRIM(INDEX(Escala!${column(5 + day)}:${column(5 + day)},$A${number}))`;
         cells.push({ ref: `${column(1 + day)}${number}`, value: person ? classify(person, day) : "?",
-          formula: day < count ? `IFERROR(VLOOKUP(${source},${table},2,0),IF(${source}="NP",MID($${maskColumn}${number},${day + 1},1),"?"))`
+          formula: day < count ? `IFERROR(VLOOKUP(${mark},${table},2,0),IF(${mark}="NP",MID($${maskColumn}${number},${day + 1},1),"?"))`
             : `MID($${nextColumn}${number},${day - count + 1},1)` });
       }
       cells.push({ ref: `${matColumn}${number}`, value: person?.registration, formula: `""&INDEX(Escala!$B:$B,$A${number})` });
-      for (const [target, source, value] of [[nameColumn, "C", person?.name], [sectorColumn, "A", person?.sector]] as const) {
-        cells.push({ ref: `${target}${number}`, value, formula: `IF($${matColumn}${number}="","",INDEX(Escala!$${source}:$${source},$A${number})&"")` });
+      for (const [target, origin, value] of [[nameColumn, "C", person?.name], [roleColumn, "D", person?.role]] as const) {
+        cells.push({ ref: `${target}${number}`, value, formula: `IF($${matColumn}${number}="","",INDEX(Escala!$${origin}:$${origin},$A${number})&"")` });
       }
-      cells.push({ ref: `${labelColumn}${number}`, value: label,
-        formula: `IF(${sectorColumn}${number}=${sectorColumn}${number - 1},"",${sectorColumn}${number})` });
+      cells.push({ ref: `${titleColumn}${number}`, value: title, formula: `IF($A${number}<>${EMPTY_ROW},"",IFERROR(INDEX(${block(foundSector)},MATCH(${slot + 2},${block(position)},0)),""))` });
       cells.push({ ref: `${maskColumn}${number}`, value: person?.mask ?? "?".repeat(count),
         formula: `IFERROR(${lookup(masksColumn, number)},"${"?".repeat(count)}")` });
       cells.push({ ref: `${nextColumn}${number}`, value: person?.next ?? "??", formula: `IFERROR(${lookup(nextsColumn, number)},"??")` });
+
+      // Depois a posição da Escala: chave de ordenação, e quem é o n-ésimo nessa ordem.
+      const listed = people[slot], nth = order.sorted[slot];
+      const escala = `$A$1+${slot + 1}`;
+      cells.push({ ref: `${eMat}${number}`, value: listed?.registration, formula: `""&INDEX(Escala!$B:$B,${escala})` });
+      for (const [target, origin, value] of [[eSector, "A", listed?.sector], [eName, "C", listed?.name]] as const) {
+        cells.push({ ref: `${target}${number}`, value, formula: `IF($${eMat}${number}="","",TRIM(INDEX(Escala!$${origin}:$${origin},${escala})&""))` });
+      }
+      cells.push({ ref: `${key}${number}`, value: order.keys[slot], formula: `IF($${eMat}${number}="","",IFERROR(MATCH($${eSector}${number},${block(eSector)},0),9999)*1000000`
+        + `+COUNTIFS(${block(eSector)},$${eSector}${number},${block(eName)},"<"&$${eName}${number})*1000+${slot + 1})` });
+      cells.push({ ref: `${found}${number}`, value: nth?.index, formula: `IFERROR(MATCH(SMALL(${block(key)},${slot + 1}),${block(key)},0),"")` });
+      cells.push({ ref: `${foundSector}${number}`, value: nth?.sector, formula: `IF($${found}${number}="","",INDEX(${block(eSector)},$${found}${number}))` });
+      cells.push({ ref: `${position}${number}`, value: nth?.position,
+        formula: `IF($${found}${number}="","",N($${position}${number - 1})+IF($${foundSector}${number}=$${foundSector}${number - 1},1,2))` });
     }
     const stored = people[index];
     if (stored) cells.push({ ref: `${regColumn}${number}`, value: stored.registration },
@@ -146,7 +194,7 @@ function dataSheet(dates: readonly string[], people: readonly Person[], slots: n
     if (code) cells.push({ ref: `${codeColumn}${number}`, value: code[0] }, { ref: `${kindColumn}${number}`, value: code[1] });
     return rowXml(number, cells);
   }).join("");
-  return { xml: worksheet(`<sheetData>${rows}</sheetData>`), columns: { matColumn, nameColumn, labelColumn } };
+  return { xml: worksheet(`<sheetData>${rows}</sheetData>`), columns: { matColumn, nameColumn, roleColumn, titleColumn } };
 }
 
 function conditionalRules(ids: VacationStyles["rules"], layout: ReturnType<typeof dayColumns>, painted: ReadonlySet<number>, end: number) {
@@ -160,20 +208,18 @@ function conditionalRules(ids: VacationStyles["rules"], layout: ReturnType<typeo
     if (current && current.holiday === holiday) current.stop = index;
     else groups.push({ start: index, stop: index, holiday });
   }
-  const sector = `$A${FIRST_ROW}<>""`, filled = `$B${FIRST_ROW}<>""`;
+  // Título de setor: tem texto na primeira coluna e não tem matrícula.
+  const title = `AND($B${FIRST_ROW}="",$A${FIRST_ROW}<>"")`, filled = `$B${FIRST_ROW}<>""`;
   return groups.map(({ start, stop, holiday }) => {
     const anchor = `${column(start)}${FIRST_ROW}`;
-    return block(`${anchor}:${column(stop)}${end}`, ([true, false] as const).flatMap(first => {
-      const style = ids[holiday ? "holiday" : "plain"][first ? "sector" : "row"];
-      const when = (formula: string) => first ? `AND(${sector},${formula})` : formula;
-      return [[when(`ISNUMBER(${anchor})`), ids.start[first ? "sector" : "row"]], [when(`${anchor}="F"`), style.rest],
-        [when(`${anchor}="AF"`), style.absence], [when(`${anchor}="?"`), style.unknown], [when(filled), style.blank]] as [string, number][];
-    }));
-  }).join("") + block(`A${FIRST_ROW}:C${end}`, [[sector, ids.plain.sector.blank], [filled, ids.plain.row.blank]]);
+    const style = ids[holiday ? "holiday" : "plain"];
+    return block(`${anchor}:${column(stop)}${end}`, [[`ISNUMBER(${anchor})`, ids.start], [`${anchor}="F"`, style.rest],
+      [`${anchor}="AF"`, style.absence], [`${anchor}="?"`, style.unknown], [title, style.title], [filled, style.blank]]);
+  }).join("") + block(`A${FIRST_ROW}:C${end}`, [[title, ids.plain.title], [filled, ids.plain.blank]]);
 }
 
 function visibleSheet(dates: readonly string[], branch: string, painted: ReadonlySet<string>, blocked: (day: number) => boolean,
-  people: readonly Person[], slots: number, ids: VacationStyles, data: ReturnType<typeof dataSheet>["columns"]): ExtraSheet {
+  people: readonly Person[], lines: readonly Line[], slots: number, ids: VacationStyles, data: ReturnType<typeof dataSheet>["columns"]): ExtraSheet {
   const layout = dayColumns(dates);
   const end = FIRST_ROW + slots - 1;
   const paintedColumns = new Set(layout.days.filter(({ date }) => painted.has(date)).map(({ index }) => index));
@@ -194,19 +240,16 @@ function visibleSheet(dates: readonly string[], branch: string, painted: Readonl
     const ref = `${column(offset + 3)}6`, date = days.get(offset + 3);
     return date ? { ref, style: painted.has(date) ? ids.dayHoliday : ids.day, value: Number(date.slice(8)) } : { ref, style: ids.headingGap };
   });
-  const titles: Cell[] = ["Setor", "Matrícula", "Colaborador"].map((value, index) => ({ ref: `${column(index)}6`, style: ids.heading, value }));
+  const titles: Cell[] = ["Cargo", "Matrícula", "Colaborador"].map((value, index) => ({ ref: `${column(index)}6`, style: ids.heading, value }));
   const header = rowXml(1, [{ ref: "A1", style: ids.title, value: "Sugestão de início de férias" }], 28)
     + rowXml(2, [{ ref: "A2", style: ids.subtitle, value: `${branch}. ${periodLabel(dates)}. Os quadros verdes mostram o dia em que as férias podem começar.` }], 18)
     + rowXml(3, [{ ref: "A3", style: ids.hint, value: "Só aparecem os dias de segunda a sexta." }, ...legendCells], 20)
     + rowXml(4, [], 8) + rowXml(5, weekdayCells, 16) + rowXml(6, [...titles, ...dayCells], 21);
-  let previousSector = "";
   const body = Array.from({ length: slots }, (_, slot) => {
-    const number = FIRST_ROW + slot, person = people[slot];
-    const sector = person && person.sector !== previousSector ? person.sector : "";
-    previousSector = person?.sector ?? "";
+    const number = FIRST_ROW + slot, { title, person } = lines[slot] ?? {};
     const source = (name: string) => `${DATA_SHEET}!${name}${number}`;
     const cells: Cell[] = [
-      { ref: `A${number}`, style: ids.sector, value: sector, formula: source(data.labelColumn) },
+      { ref: `A${number}`, style: ids.role, value: title ?? person?.role, formula: `IF(${source(data.titleColumn)}="",${source(data.roleColumn)},${source(data.titleColumn)})` },
       { ref: `B${number}`, style: ids.registration, value: person?.registration, formula: source(data.matColumn) },
       { ref: `C${number}`, style: ids.name, value: person?.name, formula: source(data.nameColumn) },
     ];
@@ -221,12 +264,14 @@ function visibleSheet(dates: readonly string[], branch: string, painted: Readonl
   const warning = rowXml(end + 1, [{ ref: `A${end + 1}`, style: ids.warning,
     formula: `IF(COUNTA(Escala!$B:$B)-1>COUNTIF($B$${FIRST_ROW}:$B$${end},"?*"),"Atenção: há pessoas na aba Escala que não aparecem aqui. Baixe a planilha de novo.","")` }]);
   const gaps = new Set(layout.gaps);
-  const widths = [17, 11, 27, ...Array.from({ length: Math.max(layout.last, legendColumns[17] + 1) - 2 }, (_, index) => gaps.has(index + 3) ? 1.6 : 4.6)];
+  const widthFor = (values: string[], minimum: number, maximum: number) =>
+    Math.min(maximum, Math.max(minimum, ...values.map(value => Math.ceil(value.length * 1.1) + 2)));
+  const widths = [widthFor(people.flatMap(person => [person.role, person.sector]), 18, 30), 11, widthFor(people.map(person => person.name), 27, 40), ...Array.from({ length: Math.max(layout.last, legendColumns[17] + 1) - 2 }, (_, index) => gaps.has(index + 3) ? 1.6 : 4.6)];
   const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
   const last = column(layout.last);
   return {
     name: VACATION_SHEET,
-    definedNames: { "_xlnm.Print_Area": `$A$1:$${last}$${FIRST_ROW + people.length + 4}` },
+    definedNames: { "_xlnm.Print_Area": `$A$1:$${last}$${FIRST_ROW + lines.length + 4}` },
     xml: worksheet(`<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="3" ySplit="${FIRST_ROW - 1}" topLeftCell="D${FIRST_ROW}" activePane="bottomRight" state="frozen"/><selection pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight" activeCell="D${FIRST_ROW}" sqref="D${FIRST_ROW}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${columns}</cols><sheetData>${header}${body}${warning}</sheetData><sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0"/>${conditionalRules(ids.rules, layout, paintedColumns, end)}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter>`),
   };
 }
@@ -237,12 +282,13 @@ export function vacationSuggestionSheets(input: EscalaInput, dates: readonly str
   const { calendar, people } = hiddenDays(input, dates, rows);
   const painted = new Set([...calendar.holidays, ...calendar.closures]);
   const blocked = (day: number) => [0, 1, 2].some(offset => painted.has(addDays(dates[day], offset)));
-  const slots = people.length + SPARE_ROWS;
+  const order = arrange(people);
+  const slots = order.lines.length + SPARE_ROWS;
   return styles => {
     const ids = vacationStyles(styles);
-    const data = dataSheet(dates, people, slots);
+    const data = dataSheet(dates, people, order, slots);
     return { styles: ids.styles, sheets: [
-      visibleSheet(dates, branch, painted, blocked, people, slots, ids, data.columns),
+      visibleSheet(dates, branch, painted, blocked, people, order.lines, slots, ids, data.columns),
       { name: DATA_SHEET, xml: data.xml, hidden: true },
     ] };
   };

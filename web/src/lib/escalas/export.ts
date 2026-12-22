@@ -213,8 +213,8 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
           durationCell(holidayWorkDurationLabel(workedMinutes))])] });
   // A sugestão de férias acompanha só a planilha que volta pela importação.
   const vacation = !view && mode !== "hours" ? vacationSuggestionSheets(workspace.input, model.dates, model.branch,
-    main.slice(4, filterRows).map(([sector, registration, name, , , ...cells]) => ({ sector: String(sector), registration: String(registration),
-      name: String(name), codes: cells.slice(0, model.dates.length).map(spreadsheetText) }))) : undefined;
+    main.slice(4, filterRows).map(([sector, registration, name, role, , ...cells]) => ({ sector: String(sector), registration: String(registration),
+      name: String(name), role: String(role), codes: cells.slice(0, model.dates.length).map(spreadsheetText) }))) : undefined;
   return writeWorkbook(sheets, vacation);
 }
 
