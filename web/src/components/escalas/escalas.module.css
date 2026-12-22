@@ -249,7 +249,7 @@
 .loaderWeek span:nth-child(5) { animation-delay: .72s; }
 .loaderWeek span:nth-child(6) { animation-delay: .9s; }
 .loaderWeek span:nth-child(7) { animation-delay: 1.08s; }
-.progressTrack { position: relative; inline-size: 100%; block-size: .625rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-teal) 16%, var(--app-surface)); }
+.progressTrack { inline-size: 100%; block-size: .625rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-teal) 16%, var(--app-surface)); }
 .progressFill { display: block; inline-size: 45%; block-size: 100%; border-radius: inherit; background: repeating-linear-gradient(115deg, transparent 0 .5rem, rgb(255 255 255 / .28) .5rem 1rem), linear-gradient(90deg, var(--app-action-blue), var(--app-teal)); box-shadow: 0 0 .75rem var(--app-teal); animation: progress-slide 1.6s cubic-bezier(.45, .05, .55, .95) infinite; }
 .loaderTime { color: var(--app-muted); font-size: .8125rem; text-align: center; font-variant-numeric: tabular-nums; }
 

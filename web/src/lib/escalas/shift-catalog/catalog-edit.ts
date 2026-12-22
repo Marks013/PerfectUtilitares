@@ -84,7 +84,7 @@ export async function deleteTurnoCatalogEntry(actor: EscalaActor, request: Turno
     requirePayrollReferenceCutoverComplete();
     const current = await readEntry(code, tx);
     if (markingKey(current.markings) !== markingKey(request.expectedMarkings)) throw stale();
-    const used = await readShiftCodeUsage(tx);
+    const used = await readShiftCodeUsage(tx, current.source === "PAYROLL");
     if (used(code, current.markings)) {
       throw new EscalaError(409, "TURNO_IN_USE", `O código ${code} ou o seu horário está em escalas salvas ou na base e não pode ser excluído. ${
         current.source === "CATALOG" ? "Arquive para tirar das novas escolhas, ou altere o código ou o horário." : "Altere o código ou o horário."}`);

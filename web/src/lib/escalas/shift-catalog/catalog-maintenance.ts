@@ -65,7 +65,8 @@ function pinPeopleAndAssignments(pins: Pins, shifts: readonly EscalaShift[], emp
   for (const day of assignments) if (day.kind === "WORK" && day.shiftId) ids.add(day.shiftId);
   for (const employee of employees) {
     for (const choice of employee.manualShiftOverrides ?? []) {
-      if (choice.catalogCode !== null && choice.catalogCode >= FIRST_CODE) pins.codes.add(choice.catalogCode);
+      // Payroll codes (below 1500) count as used too: a saved choice still names them.
+      if (choice.catalogCode !== null) pins.codes.add(choice.catalogCode);
       pins.markings.add(markingKey(choice.markings));
       ids.add(choice.shiftId);
     }
@@ -252,8 +253,10 @@ async function readReferences(tx: Prisma.TransactionClient) {
 }
 
 /** Keeps saved references still while they are checked and changed. Does not wait behind another writer. */
-async function freezeReferences(tx: Prisma.TransactionClient) {
+async function freezeReferences(tx: Prisma.TransactionClient, payroll = false) {
   try {
+    // A save reads the payroll reference FOR SHARE before writing its revision: lock it out first, so they cannot deadlock.
+    if (payroll) await tx.$executeRaw`LOCK TABLE "EscalaPayrollShiftReference" IN EXCLUSIVE MODE NOWAIT`;
     await tx.$executeRaw`LOCK TABLE "EscalaSolveOperation", "EscalaWorkspace", "EscalaRevision",
       "EscalaBranchPolicyVersion", "EscalaImportedTeam", "EscalaWorkforce", "TurnoExportManifest"
       IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
@@ -267,8 +270,8 @@ async function freezeReferences(tx: Prisma.TransactionClient) {
 }
 
 /** Says whether a code or its clock is in any saved schedule, base or approved policy. */
-export async function readShiftCodeUsage(tx: Prisma.TransactionClient) {
-  await freezeReferences(tx);
+export async function readShiftCodeUsage(tx: Prisma.TransactionClient, payroll = false) {
+  await freezeReferences(tx, payroll);
   const references = await readReferences(tx);
   if (references.blockedReason !== null) throw new EscalaError(409, "TURNO_MAINTENANCE_BLOCKED", references.blockedReason);
   const { codes, markings, publishedMarkings } = references.pins;

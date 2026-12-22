@@ -228,11 +228,13 @@ export function dismissEscalaWorkforcePerson(
   return { ...snapshot, people: snapshot.people.map(item => item === person ? { ...person, dismissedFrom } : item) };
 }
 
+/** Who left the company list still belongs to the team for the days worked before a recorded dismissal. */
+export const inCompanyTeam = (person: { listed?: boolean; dismissedFrom: string | null }) => person.listed !== false || person.dismissedFrom !== null;
+
 /** A transfer with no recorded date uses the current branch without inventing a historical split. */
 export function workforcePeopleInDraft(snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string) {
   const branch = canonicalBranchCode(branchCode);
-  // Who left the company list still has the days worked before a recorded dismissal date inside the period.
-  return snapshot.people.filter(person => person.branchCode === branch && (person.listed !== false || person.dismissedFrom !== null) &&
+  return snapshot.people.filter(person => person.branchCode === branch && inCompanyTeam(person) &&
     person.dismissedFrom !== person.employee.activeFrom &&
     person.employee.activeFrom <= endDate && (person.dismissedFrom === null || person.dismissedFrom > startDate));
 }

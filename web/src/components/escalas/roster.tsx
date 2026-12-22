@@ -228,7 +228,10 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const displayedHours = hoursEmployees.slice(pageStart, pageStart + PAGE_SIZE);
   const reviewedRequest = useRef(0);
   useEffect(() => {
-    if (!active || !review?.employeeId || reviewedRequest.current === review.request || !input.employees.some(person => person.id === review.employeeId)) return;
+    if (!active || !review || reviewedRequest.current === review.request) return;
+    // Um aviso sem pessoa volta a mostrar a equipe toda.
+    if (!review.employeeId) { reviewedRequest.current = review.request; setFocusedId(null); return; }
+    if (!input.employees.some(person => person.id === review.employeeId)) return;
     reviewedRequest.current = review.request;
     editorOrigin.current = null;
     setBulkSelection(null);

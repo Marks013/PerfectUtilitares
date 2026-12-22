@@ -103,7 +103,7 @@ export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChan
 
   return <details className={panelClass}>
     <summary className={styles.disclosureTrigger}>Preparar códigos e horários</summary>
-    {sealed ? <p role="status"><strong>Códigos definitivos.</strong> Este catálogo não permite mais renumerar nem excluir horários.
+    {sealed ? <p role="status"><strong>Códigos definitivos.</strong> A renumeração e a limpeza em lote estão encerradas; um horário sem uso ainda pode ser editado ou excluído na lista.
       Você ainda pode cadastrar novos horários, arquivar ou restaurar pelo mesmo código.</p> : <>
       <p className={styles.muted}>A preparação vale apenas para o catálogo global de Escalas, a partir do código 1500. Ela termina quando essa numeração é fixada.
         Códigos da folha e referências de publicações não mudam. Nenhuma exclusão ou renumeração acontece antes da confirmação.</p>
