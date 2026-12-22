@@ -1,26 +1,23 @@
 "use client";
 
-import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
-import { addDays } from "@/lib/escalas/dates";
-import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { absencePropagationNotice } from "./absence-propagation-notice";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
-import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
-import { AbsenceReasonField } from "./absence-reason-field";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
 import importLayout from "./import-layout.module.css";
 import { ImportDiagnostics } from "./import-diagnostics";
 import {
-  applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, WorkforceRequestFeedbackError,
-  type WorkforceAbsence, type WorkforceChange, type WorkforceImportPreview, type WorkforceImportPurpose,
-  type WorkforceEmployeeDetails, type WorkforceEmployeeSex, type WorkforceMutation, type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
+  applyWorkforceImport, previewWorkforceImport, WorkforceImportFeedbackError, WorkforceRequestFeedbackError,
+  type WorkforceAbsence, type WorkforceImportPreview, type WorkforceImportPurpose,
+  type WorkforceEmployeeDetails, type WorkforcePerson, type WorkforceRegistrationCorrection,
 } from "./workforce-panel-client";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 import { WorkforceTrainingPreview, type WorkforceTrainingStatus } from "./workforce-training-preview";
+import { useBranchWorkforce } from "./use-branch-workforce";
+import { EmployeeSexOptions, type Mutate, parseSex, PersonAbsences, PersonDismissal, PersonForm } from "./workforce-person-forms";
 
 type FocusRequest = { registration?: string };
 type PanelProps = {
@@ -28,19 +25,8 @@ type PanelProps = {
   onTrainingStatus?: (status: WorkforceTrainingStatus) => void;
   trainingWritePending?: boolean;
 };
-type Mutate = (command: WorkforceChange) => Promise<boolean>;
 type ImportReview = { sequence: number; file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
   employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
-type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
-const describeError = (error: unknown) => clientErrorMessage(error, "Não foi possível acessar a base de pessoal.");
-const labelDate = (iso: string) => iso.split("-").reverse().join("/");
-const value = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
-const parseSex = (value: string): WorkforceEmployeeSex | undefined => value === "M" || value === "F" ? value : undefined;
-
-function EmployeeSexOptions() {
-  return <><option value="">Selecione</option><option value="F">Feminino</option><option value="M">Masculino</option></>;
-}
-
 export function EscalaWorkforcePanel(props: PanelProps) {
   const access = useEscalaClientAccess();
   const branchCode = canonicalBranchCode(props.branchCode);
@@ -55,16 +41,9 @@ export function EscalaWorkforcePanel(props: PanelProps) {
 
 function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts, canEditSex, focusRequest, onTrainingStatus, trainingWritePending }:
   PanelProps & { canChangeShift: boolean; canEditSex: boolean }) {
-  const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { snapshot, loading, busy, error, notice, setNotice, registeredClock, refresh, mutate, disabled } =
+    useBranchWorkforce(branchCode, { refreshKey, onChanged, canChangeShift, canAddBranchShifts });
   const [registration, setRegistration] = useState("");
-  const [registeredClock, setRegisteredClock] = useState<WorkforceMutation["catalogEntry"]>();
-  const [refreshFailed, setRefreshFailed] = useState(false);
-  const reader = useRef<AbortController | null>(null);
-  const writer = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const panel = useRef<HTMLDetailsElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
@@ -74,88 +53,10 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   const focusRegistration = useRef<string | null>(null);
   const personTitle = useId();
 
-  const refresh = useCallback(async () => {
-    reader.current?.abort();
-    const request = new AbortController();
-    reader.current = request;
-    setLoading(true);
-    setError("");
-    try {
-      const updated = await readWorkforce(branchCode, request.signal);
-      if (!request.signal.aborted) { setSnapshot(updated); setRefreshFailed(false); }
-    } catch (cause) {
-      if (!request.signal.aborted) {
-        setRefreshFailed(true);
-        setError(`${describeError(cause)} Use “Atualizar base da filial” para retomar a edição.`);
-      }
-    } finally {
-      if (reader.current === request && !request.signal.aborted) setLoading(false);
-    }
-  }, [branchCode]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A confirmed global import invalidates the visible branch snapshot.
-  useEffect(() => {
-    void refresh();
-    return () => reader.current?.abort();
-  }, [refresh, refreshKey]);
-  useEffect(() => () => writer.current?.abort(), []);
-
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
 
-  const run: Run = async operation => {
-    if (writer.current || loading) return undefined;
-    const request = new AbortController();
-    writer.current = request;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const result = await operation(request.signal);
-      return request.signal.aborted ? undefined : result;
-    } catch (cause) {
-      if (!request.signal.aborted) setError(describeError(cause));
-      return undefined;
-    } finally {
-      if (writer.current === request && !request.signal.aborted) {
-        writer.current = null;
-        setBusy(false);
-      }
-    }
-  };
-
-  async function updated(result: WorkforceMutation, action: WorkforceChange["action"]) {
-    if (result.catalogEntry && result.clockRegistration) {
-      const { code } = result.catalogEntry;
-      setRegisteredClock(result.catalogEntry);
-      setNotice(result.clockRegistration === "CREATED" ? `Horário cadastrado com o código ${code}. Ele já pode ser selecionado.`
-        : result.clockRegistration === "ADDED_TO_BRANCH" ? `O código ${code} já existia e foi disponibilizado para esta filial.`
-          : `Este horário já está disponível com o código ${code}. Use esse código na seleção.`);
-    } else if (action === "SET_PERSON_SHIFT" && result.changed) {
-      setNotice("Horário padrão salvo. Para levá-lo a uma grade já montada, abra o rascunho e confira “Atualizar somente o necessário”.");
-    } else {
-      setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.${absencePropagationNotice(result.drafts)}` : "Nenhuma alteração na base de pessoal.");
-    }
-    if (!result.changed) return;
-    await refresh();
-    if (reader.current?.signal.aborted) return;
-    try { await onChanged?.(); }
-    catch {
-      if (!reader.current?.signal.aborted) setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho.");
-    }
-  }
-
-  const mutate: Mutate = async command => {
-    if (!snapshot || refreshFailed || command.action === "SET_PERSON_SHIFT" && !canChangeShift
-      || (command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") && !canAddBranchShifts) return false;
-    const result = await run(signal => changeWorkforce(branchCode, snapshot.revision, command, signal));
-    if (!result) return false;
-    await updated(result, command.action);
-    return true;
-  };
-
-  const disabled = loading || busy || refreshFailed || !snapshot;
   const people = [...snapshot?.people ?? []].sort((a, b) => a.employee.name.localeCompare(b.employee.name, "pt-BR") || a.employee.registration.localeCompare(b.employee.registration));
   const person = people.find(item => item.employee.registration === registration);
   const employee = person?.employee;
@@ -185,7 +86,7 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
       if (snapshot.people.length) picker.current?.focus();
       else panel.current?.querySelector("summary")?.focus();
     }
-  }, [disabled, focusRequest, registration, snapshot]);
+  }, [disabled, focusRequest, registration, setNotice, snapshot]);
   useEffect(() => {
     if (person?.employee.registration !== focusRegistration.current) return;
     personHeading.current?.focus();
@@ -239,143 +140,19 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   </details>;
 }
 
-function PersonForm({ person, disabled, mutate, canEditSex = false, onCreated }:
-  { person?: WorkforcePerson; disabled: boolean; mutate: Mutate; canEditSex?: boolean; onCreated?: (registration: string) => void }) {
-  const current = person?.employee;
-  const canSetSex = !current || canEditSex;
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (disabled) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const name = value(data, "name"), sector = value(data, "sector"), role = value(data, "role"), activeFrom = value(data, "activeFrom");
-    const sex = canSetSex ? parseSex(value(data, "sex")) : undefined;
-    const registration = current?.registration ?? value(data, "registration");
-    if (!name || !registration) return;
-    if (current) {
-      if (await mutate({ action: "UPDATE_PERSON", registration, name, sector, role,
-        ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) })) form.reset();
-    }
-    else if (activeFrom && sex && await mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex })) {
-      form.reset();
-      onCreated?.(registration);
-    }
-  }
-  return <form onSubmit={submit} className={styles.stackSmall}>
-    {!current && <p className={styles.muted}>Depois de cadastrar, a ficha abre para você conferir os dados e definir o horário padrão.</p>}
-    <div className={styles.formGrid}>
-      <Field label="Matrícula" hint={current ? "A matrícula identifica o colaborador e não pode ser alterada." : undefined}>
-        {id => <input id={id} name="registration" className={controlClass} required inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} readOnly={Boolean(current)} defaultValue={current?.registration ?? ""} disabled={disabled} />}
-      </Field>
-      <Field label="Nome">{id => <input id={id} name="name" className={controlClass} required maxLength={160} defaultValue={current?.name ?? ""} disabled={disabled} />}</Field>
-      <Field label="Setor">{id => <input id={id} name="sector" className={controlClass} maxLength={160} defaultValue={current?.sector ?? ""} disabled={disabled} />}</Field>
-      <Field label="Cargo">{id => <input id={id} name="role" className={controlClass} maxLength={160} defaultValue={current?.role ?? ""} disabled={disabled} />}</Field>
-      <Field label="Sexo cadastral" hint={canSetSex ? "Use a informação registrada no RH." : "A edição deste dado é reservada ao administrador."}>
-        {(id, a11y) => <select id={id} {...a11y} name="sex" className={controlClass} required={canSetSex && (!current || Boolean(current.sex))}
-          defaultValue={current?.sex ?? ""} disabled={disabled || !canSetSex}><EmployeeSexOptions /></select>}
-      </Field>
-      <Field label="Data de admissão">
-        {id => <input id={id} name="activeFrom" className={controlClass} type="date" min="1900-01-01" max="2099-12-31"
-          required={!current || Boolean(current.activeFrom)} defaultValue={current?.activeFrom ?? ""} disabled={disabled} />}
-      </Field>
-    </div>
-    <div className={styles.actions}><button type="submit" className={primaryClass} disabled={disabled}>{current ? "Salvar dados do colaborador" : "Cadastrar colaborador"}</button></div>
-  </form>;
-}
-
 function PersonOperations({ person, absences, disabled, mutate }: {
   person: WorkforcePerson; absences: WorkforceAbsence[]; disabled: boolean; mutate: Mutate;
 }) {
-  const { registration, name } = person.employee;
-  const [editing, setEditing] = useState<WorkforceAbsence>();
-  const [removal, setRemoval] = useState<WorkforceAbsence>();
-  const [dismiss, setDismiss] = useState(false);
   return <div className={styles.stackSmall}>
     <details>
-      <summary className={styles.disclosureTrigger}>Afastamentos de {name} ({absences.length})</summary>
-      <div className={styles.stackSmall}>
-        {absences.length ? <ul className={styles.stackSmall}>{[...absences].sort((a, b) => b.startDate.localeCompare(a.startDate)).map(absence =>
-          <li className={styles.feedback} key={absence.startDate}>
-            <p><strong>{labelDate(absence.startDate)}</strong> {absence.endDate ? `a ${labelDate(absence.endDate)}` : "· Retorno indefinido"} · {absence.source === "MANUAL" ? "Manual" : "Importado"}
-              {absence.reason && <> · {escalaAbsenceReasonLabels[absence.reason]}</>}</p>
-            {!absence.endDate && <ReturnForm absence={absence} disabled={disabled} mutate={mutate} />}
-            <div className={styles.actions}>
-              <button type="button" className={buttonClass} disabled={disabled} onClick={() => { setEditing(absence); setRemoval(undefined); }}>Editar intervalo</button>
-              <button type="button" className={buttonClass} disabled={disabled} onClick={() => { setRemoval(absence); setEditing(undefined); }}>Excluir intervalo</button>
-            </div>
-            {removal?.startDate === absence.startDate && <div className={styles.actions}>
-              <p>Excluir este afastamento de {name}, iniciado em {labelDate(absence.startDate)}?</p>
-              <button type="button" className={buttonClass} disabled={disabled} onClick={() => setRemoval(undefined)}>Cancelar exclusão</button>
-              <button type="button" className={primaryClass} disabled={disabled} onClick={async () => {
-                if (await mutate({ action: "REMOVE_ABSENCE", registration, startDate: absence.startDate })) setRemoval(undefined);
-              }}>Confirmar exclusão</button>
-            </div>}
-          </li>,
-        )}</ul> : <p className={styles.muted}>Nenhum afastamento registrado.</p>}
-        <AbsenceForm key={editing?.startDate ?? "new"} registration={registration} absence={editing} disabled={disabled} mutate={mutate} onCancel={() => setEditing(undefined)} />
-      </div>
+      <summary className={styles.disclosureTrigger}>Afastamentos de {person.employee.name} ({absences.length})</summary>
+      <PersonAbsences person={person} absences={absences} disabled={disabled} mutate={mutate} />
     </details>
     <details>
       <summary className={styles.disclosureTrigger}>Registrar desligamento</summary>
-      {person.dismissedFrom ? <p>Primeiro dia sem vínculo: {labelDate(person.dismissedFrom)}.</p> : <form className={styles.stackSmall} onSubmit={event => {
-        event.preventDefault();
-        const dismissedFrom = value(new FormData(event.currentTarget), "dismissedFrom");
-        if (!disabled && dismiss && dismissedFrom) void mutate({ action: "DISMISS_PERSON", registration, dismissedFrom });
-      }}>
-        <Field label="Primeiro dia sem vínculo" hint="O histórico e as publicações anteriores ficam preservados.">
-          {id => <input id={id} name="dismissedFrom" className={controlClass} type="date" min={person.employee.activeFrom || undefined} required disabled={disabled} />}
-        </Field>
-        <Check label={`Confirmo o desligamento de ${name} na data informada.`} checked={dismiss} onChange={setDismiss} disabled={disabled} />
-        <button type="submit" className={primaryClass} disabled={disabled || !dismiss}>Confirmar desligamento</button>
-      </form>}
+      <PersonDismissal person={person} disabled={disabled} mutate={mutate} />
     </details>
   </div>;
-}
-
-function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
-  registration: string; absence?: WorkforceAbsence; disabled: boolean; mutate: Mutate; onCancel: () => void;
-}) {
-  const [start, setStart] = useState(absence?.startDate ?? "");
-  const [open, setOpen] = useState(absence?.endDate === null);
-  const [end, setEnd] = useState(absence?.endDate ?? "");
-  const [reason, setReason] = useState<EscalaAbsenceReason | "">(absence?.reason ?? "");
-  const wrongEnd = Boolean(!open && end && start && end < start);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (disabled || !start || !reason || !open && (!end || wrongEnd)) return;
-    if (await mutate({
-      action: "SET_ABSENCE", registration, startDate: start, endDate: open ? null : end, reason,
-      ...(absence ? { previousStartDate: absence.startDate } : {}),
-    })) {
-      setStart(""); setEnd(""); setReason(""); setOpen(false); onCancel();
-    }
-  }
-  return <form className={styles.stackSmall} onSubmit={submit}>
-    <h3 className={styles.sectionTitle}>{absence ? `Editar afastamento de ${labelDate(absence.startDate)}` : "Novo afastamento"}</h3>
-    <div className={styles.formGrid}>
-      <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} disabled={disabled} endState={open ? "hidden" : "enabled"}
-        endMin={start || undefined} endError={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined} />
-    </div>
-    <AbsenceReasonField value={reason} onChange={setReason} disabled={disabled} />
-    <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={open} onChange={setOpen} disabled={disabled} />
-    <div className={styles.actions}>
-      <button type="submit" className={primaryClass} disabled={disabled || !start || !reason || !open && (!end || wrongEnd)}>Salvar afastamento</button>
-      {absence && <button type="button" className={buttonClass} disabled={disabled} onClick={onCancel}>Cancelar edição</button>}
-    </div>
-  </form>;
-}
-
-function ReturnForm({ absence, disabled, mutate }: { absence: WorkforceAbsence; disabled: boolean; mutate: Mutate }) {
-  return <form className={styles.stackSmall} onSubmit={event => {
-    event.preventDefault();
-    const returnDate = value(new FormData(event.currentTarget), "returnDate");
-    if (!disabled && returnDate) void mutate({ action: "SET_RETURN_DATE", registration: absence.registration, startDate: absence.startDate, returnDate });
-  }}>
-    <Field label={`Data de retorno · afastamento de ${labelDate(absence.startDate)}`} hint="Informe o primeiro dia disponível para trabalhar.">
-      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={addDays(absence.startDate, 1)} required disabled={disabled} />}
-    </Field>
-    <button type="submit" className={buttonClass} disabled={disabled}>Registrar retorno</button>
-  </form>;
 }
 
 export function EscalaCompanyImports({ onChanged }: { onChanged: () => void | Promise<void> }) {

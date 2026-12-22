@@ -1,3 +1,4 @@
+import { PersonSummary } from "./person-summary";
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -5,7 +6,7 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { GenerationModeOption, hasHourReferences } from "./generation-mode-option";
 import { HoursProposal } from "./hours-proposal";
 import { HoursReferencePreview } from "./hours-reference-preview";
-import { EmployeeEditor, Employees } from "./employees";
+import { EmployeeEditor } from "./employees";
 import { EscalaAccessProvider } from "./access-context";
 import { Publication } from "./publication";
 import { Roster } from "./roster";
@@ -99,7 +100,7 @@ describe("hours-only scope and relevant controls", () => {
       { catalogCode: 8, shiftId: "manual", markings: ["10:00", "14:00", "00:00", "00:00"], effectiveFrom: "2026-11-12", effectiveUntil: "2026-11-15" },
     ];
     const preview = <HoursReferencePreview input={input} />;
-    const team = <Employees input={input} disabled={true} managedTeam onChange={vi.fn()} />;
+    const team = <PersonSummary input={input} employee={input.employees[0]} />;
     const operator = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
       branches: [{ code: "11", label: "Loja", capabilities: ["workspace.read"] }] } as const;
     for (const view of [preview, team]) {

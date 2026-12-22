@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EscalaAccessProvider } from "./access-context";
 import { renderAsAdministrator } from "./access-test-support";
 import { Employees } from "./employees";
+import { HolidayRestToggle } from "./person-summary";
 import { newEmployee, newInput } from "./workspace-model";
 
 function team(standing?: boolean) {
@@ -12,7 +13,8 @@ function team(standing?: boolean) {
   return input;
 }
 const render = (standing: boolean | undefined, disabled = false) => renderAsAdministrator(
-  <Employees input={team(standing)} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} standingHolidayRestDisabled={disabled} />);
+  <HolidayRestToggle employee={team(standing).employees[0]} disabled={disabled} onChange={vi.fn()} />);
+const teamList = <Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} standingHolidayRestDisabled={false} />;
 
 describe("folga permanente em feriado na ficha da pessoa", () => {
   it("oferece liberar e, depois de liberado, retirar", () => {
@@ -20,6 +22,7 @@ describe("folga permanente em feriado na ficha da pessoa", () => {
     const on = render(true);
     expect(on).toContain("Retirar folga permanente em feriado");
     expect(on).toContain('aria-pressed="true"');
+    expect(renderAsAdministrator(teamList)).toMatch(/>Configurar<span[^>]*> Pessoa sintética/);
   });
 
   it("desabilita o botão com alterações pendentes e não o oferece ao operador", () => {
@@ -27,8 +30,9 @@ describe("folga permanente em feriado na ficha da pessoa", () => {
     const operator = renderToStaticMarkup(<EscalaAccessProvider value={{
       channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
       branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
-    }}><Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} standingHolidayRestDisabled={false} /></EscalaAccessProvider>);
+    }}>{teamList}</EscalaAccessProvider>);
     expect(operator).not.toContain("folga permanente em feriado");
+    expect(operator).not.toContain(">Configurar<");
   });
 });
 

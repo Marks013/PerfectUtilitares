@@ -192,7 +192,7 @@
 .planningPeriodDates { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: .75rem; align-items: start; }
 .planningPeriodShortcuts { display: flex; flex-wrap: wrap; gap: .5rem; }
 .planningPeriodPreview { margin: 0; }
-.field { min-inline-size: 0; display: grid; gap: .375rem; }
+.field { min-inline-size: 0; display: grid; align-content: start; gap: .375rem; }
 .fieldLabel { display: block; font-size: .875rem; font-weight: 650; line-height: 1.4; }
 .branchIdentity { min-block-size: 2.75rem; display: flex; align-items: center; margin: 0; padding-block: .5rem; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
 .fieldHint { color: var(--app-muted); font-size: .8125rem; line-height: 1.55; }

@@ -163,7 +163,8 @@ describe("horário padrão da base global", () => {
     } };
     const renderPanel = (registration: string) => {
       state.cursor = 0;
-      state.slots = [{ ...snapshot, people: [selected] }, false, false, "", "", registration];
+      // snapshot, carregando, gravando, erro, aviso, horário registrado e falha de leitura (hook da base), depois a matrícula escolhida
+      state.slots = [{ ...snapshot, people: [selected] }, false, false, "", "", undefined, false, registration];
       return renderToStaticMarkup(<EscalaWorkforcePanel branchCode="07" />);
     };
     expect(renderPanel("")).not.toContain("Horários do colaborador");

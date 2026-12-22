@@ -38,12 +38,12 @@ export function FixedRestFields({ employee, input, onChange }: {
   employee: EscalaEmployee; input: EscalaInput; onChange: (person: EscalaEmployee) => void;
 }) {
   const id = useId();
-  if (usesFixedWeekendProfile(input)) return <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+  if (usesFixedWeekendProfile(input)) return <div className="space-y-1 col-span-full">
     <p className="text-sm font-semibold">Folgas fixas aos sábados e domingos</p>
     <p className={styles.muted}>Esta regra é definida para toda a filial.</p>
   </div>;
   const slots = fixedRestSlots(employee);
-  if (input.generationMode === "HOURS_ONLY") return <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+  if (input.generationMode === "HOURS_ONLY") return <div className="space-y-1 col-span-full">
     <p className="text-sm font-semibold">Folgas semanais registradas</p>
     <p className={styles.muted}>Este planejamento ajusta apenas os horários e mantém as folgas da grade.</p>
     <ul className="space-y-1 text-sm">{SLOTS.map(({ label, index }) => {
@@ -52,7 +52,7 @@ export function FixedRestFields({ employee, input, onChange }: {
     })}</ul>
   </div>;
   const sundayClosed = branchClosesOnSunday(input);
-  return <fieldset className="space-y-3 sm:col-span-2 lg:col-span-3" aria-describedby={`${id}-help`}>
+  return <fieldset className="space-y-3 col-span-full" aria-describedby={`${id}-help`}>
     <legend className="text-sm font-semibold">Folgas semanais deste colaborador</legend>
     <p id={`${id}-help`} className="text-sm text-[color:var(--app-muted)]">
       Escolha um dia fixo ou deixe a folga no rodízio.

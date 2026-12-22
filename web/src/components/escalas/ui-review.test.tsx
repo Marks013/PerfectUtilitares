@@ -72,7 +72,7 @@ describe("Escalas readable operational review", () => {
     expect(html).not.toContain("09:40–13:30 / 15:30–20:04");
   });
 
-  it("preserves excluded records in a separate actionable relation and exposes the recorded reason", () => {
+  it("keeps excluded records actionable in the team list and exposes the recorded reason", () => {
     const {input} = sample();
     const html = renderWithContext(
       <EscalaAccessProvider value={{
@@ -85,19 +85,16 @@ describe("Escalas readable operational review", () => {
         <Employees input={input} disabled={false} onChange={vi.fn()} />
       </EscalaAccessProvider>,
     );
-    const mainStart = html.indexOf('aria-label="Colaboradores incluídos"');
-    const excludedStart = html.indexOf("Não incluídos no planejamento (1)");
-    expect(mainStart).toBeGreaterThan(-1); expect(excludedStart).toBeGreaterThan(mainStart);
-    expect(html.slice(mainStart, excludedStart)).not.toContain("Pessoa excluída");
-    const relation = html.slice(excludedStart);
-    expect(relation).toContain("103 · Pessoa excluída");
-    expect(relation).toContain("Reposição / Repositor");
-    expect(relation).toContain("Exclusão manual: não participa desta proposta de teste.");
-    expect(relation).toContain("Revisar cadastro");
-    const reviewButtons = [...relation.matchAll(/<button\b([^>]*)>Revisar cadastro(?=<|$)/g)];
-    expect(reviewButtons).toHaveLength(1);
-    expect(reviewButtons[0][1]).not.toMatch(/\sdisabled(?:=|\s|$)/);
-    expect(relation).not.toMatch(/<button\b[^>]*>Remover da proposta(?=<|$)/);
+    const rows = [...html.matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)].map(match => match[0]);
+    const excluded = rows.find(row => row.includes("Pessoa excluída")) ?? "";
+    expect(excluded).toContain(">103<");
+    expect(excluded).toContain(">Reposição<");
+    expect(excluded).toContain(">Repositor<");
+    expect(excluded).toContain("Fora desta escala");
+    expect(excluded).toContain("Exclusão manual: não participa desta proposta de teste.");
+    expect(excluded).toMatch(/<button(?![^>]*disabled)[^>]*>Editar<span/);
+    expect(excluded).not.toContain("da proposta</span>");
+    expect(rows).toHaveLength(3);
     expect(input.employees).toHaveLength(3);
   });
 
