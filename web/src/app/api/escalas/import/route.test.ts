@@ -292,8 +292,8 @@ describe("multipart SCHEDULE_XLSX", () => {
         const day = { employeeId: "p2", date, locked: false };
         return [0, 3].includes(dayOfWeek(date)) ? { ...day, kind: "OFF" } : { ...day, kind: "WORK", shiftId: reducedShift.id };
       }));
-      expect(validateEscala(input, { workbookReview: true }).issues).toContainEqual(expect.objectContaining({
-        employeeId: "p2", code: "VARIABLE_REST_PATTERN_FIXED",
+      expect(validateEscala(input, { workbookReview: true }).issues).not.toContainEqual(expect.objectContaining({
+        code: "VARIABLE_REST_PATTERN_FIXED",
       }));
     }
     const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
@@ -309,11 +309,6 @@ describe("multipart SCHEDULE_XLSX", () => {
       returnDate: addDays(dateOfAbsence, 1), reason: "VACATION" as const }];
     const reviewed = await POST(scheduleUpload(file, { ...command, absenceConfirmations }));
     expect(mocks.save).not.toHaveBeenCalled();
-    if (genuineChange) {
-      expect(reviewed.status, await reviewed.clone().text()).toBe(422);
-      expect(await reviewed.text()).toContain("Folgas repetidas no cadastro variável");
-      return;
-    }
     expect(reviewed.status, await reviewed.clone().text()).toBe(200);
     const { preview } = await reviewed.json();
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId,
@@ -323,7 +318,12 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workspace.input.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [0] });
     expect(workspace.input.assignments.find(day => day.employeeId === "p1" && day.date === dateOfAbsence)?.kind).toBe("ABSENCE");
     const rests = (value: EscalaInput) => value.assignments.filter(day => day.employeeId === "p1" && day.kind === "OFF");
-    expect(rests(workspace.input)).toEqual(rests(input));
+    // A sheet that moves a rest is imported as is, even when the same two weekdays then repeat.
+    const imported = !genuineChange ? input : { ...input, assignments: input.assignments.map((day): EscalaAssignment => {
+      if (day.date === "2027-01-14") return { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false };
+      return day.date === "2027-01-15" ? { ...day, kind: "WORK", shiftId } : day;
+    }) };
+    expect(rests(workspace.input)).toEqual(rests(imported));
     if (legacyReduced) {
       expect(workspace.input.employees.find(person => person.id === "p2")).toEqual(input.employees[1]);
       expect(workspace.input.assignments.filter(day => day.employeeId === "p2")).toEqual(input.assignments.filter(day => day.employeeId === "p2"));

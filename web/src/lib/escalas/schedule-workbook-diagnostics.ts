@@ -32,14 +32,13 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
   ESTIMATED_COVERAGE_GAP: { source: "DRAFT", title: "Presença abaixo da estimativa", action: "Confira a necessidade real do setor nessa faixa. A estimativa não é um mínimo confirmado." },
   ESTIMATED_SECTOR_EMPTY: { source: "DRAFT", title: "Faixa sem presença horária conhecida", action: "Confira se a distribuição de equipe e horários atende à operação nessa faixa." },
   COVERAGE_DEFICIT: { source: "RULE", title: "Cobertura mínima da filial", action: "Confira a equipe e os horários previstos na faixa indicada. O mínimo foi cadastrado na filial." },
-  VARIABLE_REST_PATTERN_FIXED: { source: "DRAFT", title: "Folgas repetidas no cadastro variável", action: "Se os dias forem fixos, confira o cadastro. Se forem variáveis, redistribua as folgas nessas semanas." },
 };
 
 const dateLabel = (date: string) => date.split("-").reverse().join("/");
 const clockColumns = new Set(["STORE_CLOSING_EXCEEDED", "DAILY_LIMIT", "DISTRIBUTION_DAILY_LIMIT", "MANUAL_SHIFT_WEEKLY_HOURS",
   "MEAL_INTERVAL", "MEAL_INTERVAL_EXCESSIVE", "INTER_SHIFT_REST", "WEEKLY_REST", "OFF_OCCUPIED", "ABSENCE_OCCUPIED", "HOLIDAY_OCCUPIED"]);
 const calendarColumns = new Set(["FIVE_BY_TWO", "WORK_STREAK", "CONSECUTIVE_REST_LIMIT", "CONSECUTIVE_OFF", "SUNDAY_ROTATION",
-  "FIXED_OFF", "HOLIDAY_REST", "HOLIDAY_CLOSURE", "CLOSED_DATE", "DAY_PENDING", "VARIABLE_REST_PATTERN_FIXED"]);
+  "FIXED_OFF", "HOLIDAY_REST", "HOLIDAY_CLOSURE", "CLOSED_DATE", "DAY_PENDING"]);
 
 function compactConflicts(issues: EscalaIssue[]): EscalaIssue[] {
   const key = (issue: EscalaIssue, code = issue.code) => JSON.stringify([issue.employeeId, issue.date, code]);
