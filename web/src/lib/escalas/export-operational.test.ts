@@ -107,6 +107,7 @@ describe("lean operational files", () => {
     expect(strFromU8(archive["xl/workbook.xml"])).not.toContain("_xlnm.Print_Titles");
     for (const [path, data] of Object.entries(archive)) if (/worksheets\/sheet\d+\.xml$/.test(path)) {
       const xml = strFromU8(data);
+      if (xml.includes("<f>")) continue; // abas calculadas de férias, sem filtro
       expect(xml).not.toContain("Setor:");
       expect([...xml.matchAll(/<mergeCell ref="[^"]+"/g)]).toHaveLength(3);
       const lastRow = xml.match(/<dimension ref="A1:[A-Z]+(\d+)"\/>/)?.[1];
@@ -134,7 +135,7 @@ describe("lean operational files", () => {
     const source = scenario(), before = structuredClone(source);
     const bytes = exportEscalaXlsx(source, "both");
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
-    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala"]);
+    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala", "Sugestão de Férias", "_Ferias"]);
     const person = (await readSheet(Buffer.from(bytes), "Escala")).find(row => row[2] === "Zélia");
     // A célula visível mostra só o horário atual; as duas vigências seguem na coluna oculta e na reimportação.
     expect(person?.[4]).toBe("09:00-13:00 / 14:00-18:24\nÚltima alteração dia 03/11");

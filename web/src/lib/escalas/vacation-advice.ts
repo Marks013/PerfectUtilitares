@@ -23,6 +23,15 @@ type AdviceCalendar = {
   fixedWeekend: boolean;
 };
 
+/** Feriados e fechamentos até dois dias depois do fim, usados pela regra e pela aba da planilha. */
+export function vacationCalendar(input: EscalaInput, dates: readonly string[], lastDate: string): AdviceCalendar {
+  const nextBoundary = addDays(lastDate, 2);
+  const calendarEnd = nextBoundary > input.endDate && isDate(nextBoundary) ? nextBoundary : input.endDate;
+  const { policy } = applyBranchRestCalendar(applyLocalHolidayCalendar({ ...input, endDate: calendarEnd, demands: [] }));
+  return { dates, endDate: input.endDate, nextBoundary,
+    holidays: new Set(policy.holidayDates), closures: new Set(policy.closedDates), fixedWeekend: usesFixedWeekendProfile(input) };
+}
+
 export function buildTeamVacationAdvice(input: EscalaInput, employees: readonly EscalaEmployee[]) {
   if (!employees.length) return [];
   const dates = operationalDates(input);
@@ -35,11 +44,7 @@ export function buildTeamVacationAdvice(input: EscalaInput, employees: readonly 
     const personAssignments = assignments.get(day.employeeId);
     if (personAssignments && operational.has(day.date)) personAssignments.set(day.date, day);
   }
-  const nextBoundary = addDays(lastDate, 2);
-  const calendarEnd = nextBoundary > input.endDate && isDate(nextBoundary) ? nextBoundary : input.endDate;
-  const { policy } = applyBranchRestCalendar(applyLocalHolidayCalendar({ ...input, endDate: calendarEnd, demands: [] }));
-  const calendar: AdviceCalendar = { dates, endDate: input.endDate, nextBoundary,
-    holidays: new Set(policy.holidayDates), closures: new Set(policy.closedDates), fixedWeekend: usesFixedWeekendProfile(input) };
+  const calendar = vacationCalendar(input, dates, lastDate);
   return employees.map(employee => ({ employee, days: adviceForEmployee(calendar, employee, assignments.get(employee.id)) }));
 }
 

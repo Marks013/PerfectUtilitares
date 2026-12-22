@@ -1,0 +1,87 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { readSheet } from "read-excel-file/node";
+import { describe, expect, it } from "vitest";
+import { dayOfWeek, operationalDates } from "./dates";
+import { exportEscalaXlsx } from "./export";
+import { readScheduleWorkbook } from "./schedule-workbook";
+import { scopedMonthDraft } from "./scoped-month-draft";
+import type { EscalaAssignment, EscalaEmployee, EscalaWorkspace } from "./types";
+import { buildTeamVacationAdvice } from "./vacation-advice";
+
+const TAB = "Sugestão de Férias";
+const person = (index: number, extra: Partial<EscalaEmployee> = {}): EscalaEmployee => ({
+  id: `p${index}`, registration: String(1000 + index), name: `Pessoa ${index}`, sector: index < 2 ? "Caixa" : "Mercearia", role: "Operador",
+  weeklyHours: 40, shiftIds: [], activeFrom: "2020-01-01", offMode: "VARIABLE", fixedOffDays: [],
+  offPattern: "ANY", maxConsecutiveSundays: 1, preferredOffDays: [], historyKnown: false, history: [], ...extra,
+});
+
+function workspace(employees: EscalaEmployee[], assign: (index: number, date: string) => EscalaAssignment["kind"] | null) {
+  const input = scopedMonthDraft("07", "2027-01");
+  input.policy.calendarMode = "MANUAL";
+  input.policy.holidayDates = ["2027-01-01", "2027-01-20", "2027-02-02"];
+  input.policy.closedDates = ["2027-01-01"];
+  input.employees = employees;
+  input.assignments = employees.flatMap((employee, index) => operationalDates(input).flatMap(date => {
+    const kind = assign(index, date);
+    return kind ? [{ employeeId: employee.id, date, kind }] : [];
+  }));
+  return { input, revision: 1 } as unknown as EscalaWorkspace;
+}
+
+const weekends = (index: number, date: string): EscalaAssignment["kind"] | null => dayOfWeek(date) >= 5 ? "OFF" : index >= 0 ? "DUTY" : null;
+const mixed = () => workspace(
+  [person(0), person(1, { planningFuture: [{ employeeId: "p1", date: "2027-02-01", kind: "OFF" }] }),
+    person(2, { activeUntil: "2027-01-25" }), person(3, { fixedOffDays: [2] })],
+  (index, date) => index === 1 && date >= "2027-01-11" && date <= "2027-01-15" ? "ABSENCE"
+    : index === 3 && date >= "2027-01-25" ? null
+      : dayOfWeek(date) === (index + 1) % 5 || dayOfWeek(date) === 6 ? "OFF" : "DUTY");
+
+const sheetNames = (bytes: Uint8Array) => [...strFromU8(unzipSync(bytes)["xl/workbook.xml"]).matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]);
+const weekdays = (dates: string[]) => dates.filter(date => dayOfWeek(date) < 5);
+const startCells = async (bytes: Uint8Array) => {
+  const rows = await readSheet(Buffer.from(bytes), TAB);
+  const header = rows.findIndex(row => row[1] === "Matrícula");
+  const days = rows[header].flatMap((value, column) => column > 2 && value !== null ? [{ day: Number(value), column }] : []);
+  return new Map(rows.slice(header + 1).filter(row => row[1]).map(row => [String(row[1]), days.map(({ column }) => row[column] ?? "")]));
+};
+
+describe("vacation suggestion tab", () => {
+  it("adds a visible tab and a hidden calculation sheet only to the importable schedule", () => {
+    const source = workspace([person(0)], weekends);
+    const bytes = exportEscalaXlsx(source, "both");
+    expect(sheetNames(bytes)).toEqual(["Escala", TAB, "_Ferias"]);
+    expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toMatch(/<sheet name="_Ferias"[^>]*state="hidden"/);
+    expect(sheetNames(exportEscalaXlsx(source, "hours"))).toEqual(["Horarios"]);
+  });
+
+  it("saves the same answers as the system rule, without weekend columns", async () => {
+    const source = mixed(), dates = operationalDates(source.input);
+    const cells = await startCells(exportEscalaXlsx(source, "rest"));
+    for (const { employee, days } of buildTeamVacationAdvice(source.input, source.input.employees)) {
+      const expected = days.filter(day => weekdays(dates).includes(day.date))
+        .map(day => day.status === "suggested" ? Number(day.date.slice(8)) : day.status === "unknown" ? "?" : "");
+      const shown = cells.get(employee.registration)?.map(value => value === "F" || value === "AF" ? "" : value);
+      expect(shown, employee.name).toEqual(expected);
+    }
+  });
+
+  it("is ignored by the schedule import, even when the tab was changed or broken", async () => {
+    const source = workspace([person(0), person(1)], weekends);
+    const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const files = unzipSync(bytes);
+    const expected = await readScheduleWorkbook(bytes, source.input);
+    expect(expected).toHaveLength(2);
+    for (const name of ["xl/worksheets/sheet2.xml", "xl/worksheets/sheet3.xml"]) {
+      files[name] = strToU8(strFromU8(files[name]).replace(/<f>[^<]*<\/f><v>[^<]*<\/v>/g, "<f>#REF!</f><v>#REF!</v>"));
+    }
+    await expect(readScheduleWorkbook(Buffer.from(zipSync(files)), source.input)).resolves.toEqual(expected);
+  });
+
+  it("keeps a 250 person schedule within the import limits", async () => {
+    const source = workspace(Array.from({ length: 250 }, (_, index) => person(index)), weekends);
+    const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
+    expect(bytes.length).toBeLessThan(512 * 1024);
+    for (const entry of Object.values(unzipSync(bytes))) expect(entry.length).toBeLessThan(4 * 1024 * 1024);
+    await expect(readScheduleWorkbook(bytes, source.input)).resolves.toHaveLength(250);
+  });
+});
