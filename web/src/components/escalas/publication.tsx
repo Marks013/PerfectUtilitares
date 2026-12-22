@@ -212,7 +212,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   }
 
   const fileControls = view !== "review" && <>
-    {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
+    {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && !(view === "files" && !needsSync && !unsavableChanges && !dirty) && <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
       ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
       : WORKFORCE_UPDATE_REQUIRES_ACCESS)
       : unsavableChanges ? DRAFT_SAVE_REQUIRES_ACCESS

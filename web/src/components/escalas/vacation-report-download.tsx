@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { panelClass, primaryClass } from "./controls";
+import { buttonClass, panelClass } from "./controls";
 import styles from "./escalas.module.css";
 import { responseMessage } from "./workspace-model";
 
@@ -76,10 +76,12 @@ export function VacationReportDownload(report: VacationReportContext) {
   const disabled = Boolean(report.blockedReason) || exporting;
 
   return <section className={`${panelClass} ${styles.stackSmall}`} aria-labelledby={heading}>
-    <h4 id={heading} className={styles.sectionTitle}>Possíveis datas para iniciar férias</h4>
-    <p className={styles.muted}>O PDF lista datas sugeridas e resume restrições e pendências por colaborador e setor, na revisão salva {report.workspace.revision}. A consulta não avalia a cobertura da equipe.</p>
-    <div className={styles.inlineActions}>
-      <button type="button" className={primaryClass} disabled={disabled} onClick={() => { if (!disabled) void download(); }}>
+    <div className={styles.reportRow}>
+      <div>
+        <h4 id={heading} className={styles.reportTitle}>Possíveis datas para iniciar férias</h4>
+        <p className={styles.muted}>Lista datas sugeridas e resume restrições e pendências por colaborador e setor, na revisão salva {report.workspace.revision}. Não avalia a cobertura da equipe.</p>
+      </div>
+      <button type="button" className={buttonClass} disabled={disabled} onClick={() => { if (!disabled) void download(); }}>
         {exporting ? "Preparando PDF da equipe…" : "Baixar PDF da equipe"}
       </button>
     </div>
