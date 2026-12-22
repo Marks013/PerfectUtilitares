@@ -18,6 +18,7 @@ import { clockMinutes, compareTurnoEmployeeRows, isTurnoCatalogFileRow, isValida
 import type { TurnoCatalogEntryDto } from "./contracts";
 import { isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, turnoFileReferenceStamp } from "./catalog";
 import { readLatestFpre113Confirmation } from "./payroll-reference-confirmation";
+import { readShiftCodeRenumbering } from "./code-renumbering";
 import { readTurnoExportCheckpoints, turnoIssueLines, type TurnoIssuedFormat } from "./export-checkpoints";
 import { compileTurnoFlowFilters, TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoPayrollFileSuffix, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
   type TurnoFlowPersonKey, type TurnoSelectionOmission, type TurnoEmployeeExportLine, type TurnoCatalogExportLine, type TurnoSelectionBlocker, type TurnoUnchangedEmployee } from "./flow-contracts";
@@ -140,10 +141,13 @@ async function catalogEntries(people: Person[], explicitCodes: number[], activeO
     if (byTuple.has(tuple) && byTuple.get(tuple)?.code !== entry.code) return error("TURNO_CATALOG_AMBIGUOUS", "Há códigos ambíguos para a mesma referência.", 409);
     byTuple.set(tuple, entry);
   }
+  const hasSavedCodes = people.some(person => person.employee.manualShiftOverrides?.some(choice => choice.catalogCode !== null));
+  const currentCode = hasSavedCodes ? await readShiftCodeRenumbering(prisma) : undefined;
   for (const person of people) for (const reference of person.references) if (reference.markings) {
     reference.code = byTuple.get(markingKey(reference.markings))?.code;
     if (!reference.code) reference.reason = "CATALOG_REQUIRED";
-    const manual = person.employee.manualShiftOverrides?.filter(entry => entry.shiftId === reference.id) ?? [];
+    const manual = (person.employee.manualShiftOverrides?.filter(entry => entry.shiftId === reference.id) ?? []).map(entry =>
+      entry.catalogCode === null || !currentCode ? entry : { ...entry, catalogCode: currentCode(entry.catalogCode, entry.markings) });
     const validatorCodes = new Set(manual.flatMap(entry => entry.catalogCode !== null && isValidatorIntegrationCode(entry.catalogCode) ? [entry.catalogCode] : []));
     if (validatorCodes.size > 1 || manual.some(entry => entry.catalogCode !== null && !isValidatorIntegrationCode(entry.catalogCode) && entry.catalogCode !== reference.code
       || markingKey(entry.markings) !== markingKey(reference.markings as TurnoCatalogEntryDto["markings"]))) {

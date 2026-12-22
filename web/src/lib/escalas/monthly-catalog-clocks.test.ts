@@ -11,7 +11,8 @@ import type { EscalaInput, EscalaManualShiftOverride } from "./types";
 const [catalog, lock] = vi.hoisted(() => [vi.fn(), vi.fn()]);
 vi.mock("./shift-catalog/catalog", () => ({ getActiveTurnoCatalogEntry: catalog, lockGlobalTurnoCatalog: lock }));
 
-const db = {} as Prisma.TransactionClient;
+const audit = vi.fn(async (): Promise<{ metadata: unknown }[]> => []);
+const db = { auditLog: { findMany: audit } } as unknown as Prisma.TransactionClient;
 const admin = { tenantId: "company-one", userId: "u1", admin: true };
 const selection: EscalaManualShiftOverride = {
   catalogCode: 1600, shiftId: "catalog-1600", markings: ["07:00", "11:00", "12:00", "16:24"],
@@ -62,6 +63,16 @@ describe("monthly catalog clock continuity", () => {
     expect(catalog).toHaveBeenLastCalledWith(admin, selection.catalogCode, db);
     expect(lock).toHaveBeenCalledWith(db);
     expect(escalaInputSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("follows a code renumbered by the administrator when the clock did not change", async () => {
+    const december = fixture("2026-12"), january = fixture("2027-01");
+    december.employees[0] = withManualShiftOverride(december.employees[0], selection);
+    audit.mockResolvedValueOnce([{ metadata: { previousCode: 1600, code: 1700, previousMarkings: selection.markings, markings: selection.markings } }]);
+    catalog.mockResolvedValue({ code: 1700, markings: selection.markings });
+    const result = await inheritMonthlyCatalogClocks(db, admin, january, materializeManualShiftOverrides(december));
+    expect(result.employees[0].manualShiftOverrides).toMatchObject([{ catalogCode: 1700, shiftId: "catalog-1700", markings: selection.markings }]);
+    expect(catalog).toHaveBeenLastCalledWith(admin, 1700, db);
   });
 
   it("does not inherit a fixed interval, an archived code, a new admission or an unapproved operator choice", async () => {

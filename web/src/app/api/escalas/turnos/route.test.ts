@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   previewMaintenance: vi.fn(),
   applyMaintenance: vi.fn(),
   seal: vi.fn(),
+  findEntry: vi.fn(),
+  updateEntry: vi.fn(),
   sourceCodes: vi.fn(),
   ownCodes: vi.fn(),
   normalCodes: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
 vi.mock("@/lib/escalas/service", () => ({
   getEscala: mocks.current, parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input), saveEscala: mocks.saveDraft,
 }));
+vi.mock("@/lib/escalas/shift-catalog/catalog-edit", () => ({ readTurnoCatalogEditableEntry: mocks.findEntry, updateTurnoCatalogEntry: mocks.updateEntry }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-for-clock", () => ({ createTurnoCatalogEntryForClock: mocks.createClock }));
 vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
@@ -470,5 +473,29 @@ describe("/api/escalas/turnos", () => {
     expect(mocks.sync).not.toHaveBeenCalled();
     expect(mocks.preview).not.toHaveBeenCalled();
     expect(mocks.apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/escalas/turnos code corrections", () => {
+  const marks = ["08:00", "12:00", "14:00", "18:24"];
+  const update = { action: "UPDATE_CATALOG_ENTRY", code: 1500, nextCode: 1600, expectedMarkings: marks, markings: marks, confirm: true };
+
+  it("returns the current entry and applies an administrator's correction", async () => {
+    mocks.findEntry.mockResolvedValue({ code: 1500, markings: marks, source: "CATALOG" });
+    mocks.updateEntry.mockResolvedValue({ code: 1600, markings: marks, source: "CATALOG" });
+    const found = await POST(post({ action: "FIND_CATALOG_ENTRY", code: 1500 }));
+    expect(found.status).toBe(200);
+    await expect(found.json()).resolves.toMatchObject({ code: 1500, markings: marks });
+    const saved = await POST(post(update));
+    expect(saved.status).toBe(200);
+    await expect(saved.json()).resolves.toMatchObject({ code: 1600 });
+    expect(mocks.updateEntry).toHaveBeenCalledWith(actor, expect.objectContaining({ code: 1500, nextCode: 1600 }));
+  });
+
+  it("requires confirmation and forwards the administrator refusal", async () => {
+    expect((await POST(post({ ...update, confirm: undefined }))).status).toBe(400);
+    expect(mocks.updateEntry).not.toHaveBeenCalled();
+    mocks.updateEntry.mockRejectedValue(new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem alterar códigos e horários."));
+    expect((await POST(post(update))).status).toBe(403);
   });
 });

@@ -8,7 +8,7 @@ import { GET } from "../../../app/api/escalas/turnos/export/route";
 import { confirmManifest } from "../../../components/escalas/shift-catalog/flow-model";
 
 const state = vi.hoisted(() => ({ sources: new Map<string, { input: unknown; revision: number; tenantId?: string }>(), manifests: new Map<string, unknown>(),
-  actor: { userId: "admin", tenantId: "t", admin: true }, user: vi.fn(), grants: vi.fn(), policy: vi.fn(), catalog: vi.fn(), validator: vi.fn(), count: vi.fn(), create: vi.fn(), read: vi.fn(),
+  actor: { userId: "admin", tenantId: "t", admin: true }, renumbered: vi.fn(async (): Promise<{ metadata: unknown }[]> => []), user: vi.fn(), grants: vi.fn(), policy: vi.fn(), catalog: vi.fn(), validator: vi.fn(), count: vi.fn(), create: vi.fn(), read: vi.fn(),
   lifecycle: { sealedAt: null as Date | null, firstIssuedAt: null as Date | null },
   checkpoints: new Map<string, { subject: string; signature: string; batchId: string; emittedAt: Date }>(),
   fpre113: vi.fn(), workspace: vi.fn(), revision: vi.fn(), workforce: vi.fn(), limit: vi.fn(), queryRaw: vi.fn(), audit: vi.fn(),
@@ -54,7 +54,7 @@ vi.mock("@/lib/prisma", () => {
       const row = state.checkpoints.get(JSON.stringify([where.tenantId, where.format, subject]));
       return row ? [row] : [];
     }) },
-  auditLog: { create: state.audit, findFirst: state.fpre113 },
+  auditLog: { create: state.audit, findFirst: state.fpre113, findMany: state.renumbered },
   };
   return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
 });
@@ -664,6 +664,11 @@ describe("exact shift selections and HTTP files", () => {
     const value = request();
     const linked = await createTurnoSelectionManifest(state.actor, value);
     expect(linked.rows).toMatchObject([{ code: 1500 }, { code: 1500 }]);
+    state.renumbered.mockResolvedValueOnce([{ metadata: { previousCode: 1400 + 99, code: 1500,
+      previousMarkings: ["08:00", "12:00", "13:00", "17:00"], markings: ["08:00", "12:00", "13:00", "17:00"] } }]);
+    source.employees[0].manualShiftOverrides[0].catalogCode = 1499;
+    state.validator.mockResolvedValue([]);
+    expect((await createTurnoSelectionManifest(state.actor, value)).rows).toMatchObject([{ code: 1500 }, { code: 1500 }]);
     source.employees[0].manualShiftOverrides[0].catalogCode = 1502;
     const mismatched = await createTurnoSelectionManifest(state.actor, value);
     expect(mismatched.omissions).toMatchObject([{ employeeId: "e1", reason: "STALE_REFERENCE" }]);

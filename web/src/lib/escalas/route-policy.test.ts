@@ -319,7 +319,7 @@ describe("closed inventory of the current route files and literal action schemas
       "UPDATE_ABSENCE", "SET_CLOSED_HOLIDAY_REST", "SET_STANDING_HOLIDAY_REST", "SET_STANDING_HOLIDAY_REST_ALL", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION",
       "PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE", "KEEP_WORKFORCE_DRAFT"].sort();
     expect(actions(source(""))).toEqual(expected);
-    expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "CREATE_CLOCK", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
+    expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "CREATE_CLOCK", "FIND_CATALOG_ENTRY", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC", "UPDATE_CATALOG_ENTRY"]);
     for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {
       expect(policy(shift(action))).toMatchObject({ allOf: ["settings.manage"], scope: "global-catalog" });
       expect(hasCapabilities(shift(action))).toBe(false);
@@ -338,6 +338,14 @@ describe("closed inventory of the current route files and literal action schemas
       expect(hasCapabilities(request, operator(["settings.manage", "shift.manage", "workspace.save"]))).toBe(false);
     }
     expect(policy(shift("APPLY_CATALOG_MAINTENANCE")).requiredChecks).toEqual(expect.arrayContaining(["locked-global-references", "preview-hash"]));
+  });
+
+  it("restricts code and clock corrections to administrators", () => {
+    for (const action of ["FIND_CATALOG_ENTRY", "UPDATE_CATALOG_ENTRY"] as const) {
+      expect(policy(shift(action))).toMatchObject({ scope: "global-catalog", allOf: ["settings.manage"],
+        requiredChecks: expect.arrayContaining(["administrator", "authorization-recheck"]) });
+      expect(hasCapabilities(shift(action), operator(["settings.manage", "shift.manage", "workspace.save"]))).toBe(false);
+    }
   });
 
   it("keeps training preview separate from confirmation and cancellation across drafts", () => {

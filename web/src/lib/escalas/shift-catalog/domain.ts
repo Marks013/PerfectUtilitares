@@ -24,6 +24,8 @@ export type TurnoTxtRow = {
   catalogConfirmed?: true;
 };
 export const PAYROLL_REFERENCE_MAX_CODE = 1499;
+/** Highest code an administrator can type; automatic numbering continues after it. */
+export const TURNO_EDITABLE_CATALOG_MAX_CODE = 9999;
 export const isValidatorIntegrationCode = (code: number): boolean =>
   Number.isInteger(code) && code > 0 && code <= PAYROLL_REFERENCE_MAX_CODE;
 
