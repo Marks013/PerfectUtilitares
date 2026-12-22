@@ -113,3 +113,39 @@ test("two personal fixed-rest controls save independently and retain disabled we
     }
   }
 });
+
+test("batch actions change only the selected people and are saved", async ({ page }) => {
+  test.skip(process.env.E2E_MUTATION !== "1", "Only the disposable isolated E2E database may receive these writes");
+  await loginAsAdmin(page);
+  const input = newInput(`E2E-LOTE-${Date.now().toString(36)}`, "Lote sintético", "2026-12", 42);
+  input.generationMode = "REST_ONLY";
+  input.employees = ["a", "b", "c"].map(id => ({ ...newEmployee(42, input.shifts[0].id), id, registration: `L-${id}`,
+    name: `Pessoa ${id} do lote`, sector: "Loja", role: "Função", activeFrom: "2020-01-01" }));
+  const headers = { origin: new URL(page.url()).origin };
+  const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+  expect(created.status()).toBe(201);
+  const workspace: EscalaWorkspace = await created.json();
+  const current = async () => (await (await page.request.get(`/api/escalas?id=${workspace.id}`)).json()) as EscalaWorkspace;
+  try {
+    await page.goto("/escala");
+    await selectEscalasWorkspace(page, workspace);
+    await discardOpeningPreview(page);
+    await openEscalasArea(page, "team");
+    await page.getByRole("checkbox", { name: "Selecionar Pessoa a do lote", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Selecionar Pessoa c do lote", exact: true }).check();
+    const batch = page.getByRole("region", { name: "Ações para as pessoas selecionadas", exact: true });
+    await expect(batch).toContainText("2 pessoas selecionadas");
+    await batch.getByRole("button", { name: "Folgas fixas", exact: true }).click();
+    await batch.getByLabel("Primeira folga", { exact: true }).selectOption("2");
+    await batch.getByRole("button", { name: "Aplicar folgas", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Folgas fixas aplicadas: 2 pessoas." })).toBeVisible();
+    await expect.poll(async () => (await current()).input.employees.map(person => person.fixedOffDays)).toEqual([[2], [], [2]]);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole("checkbox", { name: "Selecionar os 3 listados" }).check();
+    await batch.getByRole("button", { name: "Tirar desta escala", exact: true }).click();
+    await expect.poll(async () => (await current()).input.employees.map(person => person.planningEnabled)).toEqual([false, false, false]);
+  } finally {
+    const latest = await current();
+    expect((await page.request.delete("/api/escalas", { headers, data: { workspaceId: latest.id, expectedRevision: latest.revision } })).status()).toBe(200);
+  }
+});

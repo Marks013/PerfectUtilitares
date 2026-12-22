@@ -4,6 +4,11 @@
 /* A segunda linha de cada coluna tem o mesmo tamanho e cor da primeira. */
 .table tbody span { display: block; font-variant-numeric: tabular-nums; }
 .name { font-weight: 650; }
+.person { display: flex; align-items: center; gap: .25rem; }
+.pick { display: grid; place-items: center; flex: none; inline-size: 2.75rem; block-size: 2.75rem; cursor: pointer; }
+.pick input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--app-action-blue); }
+.batch { display: grid; gap: .75rem; }
+.batch section { border: 1px solid var(--app-action-blue); border-radius: .75rem; padding: .75rem; }
 .table tbody .status { display: inline-block; border: 1px solid var(--app-border-strong); border-radius: 999px; padding: .125rem .625rem; font-size: .8125rem; font-weight: 650; }
 .table tbody .status[data-tone="warn"] { border-color: var(--app-warning-border); }
 .table tbody .status[data-tone="danger"] { border-color: var(--app-danger-border); color: var(--app-danger-text); }

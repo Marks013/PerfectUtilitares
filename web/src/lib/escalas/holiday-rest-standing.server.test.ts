@@ -96,6 +96,16 @@ describe("folga permanente em feriado: toda a equipe de uma vez", () => {
     expect(result.workspace.input.assignments.every(day => day.holidayRestApproved === true)).toBe(true);
   });
 
+  it("com pessoas escolhidas, muda só elas e deixa o restante da equipe como está", async () => {
+    let current = team();
+    mocks.get.mockResolvedValue(current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => (current = { ...current, revision: revision + 1, input }));
+    const result = await setStandingHolidayRestAll(admin, "w", 4, true, ["q"]);
+    expect(result).toMatchObject({ people: 1, confirmedDays: 2, skippedDays: 0 });
+    expect(result.workspace.input.employees.find(person => person.id === "p")).not.toHaveProperty("holidayRestStanding");
+    expect(result.workspace.input.assignments.filter(day => day.holidayRestApproved).map(day => day.employeeId)).toEqual(["q", "q"]);
+  });
+
   it("com o calendário municipal desatualizado recusa antes de gravar qualquer coisa", async () => {
     mocks.get.mockResolvedValue(team());
     const { EscalaError } = await import("./errors");

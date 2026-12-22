@@ -22,7 +22,7 @@ import { HistoryEditor } from "./employee-history-editor";
 import { PersonClock } from "./person-clock";
 import { PersonDrawer, TEAM_DRAWER_ID, type PersonTab } from "./person-drawer";
 import { HolidayRestToggle, PersonSummary } from "./person-summary";
-import { TeamTable } from "./team-table";
+import { TeamList } from "./team-list";
 import { matchesTeamFilter, teamRows, type TeamFilter, type TeamRow } from "./team-table-model";
 import tableStyles from "./team-table.module.css";
 import { type BaseTeam, WorkforceRecord } from "./workforce-record";
@@ -424,8 +424,8 @@ export function Employees({
   swapDisabled?: boolean;
   /** Administrator-only standing decision: closed holidays stay confirmed as rest for this person until turned off. */
   onStandingHolidayRest?: (command: { employeeId: string; enabled: boolean }) => void;
-  /** Same decision for the whole team after the import, in one step. */
-  onStandingHolidayRestAll?: (enabled: boolean) => void;
+  /** Same decision for the selected people, or for the whole team when no ids are sent. */
+  onStandingHolidayRestAll?: (enabled: boolean, employeeIds?: string[]) => void;
   standingHolidayRestDisabled?: boolean;
   /** Base Global da filial: com ela a ficha lateral edita cadastro, afastamentos e desligamento. */
   base?: BaseTeam;
@@ -632,10 +632,6 @@ export function Employees({
         <h2 id="escala-employees-title" className="text-lg font-bold">
           1. Equipe da filial
         </h2>
-        {onStandingHolidayRestAll && administrative && input.employees.some(isEscalaPlanningParticipant) && <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(true)}>Liberar folga em feriado para toda a equipe</button>
-          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(false)}>Retirar de toda a equipe</button>
-        </div>}
         {administrative && !managedTeam && <button
           type="button"
           className={buttonClass}
@@ -680,7 +676,8 @@ export function Employees({
         : shown.length ? filter === "dismissed" ? `${shown.length} ${shown.length === 1 ? "desligado" : "desligados"} na consulta.`
           : `${shown.length} de ${teamSize} ${teamSize === 1 ? "colaborador" : "colaboradores"} na consulta.`
           : "Nenhum colaborador corresponde à busca. Tente parte do nome ou a matrícula."}</p>
-      {shown.length > 0 && <TeamTable rows={shown} actions={actions} />}
+      <TeamList rows={shown} actions={actions} input={input} canEdit={canManage} administrative={administrative} onChange={onChange}
+        holiday={onStandingHolidayRestAll && administrative ? { disabled: standingHolidayRestDisabled, apply: onStandingHolidayRestAll } : undefined} />
       {removingEmployee && <section className={styles.feedback} aria-labelledby={removalTitle}>
         <h3 ref={removalHeading} id={removalTitle} tabIndex={-1} className={styles.sectionTitle}>Remover {removingEmployee.name} da proposta?</h3>
         <p>As atribuições editáveis da proposta atual serão removidas. As revisões anteriores ficam no histórico. A próxima importação completa da equipe pode incluir o colaborador novamente.</p>
