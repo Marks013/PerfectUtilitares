@@ -1,7 +1,9 @@
 import { addDays, dayOfWeek } from "./dates";
 import { generationScenarioBasis } from "./hours-reference";
 import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate } from "./labor-rules";
+import { withoutOrphanMovementPriorities } from "./movement";
 import { usesFixedWeekendProfile } from "./rest-configuration";
+import { withWorkbookIdentity, type WorkbookIdentityTarget } from "./schedule-workbook-identity";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
@@ -118,6 +120,17 @@ export function changesProtectedSchedule(kind: EscalaAssignment["kind"] | undefi
   if (kind !== "WORK") return true;
   const oldClock = shift ? markingsFromShift(shift) : undefined;
   return marks !== undefined && (!oldClock?.ok || markingKey(oldClock.markings) !== markingKey(marks));
+}
+
+/**
+ * Cargo e setor confirmados entram depois da conferência da planilha. A referência do cenário é refeita para que a grade
+ * importada não apareça como desatualizada, e prioridades de um setor que ficou sem ninguém saem junto.
+ */
+export function withConfirmedWorkbookIdentity(input: EscalaInput, targets: readonly WorkbookIdentityTarget[]): EscalaInput {
+  if (!targets.length) return input;
+  const identified = withWorkbookIdentity(input, targets);
+  const next = { ...identified, ...(input.movementPriorities ? { movementPriorities: withoutOrphanMovementPriorities(identified) } : {}) };
+  return input.needsRegeneration ? next : { ...next, generationBasis: generationScenarioBasis(next) };
 }
 
 export function bindWorkbookCatalog(input: EscalaInput, codes: ReadonlyMap<string, number>, before: EscalaInput): EscalaInput {

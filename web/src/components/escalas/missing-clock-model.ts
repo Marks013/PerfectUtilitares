@@ -63,3 +63,8 @@ export function clockStartDate(input: EscalaInput, employee: Pick<EscalaEmployee
   const last = active.at(-1);
   return active.find(date => !holidays.has(date) && (!closed.has(date) || Boolean(last && date < last && canStartShiftOnClosedSunday(input, employee.id, date, holidays))));
 }
+
+/** Which list stays on screen: the current problem, or the one already being filled in when nothing took its place. */
+export function visibleMissingClock(current: RestOnlyClockContext | undefined, kept: RestOnlyClockContext | null, superseded: boolean) {
+  return current ?? (superseded ? null : kept);
+}

@@ -27,12 +27,13 @@ export function keepsPriorityLeader(input: EscalaInput, person: EscalaEmployee, 
 /**
  * A movement priority names a sector of the team or of the coverage. When the last person or demand of that
  * sector leaves (removal, dismissal, sector change in the base), the priority has nothing left to apply to and
- * the schema would refuse the whole draft. Priorities for the branch as a whole (no sector) are never touched.
+ * the schema would refuse the whole draft. Estimated demands do not count: they are recomputed from the team and
+ * disappear with the last person of the sector. Priorities for the branch as a whole (no sector) are never touched.
  */
 export function withoutOrphanMovementPriorities(input: Pick<EscalaInput, "employees" | "demands" | "movementPriorities">): EscalaInput["movementPriorities"] {
   const priorities = input.movementPriorities;
   if (!priorities?.length) return priorities;
-  const sectors = new Set([...input.employees.map(person => person.sector), ...input.demands.map(demand => demand.sector)]);
+  const sectors = new Set([...input.employees.map(person => person.sector), ...input.demands.filter(demand => !demand.estimated).map(demand => demand.sector)]);
   const kept = priorities.filter(priority => priority.sector === undefined || sectors.has(priority.sector));
   return kept.length === priorities.length ? priorities : kept.length ? kept : undefined;
 }
