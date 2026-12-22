@@ -1,8 +1,10 @@
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { EscalaAccessProvider } from "./access-context";
 import { renderAsAdministrator } from "./access-test-support";
 import { Employees } from "./employees";
+import { HolidayRestToggle } from "./person-summary";
 import { newEmployee, newInput } from "./workspace-model";
 
 function team(standing?: boolean) {
@@ -12,7 +14,8 @@ function team(standing?: boolean) {
   return input;
 }
 const render = (standing: boolean | undefined, disabled = false) => renderAsAdministrator(
-  <Employees input={team(standing)} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} standingHolidayRestDisabled={disabled} />);
+  <HolidayRestToggle employee={team(standing).employees[0]} disabled={disabled} onChange={vi.fn()} />);
+const teamList = <Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} standingHolidayRestDisabled={false} />;
 
 describe("folga permanente em feriado na ficha da pessoa", () => {
   it("oferece liberar e, depois de liberado, retirar", () => {
@@ -20,6 +23,7 @@ describe("folga permanente em feriado na ficha da pessoa", () => {
     const on = render(true);
     expect(on).toContain("Retirar folga permanente em feriado");
     expect(on).toContain('aria-pressed="true"');
+    expect(renderAsAdministrator(teamList)).toMatch(/>Configurar<span[^>]*> Pessoa sintética/);
   });
 
   it("desabilita o botão com alterações pendentes e não o oferece ao operador", () => {
@@ -27,27 +31,26 @@ describe("folga permanente em feriado na ficha da pessoa", () => {
     const operator = renderToStaticMarkup(<EscalaAccessProvider value={{
       channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
       branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
-    }}><Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} standingHolidayRestDisabled={false} /></EscalaAccessProvider>);
+    }}>{teamList}</EscalaAccessProvider>);
     expect(operator).not.toContain("folga permanente em feriado");
+    expect(operator).not.toContain(">Configurar<");
   });
 });
 
-describe("liberar a folga em feriado para toda a equipe", () => {
-  const renderAll = (disabled = false) => renderAsAdministrator(
-    <Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} onStandingHolidayRestAll={vi.fn()} standingHolidayRestDisabled={disabled} />);
+describe("seleção de pessoas para liberar a folga em feriado", () => {
+  const operator = (element: ReactElement) => renderToStaticMarkup(<EscalaAccessProvider value={{
+    channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+    branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
+  }}>{element}</EscalaAccessProvider>);
+  const list = <Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRestAll={vi.fn()} standingHolidayRestDisabled={false} />;
 
-  it("oferece liberar e retirar para todos ao administrador, e desabilita com alterações pendentes", () => {
-    const html = renderAll();
-    expect(html).toContain("Liberar folga em feriado para toda a equipe");
-    expect(html).toContain("Retirar de toda a equipe");
-    expect(renderAll(true)).toMatch(/<button[^>]*disabled=""[^>]*>Liberar folga em feriado para toda a equipe/);
+  it("oferece ao administrador marcar as pessoas listadas", () => {
+    const html = renderAsAdministrator(list);
+    expect(html).toContain("Selecionar os 1 listados");
+    expect(html).toContain('aria-label="Selecionar Pessoa sintética"');
   });
 
-  it("não oferece ao operador", () => {
-    const operator = renderToStaticMarkup(<EscalaAccessProvider value={{
-      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-      branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
-    }}><Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRestAll={vi.fn()} standingHolidayRestDisabled={false} /></EscalaAccessProvider>);
-    expect(operator).not.toContain("toda a equipe");
+  it("não oferece ao operador a liberação em feriado", () => {
+    expect(operator(list)).not.toContain("folga em feriado");
   });
 });

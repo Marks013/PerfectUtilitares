@@ -87,7 +87,7 @@ describe("guided scheduling workspace", () => {
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
     };
     const render = (value: EscalaClientAccess) => renderMarkup(<EscalaAccessProvider value={value}><EscalasWorkspace /></EscalaAccessProvider>);
-    const button = /<button(?![^>]*disabled)[^>]*aria-controls="escala-workforce"[^>]*>Editar cadastro<span[^>]*> de Pessoa da Equipe/;
+    const button = /<button(?![^>]*disabled)[^>]*aria-haspopup="dialog"[^>]*>Editar<span[^>]*> cadastro de Pessoa da Equipe/;
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
     expect(renderToStaticMarkup(<EscalasWorkspace />)).toMatch(button);
     expect(render(access)).toMatch(button);
@@ -175,8 +175,8 @@ describe("guided scheduling workspace", () => {
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "shift.manage"] }],
     };
     const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
-    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Alterar horário<span[^>]*> de Pessoa com turno/);
-    expect(html.match(/>Alterar horário<span/g)).toHaveLength(1);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="Alterar horário de Pessoa com turno/);
+    expect(html.match(/aria-label="Alterar horário de /g)).toHaveLength(1);
   });
 
   it("starts with an open creation form and does not ask for advanced rules", () => {
@@ -247,7 +247,7 @@ describe("guided scheduling workspace", () => {
     expect(html).toContain("O que gerar?");
     expect(html).toContain("Fechamento da loja");
     expect(html).toContain("Alternar dias de 8h e 9h");
-    expect(html).toContain("Equipe da filial 07: cadastro, afastamentos e horários");
+    expect(html).toContain("Base de pessoal da filial 07");
     expect(html).not.toContain("Importar ou atualizar arquivos da equipe");
     expect(html).not.toContain("Equilibrar os dois períodos de trabalho em até 05:00 cada");
     expect(html).not.toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");

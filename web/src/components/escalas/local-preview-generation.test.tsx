@@ -56,7 +56,7 @@ const ui = vi.hoisted(() => {
       if (type === "details" && raw && typeof raw === "object") {
         const details = raw as { children?: unknown[]; onToggle?: DisclosureToggle };
         const summary = Array.isArray(details.children) ? details.children[0] as { props?: { children?: unknown } } : undefined;
-        if (summary?.props?.children === "Equipe e horários por filial") this.toggleWorkforce = details.onToggle;
+        if (summary?.props?.children === "Base de pessoal por filial") this.toggleWorkforce = details.onToggle;
       }
       if (type !== "button" || !raw || typeof raw !== "object") return;
       const props = raw as Button;
@@ -335,12 +335,12 @@ describe("saved-revision preview in the real scheduling screen", () => {
     markup(state, admin);
     ui.effects.forEach(effect => { effect(); });
     expect(markup(state, admin)).toMatch(/<details id="escala-workforce" hidden=""/);
-    click("Voltar para equipe e horários por filial");
+    click("Voltar para a equipe");
     expect(markup(state, admin)).toMatch(/<details id="escala-workforce" class=/);
     ui.effects.forEach(effect => { effect(); });
     expect(summary.focus).toHaveBeenCalledOnce();
     expect(state.open).not.toHaveBeenCalled();
-    expect(markup(state)).not.toContain("Voltar para equipe e horários por filial");
+    expect(markup(state)).not.toContain("Voltar para a equipe");
   });
 
   it("opens and focuses the company import after mounting on the first click", () => {
@@ -355,7 +355,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     click("Equipe");
     markup(state, admin);
     expect(markup(state, admin)).toContain("Substituir arquivos apenas deste rascunho");
-    click("Importar colaboradores · Todas as filiais do arquivo");
+    click("Importar arquivo da empresa");
     expect(markup(state, admin)).not.toContain('id="escala-area-company"');
     ui.effects.forEach(effect => { effect(); });
     expect(select.focus).not.toHaveBeenCalled();
@@ -363,7 +363,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     ui.effects.forEach(effect => { effect(); });
     expect(imports.open).toBe(true);
     expect(select.focus).toHaveBeenCalledOnce();
-    expect(markup(state)).not.toContain("Importar colaboradores · Todas as filiais do arquivo");
+    expect(markup(state)).not.toContain("Importar arquivo da empresa");
   });
 
   it.each(["dirty", "switched", "unchanged"] as const)("uses current draft state when a delayed workforce mutation finishes (%s)", async stateWhenFinished => {

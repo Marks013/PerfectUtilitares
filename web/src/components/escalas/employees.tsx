@@ -7,7 +7,7 @@ import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rul
 import { sortEmployees } from "@/lib/escalas/order";
 import styles from "./escalas.module.css";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { revealRecoveryTarget, type EscalaRecoveryRequest } from "./recovery-navigation";
 import type { EscalaEmployee, EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { indexEmployees, searchEmployees } from "./employee-search";
@@ -17,12 +17,17 @@ import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-cho
 import { BulkControls } from "./bulk-controls";
 import { FixedRestFields, PreferredRestDays } from "./fixed-rest-fields";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
-import { ExcludedEmployees } from "./excluded-employees";
 import { EmployeeClockChoices } from "./employee-clock-choices";
-import { savedEmployeeClocks, SavedEmployeeClocks } from "./saved-employee-clocks";
 import { HistoryEditor } from "./employee-history-editor";
-import { PersonCard } from "./person-card";
+import { PersonClock } from "./person-clock";
+import { PersonDrawer, TEAM_DRAWER_ID, type PersonTab } from "./person-drawer";
+import { HolidayRestToggle, PersonSummary } from "./person-summary";
+import { matchesTeamText, TeamFilters, teamSectors } from "./team-filters";
+import { TeamList } from "./team-list";
+import { matchesTeamFilter, teamRows, type TeamFilter, type TeamRow } from "./team-table-model";
+import { type BaseTeam, WorkforceRecord } from "./workforce-record";
 import { LeadershipFields } from "./leadership-fields";
+import { NewPerson } from "./new-person";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { displayDate, newEmployee, weeklyHoursOptions } from "./workspace-model";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
@@ -68,6 +73,8 @@ export function EmployeeEditor({
     return validateEmployeeForm({ ...existing, ...Object.fromEntries(fields) }, input.employees);
   }, [draft, employee, existing, history, input.employees]);
   const fieldErrors = attempt ? checked.errors : {};
+  // Na equipe da Base Global os dados pessoais são só leitura e ficam nas abas Cadastro e Vínculo; aqui só voltam se houver erro neles.
+  const identity = (field: keyof typeof fieldErrors) => !managedTeam || Boolean(fieldErrors[field]);
   useEffect(() => {
     if (attempt) form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
   }, [attempt]);
@@ -131,10 +138,10 @@ export function EmployeeEditor({
   return (
     <form ref={form} noValidate id="escala-employee-editor" tabIndex={-1} aria-labelledby="escala-employee-editor-title" onSubmit={submit} className={`${panelClass} border-[color:var(--app-teal)] focus:outline-2 focus:outline-[color:var(--app-action-blue)]`}>
       <h3 id="escala-employee-editor-title" className="font-semibold">
-        {input.employees.some((item) => item.id === employee.id) ? "Editar colaborador" : "Novo colaborador"}
+        {!input.employees.some((item) => item.id === employee.id) ? "Novo colaborador" : managedTeam ? "Regras nesta escala" : "Editar colaborador"}
       </h3>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Field label="Matrícula" error={fieldErrors.registration}>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] items-start gap-4">
+        {identity("registration") && <Field label="Matrícula" error={fieldErrors.registration}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -146,8 +153,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field label="Nome completo" error={fieldErrors.name}>
+        </Field>}
+        {identity("name") && <Field label="Nome completo" error={fieldErrors.name}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -159,7 +166,7 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
+        </Field>}
         <Field
           label="Carga semanal de referência"
           hint="O cálculo respeita o teto legal vigente em cada semana; uma carga menor é preservada."
@@ -179,7 +186,7 @@ export function EmployeeEditor({
             </select>
           )}
         </Field>
-        <Field label="Setor" error={fieldErrors.sector}>
+        {identity("sector") && <Field label="Setor" error={fieldErrors.sector}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -191,8 +198,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field label="Cargo" error={fieldErrors.role}>
+        </Field>}
+        {identity("role") && <Field label="Cargo" error={fieldErrors.role}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -204,8 +211,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field
+        </Field>}
+        {identity("activeFrom") && <Field
           label={existing ? "Data real de admissão (opcional)" : "Data real de admissão"}
           error={fieldErrors.activeFrom}
           hint={existing ? "Confira a data no cadastro de pessoal antes de preencher." : "Use a data registrada no cadastro de pessoal."}
@@ -223,8 +230,8 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
-        <Field label="Sexo cadastral" error={fieldErrors.sex}>
+        </Field>}
+        {identity("sex") && <Field label="Sexo cadastral" error={fieldErrors.sex}>
           {(id, accessibility) => (
             <select id={id} {...accessibility} className={controlClass} required={!existing} disabled={managedTeam}
               value={draft.sex ?? ""} onChange={event => {
@@ -236,8 +243,8 @@ export function EmployeeEditor({
               <option value="M">Masculino</option>
             </select>
           )}
-        </Field>
-        <Field label="Fim do vínculo, se aplicável" error={fieldErrors.activeUntil}>
+        </Field>}
+        {identity("activeUntil") && <Field label="Fim do vínculo, se aplicável" error={fieldErrors.activeUntil}>
           {(id, accessibility) => (
             <input
               id={id} {...accessibility}
@@ -250,7 +257,7 @@ export function EmployeeEditor({
               className={controlClass}
             />
           )}
-        </Field>
+        </Field>}
         {fixedWeekend && <FixedRestFields employee={draft} input={input} onChange={setDraft} />}
         {!fixedWeekend && input.generationMode === "HOURS_ONLY" && <details>
           <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Consultar regras dos dias já registrados</summary>
@@ -400,29 +407,34 @@ export function Employees({
   disabled,
   onChange,
   review,
-  onEditManagedEmployee,
-  onSwap,
+  renderSwap,
   onRemoveEmployee,
   managedTeam = false,
   swapDisabled = false,
   onStandingHolidayRest,
   onStandingHolidayRestAll,
   standingHolidayRestDisabled = true,
+  base,
+  headerAction,
 }: {
   input: EscalaInput;
   disabled: boolean;
   onChange: (input: EscalaInput) => void;
   review?: EscalaRecoveryRequest;
-  onEditManagedEmployee?: (employee: EscalaEmployee) => void;
-  onSwap?: (employee: EscalaEmployee) => void;
+  /** Troca de horário só nesta escala; `done` fecha a ficha depois de salvar ou desistir. */
+  renderSwap?: (employee: EscalaEmployee, done: () => void) => ReactNode;
   onRemoveEmployee?: (employeeId: string) => Promise<boolean>;
   managedTeam?: boolean;
   swapDisabled?: boolean;
   /** Administrator-only standing decision: closed holidays stay confirmed as rest for this person until turned off. */
   onStandingHolidayRest?: (command: { employeeId: string; enabled: boolean }) => void;
-  /** Same decision for the whole team after the import, in one step. */
-  onStandingHolidayRestAll?: (enabled: boolean) => void;
+  /** Same decision for the selected people, or for the whole team when no ids are sent. */
+  onStandingHolidayRestAll?: (enabled: boolean, employeeIds?: string[]) => void;
   standingHolidayRestDisabled?: boolean;
+  /** Base Global da filial: com ela a ficha lateral edita cadastro, afastamentos e desligamento. */
+  base?: BaseTeam;
+  /** Ação do planejamento mostrada junto de “Incluir pessoa”. */
+  headerAction?: ReactNode;
 }) {
   const access = useEscalaClientAccess();
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
@@ -432,7 +444,9 @@ export function Employees({
   const managedRests = managedTeam && !administrative && input.generationMode !== "HOURS_ONLY" && !usesFixedWeekendProfile(input);
   const managedReadOnly = managedTeam && !administrative && !managedRests;
   const showRemoval = !managedTeam && (administrative || (Boolean(onRemoveEmployee) && canChangeTeam));
-  const [editing, setEditing] = useState<EscalaEmployee | null>(null);
+  const [open, setOpen] = useState<{ registration: string; tab: PersonTab; draft?: EscalaEmployee } | null>(null);
+  const [filter, setFilter] = useState<TeamFilter>("all");
+  const [sector, setSector] = useState("");
   const editTrigger = useRef<HTMLButtonElement | null>(null);
   const returnFromEditor = useRef(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -454,49 +468,46 @@ export function Employees({
     editTrigger.current = null;
     returnFromEditor.current = false;
     setSearch("");
-    setEditing(employee);
-  }, [canManage, input.employees, review]);
+    setOpen({ registration: employee.registration, tab: base ? "settings" : "record", draft: employee });
+  }, [base, canManage, input.employees, review]);
   const searchInput = useRef<HTMLInputElement>(null);
+  const editorTab: PersonTab = base ? "settings" : "record";
+  const editorId = open?.tab === editorTab ? open.draft?.id : undefined;
   useEffect(() => {
-    if (editing) {
-      revealRecoveryTarget("team", document, { employeeId: editing.id });
-    } else if (returnFromEditor.current) {
+    if (editorId) {
+      revealRecoveryTarget("team", document, { employeeId: editorId });
+    } else if (!open && returnFromEditor.current) {
       returnFromEditor.current = false;
       const trigger = editTrigger.current;
       editTrigger.current = null;
       (trigger?.isConnected && !trigger.disabled && !trigger.closest("[hidden], [inert]") ? trigger : searchInput.current)?.focus();
     }
-  }, [editing]);
+  }, [editorId, open]);
   const employeeIndex = useMemo(() => indexEmployees(sortEmployees(input.employees)), [input.employees]);
-  const { included, excluded } = useMemo(() => {
-    const included: EscalaEmployee[] = [], excluded: EscalaEmployee[] = [];
-    for (const employee of searchEmployees(employeeIndex, search)) {
-      (isEscalaPlanningParticipant(employee) ? included : excluded).push(employee);
-    }
-    return { included, excluded };
-  }, [employeeIndex, search]);
-  const matchCount = included.length + excluded.length;
+  const rows = useMemo(() => teamRows(input, base?.snapshot), [input, base?.snapshot]);
+  const found = useMemo(() => {
+    const matches = new Set(searchEmployees(employeeIndex, search).map(person => person.registration));
+    return rows.filter(row => (row.employee ? matches.has(row.registration) : matchesTeamText(row, search))
+      && (!sector || row.sector === sector));
+  }, [employeeIndex, rows, search, sector]);
+  const shown = found.filter(row => matchesTeamFilter(row, filter));
+  const total = rows.filter(row => matchesTeamFilter(row, "all")).length;
   const teamSize = input.employees.length;
-  const shiftsById = useMemo(() => new Map(input.shifts.map(shift => [shift.id, shift])), [input.shifts]);
   const removingEmployee = showRemoval ? input.employees.find((employee) => employee.id === removing) : undefined;
   const protectedRemoval = removingEmployee && input.assignments.some(day => day.employeeId === removingEmployee.id &&
     (onRemoveEmployee ? day.locked !== false || day.kind === "ABSENCE" || day.kind === "HOLIDAY" : day.locked === true));
   const removalPending = removalStatus === "saving";
-  const openManagedEmployee = onEditManagedEmployee ? (employee: EscalaEmployee) => {
-    setEditing(null);
-    onEditManagedEmployee(employee);
-  } : undefined;
 
-  function openEditor(employee: EscalaEmployee, trigger: HTMLButtonElement) {
+  function openDrawer(registration: string, tab: PersonTab, trigger: HTMLButtonElement | null, draft?: EscalaEmployee) {
     editTrigger.current = trigger;
     returnFromEditor.current = false;
-    if (editing === employee) revealRecoveryTarget("team", document, { employeeId: employee.id });
-    else setEditing(employee);
+    base?.setNotice("");
+    setOpen({ registration, tab, draft });
   }
 
-  function closeEditor() {
+  function closeDrawer() {
     returnFromEditor.current = true;
-    setEditing(null);
+    setOpen(null);
   }
 
   function startRemoval(employee: EscalaEmployee) {
@@ -533,22 +544,96 @@ export function Employees({
     } else {
       onChange({ ...input, employees: input.employees.filter(person => person.id !== employeeId), assignments: input.assignments.filter(day => day.employeeId !== employeeId) });
     }
-    setEditing(current => current?.id === employeeId ? null : current);
     setRemoving(null);
     setRemovalStatus("idle");
     searchInput.current?.focus();
   }
 
+  function actions(row: TeamRow) {
+    const { employee, name, registration } = row;
+    const hidden = (text: string) => <span className="sr-only">{text}</span>;
+    const button = (label: string, tab: PersonTab, suffix: string, draft?: EscalaEmployee) => <button type="button" className={buttonClass}
+      aria-controls={open?.registration === registration ? TEAM_DRAWER_ID : undefined} aria-haspopup="dialog" disabled={!canManage}
+      onClick={event => openDrawer(registration, tab, event.currentTarget, draft)}>{label}{hidden(suffix)}</button>;
+    if (!employee) return button("Ver ficha", "record", ` de ${name}`);
+    return <>
+      {base ? button("Editar", "record", ` cadastro de ${name}`, employee)
+        : button(managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : "Editar", "record", ` ${name}`, employee)}
+      {(renderSwap && canAssignCatalogShift(employee) || base && !row.dismissed) && <button type="button" className={buttonClass} aria-label={`Alterar horário de ${name}`}
+        aria-haspopup="dialog" disabled={!base && swapDisabled} onClick={event => openDrawer(registration, "clock", event.currentTarget, employee)}>Horário</button>}
+      {base && !row.dismissed && button("Afastar", "absences", ` ${name}`, employee)}
+      {(base || onStandingHolidayRest && administrative && isEscalaPlanningParticipant(employee)) && button("Configurar", "settings", ` ${name}`, employee)}
+      {base && !row.dismissed && button("Demitir", "dismissal", ` ${name}`, employee)}
+      {showRemoval && <button type="button" className={buttonClass}
+        disabled={!canManage || removalPending || (!onRemoveEmployee && input.assignments.some(day => day.employeeId === employee.id && day.locked))}
+        onClick={() => startRemoval(employee)}>Remover<span className="sr-only"> {name} da proposta</span></button>}
+    </>;
+  }
+
+  const current = open ? input.employees.find(person => open.draft ? person.id === open.draft.id : person.registration === open.registration) : undefined;
+  const subject = current ?? open?.draft;
+  const listed = Boolean(current);
+  const row = open ? rows.find(item => item.registration === open.registration) : undefined;
+
+  const editor = (employee: EscalaEmployee) => <fieldset disabled={!canManage}>
+    <EmployeeEditor
+      key={stableEscalaJson(employee)}
+      employee={employee}
+      input={input}
+      managedTeam={managedTeam}
+      onOpenCatalog={!swapDisabled && renderSwap && canAssignCatalogShift(employee) ? () => setOpen(value => value && { ...value, tab: "clock" }) : undefined}
+      onCancel={closeDrawer}
+      onSave={(saved) => {
+        if (!canManage) return;
+        const previous = input.employees.find((item) => item.id === saved.id);
+        // Reapplying the form without a change must not create a revision or mark the proposal as outdated.
+        if (previous && stableEscalaJson(previous) === stableEscalaJson(saved)) { closeDrawer(); return; }
+        onChange({
+          ...input,
+          employees: administrative
+            ? [...input.employees.filter((item) => item.id !== saved.id), saved]
+            : input.employees.map((item) => item.id === saved.id ? saved : item),
+        });
+        closeDrawer();
+      }}
+    />
+  </fieldset>;
+
+  const holidayToggle = (employee: EscalaEmployee) => onStandingHolidayRest && administrative && isEscalaPlanningParticipant(employee)
+    ? <HolidayRestToggle employee={employee} disabled={standingHolidayRestDisabled} onChange={onStandingHolidayRest} /> : null;
+
+  function drawerTabs() {
+    if (!open) return [];
+    const record = (section: "record" | "clock" | "absences" | "dismissal") => () => base ? <WorkforceRecord base={base} registration={open.registration} section={section} /> : null;
+    const swap = renderSwap && subject && listed && canAssignCatalogShift(subject) ? () => renderSwap(subject, closeDrawer) : undefined;
+    const clockTab = (always?: () => ReactNode) => swap || always
+      ? [{ id: "clock" as const, label: "Horário", content: () => <PersonClock draft={swap} always={always} /> }] : [];
+    if (base) return [
+      { id: "record" as const, label: "Cadastro", content: record("record") },
+      ...clockTab(record("clock")),
+      { id: "absences" as const, label: "Afastamentos", content: record("absences") },
+      ...(subject ? [{ id: "settings" as const, label: "Configurações", content: () => <>
+        {listed && holidayToggle(subject)}
+        {editor(subject)}
+        {listed && <PersonSummary input={input} employee={subject} />}
+      </> }] : []),
+      { id: "dismissal" as const, label: "Vínculo", content: record("dismissal") },
+    ];
+    if (!subject) return [];
+    return [
+      { id: "record" as const, label: "Cadastro", content: () => <>{editor(subject)}{listed && <PersonSummary input={input} employee={subject} />}</> },
+      ...clockTab(),
+      ...(listed && holidayToggle(subject) ? [{ id: "settings" as const, label: "Configurações", content: () => holidayToggle(subject) }] : []),
+    ];
+  }
+  const tabs = drawerTabs();
+
   return (
     <section className={panelClass} aria-labelledby="escala-employees-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="escala-employees-title" className="text-lg font-bold">
-          1. Equipe da filial
+          Colaboradores
         </h2>
-        {onStandingHolidayRestAll && administrative && input.employees.some(isEscalaPlanningParticipant) && <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(true)}>Liberar folga em feriado para toda a equipe</button>
-          <button type="button" className={buttonClass} disabled={standingHolidayRestDisabled} onClick={() => onStandingHolidayRestAll(false)}>Retirar de toda a equipe</button>
-        </div>}
         {administrative && !managedTeam && <button
           type="button"
           className={buttonClass}
@@ -557,107 +642,32 @@ export function Employees({
             const initial = input.shifts
               .filter((shift) => /^turno-inicial(?:-|$)/.test(shift.id))
               .map((shift) => shift.id);
-            openEditor(
-              newEmployee(
-                input.defaultWeeklyHours,
-                initial.length ? initial : input.shifts.slice(0, 1).map((shift) => shift.id),
-              ), event.currentTarget,
-            );
+            const added = newEmployee(input.defaultWeeklyHours, initial.length ? initial : input.shifts.slice(0, 1).map((shift) => shift.id));
+            openDrawer("", "record", event.currentTarget, added);
           }}
         >
           Adicionar colaborador
         </button>}
+        <div className={styles.actions}>
+          {headerAction}
+          {base && canChangeTeam && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record", null)} />}
+        </div>
       </div>
-      {managedTeam ? <p className={styles.muted}>Cadastros e afastamentos são editados na área de equipe e afastamentos da filial. {usesFixedWeekendProfile(input) || input.generationMode === "HOURS_ONLY" ? "Alterações de horário por vigência são feitas nesta proposta." : "As folgas semanais e as mudanças de horário por vigência são ajustadas nesta proposta."}</p> : administrative ? <>
+      {managedTeam ? <p className={styles.muted}>Cadastro, afastamentos e demissão valem para todos os meses. {usesFixedWeekendProfile(input) || input.generationMode === "HOURS_ONLY" ? "Alterações de horário por vigência são feitas nesta proposta." : "Folgas semanais e mudanças de horário por vigência são ajustadas nesta proposta."}</p> : administrative ? <>
         <p className="text-sm text-[color:var(--app-muted)]">
           A importação já prepara a equipe. Abra um cadastro somente para ajustar uma exceção. Alterações são salvas automaticamente.
         </p>
         <BulkControls input={input} disabled={!canManage} onChange={onChange} />
       </> : <p className={styles.muted}>Para adicionar um colaborador, use um modelo de jornada aprovado pelo administrador.</p>}
-      <Field label="Localizar colaborador, matrícula, setor ou cargo">
-        {(id) => (
-          <input
-            id={id}
-            type="search"
-            ref={searchInput}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className={controlClass}
-          />
-        )}
-      </Field>
-      {search && <button type="button" className={buttonClass} onClick={() => { setSearch(""); searchInput.current?.focus(); }}>Limpar busca de colaboradores</button>}
-      <p role="status" className={styles.muted}>{!teamSize
+      <TeamFilters search={search} onSearch={setSearch} searchRef={searchInput} sector={sector} onSector={setSector} sectors={teamSectors(rows)}
+        found={found} filters={base ? ["all", "away", "out", "dismissed"] : ["all", "away", "out"]} filter={filter} onFilter={setFilter} />
+      <p role="status" className={styles.muted}>{!teamSize && !shown.length
         ? administrative ? "Nenhum colaborador cadastrado. Adicione a equipe ou importe o modelo abaixo." : "Nenhum colaborador cadastrado nesta filial."
-        : matchCount ? `${matchCount} de ${teamSize} ${teamSize === 1 ? "colaborador" : "colaboradores"} na consulta.`
+        : shown.length ? filter === "dismissed" ? `${shown.length} ${shown.length === 1 ? "desligado" : "desligados"} na consulta.`
+          : `${shown.length} de ${total} ${total === 1 ? "colaborador" : "colaboradores"} na consulta.`
           : "Nenhum colaborador corresponde à busca. Tente parte do nome ou a matrícula."}</p>
-      {included.length > 0 && <section aria-label="Colaboradores incluídos" className="max-h-72 space-y-1 overflow-y-auto">
-        {included.map((employee) => (
-          <div
-            key={employee.id}
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--app-border)] py-2"
-          >
-            <div className="min-w-0">
-              <p className="break-words text-sm font-semibold">
-                {employee.name} · {employee.registration}
-              </p>
-              <p className="text-xs text-[color:var(--app-muted)]">
-                {employee.sector} / {employee.role} · {employee.scheduleMode === "MISSING"
-                  ? "Sem horário fixo · folgas planejadas"
-                  : employee.scheduleMode === "UNTIMED"
-                  ? "ENC · sem horário fixo · folgas planejadas"
-                  : `referência ${hasFpre136FortyHourWeek(employee) ? 40 : employee.weeklyHours}h`}
-                {employee.maxConsecutiveSundays > 1 && employee.sundayRestRule !== "COMMERCE" &&
-                  " · domingos: enquadramento pendente"}
-                {employee.planningEnabled === false && " · fora do planejamento"}
-              </p>
-              {employee.planningEnabled === false && employee.planningExclusionReason && <p className="text-xs text-[color:var(--app-muted)]">{employee.planningExclusionReason}</p>}
-              {employee.sourceSchedule && <p className="break-words text-xs text-[color:var(--app-muted)]">
-                Referência FPRE136 (original importado): {employee.sourceSchedule.code} · {employee.sourceSchedule.description}
-                {" · Dias úteis: "}{employee.sourceSchedule.weekday || "não informado"}
-                {" · Sábado: "}{employee.sourceSchedule.saturday || "não informado"}
-              </p>}
-              {Boolean(employee.manualShiftOverrides?.length) && <div className="break-words text-xs">
-                <SavedEmployeeClocks {...savedEmployeeClocks(employee, shiftsById, input)} />
-                <p className={styles.muted}>O horário salvo vale se houver trabalho na data.</p>
-              </div>}
-              <PersonCard input={input} person={employee} />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {openManagedEmployee && <button type="button" className={buttonClass} aria-controls="escala-workforce" disabled={!canManage} onClick={() => openManagedEmployee(employee)}>
-                Editar cadastro<span className="sr-only"> de {employee.name}</span>
-              </button>}
-              {(!managedReadOnly || !openManagedEmployee) && <button type="button" className={buttonClass} disabled={!canManage} onClick={event => openEditor(employee, event.currentTarget)}>
-                {managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : openManagedEmployee ? "Ajustar no rascunho" : "Editar"}<span className="sr-only"> {employee.name}</span>
-              </button>}
-              {onSwap && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} disabled={swapDisabled} onClick={() => onSwap(employee)}>
-                Alterar horário<span className="sr-only"> de {employee.name}</span>
-              </button>}
-              {onStandingHolidayRest && administrative && isEscalaPlanningParticipant(employee) && <button type="button" className={buttonClass}
-                disabled={standingHolidayRestDisabled} aria-pressed={employee.holidayRestStanding === true}
-                onClick={() => onStandingHolidayRest({ employeeId: employee.id, enabled: employee.holidayRestStanding !== true })}>
-                {employee.holidayRestStanding === true ? "Retirar folga permanente em feriado" : "Liberar folga permanente em feriado"}<span className="sr-only"> de {employee.name}</span>
-              </button>}
-              {showRemoval && <button
-                type="button"
-                className={buttonClass}
-                disabled={
-                  !canManage || removalPending ||
-                  (!onRemoveEmployee && input.assignments.some(day => day.employeeId === employee.id && day.locked))
-                }
-                onClick={() => startRemoval(employee)}
-              >
-                Remover
-                <span className="sr-only"> {employee.name} da proposta</span>
-              </button>}
-            </div>
-
-          </div>
-        ))}
-      </section>}
-      {!included.length && excluded.length > 0 && <p className="text-sm">Os resultados da consulta estão na relação de não incluídos abaixo.</p>}
-      <ExcludedEmployees employees={excluded} disabled={!canManage || removalPending} onEdit={!managedReadOnly || !openManagedEmployee ? openEditor : undefined}
-        onEditManaged={openManagedEmployee} onRemove={showRemoval ? startRemoval : undefined} />
+      <TeamList rows={shown} actions={actions} input={input} canEdit={canManage} administrative={administrative} onChange={onChange}
+        holiday={onStandingHolidayRestAll && administrative ? { disabled: standingHolidayRestDisabled, apply: onStandingHolidayRestAll } : undefined} />
       {removingEmployee && <section className={styles.feedback} aria-labelledby={removalTitle}>
         <h3 ref={removalHeading} id={removalTitle} tabIndex={-1} className={styles.sectionTitle}>Remover {removingEmployee.name} da proposta?</h3>
         <p>As atribuições editáveis da proposta atual serão removidas. As revisões anteriores ficam no histórico. A próxima importação completa da equipe pode incluir o colaborador novamente.</p>
@@ -671,31 +681,11 @@ export function Employees({
           <button type="button" className={buttonClass} disabled={removalPending} onClick={cancelRemoval}>Manter colaborador</button>
         </div>
       </section>}
-      {editing && (
-        <fieldset disabled={!canManage}>
-          <EmployeeEditor
-            key={editing.id}
-            employee={editing}
-            input={input}
-            managedTeam={managedTeam}
-            onOpenCatalog={!swapDisabled && onSwap && canAssignCatalogShift(editing) ? () => onSwap(editing) : undefined}
-            onCancel={closeEditor}
-            onSave={(employee) => {
-              if (!canManage) return;
-              const saved = input.employees.find((item) => item.id === employee.id);
-              // Reapplying the form without a change must not create a revision or mark the proposal as outdated.
-              if (saved && stableEscalaJson(saved) === stableEscalaJson(employee)) { closeEditor(); return; }
-              onChange({
-                ...input,
-                employees: administrative
-                  ? [...input.employees.filter((item) => item.id !== employee.id), employee]
-                  : input.employees.map((item) => item.id === employee.id ? employee : item),
-              });
-              closeEditor();
-            }}
-          />
-        </fieldset>
-      )}
+      {open && tabs.length > 0 && <PersonDrawer key={open.draft?.id ?? open.registration}
+        title={row?.name ?? subject?.name ?? "Novo colaborador"}
+        subtitle={row ? `${row.registration} · ${row.sector} · ${row.role}` : subject?.registration || undefined}
+        tabs={tabs} active={tabs.some(tab => tab.id === open.tab) ? open.tab : tabs[0].id}
+        onTab={tab => setOpen(value => value && { ...value, tab })} onClose={closeDrawer} />}
     </section>
   );
 }

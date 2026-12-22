@@ -95,6 +95,15 @@ describe("folga em feriado para toda a equipe", () => {
     expect(state.setNotice).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/24 dias confirmados.*2 dias ficaram de fora/));
   });
 
+  it("envia só as pessoas selecionadas e fala delas no aviso", async () => {
+    const state = setup();
+    state.post.mockResolvedValueOnce({ workspace: { ...draft, revision: 9 }, people: 1, confirmedDays: 2, skippedDays: 0 } as unknown as EscalaWorkspace);
+    state.changeStandingHolidayRestAll(false, ["p1"]);
+    await state.run.mock.results[0].value;
+    expect(state.post).toHaveBeenCalledExactlyOnceWith({ enabled: false, employeeIds: ["p1"], id: draft.id, expectedRevision: 8, action: "SET_STANDING_HOLIDAY_REST_ALL" }, state.signal);
+    expect(state.setNotice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Liberação retirada das pessoas selecionadas: 2 dias."));
+  });
+
   it("avisa a retirada em massa e recusa uma resposta de outro planejamento", async () => {
     const withdrawn = setup();
     withdrawn.post.mockResolvedValueOnce({ workspace: { ...draft, revision: 9 }, people: 3, confirmedDays: 1, skippedDays: 0 } as unknown as EscalaWorkspace);

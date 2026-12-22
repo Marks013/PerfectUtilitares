@@ -94,7 +94,11 @@ describe("/api/escalas", () => {
     const saved = await POST(command({ action: "SET_STANDING_HOLIDAY_REST_ALL", id: "w1", expectedRevision: 4, enabled: true }));
     expect(saved.status, await saved.clone().text()).toBe(200);
     expect(await saved.json()).toMatchObject({ workspace: { revision: 6 }, people: 12, confirmedDays: 24, skippedDays: 2 });
-    expect(standingRest.all).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", admin: true }), "w1", 4, true);
+    expect(standingRest.all).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", admin: true }), "w1", 4, true, undefined);
+    const some = await POST(command({ action: "SET_STANDING_HOLIDAY_REST_ALL", id: "w1", expectedRevision: 4, enabled: false, employeeIds: ["one", "two"] }));
+    expect(some.status, await some.clone().text()).toBe(200);
+    expect(standingRest.all).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: "t1" }), "w1", 4, false, ["one", "two"]);
+    expect((await POST(command({ action: "SET_STANDING_HOLIDAY_REST_ALL", id: "w1", expectedRevision: 4, enabled: true, employeeIds: [] }))).status).toBe(400);
     const invalid = await POST(command({ action: "SET_STANDING_HOLIDAY_REST_ALL", id: "w1", expectedRevision: 4, employeeId: "one", enabled: true }));
     expect(invalid.status).toBe(400);
   });

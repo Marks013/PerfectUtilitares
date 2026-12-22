@@ -167,11 +167,7 @@ catalogTest("catalog choices, schedule reports and a revision conflict use real 
     expect(unchanged.input.assignments).toEqual(input.assignments);
     await openEscalasArea(page, "team");
     const team = page.locator("#escala-team-restrictions");
-    const teamToggle = team.locator(":scope > summary").filter({ hasText: /^Ver colaboradores e ajustar cadastro$/ });
-    await expect(teamToggle).toHaveCount(1);
-    await expect(teamToggle).toBeVisible();
-    await revealEscalasControl(teamToggle);
-    await expect(team).toHaveAttribute("open", "");
+    await expect(team).toBeVisible();
     await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa de teste", exact: true });
     async function findSwapOption(code: number) {
@@ -237,8 +233,6 @@ catalogTest("catalog choices, schedule reports and a revision conflict use real 
     await openScheduleReports(page);
     await expectScheduleReport(page, reportPanel, afterSwap, "Alterações de horário (PDF)");
     await openEscalasArea(page, "team");
-    await revealEscalasControl(teamToggle);
-    await expect(team).toHaveAttribute("open", "");
     await expect(team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true })).toBeEnabled();
     await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();
     expect((await chooseAndPreview(firstCode)).canApply).toBe(true);
@@ -310,11 +304,7 @@ test("global catalog adds references atomically and stale pagination cannot poll
     expect(await catalogSnapshot(page)).toEqual(complete);
     await page.locator('button[aria-controls="escala-area-team"]').click();
     const team = page.locator("#escala-team-restrictions");
-    const teamToggle = team.locator(":scope > summary").filter({ hasText: /^Ver colaboradores e ajustar cadastro$/ });
-    await expect(teamToggle).toHaveCount(1);
-    await expect(teamToggle).toBeVisible();
-    await revealEscalasControl(teamToggle);
-    await expect(team).toHaveAttribute("open", "");
+    await expect(team).toBeVisible();
     const initialOptionsResponse = page.waitForResponse(response => {
       const url = new URL(response.url());
       return url.pathname === "/api/escalas/turnos/opcoes" && url.searchParams.get("workspaceId") === workspaces[0].id

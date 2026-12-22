@@ -101,7 +101,7 @@ test("Conferir equipe e restrições opens the actual employee editor after a ge
     expect(failed.result.status).toBe("INFEASIBLE");
     expect(failed.result.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ code: "LOCKED_WORK_ON_FIXED_REST", employeeId: "p1", date: "2026-11-04" })]));
     await page.getByRole("listitem").filter({ hasText: "Há trabalho bloqueado em 04/11/2026" }).getByRole("button", { name: "Conferir equipe e restrições", exact: true }).click();
-    await expect(page.locator("#escala-team-restrictions")).toHaveAttribute("open", "");
+    await expect(page.locator("#escala-team-restrictions")).toBeVisible();
     const editor = page.locator("#escala-employee-editor");
     await expect(editor).toBeVisible();
     await expect(editor.getByLabel("Matrícula", { exact: true })).toHaveValue("001");

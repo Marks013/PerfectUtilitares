@@ -30,13 +30,13 @@ describe("manual team removal actions", () => {
   it("offers removal for included and excluded employees within the authorized branch", () => {
     const html = renderOperator(management);
     expect(html).toMatch(/Remover\s*<span[^>]*> Pessoa Incluída da proposta/);
-    expect(html).toMatch(/Remover da proposta<span[^>]*> Pessoa Excluída/);
+    expect(html).toMatch(/Remover\s*<span[^>]*> Pessoa Excluída da proposta/);
   });
 
   it("keeps actions discoverable but disabled while the workspace is busy", () => {
     const html = renderOperator(management, { disabled: true });
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>\s*Remover\s*<span[^>]*> Pessoa Incluída da proposta/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Remover da proposta<span[^>]*> Pessoa Excluída/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>\s*Remover\s*<span[^>]*> Pessoa Excluída da proposta/);
   });
 
   it.each(["workspace.save", "employee.manage"] as const)("hides both actions without %s", capability => {
@@ -51,7 +51,7 @@ describe("manual team removal actions", () => {
   it("preserves the administrative removal buttons for standalone consumers", () => {
     const html = renderAsAdministrator(<Employees input={team()} disabled={false} onChange={vi.fn()} />);
     expect(html).toMatch(/Remover\s*<span[^>]*> Pessoa Incluída da proposta/);
-    expect(html).toMatch(/Remover da proposta<span[^>]*> Pessoa Excluída/);
+    expect(html).toMatch(/Remover\s*<span[^>]*> Pessoa Excluída da proposta/);
   });
 });
 
@@ -63,10 +63,10 @@ describe("team search feedback", () => {
       { ...input.employees[1], sector: "Açougue", planningEnabled: true },
     ];
     const html = renderAsAdministrator(<Employees input={input} disabled={false} onChange={vi.fn()} />);
-    const included = html.slice(html.indexOf('aria-label="Colaboradores incluídos"'));
-    expect(included).toContain("Pessoa Excluída · 02");
-    expect(included).toContain("Pessoa Incluída · 01");
-    expect(included.indexOf("Pessoa Excluída · 02")).toBeLessThan(included.indexOf("Pessoa Incluída · 01"));
+    const table = html.slice(html.indexOf('aria-label="Colaboradores da equipe"'));
+    expect(table).toContain(">Pessoa Excluída</span><span>02<");
+    expect(table).toContain(">Pessoa Incluída</span><span>01<");
+    expect(table.indexOf(">Pessoa Excluída<")).toBeLessThan(table.indexOf(">Pessoa Incluída<"));
   });
 
   it("explains an empty result without pointing to an excluded list that is not present", () => {
@@ -74,19 +74,20 @@ describe("team search feedback", () => {
     try {
       const html = renderOperator(["workspace.read"]);
       expect(html).toMatch(/role="status"[^>]*>Nenhum colaborador corresponde à busca\. Tente parte do nome ou a matrícula\./);
-      expect(html).not.toMatch(/relação de não incluídos abaixo|Não incluídos no planejamento|Colaboradores incluídos/);
+      expect(html).not.toContain("Colaboradores da equipe");
     } finally {
       search.mockRestore();
     }
   });
 
-  it("points to the excluded list when it contains all the search results", () => {
+  it("keeps people left out of the plan in the same list, marked as such", () => {
     const search = vi.spyOn(employeeSearch, "searchEmployees").mockReturnValue([team().employees[1]]);
     try {
       const html = renderOperator(["workspace.read"]);
       expect(html).toContain("1 de 2 colaboradores na consulta.");
-      expect(html).toContain("Os resultados da consulta estão na relação de não incluídos abaixo.");
-      expect(html).toContain("Não incluídos no planejamento (1)");
+      expect(html).toContain("Fora desta escala");
+      expect(html).toContain(">Pessoa Excluída</span>");
+      expect(html).not.toContain(">Pessoa Incluída</span>");
       expect(html).not.toContain("Nenhum colaborador corresponde à busca.");
     } finally {
       search.mockRestore();

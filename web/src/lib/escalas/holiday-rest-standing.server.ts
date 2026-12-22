@@ -47,11 +47,11 @@ export async function setStandingHolidayRest(actor: EscalaActor, id: string, exp
 }
 
 /**
- * Same decision for everyone in the draft, after the team import. The standing flags change in one save and every
+ * Same decision for everyone in the draft, or only for the people selected on screen. The standing flags change in one save and every
  * confirmation in a second one, so a team of 100 costs two revisions instead of hundreds. Each confirmation still
  * has to pass the single-day rules; days that cannot be confirmed are counted and reported, not forced.
  */
-export async function setStandingHolidayRestAll(actor: EscalaActor, id: string, expectedRevision: number, enabled: boolean) {
+export async function setStandingHolidayRestAll(actor: EscalaActor, id: string, expectedRevision: number, enabled: boolean, employeeIds?: string[]) {
   if (!actor.admin || actor.moduleSessionId) throw new EscalaError(403, "ESCALA_HOLIDAY_REST_ADMIN_ONLY", "Somente o administrador pode liberar ou retirar a folga permanente em feriado.");
   await requireEscalaCapability(actor, "settings.manage");
   if (enabled && process.env.ESCALAS_HOLIDAY_REST_WRITES === "0")
@@ -59,7 +59,8 @@ export async function setStandingHolidayRestAll(actor: EscalaActor, id: string, 
   let workspace: EscalaWorkspace = await getEscala(actor, id);
   if (workspace.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Recarregue a grade antes de continuar.");
   if (workspace.status !== "DRAFT") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra o planejamento como rascunho antes de alterar a liberação.");
-  const team = workspace.input.employees.filter(isEscalaPlanningParticipant);
+  const chosen = employeeIds && new Set(employeeIds);
+  const team = workspace.input.employees.filter(person => isEscalaPlanningParticipant(person) && (!chosen || chosen.has(person.id)));
   const changing = new Set(team.filter(person => (person.holidayRestStanding === true) !== enabled).map(person => person.id));
   // The confirmations below refuse an outdated municipal calendar. Check it before the first save, so the team is not left half changed.
   if (enabled) {

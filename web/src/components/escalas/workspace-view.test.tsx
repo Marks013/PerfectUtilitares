@@ -5,6 +5,7 @@ import { Rules } from "./configuration";
 import { visibleDates } from "@/lib/escalas/dates";
 import { DeletePlan } from "./delete-plan";
 import { Employees, EmployeeEditor } from "./employees";
+import { PersonSummary } from "./person-summary";
 import { EmployeeClockChoices, employeeClockGroups } from "./employee-clock-choices";
 import { Coverage, ImportEmployees } from "./coverage-import";
 import { LaborPolicyFields } from "./labor-policy-fields";
@@ -247,9 +248,9 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(team).toContain("Configurar equipe em lote");
     expect(team).toContain("Aplicar configuração à equipe");
     expect(team).toContain("Admissão e histórico são opcionais");
-    expect(team).toContain("fora do planejamento");
-    expect(team).toContain("Referência FPRE136");
-    expect(team).toMatch(/<button[^>]*>Remover da proposta/);
+    expect(team).toContain("Fora desta escala");
+    expect(renderToStaticMarkup(<PersonSummary input={input} employee={input.employees[0]} />)).toContain("Referência FPRE136");
+    expect(team).toMatch(/<button[^>]*>Remover<span[^>]*> [^<]+ da proposta/);
     expect(team).not.toContain("enquadramento pendente");
     const replaceImport = vi.fn(async () => null);
     const upload = renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
@@ -272,16 +273,16 @@ describe("Escalas practical accessibility and publication states", () => {
     const html = renderToStaticMarkup(<EscalaAccessProvider value={branchOperator}>
       <Employees input={input} disabled={false} onChange={vi.fn()} />
     </EscalaAccessProvider>);
-    const review = html.match(/<button[^>]*>Revisar cadastro[^<]*/)?.[0];
+    const review = html.match(/<button[^>]*>Editar<span/)?.[0];
     expect(review).toBeDefined();
     expect(review).not.toContain("disabled");
-    expect(html).not.toContain("Remover da proposta");
+    expect(html).not.toContain("da proposta</span>");
 
     input.employees[0].planningEnabled = true;
     const withoutExcluded = renderToStaticMarkup(<EscalaAccessProvider value={branchOperator}>
       <Employees input={input} disabled={false} onChange={vi.fn()} />
     </EscalaAccessProvider>);
-    expect(withoutExcluded).not.toContain("Não incluídos no planejamento (");
+    expect(withoutExcluded).not.toContain('data-tone="muted"');
   });
 
   it.each([undefined, false, true])("lets the branch edit a rest manually regardless of solver protection (%s)", (locked) => {
