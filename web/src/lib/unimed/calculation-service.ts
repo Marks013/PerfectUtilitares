@@ -1,5 +1,6 @@
 import { calculateUnimed } from "./calculation";
 import { getUnimedCalculationConfiguration } from "./configuration";
+import { effectiveDocumentKind } from "./defaults";
 import type { UnimedCalculationInput } from "./types";
 import type { UnimedCalculationRequest } from "./calculation-request";
 import {
@@ -203,7 +204,7 @@ export async function runUnimedCalculation(
       : {}),
   };
   const calculation = calculateUnimed(officialInput);
-  calculation.documentKind = reason.documentKind;
+  calculation.documentKind = effectiveDocumentKind(input.reasonCode, reason.documentKind);
 
   const payrollLoans = await loadUnimedPayrollLoans(
     tenantId,

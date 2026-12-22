@@ -174,6 +174,21 @@ describe("Unimed documents API", () => {
     expect(mocks.queueUnimedDocumentPdf).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1, "INACTIVE_TERM", "RN561"],
+    [2, "NONE", "RN561"],
+    [8, "RN561", "INACTIVE_TERM"],
+    [9, "INACTIVE_TERM", "INACTIVE_TERM"],
+  ])("uses the official document of reason %i even if %s was configured", async (reasonCode, configured, documentKind) => {
+    mocks.findReason.mockResolvedValueOnce({ documentKind: configured });
+    const response = await POST(documentRequest({ ...validInput, reasonCode }));
+
+    expect(response.status).toBe(202);
+    expect(mocks.queueUnimedDocumentPdf).toHaveBeenCalledWith(
+      expect.objectContaining({ documentKind, reasonCode }),
+    );
+  });
+
   it("queues PDF conversion without returning DOCX or beneficiary data", async () => {
     const response = await POST(
       documentRequest({

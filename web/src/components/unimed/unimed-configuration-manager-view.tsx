@@ -1,5 +1,6 @@
 "use client";
 
+import { effectiveDocumentKind, hasFixedDocument } from "@/lib/unimed/defaults";
 import type { useUnimedConfigurationManagerController } from "./unimed-configuration-manager";
 import type { ReasonForm } from "./unimed-configuration-manager-model";
 import { UnimedConfigurationPriceHistory } from "./unimed-configuration-manager-price-history";
@@ -497,7 +498,8 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   </FieldLabel>
                   <select
                     id={`reason-document-${reason.localId}`}
-                    value={reason.documentKind}
+                    value={effectiveDocumentKind(Number(reason.code), reason.documentKind)}
+                    disabled={hasFixedDocument(Number(reason.code))}
                     onChange={(event) => {
                       clearFieldError(`reason-document-${reason.localId}`);
                       updateReason(
@@ -512,7 +514,9 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                     aria-describedby={
                       fieldErrors[`reason-document-${reason.localId}`]
                         ? `reason-document-${reason.localId}-error`
-                        : undefined
+                        : hasFixedDocument(Number(reason.code))
+                          ? `reason-document-${reason.localId}-fixed`
+                          : undefined
                     }
                     className={`min-h-11 w-full rounded-xl border bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] ${fieldErrors[`reason-document-${reason.localId}`] ? "border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]" : "border-[color:var(--app-border)]"}`}
                   >
@@ -520,6 +524,14 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                     <option value="RN561">Formulário RN561</option>
                     <option value="INACTIVE_TERM">Termo de inativo</option>
                   </select>
+                  {hasFixedDocument(Number(reason.code)) ? (
+                    <p
+                      id={`reason-document-${reason.localId}-fixed`}
+                      className="mt-1.5 text-xs text-[color:var(--app-muted)]"
+                    >
+                      Documento fixo deste motivo.
+                    </p>
+                  ) : null}
                   {fieldErrors[`reason-document-${reason.localId}`] ? (
                     <p
                       id={`reason-document-${reason.localId}-error`}

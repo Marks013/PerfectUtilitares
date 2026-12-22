@@ -1,6 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
-import readXlsxFile from "read-excel-file/node";
 import { readMultipartBody } from "@/lib/api/multipart";
 import {
   enforcePersistentRateLimit,
@@ -20,9 +19,9 @@ import { publishPayrollLoanImport } from "@/lib/unimed/payroll-loan-publisher";
 import { UnimedPublishError } from "@/lib/unimed/publisher";
 import { unimedCompetencySchema, zodIssueDetails } from "@/lib/unimed/schema";
 import {
-  UnimedXlsxSecurityError,
-  validateUnimedXlsxArchive,
-} from "@/lib/unimed/xlsx-security";
+  readPayrollLoanWorkbook,
+  UnimedWorkbookError,
+} from "@/lib/unimed/workbook-processing";
 
 export const runtime = "nodejs";
 
@@ -118,23 +117,11 @@ export async function POST(request: Request) {
 
   try {
     const bytes = Buffer.from(await file.arrayBuffer());
-    validateUnimedXlsxArchive(bytes);
-    const workbook = await readXlsxFile(bytes);
-    const preferred = workbook.find(
-      (sheet) => sheet.sheet.trim().toLocaleUpperCase("pt-BR") === "PLANILHA1",
+    const { sheet, rows } = await readPayrollLoanWorkbook(
+      bytes,
+      request.signal,
     );
-    const compatible = workbook.find(
-      (sheet) => sheet.sheet.trim().toLocaleUpperCase("pt-BR") === "GERAL",
-    );
-    const sheet = preferred ?? compatible;
-    if (!sheet) {
-      return jsonError(
-        400,
-        "UNIMED_PAYROLL_LOAN_FILE_INVALID",
-        "A planilha deve conter a aba Planilha1 ou uma aba GERAL completa.",
-      );
-    }
-    if (sheet.data.length > MAX_PAYROLL_LOAN_ROWS) {
+    if (rows.length > MAX_PAYROLL_LOAN_ROWS) {
       return jsonError(
         413,
         "UNIMED_PAYROLL_LOAN_TOO_LARGE",
@@ -143,8 +130,8 @@ export async function POST(request: Request) {
     }
     const loans = parsePayrollLoanRows(
       file.name,
-      sheet.sheet,
-      sheet.data,
+      sheet,
+      rows,
       competency.data,
     );
     if (loans.rejectedCount > 0) {
@@ -169,8 +156,8 @@ export async function POST(request: Request) {
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (error) {
-    if (error instanceof UnimedXlsxSecurityError) {
-      return jsonError(400, error.code, error.message);
+    if (error instanceof UnimedWorkbookError) {
+      return jsonError(error.status, error.code, error.message);
     }
     if (error instanceof UnimedImportValidationError) {
       return jsonError(400, error.code, error.message);

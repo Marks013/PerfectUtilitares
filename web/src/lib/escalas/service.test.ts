@@ -3192,6 +3192,20 @@ describe("approved operational write boundary", () => {
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));
     await expect(getEscala(scoped, "w1")).resolves.toMatchObject({ approvedPolicyVersionId: null, canEdit: true });
   });
+  it.each([true, false])("keeps the approved link when an administrator changes only the standing holiday rest (%s)", async (granted) => {
+    const { baseline } = scopedSavedFixture();
+    const standing = (value: boolean) => baseline.employees.map((person, index) =>
+      index === 0 && value ? { ...person, holidayRestStanding: true } : person);
+    const saved = { ...baseline, employees: standing(!granted) };
+    mocks.revision.findUnique.mockResolvedValue({ ...version(saved), approvedPolicyVersionId: "approval" });
+
+    const changed = await saveEscala(actor, "w1", 1, { ...saved, employees: standing(granted) });
+
+    expect(changed).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval" });
+    expect(changed.input.employees[0].holidayRestStanding === true).toBe(granted);
+    const regime = standing(granted).map(person => ({ ...person, weeklyHours: 40 as const }));
+    await expect(saveEscala(actor, "w1", 1, { ...saved, employees: regime })).resolves.toMatchObject({ approvedPolicyVersionId: null });
+  });
   it("recalculates submitted admin estimates from the roster and preserves the approved link", async () => {
     const { baseline } = scopedSavedFixture(true);
     const estimated = refreshInformationalCoverage(baseline);

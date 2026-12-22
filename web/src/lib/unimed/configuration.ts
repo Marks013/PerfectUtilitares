@@ -1,6 +1,7 @@
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type UnimedDocumentKind } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canUseUnimed } from "@/lib/unimed/access";
+import { effectiveDocumentKind } from "@/lib/unimed/defaults";
 import { unimedAgeBracketSnapshotSchema, unimedConfigurationSchema } from "@/lib/unimed/schema";
 import { getUsageDate } from "@/lib/usage/period";
 import type { z } from "zod";
@@ -362,7 +363,7 @@ export async function saveUnimedConfiguration(
       });
 
       if (input.reasons) {
-        for (const reason of input.reasons) {
+        for (const reason of input.reasons.map(withEffectiveDocument)) {
           await tx.unimedExclusionReason.upsert({
             where: { tenantId_code: { tenantId, code: reason.code } },
             create: { tenantId, ...reason, active: true },
@@ -495,6 +496,10 @@ export async function getUnimedCalculationConfiguration(
   return db ? read(db) : prisma.$transaction(read, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
+function withEffectiveDocument<T extends { code: number; documentKind: UnimedDocumentKind }>(reason: T): T {
+  return { ...reason, documentKind: effectiveDocumentKind(reason.code, reason.documentKind) };
+}
+
 export async function getUnimedConfiguration(
   tenantId: string,
   referenceDate = new Date(),
@@ -513,7 +518,7 @@ export async function getUnimedConfiguration(
         orderBy: { code: "asc" },
       }),
     ]);
-    return { ...calculation, rules, email, reasons };
+    return { ...calculation, rules, email, reasons: reasons.map(withEffectiveDocument) };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
@@ -536,7 +541,7 @@ export async function getUnimedSnapshotConfiguration(
     where: { tenantId, active: true },
     orderBy: { code: "asc" },
   });
-  return { ageBrackets, billing, rules, reasons };
+  return { ageBrackets, billing, rules, reasons: reasons.map(withEffectiveDocument) };
 }
 
 export async function getUnimedPriceHistory(

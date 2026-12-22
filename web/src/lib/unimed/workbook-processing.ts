@@ -20,7 +20,12 @@ const errors: WorkbookCapacityErrors = {
     return new UnimedWorkbookError(`UNIMED_WORKBOOK_${code}`, String(detail[1]), Number(detail[0]));
   },
 };
-function invalidWorkbook() {
+type WorkbookSource = "ADDRESSES" | "PAYROLL_LOANS";
+
+function invalidWorkbook(source: WorkbookSource) {
+  if (source === "PAYROLL_LOANS") {
+    return new UnimedWorkbookError("UNIMED_PAYROLL_LOAN_FILE_INVALID", "O consignado não pôde ser lido como XLSX dentro dos limites seguros. Confira o arquivo e tente novamente; a base anterior foi preservada.", 400);
+  }
   return new UnimedWorkbookError("UNIMED_ADDRESS_FILE_INVALID", "A base de endereços não pôde ser lida como XLSX dentro dos limites seguros. Confira o arquivo e tente novamente; a base anterior foi preservada.", 400);
 }
 function unavailableWorkbook() {
@@ -30,9 +35,19 @@ function oversizedWorkbook() {
   return new UnimedWorkbookError("UNIMED_WORKBOOK_TOO_LARGE", "O conteúdo da planilha ocupa mais memória que o processamento seguro permite. Retire colunas não utilizadas e exporte um XLSX mais enxuto; a base anterior foi preservada.", 413);
 }
 
-type WorkerReply = { ok: true; rows: Row[] } | { ok: false; code?: "OUTPUT_TOO_LARGE" };
+type WorkerReply = { ok: true; rows: Row[]; sheet?: string } | { ok: false; code?: "OUTPUT_TOO_LARGE" | "SHEET_NOT_FOUND" };
 
 export async function readAddressWorkbook(bytes: Buffer, requestSignal: AbortSignal): Promise<Row[]> {
+  return (await readWorkbook("ADDRESSES", bytes, requestSignal)).rows;
+}
+
+export async function readPayrollLoanWorkbook(bytes: Buffer, requestSignal: AbortSignal): Promise<{ sheet: string; rows: Row[] }> {
+  const { rows, sheet } = await readWorkbook("PAYROLL_LOANS", bytes, requestSignal);
+  if (!sheet) throw invalidWorkbook("PAYROLL_LOANS");
+  return { sheet, rows };
+}
+
+async function readWorkbook(source: WorkbookSource, bytes: Buffer, requestSignal: AbortSignal) {
   if (bytes.byteLength > 10 * 1024 * 1024) {
     throw new UnimedWorkbookError("UNIMED_WORKBOOK_TOO_LARGE", "A planilha excede o limite de 10 MiB por arquivo. A base anterior foi preservada.", 413);
   }
@@ -40,7 +55,7 @@ export async function readAddressWorkbook(bytes: Buffer, requestSignal: AbortSig
     assertWorkbookActive(signal, errors);
     const input = new Uint8Array(bytes);
     const worker = new Worker(join(process.cwd(), "dist/unimed-workbook-worker.cjs"), {
-      workerData: { buffer: input },
+      workerData: { buffer: input, source },
       transferList: [input.buffer],
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32, stackSizeMb: 8 },
       env: { NODE_ENV: process.env.NODE_ENV ?? "production", TZ: "UTC" },
@@ -65,11 +80,14 @@ export async function readAddressWorkbook(bytes: Buffer, requestSignal: AbortSig
       if (!reply?.ok && reply?.code === "OUTPUT_TOO_LARGE") {
         throw oversizedWorkbook();
       }
-      if (!reply?.ok) throw invalidWorkbook();
-      if (!Array.isArray(reply.rows) || reply.rows.length === 0 || reply.rows.length > 100_000) {
-        throw invalidWorkbook();
+      if (!reply?.ok && reply?.code === "SHEET_NOT_FOUND") {
+        throw new UnimedWorkbookError("UNIMED_PAYROLL_LOAN_FILE_INVALID", "A planilha deve conter a aba Planilha1 ou uma aba GERAL completa.", 400);
       }
-      return reply.rows;
+      if (!reply?.ok) throw invalidWorkbook(source);
+      if (!Array.isArray(reply.rows) || reply.rows.length === 0 || reply.rows.length > 100_000) {
+        throw invalidWorkbook(source);
+      }
+      return { rows: reply.rows, sheet: reply.sheet };
     } finally {
       if (timer) clearTimeout(timer);
       if (onAbort) signal.removeEventListener("abort", onAbort);

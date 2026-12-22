@@ -364,6 +364,9 @@ const workbookCapabilities = ["import.schedule.xlsx", "schedule.apply", "shift.m
 const estimatedDemands = (input: EscalaInput) => input.demands.filter(demand => demand.estimated === true);
 const withoutEstimatedCoverage = (input: EscalaInput) => ({ ...input, coverageBasis: undefined,
   demands: input.demands.filter(demand => demand.estimated !== true) });
+/** Only an administrator reaches this comparison, and the standing holiday rest is a decision of theirs, not a rule of the approved regime. */
+const approvalView = (input: EscalaInput) => ({ ...withoutEstimatedCoverage(input),
+  employees: input.employees.map(({ holidayRestStanding: _standing, ...person }) => person) });
 type ScheduleWorkbookSave = {
   bind(tx: Prisma.TransactionClient, input: EscalaInput): Promise<EscalaInput>;
   audit: { people: number; restChanges: number; clockChanges: number; holidayRestRemovals?: number; identityChanges?: number; ignoredRows?: number; legacyPrefix?: { cleared: number; protected: number } };
@@ -459,7 +462,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     // An administrator may edit rules/data, but an old approval must not certify the new regime.
     const audit = options.adminImport?.audit;
     const approvalInput = audit?.purpose === "ABSENCES" ? importAbsenceApprovalView(current.input, input, audit.startDate, audit.endDate) : input;
-    try { if (!workbook && !holidayRest) assertEscalaOperationalInput(withoutEstimatedCoverage(editBaseline), withoutEstimatedCoverage(approvalInput),
+    try { if (!workbook && !holidayRest) assertEscalaOperationalInput(approvalView(editBaseline), approvalView(approvalInput),
       ESCALA_CAPABILITIES, false, Boolean(options.catalogIntent), canUnlock, manualEdits); }
     catch (error) {
       if (!(error instanceof EscalaError) || error.code !== "ESCALA_PROTECTED_INPUT") throw error;

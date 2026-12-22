@@ -375,6 +375,19 @@ describe("Unimed configuration history", () => {
     });
   });
 
+  it("saves the official document for reasons 1, 2 and 8 whatever the form sends", async () => {
+    const tx = transactionClient();
+    mocks.transaction.mockImplementation(async callback => callback(tx));
+    await saveUnimedConfiguration("tenant-a", "user-1", { ...validConfiguration, reasons: [
+      { code: 1, label: "Dependente", documentKind: "NONE" },
+      { code: 8, label: "Dispensa", documentKind: "RN561" },
+      { code: 9, label: "Outro", documentKind: "INACTIVE_TERM" },
+    ] });
+    expect(tx.unimedExclusionReason.upsert.mock.calls.map(([call]) => [call.update.documentKind, call.create.documentKind])).toEqual([
+      ["RN561", "RN561"], ["INACTIVE_TERM", "INACTIVE_TERM"], ["INACTIVE_TERM", "INACTIVE_TERM"],
+    ]);
+  });
+
   it("calculates with the brackets for the requested date and reuses them for the Excel snapshot", async () => {
     const past = [
       { ...validConfiguration.ageBrackets[0], code: "LOW", maxAge: 39 },
@@ -404,8 +417,12 @@ describe("Unimed configuration history", () => {
     const snapshot = await getUnimedSnapshotConfiguration("tenant-a", referenceDate, {
       ...readClient,
       unimedCalculationRuleVersion: { findFirst: vi.fn() },
-      unimedExclusionReason: { findMany: vi.fn() },
+      unimedExclusionReason: { findMany: vi.fn().mockResolvedValue([
+        { code: 8, label: "Dispensa S/J", documentKind: "RN561" },
+        { code: 9, label: "Outro", documentKind: "RN561" },
+      ]) },
     } as never);
+    expect(snapshot.reasons.map(reason => reason.documentKind)).toEqual(["INACTIVE_TERM", "RN561"]);
     expect(snapshot.ageBrackets).toEqual(past);
     expect((await getUnimedCalculationConfiguration("tenant-a", new Date("2027-01-01"))).ageBrackets).toEqual(future);
   });
