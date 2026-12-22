@@ -42,6 +42,8 @@ function sheetLooksCompatible(rows: unknown[][]) {
   let hasName = false;
   let hasNormalInss = false;
   for (const row of rows) {
+    // Linhas omitidas pelo Excel chegam como posições vazias da lista.
+    if (!row) continue;
     hasAlias ||= findLabel(row, "APELIDO:") >= 0;
     hasRegistration ||= findLabel(row, "CADASTRO") >= 0;
     hasName ||= findLabel(row, "NOME DO COLABORADOR") >= 0;

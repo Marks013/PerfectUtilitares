@@ -337,13 +337,13 @@ export function JornadaRulesManager({
           </fieldset>
 
           {Object.values(form.formState.errors).length ? (
-            <p className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
               Revise os campos da regra antes de salvar.
             </p>
           ) : null}
 
           {saveMutation.isError ? (
-            <p className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
               {saveMutation.error.message}
             </p>
           ) : null}
@@ -427,7 +427,7 @@ export function JornadaRulesManager({
         </table>
 
         {deactivateMutation.isError ? (
-          <p className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+          <p role="alert" className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
             {deactivateMutation.error.message}
           </p>
         ) : null}

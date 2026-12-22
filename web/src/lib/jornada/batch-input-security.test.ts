@@ -36,4 +36,13 @@ describe("Jornada XLSX resource limits", { timeout: 30_000 }, () => {
     const { rows } = await parseJornadaBatchXlsx(zip);
     expect(rows[1_048_575]?.[16_383]).toBe(1);
   });
+
+  it("não deixa célula ou linha vazia formatada engolir a seguinte", async () => {
+    const zip = await workbook(
+      '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" s="2"/><c r="C1"><v>3</v></c><c r="D1" s="2"/><c r="E1"><v>5</v></c></row>'
+      + '<row r="2" s="1"/><row r="3"><c r="A3"><v>9</v></c></row></sheetData></worksheet>',
+    );
+    const { rows } = await parseJornadaBatchXlsx(zip);
+    expect(rows).toEqual([[1, "", 3, "", 5], [], [9]]);
+  });
 });

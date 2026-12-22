@@ -1,3 +1,4 @@
+import { applicationTimeZone } from "@/lib/email/greeting";
 type JornadaPdfRecord = {
   id: string;
   createdAt: Date;
@@ -42,6 +43,7 @@ export type JornadaPdfDebugGroup = {
 export function formatDate(date: Date) {
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
+    timeZone: applicationTimeZone(),
     timeStyle: "short",
   }).format(date);
 }
@@ -49,6 +51,7 @@ export function formatDate(date: Date) {
 function formatDateOnly(date: Date) {
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
+    timeZone: applicationTimeZone(),
   }).format(date);
 }
 

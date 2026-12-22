@@ -1,6 +1,7 @@
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { parseCompetencyFileName } from "./competency";
-import { parsePayrollSheetRows } from "./parser";
+import { parsePayrollSheetRows, parseSalaryAdvanceWorkbook } from "./parser";
 
 const competency = parseCompetencyFileName("06-2026.xlsx");
 const context = {
@@ -121,5 +122,20 @@ describe("payroll XLSX parser", () => {
         context,
       ),
     ).toThrow(/relatório de INSS/);
+  });
+
+  it("reads a workbook whose empty rows were omitted by Excel", async () => {
+    const cell = (value: unknown, column: number, row: number) => value === null ? ""
+      : `<c r="${"ABCDEFGHI"[column]}${row}" t="inlineStr"><is><t>${String(value)}</t></is></c>`;
+    const rows = block("MATRIZ", [["0001", "ANA TESTE", null, null, "4.560,84"]])
+      .map((row, index) => `<row r="${index * 2 + 2}">${row.map((value, column) => cell(value, column, index * 2 + 2)).join("")}</row>`).join("");
+    const bytes = Buffer.from(zipSync({
+      "xl/workbook.xml": strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
+      "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>'),
+      "xl/sheet1.xml": strToU8(`<worksheet><sheetData>${rows}</sheetData></worksheet>`),
+    }));
+    const parsed = await parseSalaryAdvanceWorkbook(bytes, competency, "06-2026.xlsx");
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0]).toMatchObject({ registration: "1", baseCents: 456084n });
   });
 });

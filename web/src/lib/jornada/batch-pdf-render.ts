@@ -1,3 +1,4 @@
+import { applicationTimeZone } from "@/lib/email/greeting";
 import type { JornadaBatchReport } from "./batch-types";
 import {
   formatBatchLineLabel,
@@ -7,6 +8,7 @@ import {
 function formatDateTime(date: Date) {
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
+    timeZone: applicationTimeZone(),
     timeStyle: "short",
   }).format(date);
 }

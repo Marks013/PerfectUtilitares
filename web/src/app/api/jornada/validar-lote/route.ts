@@ -27,6 +27,22 @@ export const runtime = "nodejs";
 
 const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
+/** Falha do servidor (banco ou PDF), nunca da planilha enviada: a mensagem original não vai para a tela. */
+class BatchServerError extends Error {
+  constructor(readonly stage: string, cause: unknown) {
+    super("Falha interna na validação em lote.", { cause });
+    this.name = cause instanceof Error ? cause.name : "Error";
+  }
+}
+
+async function serverStep<T>(stage: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw new BatchServerError(stage, error);
+  }
+}
+
 function isTrustedExcelRequest(request: Request): boolean {
   const expectedKey = process.env.JORNADA_EXCEL_API_KEY?.trim();
 
@@ -172,10 +188,10 @@ export async function POST(request: Request) {
     const buffer = Buffer.from(await file.arrayBuffer());
     validateXlsxArchive(buffer);
     const config = getConfig(formData);
-    const [rules, codigos] = await Promise.all([
+    const [rules, codigos] = await serverStep("rules", () => Promise.all([
       prisma.jornadaRule.findMany({ where: { active: true } }),
-      prisma.codigoJornada.findMany(),
-    ]);
+      prisma.codigoJornada.findMany({ select: { codigo: true, horariosNormalizado: true } }),
+    ]));
     const codigoByHorario = new Map(
       codigos.map((codigo) => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]),
     );
@@ -188,9 +204,9 @@ export async function POST(request: Request) {
     });
 
     if (shouldReturnPdf(formData)) {
-      const pdf = await generateJornadaBatchReportPdf(report, {
+      const pdf = await serverStep("pdf", () => generateJornadaBatchReportPdf(report, {
         detalhado: parseBoolean(formData.get("pdfDetalhado"), false),
-      });
+      }));
       const timestamp = new Date()
         .toISOString()
         .replace(/\D/g, "")
@@ -224,6 +240,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(report);
   } catch (error) {
+    if (error instanceof BatchServerError) {
+      console.error(JSON.stringify({ event: "jornada_batch_failed", stage: error.stage, name: error.name }));
+      return jsonError(500, "JORNADA_BATCH_UNAVAILABLE", "Não foi possível validar a planilha agora. Tente novamente em instantes.");
+    }
     return jsonError(
       400,
       "JORNADA_BATCH_VALIDATION_FAILED",

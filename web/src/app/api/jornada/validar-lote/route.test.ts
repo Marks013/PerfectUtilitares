@@ -80,6 +80,31 @@ function validationRequest(options: {
   });
 }
 
+async function syntheticForm() {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", "<Types/>");
+  zip.file("_rels/.rels", "<Relationships/>");
+  const namespace = "http://schemas.openxmlformats.org";
+  const office = `${namespace}/officeDocument/2006/relationships`;
+  zip.file("xl/workbook.xml", `<workbook xmlns="${namespace}/spreadsheetml/2006/main" xmlns:r="${office}">
+    <sheets><sheet name="Jornada importada" sheetId="2" r:id="rId1"/></sheets>
+    </workbook>`);
+  zip.file("xl/_rels/workbook.xml.rels", `<Relationships xmlns="${namespace}/package/2006/relationships">
+    <Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet2.xml"/>
+    </Relationships>`);
+  zip.file("xl/worksheets/sheet2.xml", `<worksheet><sheetData>
+    <row r="3"><c r="A3" t="inlineStr"><is><t>TESTE01</t></is></c>
+    <c r="B3" t="inlineStr"><is><t>08:00 às 12:00 e 13:00 às 17:00</t></is></c></row>
+    <row r="5"><c r="A5" t="inlineStr"><is><t>TESTE02</t></is></c>
+    <c r="B5" t="inlineStr"><is><t>Marcação ilegível</t></is></c></row>
+    </sheetData></worksheet>`);
+  const bytes = await zip.generateAsync({ type: "uint8array" });
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(bytes)]), "jornada-teste.xlsx");
+  form.set("usarHorariosAgrupados", "true");
+  return form;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
 
@@ -239,27 +264,7 @@ describe("Jornada batch validation upload", () => {
       DEFAULT_JORNADA_RULES as Awaited<ReturnType<typeof prisma.jornadaRule.findMany>>,
     );
     vi.mocked(prisma.codigoJornada.findMany).mockResolvedValue([]);
-    const zip = new JSZip();
-    zip.file("[Content_Types].xml", "<Types/>");
-    zip.file("_rels/.rels", "<Relationships/>");
-    const namespace = "http://schemas.openxmlformats.org";
-    const office = `${namespace}/officeDocument/2006/relationships`;
-    zip.file("xl/workbook.xml", `<workbook xmlns="${namespace}/spreadsheetml/2006/main" xmlns:r="${office}">
-      <sheets><sheet name="Jornada importada" sheetId="2" r:id="rId1"/></sheets>
-      </workbook>`);
-    zip.file("xl/_rels/workbook.xml.rels", `<Relationships xmlns="${namespace}/package/2006/relationships">
-      <Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet2.xml"/>
-      </Relationships>`);
-    zip.file("xl/worksheets/sheet2.xml", `<worksheet><sheetData>
-      <row r="3"><c r="A3" t="inlineStr"><is><t>TESTE01</t></is></c>
-      <c r="B3" t="inlineStr"><is><t>08:00 às 12:00 e 13:00 às 17:00</t></is></c></row>
-      <row r="5"><c r="A5" t="inlineStr"><is><t>TESTE02</t></is></c>
-      <c r="B5" t="inlineStr"><is><t>Marcação ilegível</t></is></c></row>
-      </sheetData></worksheet>`);
-    const bytes = await zip.generateAsync({ type: "uint8array" });
-    const form = new FormData();
-    form.append("file", new Blob([new Uint8Array(bytes)]), "jornada-teste.xlsx");
-    form.set("usarHorariosAgrupados", "true");
+    const form = await syntheticForm();
     const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
       method: "POST",
       headers: { origin: "http://localhost" },
@@ -278,6 +283,22 @@ describe("Jornada batch validation upload", () => {
       ],
       linhasComErro: [{ numeroLinha: 5, matricula: "TESTE02" }],
     });
+  });
+
+  it("reports a database failure as a server error, without its message", async () => {
+    mocks.enforceSharedRateLimit.mockResolvedValue(null);
+    vi.mocked(prisma.jornadaRule.findMany).mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.1:5432"));
+    vi.mocked(prisma.codigoJornada.findMany).mockResolvedValue([]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
+      method: "POST",
+      headers: { origin: "http://localhost" },
+      body: await syntheticForm(),
+    }));
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("ECONNREFUSED");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("jornada_batch_failed"));
+    log.mockRestore();
   });
 
   it("rejects a multipart stream over 8 MiB without relying on Content-Length", async () => {

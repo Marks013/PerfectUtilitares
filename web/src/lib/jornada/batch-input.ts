@@ -55,7 +55,7 @@ function findZipEntry(zip: JSZip, candidates: string[]) {
 
 function extractTextNodes(xml: string) {
   const values: string[] = [];
-  const textPattern = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+  const textPattern = /<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g;
 
   for (const match of xml.matchAll(textPattern)) {
     values.push(decodeXml(match[1] ?? ""));
@@ -68,7 +68,7 @@ function parseSharedStrings(xml: string | null) {
   if (!xml) return [];
 
   const strings: string[] = [];
-  const itemPattern = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
+  const itemPattern = /<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g;
 
   for (const match of xml.matchAll(itemPattern)) {
     strings.push(extractTextNodes(match[1] ?? ""));
@@ -102,7 +102,8 @@ function parseCellValue(
 
 function parseSheetXml(xml: string, sharedStrings: string[]): unknown[][] {
   const rows: unknown[][] = [];
-  const rowPattern = /<row\b([^>]*)>([\s\S]*?)<\/row>/g;
+  // O Excel grava célula ou linha vazia com formato como `<c .../>`: ela não pode engolir a seguinte.
+  const rowPattern = /<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g;
   let rowCount = 0;
   let cellCount = 0;
 
@@ -116,7 +117,7 @@ function parseSheetXml(xml: string, sharedStrings: string[]): unknown[][] {
       throw new Error("A planilha contém um índice de linha fora do limite do Excel.");
     }
     const row: unknown[] = [];
-    const cellPattern = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+    const cellPattern = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
 
     for (const cellMatch of (rowMatch[2] ?? "").matchAll(cellPattern)) {
       if (++cellCount > MAX_PARSED_CELLS) {
