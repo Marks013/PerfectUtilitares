@@ -420,6 +420,13 @@ describe("independent Escalas validation", () => {
     expect(result.minimumCoverageMargin).toBe(0);
   });
 
+  it("explains the weekly total by its days and the daily duration needed", () => {
+    const input = fixture(44);
+    input.shifts[0].segments[2].end -= 48;
+    const issue = validateEscala(input).issues.find(item => item.code === "WEEKLY_MINUTES");
+    expect(issue?.message).toBe("A semana soma 40:00 de trabalho (5 dias de 08:00). A carga semanal cadastrada é 44:00. Faltam 04:00. Para 44:00 em 5 dias, cada dia precisa ter 08:48.");
+  });
+
   it("rejects wrong paid duration instead of inventing overtime", () => {
     const input = fixture(44);
     input.shifts[0].segments[2].end -= 48;

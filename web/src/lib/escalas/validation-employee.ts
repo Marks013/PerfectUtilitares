@@ -29,6 +29,19 @@ type EmployeeValidationContext = {
   restProtection?: RestProtection;
 };
 
+/** Explains the weekly total by the days that build it, so the person can see which clock to change. */
+function weeklyMinutesMessage(days: number[], total: number, target: number) {
+  const groups = new Map<number, number>();
+  for (const minutes of days) groups.set(minutes, (groups.get(minutes) ?? 0) + 1);
+  const parts = [...groups].sort(([a], [b]) => b - a)
+    .map(([minutes, count]) => `${count} ${count === 1 ? "dia" : "dias"} de ${escalaDuration(minutes)}`);
+  const breakdown = parts.length ? ` (${parts.join(" e ")})` : "";
+  const gap = `${total < target ? "Faltam" : "Sobram"} ${escalaDuration(Math.abs(target - total))}.`;
+  const perDay = groups.size === 1 && target % days.length === 0
+    ? ` Para ${escalaDuration(target)} em ${days.length} dias, cada dia precisa ter ${escalaDuration(target / days.length)}.` : "";
+  return `A semana soma ${escalaDuration(total)} de trabalho${breakdown}. A carga semanal cadastrada é ${escalaDuration(target)}. ${gap}${perDay}`;
+}
+
 export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true, enforceSaturdayRest = true, acceptLegacyWorkbookSundays = false, allowMissingDays = false, restProtection }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
   const issues: EscalaIssue[] = [];
   const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
@@ -377,7 +390,10 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const fullWorkWeek = fixedWeekend
       ? (completeBoundary || active.length === 7) && !weeklyEntries.some(entry => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
       : !limitedAvailability;
-    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !extraRest && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
+    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !extraRest && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) {
+      const weekDays = new Set(completeBoundary ? [...active, ...boundaryDays] : active);
+      issue("WEEKLY_MINUTES", weeklyMinutesMessage(journeys.filter(journey => weekDays.has(journey.assignment.date)).map(journey => journey.minutes), weeklyMinutes, target * 60), start, "ERROR", weekPeriod);
+    }
     if (closedWeekdays || approvedRests) issue("HOLIDAY_WEEK", `Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal.${extraRest ? " Há uma folga a mais, permitida porque a folga no feriado foi aprovada pelo administrador." : ""} A ferramenta não calcula folha de pagamento.`, start, "WARNING");
     if (fixedWeekend || person.offPattern !== "CONSECUTIVE") continue;
     const examinedDays = [...activeWeek, ...(completeBoundary ? boundaryDays : [])];
