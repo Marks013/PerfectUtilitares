@@ -12,6 +12,7 @@ import {
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
+import { CopyWorkbookErrors, markingLabel, periodLabel } from "./schedule-workbook-copy";
 import { FixedRestNotice } from "./fixed-rest-notice";
 import { WorkbookIdentityReview } from "./schedule-workbook-identity-notice";
 import styles from "./escalas.module.css";
@@ -48,16 +49,6 @@ const sourceLabel = {
   HISTORY: "Histórico do rascunho",
   DRAFT: "Rascunho",
 };
-const periodLabel = {
-  BEFORE: "Antes do intervalo",
-  AFTER: "Depois do intervalo",
-  CONTINUOUS: "Período contínuo sem intervalo",
-};
-
-function markingLabel([firstIn, firstOut, secondIn, secondOut]: TurnoClockMarks) {
-  return secondOut === "00:00" ? `${firstIn}–${firstOut}` : `${firstIn}–${firstOut} / ${secondIn}–${secondOut}`;
-}
-
 const workbookDateLabel = (date: string) => date.split("-").reverse().join("/");
 
 function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: ScheduleWorkbookConflict[]; actionLabel?: string }) {
@@ -226,6 +217,7 @@ export function WorkbookError({ id, message, diagnostics, focusAlert = true, chi
     {summarized && linePerson(summarized) && <p><strong>Linha {summarized.line} · {linePerson(summarized)}</strong></p>}
     {summarized?.clock && <WorkbookIssueDetails issue={summarized} hideMessage />}
     {children}
+    {diagnostics && <CopyWorkbookErrors key={message} heading={message} diagnostics={diagnostics} />}
     {categories.length > 0 && <div className={styles.stackSmall}>
       <p className={styles.muted}>Corrija no Excel ou no LibreOffice e selecione o arquivo atualizado.</p>
       {categories.map(({ title, diagnostics, lines }, index) => <details key={title} className={styles.workbookErrorCategory} open={!index || checkCount <= 4}>
@@ -643,6 +635,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           <button type="button" className={primaryClass} disabled={disabled || busy || waitingForRetry || reviewPending || incompleteAbsences || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
         </div>
         {preview.ignoredRows && <WorkbookIgnoredRows lines={new Set(preview.ignoredRows.issues.map(issue => issue.line)).size}>
+          <CopyWorkbookErrors heading="Linhas que não serão importadas" diagnostics={preview.ignoredRows} />
           <WorkbookDiagnosticsDetails diagnostics={preview.ignoredRows} /></WorkbookIgnoredRows>}
         {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
         {preview.missingPeopleWarnings && <WorkbookRosterNotices missingPeople={preview.missingPeopleWarnings} />}
