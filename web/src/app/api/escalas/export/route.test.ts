@@ -235,12 +235,12 @@ describe("/api/escalas/export", () => {
     expect(ana?.slice(4)).toEqual(["08:00-12:00 / 13:00-17:24", "T", "NP", "NP", "NP", "NP", "NP", "NP"]);
     expect(current.input.employees.map(employee => employee.registration)).toEqual(["0001", "0002"]);
     const workbook = strFromU8(zip["xl/workbook.xml"]);
-    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala"]);
+    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala", "Sugestão de Férias", "_Ferias"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     expect(workbook).not.toContain("_xlnm.Print_Titles");
     expect(workbook).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">\'Escala\'!$A$1:$L$6</definedName>');
     expect(content).toContain('<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>');
-    expect(zip["xl/worksheets/sheet2.xml"]).toBeUndefined();
+    expect(zip["xl/worksheets/sheet4.xml"]).toBeUndefined();
   });
   it("exports a readable compact draft PDF without the removed load summary", async () => {
     const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=pdf&mode=rest&separateSectors=false"));
@@ -489,7 +489,7 @@ describe("/api/escalas/export mode boundaries", () => {
     expect(response.status).toBe(200); expect(response.headers.get("content-type")).toContain("spreadsheetml");
     const bytes = Buffer.from(await response.arrayBuffer()), archive = unzipSync(bytes);
     const names = [...strFromU8(archive["xl/workbook.xml"]).matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]);
-    expect(names).toEqual(mode === "hours" ? ["Horarios"] : ["Escala"]);
+    expect(names).toEqual(mode === "hours" ? ["Horarios"] : ["Escala", "Sugestão de Férias", "_Ferias"]);
     for (const [name, xml] of Object.entries(archive)) if (name.endsWith(".xml")) expect(strFromU8(xml)).not.toMatch(/Capacidade|Desfalques|Nominal semanal/);
     const rows = await readSheet(bytes, mode === "hours" ? "Horarios" : "Escala");
     const employee = rows.find(row => row[1] === "0001" && row[2] === "Ána Silva");

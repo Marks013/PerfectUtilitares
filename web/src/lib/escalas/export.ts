@@ -21,6 +21,7 @@ import { ROSTER_COLOR_LEGEND, rosterPdfColor } from "./roster-colors";
 import { planningWeekLabel } from "./planning-calendar";
 import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import { approvedHolidayRestCell, dateCell, decimalCell, durationCell, spreadsheetText, writeWorkbook, type SpreadsheetCell, type Worksheet } from "./export-xlsx-writer";
+import { vacationSuggestionSheets } from "./export-vacation-sheet";
 import { trainingDayCode, workbookTraining, workbookTrainingClocks, type TrainingDay, type WorkbookIdentity } from "./export-training";
 
 
@@ -210,7 +211,11 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
       ...view.holidayWorkRows.map(({ employee, category, date, workedMinutes }) =>
         [employee.sector, employee.registration, employee.name, HOLIDAY_WORK_CATEGORY_LABELS[category], reportPeriod(date),
           durationCell(holidayWorkDurationLabel(workedMinutes))])] });
-  return writeWorkbook(sheets);
+  // A sugestão de férias acompanha só a planilha que volta pela importação.
+  const vacation = !view && mode !== "hours" ? vacationSuggestionSheets(workspace.input, model.dates, model.branch,
+    main.slice(4, filterRows).map(([sector, registration, name, , , ...cells]) => ({ sector: String(sector), registration: String(registration),
+      name: String(name), codes: cells.slice(0, model.dates.length).map(spreadsheetText) }))) : undefined;
+  return writeWorkbook(sheets, vacation);
 }
 
 const decimal = (value: number) => value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });

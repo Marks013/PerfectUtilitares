@@ -41,6 +41,12 @@ Na 01 — Matriz e na 10 — Atacado, sábado e domingo não são folgas obrigat
 
 Ao marcar uma folga na grade, a administração pode optar por preservá-la nas próximas gerações. A opção começa desmarcada para novas decisões e não aparece ao marcar trabalho ou presença sem horário. Proteções que já estavam na grade permanecem até serem retiradas explicitamente por quem tem permissão.
 
+## Aba Sugestão de Férias
+
+A planilha de folgas que volta pela importação traz a aba **Sugestão de Férias**, calculada por fórmulas a partir da aba **Escala** (Excel 2007 ou mais novo e LibreOffice). Ela mostra, de segunda a sexta, o dia em que as férias podem começar: nunca em sábado, domingo, folga ou feriado, nem nos dois dias que antecedem folga ou feriado. **F** é folga, **AF** afastamento e **?** falta de informação; a coluna do feriado fica pintada.
+
+A sugestão acompanha as alterações feitas na aba **Escala**, inclusive linhas incluídas, excluídas ou movidas, para até 50 pessoas além das que vieram no arquivo. Ela enxerga somente o período do próprio arquivo e os dois dias seguintes já confirmados. A aba é protegida (sem senha), e o importador a ignora: não a use para informar folgas.
+
 ## Reimportar uma escala XLSX
 
 Em **Arquivos**, escolha **Importar escala do Excel** e use a planilha baixada em Escalas. Mantenha as matrículas como texto, inclusive os zeros à esquerda. Nas células que serão importadas, use texto ou valores já calculados, não fórmulas. Linhas de colaboradores e colunas de data ocultas ficam fora da importação.
