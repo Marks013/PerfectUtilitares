@@ -1,3 +1,4 @@
+import { applySaturdayClocks, revertSaturdayClocks } from "./saturday-clock";
 import { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
 import type { EscalaMonthlyInheritance, EscalaNotInheritedClock } from "./access-contracts";
@@ -242,7 +243,7 @@ export async function precedingSchedules(db: Prisma.TransactionClient, actor: Es
     version: { input: unknown; approvedPolicyVersionId: string | null; createdAt?: Date }) {
     const parsed = escalaInputSchema.safeParse(version.input);
     if (!parsed.success || parsed.data.branchCode !== target.branchCode || !precedesMonthlyPeriod(parsed.data, target)) return;
-    const source = { input: parsed.data, approvedPolicyVersionId: version.approvedPolicyVersionId, workspaceId, revision };
+    const source = { input: revertSaturdayClocks(parsed.data), approvedPolicyVersionId: version.approvedPolicyVersionId, workspaceId, revision };
     const dateScope = new Set(operationalDates(source.input));
     const usablePattern = !source.input.needsRegeneration && source.input.assignments.some(day =>
       dateScope.has(day.date) && (day.kind === "WORK" || day.kind === "OFF" || day.kind === "DUTY"));
@@ -359,7 +360,7 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
     input = withRequiredMonthlyBoundaryRest(input);
   if (pattern && usesFixedWeekendProfile(pattern) === usesFixedWeekendProfile(input))
     input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern, observedFixedRests);
-  return { input: applyFixedWeekendProfile(input), monthlyInheritance };
+  return { input: applySaturdayClocks(applyFixedWeekendProfile(input)), monthlyInheritance };
 }
 
 export async function authorizeMonthlyConfiguration(db: Prisma.TransactionClient, actor: EscalaActor,

@@ -1,3 +1,4 @@
+import { applySaturdayClocks, isSaturdayClockDay } from "@/lib/escalas/saturday-clock";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { sameDraft } from "./draft-persistence";
 import { closedHolidayDates } from "@/lib/escalas/calendar";
@@ -151,12 +152,14 @@ export function applyRosterChanges(input: EscalaInput, changes: EscalaAssignment
     if (!untimed && next.kind === "DUTY") throw new Error("Selecione um horário permitido para este colaborador.");
     const unlockOnly = canUnlock && previous?.locked === true && next.locked === false
       && previous.kind === next.kind && previous.shiftId === next.shiftId;
-    if (next.kind === "WORK" && !unlockOnly && !rosterShiftOptions(input.shifts, person, next.date).some(shift => shift.id === next.shiftId)) {
+    if (next.kind === "WORK" && !unlockOnly && !rosterShiftOptions(input.shifts, person, next.date).some(shift => shift.id === next.shiftId)
+      && !isSaturdayClockDay(person, next, new Map(input.shifts.map(shift => [shift.id, shift])))) {
       throw new Error("A troca exige um horário permitido para o colaborador de destino. Escolha outro turno ou ajuste as alternativas da equipe.");
     }
     assignments.set(key(next), { ...next, ...(next.kind === "WORK" ? {} : { shiftId: undefined }) });
   }
-  return { ...input, assignments: [...assignments.values()] };
+  const edited = new Set(changes.filter(change => change.kind === "WORK").map(key));
+  return applySaturdayClocks({ ...input, assignments: [...assignments.values()] }, day => edited.has(key(day)));
 }
 
 /** Exchange a rest and a work decision; keep each person's own working hours. */

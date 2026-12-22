@@ -7,6 +7,7 @@ import { referenceNotices } from "../reference-notices";
 import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
 import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
 import { validateJourney, workJourney } from "../validation-time";
+import { isSaturdayClockDay } from "../saturday-clock";
 import { canStartShiftOnClosedSunday, manualCalendarProtection, manualRosterKey } from "../manual-roster-edit";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import type { TurnoClockMarks } from "./contracts";
@@ -234,7 +235,7 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
       for (const date of dateRange(choice.effectiveFrom, choice.effectiveUntil)) {
         if (history.has(date)) continue;
         const old = assignments.get(`${person.id}\0${date}`);
-        if (old?.kind === "WORK" && old.locked && old.shiftId !== choice.shiftId) {
+        if (old?.kind === "WORK" && old.locked && old.shiftId !== choice.shiftId && !isSaturdayClockDay(person, old, shifts)) {
           issue("MANUAL_SHIFT_LOCK_CONFLICT", "Há trabalho bloqueado com outro turno na vigência. Revise o bloqueio; a seleção não foi aplicada.", date); continue;
         }
         // This clock is conditional WORK, never attendance. Non-work records stay intact.
@@ -278,10 +279,12 @@ export function manualAssignmentIssues(input: EscalaInput, previous: readonly Es
   const history = workbookHistoryDates(input);
   const locks = new Map(previous.filter(day => day.locked).map(day => [`${day.employeeId}\0${day.date}`, day]));
   const people = new Map(input.employees.map(person => [person.id, person]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   for (const day of input.assignments) {
     if (history.has(day.date)) continue;
     const person = people.get(day.employeeId);
-    if (!person?.manualShiftOverrides?.length || !isEscalaPlanningParticipant(person) || day.kind !== "WORK") continue;
+    if (!person?.manualShiftOverrides?.length || !isEscalaPlanningParticipant(person) || day.kind !== "WORK"
+      || isSaturdayClockDay(person, day, shifts)) continue;
     const selected = manualShiftAt(person, day.date);
     const locked = locks.get(`${person.id}\0${day.date}`);
     if (day.locked && !(locked?.kind === day.kind && locked.shiftId === day.shiftId)) issues.push({
