@@ -5,6 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { addDays, dateRange, weekStart } from "./dates";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export";
+import { VACATION_SHEET } from "./export-vacation-sheet";
 import type { EscalaWorkspace } from "./types";
 import { buildEscalaSchedule, escalaDuration } from "./presentation";
 import { exportedPdfRowPattern, exportedDurationMinutes } from "./export-test-utils";
@@ -488,7 +489,10 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
   it.each(["rest", "hours", "both"] as const)("keeps filters, the Escala header and print areas in %s", mode => {
     const archive = unzipSync(exportEscalaXlsx(fixture(), mode));
     const workbook = strFromU8(archive["xl/workbook.xml"]);
-    const sheets = new Map([...workbook.matchAll(/<sheet name="([^"]+)" sheetId="(\d+)"/g)].map(match => [match[1], match[2]]));
+    // As abas calculadas de férias têm layout próprio, coberto em export-vacation-sheet.test.ts.
+    const sheets = new Map([...workbook.matchAll(/<sheet name="([^"]+)" sheetId="(\d+)"/g)]
+      .flatMap(match => [VACATION_SHEET, "_Ferias"].includes(match[1]) ? [] : [[match[1], match[2]] as const]));
+    const vacationPrintAreas = mode === "hours" ? 0 : 1;
     expect(sheets.size).toBeGreaterThan(0);
     expect(workbook).toContain("<bookViews><workbookView/></bookViews>");
     for (const [name, id] of sheets) {
@@ -511,7 +515,7 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
       expect(workbook).toContain(`<definedName name="_xlnm._FilterDatabase" localSheetId="${localSheetId}" hidden="1">'${name}'!$A$4:${last}</definedName>`);
       expect(sheet).toContain('orientation="landscape" fitToWidth="1" fitToHeight="0"');
     }
-    expect(workbook.match(/name="_xlnm.Print_Area"/g)).toHaveLength(sheets.size);
+    expect(workbook.match(/name="_xlnm.Print_Area"/g)).toHaveLength(sheets.size + vacationPrintAreas);
     expect(workbook.match(/name="_xlnm._FilterDatabase"/g)).toHaveLength(sheets.size);
     expect(workbook).not.toContain('_xlnm.Print_Titles');
   });
@@ -615,7 +619,7 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
     expect(main).toContain('<c r="A1" s="8"');
     expect(main).toContain('<c r="A5" s="3"');
     expect(main).toContain('<c r="F4" s="10"');
-    expect(styles).toContain('<fonts count="3">');
+    expect(styles).toContain('<font><b/><sz val="10"/><color rgb="FF243B53"/>');
     expect(styles).not.toMatch(/FF(?:00FF00|FFFF00)/);
   });
 
@@ -823,7 +827,7 @@ describe("separate rest and hourly exports", () => {
     const bytes = exportEscalaXlsx(workspace, mode), archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect(workbook).not.toMatch(/name="(?:Desfalques|Capacidade)"/);
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual([
-      ...(mode === "hours" ? ["Horarios"] : ["Escala"]), "Excluidos",
+      ...(mode === "hours" ? ["Horarios"] : ["Escala"]), "Excluidos", ...(mode === "hours" ? [] : [VACATION_SHEET, "_Ferias"]),
     ]);
     expect(Object.values(archive).map(value => strFromU8(value)).join(" ")).not.toMatch(/Variantes reais permanecem separadas|Até 3 faixas prioritárias|Não some picos/);
     expect(workbook.includes('name="Escala"')).toBe(mode !== "hours");

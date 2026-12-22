@@ -83,7 +83,7 @@ describe("role order in real operational exports", { timeout: 30_000 }, () => {
     const workspace = fixture(), before = structuredClone(workspace), bytes = Buffer.from(exportEscalaXlsx(workspace, mode));
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]))
-      .toEqual(mode === "hours" ? ["Horarios"] : ["Escala"]);
+      .toEqual(mode === "hours" ? ["Horarios"] : ["Escala", "Sugestão de Férias", "_Ferias"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques|Print_Titles/);
     if (mode !== "hours") {
       const rows = (await readSheet(bytes, "Escala")).slice(4);
