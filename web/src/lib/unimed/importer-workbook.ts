@@ -21,6 +21,12 @@ import {
   type UnimedImportDiagnostic,
 } from "./importer-shared";
 
+/** A numeric Excel cell drops the leading zeros of a CPF or CEP. */
+function paddedDigits(value: unknown, length: number) {
+  const number = digits(value);
+  return number ? number.padStart(length, "0") : null;
+}
+
 export function parseAddressRows(
   workbookName: string,
   workbookRows: unknown[][],
@@ -79,15 +85,14 @@ export function parseAddressRows(
       continue;
     }
 
-    const rawCpf = text(value(row, "CPF"));
     rows.push({
       registration: text(value(row, "CADASTRO")),
       fullName,
-      cpf: rawCpf ? digits(rawCpf) : null,
+      cpf: paddedDigits(value(row, "CPF"), 11),
       addressLine: text(value(row, "ENDERECO")),
       number: text(value(row, "N")),
       district: text(value(row, "BAIRRO")),
-      postalCode: text(value(row, "CEP")) ? digits(value(row, "CEP")) : null,
+      postalCode: paddedDigits(value(row, "CEP"), 8),
       city: text(value(row, "CIDADE")),
       state: text(value(row, "UF")),
       pis: text(value(row, "PIS")) ? digits(value(row, "PIS")) : null,

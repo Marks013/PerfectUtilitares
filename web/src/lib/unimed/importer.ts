@@ -129,6 +129,15 @@ function checksumFiles(files: UnimedImportFile[]) {
   return hash.digest("hex");
 }
 
+/** UTF-8 when valid; otherwise the Windows encoding that Excel uses for CSV. */
+function decodeCsv(bytes: Buffer) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 function recordsFromCsv(
   file: UnimedImportFile,
   code: "UNIMED_BENEFICIARY_FILES_INVALID" | "UNIMED_INVOICE_FILES_INVALID",
@@ -136,7 +145,7 @@ function recordsFromCsv(
 ) {
   let records: unknown[][];
   try {
-    records = parse(file.bytes, {
+    records = parse(decodeCsv(file.bytes), {
       bom: true,
       delimiter: ";",
       relax_column_count: true,
@@ -185,10 +194,7 @@ function requireHeaders(
 }
 
 function branchCode(fileName: string) {
-  return fileName
-    .replace(/\.csv$/i, "")
-    .trim()
-    .toUpperCase();
+  return normalizeHeader(fileName.replace(/\.csv$/i, ""));
 }
 
 export function parseBeneficiaryCsvFiles(

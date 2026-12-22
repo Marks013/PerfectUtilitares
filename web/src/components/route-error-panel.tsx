@@ -10,7 +10,7 @@ function errorDigest(error: unknown) {
 }
 
 /** Aba aberta antes de uma implantação pede arquivos que não existem mais: só recarregar resolve. */
-export function isOutdatedPage(error: unknown) {
+function isOutdatedPage(error: unknown) {
   return error instanceof Error && error.name === "ChunkLoadError";
 }
 

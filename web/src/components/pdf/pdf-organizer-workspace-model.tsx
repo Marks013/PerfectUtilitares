@@ -17,7 +17,7 @@ import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 import { PdfWorkspaceError } from "./pdf-job-polling";
-export type PageRotation = 0 | 90 | 180 | 270;
+type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
   id: string;

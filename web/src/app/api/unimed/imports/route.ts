@@ -57,8 +57,11 @@ function publishErrorStatus(code: UnimedPublishError["code"]) {
   return 422;
 }
 
-function publishErrorMessage(code: UnimedPublishError["code"]) {
+function publishErrorMessage({ code, message }: UnimedPublishError) {
   switch (code) {
+    // Written for the person: it names the two files to check.
+    case "DUPLICATE_BRANCH_CNPJ":
+      return message;
     case "IMPORT_IN_PROGRESS":
       return "Este conjunto de arquivos já está sendo processado.";
     case "INVALID_ACTOR":
@@ -248,7 +251,7 @@ export async function POST(request: Request) {
       return jsonError(
         publishErrorStatus(error.code),
         error.code,
-        publishErrorMessage(error.code),
+        publishErrorMessage(error),
       );
     }
 

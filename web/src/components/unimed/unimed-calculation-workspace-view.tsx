@@ -298,7 +298,13 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
         </div>
       </form>
 
-      <AlertDialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
+      <AlertDialog
+        open={emailDialogOpen}
+        onOpenChange={(open) => {
+          // Escape must not free the form for another person mid-send.
+          if (!isSendingEmail) setEmailDialogOpen(open);
+        }}
+      >
         <AlertDialogContent className="border-[color:var(--app-border)] bg-[color:var(--app-card)] text-[color:var(--app-fg)]">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-[color:var(--app-fg)]">
