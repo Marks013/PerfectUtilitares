@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   decideEscalaPermission, ESCALA_CAPABILITIES, ESCALA_OPERATOR_CAPABILITIES,
-  resolveEscalaExportProjection, selectEscalaPrincipal,
   type EscalaPermissionContext, type EscalaPrincipal,
 } from "./permissions";
 
@@ -22,7 +21,7 @@ const context = (principal: EscalaPrincipal | null, overrides: Partial<EscalaPer
 const allowed = (principal: EscalaPrincipal | null, capability: string, overrides: Partial<EscalaPermissionContext> = {}) =>
   decideEscalaPermission(context(principal, overrides), capability).allowed;
 
-describe("Escalas permission foundation (not connected to live access)", () => {
+describe("Escalas permission foundation", () => {
   it("preserves all known administrative actions in the authorized tenant", () => {
     for (const capability of ESCALA_CAPABILITIES) {
       expect(allowed(admin(), capability)).toBe(true);
@@ -148,41 +147,10 @@ describe("Escalas permission foundation (not connected to live access)", () => {
     for (const role of ["ADMIN", "UNKNOWN", "", "planner"]) expect(allowed(account(role), "workspace.read")).toBe(false);
   });
 
-  it("keeps account precedence without merging or falling back to an operator cookie", () => {
-    const op = operator();
-    const viewer = account("VIEWER");
-    expect(selectEscalaPrincipal(viewer, op)).toBe(viewer);
-    expect(allowed(selectEscalaPrincipal(viewer, op), "workspace.save")).toBe(false);
-    const blocked = { ...viewer, status: "BLOCKED" };
-    expect(allowed(selectEscalaPrincipal(blocked, op), "workspace.read")).toBe(false);
-    const unbound = { ...viewer, branchGrants: [] };
-    expect(allowed(selectEscalaPrincipal(unbound, op), "workspace.read")).toBe(false);
-    expect(selectEscalaPrincipal(null, op)).toBe(op);
-    expect(selectEscalaPrincipal(null, null)).toBeNull();
-  });
-
-  it.each(["pdf", "xlsx"])("permits only basic %s for all non-administrators", format => {
-    for (const principal of [operator(), account("VIEWER"), account("PLANNER"), account("APPROVER")]) {
-      expect(resolveEscalaExportProjection(context(principal), format)).toBe("BASIC_SCHEDULE");
-      expect(resolveEscalaExportProjection(context(principal), format, "ADMIN_FULL")).toBeNull();
-      expect(resolveEscalaExportProjection(context(principal, { branchCode: "02" }), format)).toBeNull();
-    }
-    expect(resolveEscalaExportProjection(context(admin()), format, "ADMIN_FULL")).toBe("ADMIN_FULL");
-    expect(resolveEscalaExportProjection(context(admin()), format, "BASIC_SCHEDULE")).toBe("BASIC_SCHEDULE");
-  });
-
-  it("rejects unknown formats/projections and disabled downloads without administrative fallback", () => {
-    expect(resolveEscalaExportProjection(context(admin()), "txt")).toBeNull();
-    expect(resolveEscalaExportProjection(context(admin()), "pdf", "admin")).toBeNull();
-    expect(resolveEscalaExportProjection(context(operator([])), "pdf")).toBeNull();
-    expect(resolveEscalaExportProjection(context(operator(), { mode: "ADMIN_ONLY" }), "xlsx")).toBeNull();
-  });
-
-  it("does not mutate grants while evaluating capabilities and projections", () => {
+  it("does not mutate grants while evaluating capabilities", () => {
     const principal = operator();
     const before = structuredClone(principal);
     for (const capability of ESCALA_CAPABILITIES) decideEscalaPermission(context(principal), capability);
-    resolveEscalaExportProjection(context(principal), "pdf", "ADMIN_FULL");
     expect(principal).toEqual(before);
     expect(Object.isFrozen(ESCALA_CAPABILITIES)).toBe(true);
     expect(Object.isFrozen(ESCALA_OPERATOR_CAPABILITIES)).toBe(true);

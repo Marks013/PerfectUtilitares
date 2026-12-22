@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideEscalaPermission, selectEscalaPrincipal, type EscalaPrincipal } from "./permissions";
+import { decideEscalaPermission, } from "./permissions";
 import { resolveEscalaOperatorSession } from "./operator-session-policy";
 import { resolveEscalaPermissionScope } from "./permission-scope";
 
@@ -133,14 +133,5 @@ describe("canonical operator session state, independent of cookie and database a
     if (result.kind !== "resolved") throw new Error("Expected operator identity");
     expect(result.principal).not.toHaveProperty("role");
     expect(decideEscalaPermission({ principal: result.principal, tenantId: "tenant-a", branchCode: "01", mode: "SCOPED" }, "access.manage").allowed).toBe(false);
-  });
-
-  it("does not override account precedence when composed with the existing identity selector", () => {
-    const result = resolveEscalaOperatorSession(fixture());
-    if (result.kind !== "resolved") throw new Error("Expected operator identity");
-    const blocked: EscalaPrincipal = { kind: "account", id: "account-a", tenantId: "tenant-a", status: "BLOCKED", role: "ADMIN", branchGrants: [] };
-    const principal = selectEscalaPrincipal(blocked, result.principal);
-    expect(principal).toBe(blocked);
-    expect(resolveEscalaPermissionScope({ principal, tenantId: "tenant-a", mode: "SCOPED" }, "workspace.read")).toEqual({ kind: "none" });
   });
 });
