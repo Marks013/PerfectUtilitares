@@ -44,7 +44,7 @@ export function OperationalReports({ workspace, blockedReason, canUpdateTeam = f
   const [stage, setStage] = useState<"ready" | "processing" | "done" | "warning" | "error">("ready");
   const [message, setMessage] = useState("");
   const selected = sections.filter(section => available.includes(section));
-  const sectionStatus = selected.length === 0 ? "Marque ao menos uma seção em Outros relatórios e seções."
+  const sectionStatus = selected.length === 0 ? "Marque ao menos uma seção em Escolher seções do PDF."
     : selected.length === 1 ? "1 seção selecionada." : `${selected.length} seções selecionadas.`;
   const firstDate = dates[0], lastDate = dates.at(-1);
   const selectedValidSectors = selectedSectors.filter(sector => sectors.includes(sector));
@@ -103,10 +103,14 @@ export function OperationalReports({ workspace, blockedReason, canUpdateTeam = f
   const chosenPreset = Object.values(OPERATIONAL_REPORT_PRESETS).find(item => item.sections.length === presetSections.length
     && item.sections.every(section => presetSections.includes(section)));
   return <section className={panelClass} aria-labelledby="operational-reports-title">
-    <h4 id="operational-reports-title" className={styles.sectionTitle}>Relatórios e gráficos PDF</h4>
+    <details>
+    <summary className={styles.reportSummary}>
+      <h4 id="operational-reports-title" className={styles.reportTitle}>Relatórios e gráficos PDF</h4>
+      <span className={styles.muted}>Mapa de cobertura, planejamento mensal, conferir um dia e jornadas.</span>
+    </summary>
     <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-      <p className={styles.muted}>Filial {input.branchCode} · {payroll ? "competência 21 a 20" : "mês"} {month || "não informado"} · revisão salva {workspace.revision}.</p>
-      {firstDate && lastDate && <p className={styles.muted}>Dias disponíveis no relatório: {reportDateLabel(firstDate)}{firstDate !== lastDate ? ` a ${reportDateLabel(lastDate)}` : ""}.</p>}
+      <p className={styles.muted}>Filial {input.branchCode} · {payroll ? "competência 21 a 20" : "mês"} {month || "não informado"} · revisão salva {workspace.revision}.{firstDate && lastDate
+        && ` Dias disponíveis no relatório: ${reportDateLabel(firstDate)}${firstDate !== lastDate ? ` a ${reportDateLabel(lastDate)}` : ""}.`}</p>
       {!hasRoster && month && <p role="status" className={styles.muted}>Sem grade calculada: estão disponíveis apenas jornadas e variantes.</p>}
       {!month && <p role="alert" className={styles.errorText}>Este planejamento não informa o mês visível. Atualize o planejamento antes de gerar o relatório.</p>}
       {needsSync ? !(canUpdateTeam && workforceUpdateInWorkspace) && <p role="status" className={styles.muted}>{canUpdateTeam
@@ -114,9 +118,14 @@ export function OperationalReports({ workspace, blockedReason, canUpdateTeam = f
         : WORKFORCE_UPDATE_REQUIRES_ACCESS}</p>
         : blockedReason && <p role="status" className={styles.muted}>{blockedReason}</p>}
       <fieldset disabled={disabled || needsSync || stage === "processing"} className={styles.stackSmall}>
+        <fieldset className={styles.reportChoices}><legend className="sr-only">Modelos de relatório</legend>
+          {(Object.keys(OPERATIONAL_REPORT_PRESETS) as (keyof typeof OPERATIONAL_REPORT_PRESETS)[])
+            .filter(key => OPERATIONAL_REPORT_PRESETS[key].sections.every(section => available.includes(section)))
+            .map(key => <button key={key} type="button" className={buttonClass} aria-pressed={chosenPreset === OPERATIONAL_REPORT_PRESETS[key]} onClick={() => preset(key)}>{OPERATIONAL_REPORT_PRESETS[key].label}</button>)}
+        </fieldset>
         <div>
-          <h5 className={styles.sectionTitle}>{chosenPreset?.label ?? "Relatório personalizado"}</h5>
-          {isMap && <p className={styles.muted}>Da primeira entrada à última saída, veja o 1º e o 2º período de trabalho, as pausas, os picos e as faixas frágeis. Uma pausa não conta como presença. Mínimo cadastrado e referência estimada aparecem separados.</p>}
+          <h5 className={chosenPreset ? "sr-only" : styles.reportTitle}>{chosenPreset?.label ?? "Relatório personalizado"}</h5>
+          {isMap && <p className={styles.muted}>Períodos de trabalho, pausas, picos e faixas frágeis do dia. Pausa não conta como presença. Mínimo cadastrado e referência estimada aparecem separados.</p>}
         </div>
         {(usesDate || selected.includes("coverage")) && <Field label={isMap ? "Dia do mapa de cobertura" : usesDate ? "Data do mapa diário (obrigatória)" : "Data da cobertura (opcional)"}
           hint={dates.length ? undefined : "Este planejamento não tem dias disponíveis para o relatório."}>
@@ -144,14 +153,9 @@ export function OperationalReports({ workspace, blockedReason, canUpdateTeam = f
         {isMap && available.includes("presence") && <Check label="Incluir linha do tempo por colaborador"
           checked={selected.includes("presence")} onChange={enabled => toggleSection("presence", enabled)} />}
         <details className={styles.disclosure}>
-          <summary className={styles.disclosureTrigger}>Outros relatórios e seções</summary>
+          <summary className={styles.disclosureTrigger}>Escolher seções do PDF</summary>
           <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-            <fieldset className={styles.actions}><legend className="sr-only">Modelos de relatório</legend>
-              {(Object.keys(OPERATIONAL_REPORT_PRESETS) as (keyof typeof OPERATIONAL_REPORT_PRESETS)[])
-                .filter(key => OPERATIONAL_REPORT_PRESETS[key].sections.every(section => available.includes(section)))
-                .map(key => <button key={key} type="button" className={buttonClass} aria-pressed={chosenPreset === OPERATIONAL_REPORT_PRESETS[key]} onClick={() => preset(key)}>{OPERATIONAL_REPORT_PRESETS[key].label}</button>)}
-            </fieldset>
-            <fieldset className={styles.stackSmall}><legend>Seções do PDF</legend>{available.filter(section => !isMap || section !== "presence")
+            <fieldset className={styles.reportSections}><legend>Seções do PDF</legend>{available.filter(section => !isMap || section !== "presence")
               .map(section => <Check key={section} label={OPERATIONAL_REPORT_SECTION_LABELS[section]} checked={selected.includes(section)}
                 onChange={enabled => toggleSection(section, enabled)} />)}</fieldset>
           </div>
@@ -166,5 +170,6 @@ export function OperationalReports({ workspace, blockedReason, canUpdateTeam = f
       </fieldset>
       {stage !== "ready" && <p role={stage === "error" ? "alert" : "status"} className={stage === "error" || stage === "warning" ? styles.errorText : styles.muted}><strong>{labels[stage]}.</strong> {message}</p>}
     </div>
+    </details>
   </section>;
 }

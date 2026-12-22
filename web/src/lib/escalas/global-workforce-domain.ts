@@ -231,7 +231,8 @@ export function dismissEscalaWorkforcePerson(
 /** A transfer with no recorded date uses the current branch without inventing a historical split. */
 export function workforcePeopleInDraft(snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string) {
   const branch = canonicalBranchCode(branchCode);
-  return snapshot.people.filter(person => person.branchCode === branch && person.listed !== false &&
+  // Who left the company list still has the days worked before a recorded dismissal date inside the period.
+  return snapshot.people.filter(person => person.branchCode === branch && (person.listed !== false || person.dismissedFrom !== null) &&
     person.dismissedFrom !== person.employee.activeFrom &&
     person.employee.activeFrom <= endDate && (person.dismissedFrom === null || person.dismissedFrom > startDate));
 }

@@ -32,7 +32,7 @@ function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
     <p>Confira a necessidade real da operação. Estes avisos não impedem a aprovação interna.</p>
     <ul className="list-disc pl-5">
       {unique.slice(0, 3).map(message => <li key={message}>{message}</li>)}
-      {unique.length > 3 && <li>Veja os demais em Conferir avisos e orientações ({unique.length - 3}).</li>}
+      {unique.length > 3 && <li>E mais {unique.length - 3}.</li>}
     </ul>
   </div>;
 }
@@ -48,7 +48,7 @@ function ApprovalBlockers({ issues, workspace }: {
     const unique = [...new Map(items.map(issue => [JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]), issue]))];
     return <ul className="list-disc pl-5">
       {unique.slice(0, 3).map(([key, issue]) => <li key={key}>{label(issue)}</li>)}
-      {unique.length > 3 && <li>Veja os demais em Conferir avisos e orientações ({unique.length - 3}).</li>}
+      {unique.length > 3 && <li>A lista completa está em Erros e Avisos, no topo desta aba ({unique.length - 3} a mais).</li>}
     </ul>;
   };
   return <div id="escala-publication-blockers" className={`${styles.stackSmall} text-sm`} aria-live="polite">
@@ -212,7 +212,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   }
 
   const fileControls = view !== "review" && <>
-    {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
+    {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && !(view === "files" && !needsSync && !unsavableChanges && !dirty) && <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
       ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
       : WORKFORCE_UPDATE_REQUIRES_ACCESS)
       : unsavableChanges ? DRAFT_SAVE_REQUIRES_ACCESS
@@ -241,7 +241,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
         : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}</p>
       {canRegenerate && <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>Ir para montar escala</button>}
     </div> : !needsSync && dirty && canSaveDraft && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
-    {exporting && <ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} />}
+    {exporting && <div className={styles.floatingStatus}><div className={styles.floatingCard}><p className={styles.feedbackHeader}>Preparando {exporting.toUpperCase()}…</p><ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} /></div></div>}
     <p role="status" aria-live="polite" className="sr-only">{exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}</p>
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
   </>;

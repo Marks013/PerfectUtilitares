@@ -12,6 +12,8 @@ import { isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from 
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { EscalaEmployee, WeeklyHours } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
+import { FilesArea, type FilesTab } from "./files-area";
+import filesStyles from "./files-area.module.css";
 import { AbsencesSyncPanel } from "./absences-sync-panel";
 import { ManualAbsences } from "./manual-absences";
 import { Rules, Shifts } from "./configuration";
@@ -31,6 +33,7 @@ import { StoreClosingOption } from "./store-closing-option";
 import { Proposals, Publication, ValidationResults, type ReviewSection } from "./results";
 import { WorkspacePlanPicker } from "./workspace-plan-picker";
 import { Roster } from "./roster";
+import { RestDistributionSummary } from "./rest-distribution-summary";
 import { TrainingRosterNotice } from "./training-roster-notice";
 import type { WorkforceTrainingStatus } from "./workforce-training-preview";
 import { ShiftSwap } from "./shift-catalog/shift-swap";
@@ -70,12 +73,13 @@ export function EscalasStatus({ busy, notice, cancellable, onCancel, cancelLabel
 }) {
   if (hasWorkspace && !busy && !notice && !error && !problem && !failed) return null;
   const stage = busy ? /cancelamento|Cancelando/.test(busy) ? "Cancelando" : "Processando" : notice.startsWith("Cálculo cancelado.") ? "Cancelado" : problem?.outcome === "not-generated" ? "Proposta não gerada" : failed || error || problem?.tone === "error" ? "Falha" : problem?.tone === "warning" || /avisos|alterado|cancelada|pendências/i.test(notice) ? "Concluído com avisos" : notice ? "Concluído" : "Pronto";
-  return <div className={styles.stackSmall}>
-    {!(stage === "Falha" && (error || problem?.message)) && <p className={styles.muted}><strong>{stage}.</strong>{!busy && !notice && !error && !problem && <span> Selecione a filial e o mês para planejar.</span>}</p>}
+  const body = <>
+    {!(stage === "Falha" && (error || problem?.message)) && <p className={busy ? "sr-only" : styles.muted}><strong>{stage}.</strong>{!busy && !notice && !error && !problem && <span> Selecione a filial e o mês para planejar.</span>}</p>}
     <WorkspaceFeedback busy={busy} notice={notice} error={error} problem={problem} onAction={onAction} administrator={administrator} canManageRules={canManageRules} context={context}
       noticeTone={stage === "Concluído com avisos" ? "warning" : stage === "Cancelado" ? "info" : "success"} />
     {busy && cancellable && <div className={styles.actions}><button type="button" className={buttonClass} onClick={onCancel}>{cancelLabel}</button></div>}
-  </div>;
+  </>;
+  return busy ? <div className={styles.floatingStatus}><div className={styles.floatingCard}>{body}</div></div> : <div className={styles.stackSmall}>{body}</div>;
 }
 
 export function EscalasWorkspace() {
@@ -133,6 +137,7 @@ export function EscalasWorkspace() {
   const canCreate = model.canCreate && (unrestricted || access?.branches.some(({ code }) =>
     canDisplayEscalaAction(access, "workspace.read", code) && canDisplayEscalaAction(access, "workspace.create", code)) === true);
   const [area, setArea] = useState<Area>("team");
+  const [filesTab, setFilesTab] = useState<FilesTab>("download");
   const [lastGradeArea, setLastGradeArea] = useState<"roster" | "hours">("roster");
   const [periodPanelOpen, setPeriodPanelOpen] = useState(false);
   const [periodAction, setPeriodAction] = useState<"open" | "create">();
@@ -226,6 +231,8 @@ export function EscalasWorkspace() {
       if (revealRecoveryTarget(pendingReview.target, document, pendingReview)) {
         setPendingReview(current => current?.request === pendingReview.request ? null : current);
       } else if (++attempts < 8) frame = window.requestAnimationFrame(reveal);
+      // Sem o editor do dia (só consulta, treinamento), a tela ainda vai até a grade filtrada.
+      else if (pendingReview.target === "roster") revealRecoveryTarget("roster", document);
     };
     reveal();
     return () => window.cancelAnimationFrame(frame);
@@ -518,7 +525,7 @@ export function EscalasWorkspace() {
             <button type="button" className={buttonClass} aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>Folgas</button>
             <button type="button" className={buttonClass} aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>Horários</button>
           </fieldset>}
-          {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => setArea("files")}>Importar planilha</button>}
+          {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => { setFilesTab("import"); setArea("files"); }}>Importar planilha</button>}
         </header>
         {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta se for usar a aprovação interna, que é opcional.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
@@ -543,45 +550,48 @@ export function EscalasWorkspace() {
             changeClosedHolidayRest={model.changeClosedHolidayRest}
             holidayHoursEditDisabled={Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             absenceEditDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
-            onGlobalAbsenceChanged={() => { setWorkforceRefresh(previous => previous + 1); refreshCurrentDraft(); }} /> : !model.generated && <div className={`${panelClass} ${styles.emptyState}`}><h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2><p className="mt-2 text-sm text-[color:var(--app-muted)]">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>{!included && (canImportTeam || canAddApprovedEmployee) && <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>{canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}</button>}</div>}
+            onGlobalAbsenceChanged={() => { setWorkforceRefresh(previous => previous + 1); setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} /> : !model.generated && <div className={`${panelClass} ${styles.emptyState}`}><h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2><p className="mt-2 text-sm text-[color:var(--app-muted)]">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>{!included && (canImportTeam || canAddApprovedEmployee) && <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>{canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}</button>}</div>}
           {shiftEditor}
           </div>
         </div></AreaContent>
       </section>}
 
-      {visited.has("files") && <section hidden={area !== "files"} inert={area !== "files"} id="escala-area-files" className={styles.stackSmall} aria-labelledby="escala-files-title"><AreaContent active={area === "files"}>
+      {visited.has("files") && <section hidden={area !== "files"} inert={area !== "files"} id="escala-area-files" className={`${styles.stackSmall} ${filesStyles.section}`} aria-labelledby="escala-files-title"><AreaContent active={area === "files"}>
         <h2 id="escala-files-title" className={styles.sectionTitle}>Arquivos da escala</h2>
-        <div className={styles.sectionList}>
+        <FilesArea tab={filesTab} onTab={setFilesTab}
+          downloads={<>
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="files" workforceUpdateInWorkspace key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onRegenerate={generate ? () => setArea("generate") : undefined} onPrepare={model.flushDraft} isCurrent={model.isCurrentRevision} candidatePending={Boolean(model.generated)} canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)} onUseCandidate={model.applyGenerated}
               onExportStateChange={onExportStateChange} />}
           {(can("export.schedule.pdf") || !approvalRevoked && (canReadReports || can("export.schedule.xlsx"))) && <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
             <h3 id="escala-reports-title" className={styles.sectionTitle}>Relatórios</h3>
+            <div className={filesStyles.reports}>
             {area === "files" && can("export.schedule.pdf") && <VacationReportDownload key={workspace.id} workspace={workspace}
               blockedReason={vacationReportBlockedReason} isCurrent={model.isCurrentRevision} />}
             {canReadReports && !approvalRevoked && <OperationalReports key={`operational:${workspace.id}:${workspace.revision}`} workspace={workspace}
               blockedReason={reportBlockedReason} canUpdateTeam={canSaveDraft} workforceUpdateInWorkspace />}
             {area === "files" && !approvalRevoked && <PeriodReport key={`period:${workspace.id}`} workspace={workspace} plans={allowedPlans}
               disabled={Boolean(reportBlockedReason)} onExportStateChange={onExportStateChange} />}
+            </div>
           </section>}
-          {canImportWorkbook && <section className={styles.stackSmall} aria-label="Importar planilha de escala">
+          </>}
+          importer={canImportWorkbook && <section aria-label="Importar planilha de escala">
             <ScheduleWorkbookImport key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
               active={area === "files"}
               disabled={!editRoster || model.dirty || Boolean(model.generated || model.conflict)}
               onApplied={saved => latestModel.current.acceptWorkbookImport(workspace, saved)} />
-          </section>}
-        </div></AreaContent>
+          </section>} />
+        </AreaContent>
       </section>}
 
       {(visited.has("review") || visited.has("coverage")) && <section hidden={!reviewActive} inert={!reviewActive} id="escala-area-review" className={styles.stackSmall} aria-labelledby="escala-review-title"><AreaContent active={reviewActive}>
         <h2 id="escala-review-title" className={styles.sectionTitle}>Conferência da escala</h2>
         <div className={styles.sectionList}>
-          <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} />
+          <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} onOpenRoster={hasRoster ? resolve : undefined} />
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="review" key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onReopen={() => model.publish("REOPEN_PUBLICATION")} onRegenerate={generate ? () => setArea("generate") : undefined} candidatePending={Boolean(model.generated)} />}
-          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
-            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
-              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
+          <h3 className={styles.sectionTitle}>Consultas e ferramentas</h3>
+          <details className={panelClass}><summary className={styles.disclosureTrigger}>Distribuição das folgas</summary><RestDistributionSummary input={input} /></details>
           {canReadReports && !referencesOnly && <details className={panelClass} id="escala-coverage" open={area === "coverage" || undefined}
             onToggle={event => { if (event.currentTarget.open) setCoverageVisited(true); }}>
             <summary className={styles.disclosureTrigger}>Pessoas por horário</summary>
@@ -598,6 +608,9 @@ export function EscalasWorkspace() {
               return latest.resetKey === model.resetKey && !latest.conflict && !latest.pendingOpen && latest.isCurrentRevision(before)
                 && latest.acceptHolidayUpdate(before, saved);
             }} />
+          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
+            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
+              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
         </div></AreaContent>
       </section>}
 

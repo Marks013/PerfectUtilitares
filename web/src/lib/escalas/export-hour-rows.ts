@@ -1,7 +1,7 @@
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { addDays } from "./dates";
 import { isHoursReferenceOnly } from "./hours-reference";
-import { lastChangeLine, latestVariant } from "./latest-clock";
+import { lastChangeLine, latestVariants } from "./latest-clock";
 import { mixedWeeklyApplication } from "./mixed-week-report";
 import { sortScheduleEntries } from "./order";
 import { type buildEscalaPresentation, escalaDuration } from "./presentation";
@@ -16,8 +16,8 @@ export function reportPeriod(value: string): string {
 /** Keep distinct working times, breaks and paid durations even when grid labels are identical. */
 export function proposedRows(person: ReportPerson, format: "pdf" | "xlsx", draftForReview = false) {
   // Quem mudou de horário aparece só com o atual e o dia da mudança.
-  const current = latestVariant(person);
-  if (current) return [{ ...current, entry: Number(current.schedule.slice(0, 2)) * 60 + Number(current.schedule.slice(3, 5)) }];
+  const current = latestVariants(person);
+  if (current.length) return current.map(row => ({ ...row, entry: Number(row.schedule.slice(0, 2)) * 60 + Number(row.schedule.slice(3, 5)) }));
   const appliedClocks = format === "pdf" ? new Map(person.cells.map(cell => [cell.shiftId, cell.schedule])) : undefined;
   const variants = new Map<string, { code: string; schedule: string; interval: string; daily: string; entry: number; dates: string[]; shiftId?: string; importedReference?: true; changedOn?: string }>();
   for (const variant of person.proposedVariants) {

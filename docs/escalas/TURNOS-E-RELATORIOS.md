@@ -30,7 +30,7 @@ Cada trecho contínuo de trabalho dos horários novos, alterados ou propostos em
 
 ## Relatórios de horários para a folha
 
-A exportação TXT foi retirada. Na área **Empresa > Relatórios para a folha**, o administrador escolhe o mês e um planejamento por filial e baixa dois PDFs (`GET /api/escalas/turnos/report`, capacidade `export.integration`):
+A exportação TXT foi retirada. Em **Administração > Relatórios de horários**, o administrador escolhe o mês e um planejamento por filial e baixa dois PDFs (`GET /api/escalas/turnos/report`, capacidade `export.integration`):
 
 - **Alterações de horário:** filial, matrícula, colaborador, cargo, código do turno, turno, dia da alteração e horário anterior. A comparação parte do horário do FPRE136 (Base Global ou, sem ela, o planejamento). O dia da alteração é o primeiro dia em que o horário muda. Sábado e domingo são acompanhados à parte, para que um sábado diferente já habitual não apareça toda semana.
 - **Novas jornadas e turnos:** horários usados nos planejamentos que a folha ainda não tem, com código, filiais, quantidade de pessoas e primeira data.

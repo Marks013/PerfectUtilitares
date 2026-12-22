@@ -20,6 +20,7 @@ import { matchesTeamText, TeamFilters, teamSectors } from "./team-filters";
 import { TeamTable } from "./team-table";
 import { baseRows, matchesTeamFilter, type TeamFilter, type TeamRow } from "./team-table-model";
 import { useBranchWorkforce } from "./use-branch-workforce";
+import { WorkforceNewBranchShift } from "./workforce-shifts";
 import { type BaseTeam, WorkforceRecord } from "./workforce-record";
 import { EmployeeSexOptions, parseSex } from "./workforce-person-forms";
 
@@ -86,6 +87,8 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canEditPeople
       {canEditPeople && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record")} />}
       <button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>Atualizar base da filial</button>
     </div>
+    {canAddBranchShifts && snapshot && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
+      && <WorkforceNewBranchShift disabled={workforce.disabled} mutate={workforce.mutate} />}
     {snapshot && <>
       <TeamFilters search={search} onSearch={setSearch} searchRef={searchInput} sector={sector} onSector={setSector} sectors={teamSectors(rows)}
         found={found} filters={["all", "away", "dismissed"]} filter={filter} onFilter={setFilter} />

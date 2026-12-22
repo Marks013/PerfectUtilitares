@@ -251,6 +251,30 @@ async function readReferences(tx: Prisma.TransactionClient) {
   return { pins, digest: digest.digest("hex"), blockedReason: null } as const;
 }
 
+/** Keeps saved references still while they are checked and changed. Does not wait behind another writer. */
+async function freezeReferences(tx: Prisma.TransactionClient) {
+  try {
+    await tx.$executeRaw`LOCK TABLE "EscalaSolveOperation", "EscalaWorkspace", "EscalaRevision",
+      "EscalaBranchPolicyVersion", "EscalaImportedTeam", "EscalaWorkforce", "TurnoExportManifest"
+      IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
+  } catch (error) {
+    const reason = error as { code?: unknown; meta?: { code?: unknown } } | null;
+    if (reason?.code === "55P03" || reason?.meta?.code === "55P03") {
+      throw new EscalaError(409, "TURNO_MAINTENANCE_BUSY", "Há outra alteração em andamento. Aguarde a conclusão e tente novamente.");
+    }
+    throw error;
+  }
+}
+
+/** Says whether a code or its clock is in any saved schedule, base or approved policy. */
+export async function readShiftCodeUsage(tx: Prisma.TransactionClient) {
+  await freezeReferences(tx);
+  const references = await readReferences(tx);
+  if (references.blockedReason !== null) throw new EscalaError(409, "TURNO_MAINTENANCE_BLOCKED", references.blockedReason);
+  const { codes, markings, publishedMarkings } = references.pins;
+  return (code: number, clock: TurnoClockMarks) => codes.has(code) || markings.has(markingKey(clock)) || publishedMarkings.has(markingKey(clock));
+}
+
 async function requireProvisionalSequence(tx: Prisma.TransactionClient) {
   const sequence = await tx.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { nextCode: true, sealedAt: true } });
   if (!sequence) throw new EscalaError(409, "TURNO_CATALOG_STATE_UNAVAILABLE", UNVERIFIED);
@@ -313,18 +337,7 @@ export async function previewCatalogMaintenance(actor: EscalaActor, operation: C
 export async function applyCatalogMaintenance(actor: EscalaActor, operation: CatalogMaintenanceOperation, previewId: string): Promise<CatalogMaintenanceResult> {
   return withCatalogLock(actor, async tx => {
     const sequence = await requireProvisionalSequence(tx);
-    try {
-      // Freeze references while checking and applying this preview. Do not wait behind another writer.
-      await tx.$executeRaw`LOCK TABLE "EscalaSolveOperation", "EscalaWorkspace", "EscalaRevision",
-        "EscalaBranchPolicyVersion", "EscalaImportedTeam", "EscalaWorkforce", "TurnoExportManifest"
-        IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
-    } catch (error) {
-      const reason = error as { code?: unknown; meta?: { code?: unknown } } | null;
-      if (reason?.code === "55P03" || reason?.meta?.code === "55P03") {
-        throw new EscalaError(409, "TURNO_MAINTENANCE_BUSY", "Há outra alteração em andamento. Aguarde a conclusão e confira uma nova prévia.");
-      }
-      throw error;
-    }
+    await freezeReferences(tx);
     const { previewId: current, changes, blockedReason, nextCode } = await snapshot(tx, actor, operation, sequence);
     if (blockedReason) throw new EscalaError(409, "TURNO_MAINTENANCE_BLOCKED", blockedReason);
     const stale = () => new EscalaError(409, "TURNO_MAINTENANCE_STALE", "O catálogo ou seus vínculos mudaram. Confira uma nova prévia.");

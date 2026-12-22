@@ -366,7 +366,7 @@ describe("Escalas practical accessibility and publication states", () => {
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
     expect(html).not.toContain("Informações");
     expect(html).toContain("0 erro(s)");
-    expect(html).toContain("0 pendência(s)");
+    expect(html).toContain("0 aviso(s)");
     expect(html).not.toContain("Histórico anterior não verificado.");
     expect(html).not.toContain("Ana: Histórico anterior não verificado.");
     expect(html).not.toContain("HISTORY_UNKNOWN");

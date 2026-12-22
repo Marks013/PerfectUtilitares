@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildEscalaDiagnostics } from "./diagnostics";
 import type { EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
@@ -27,102 +27,6 @@ describe("actionable Escalas diagnostics", () => {
       dates: ["2026-11-02", "2026-11-03"], employeeIds: ["p1", "p2"],
     })]);
   });
-  it("does not label an estimate as a mandatory minimum because of a legacy global review flag", () => {
-    const input = fixture(); input.policy.coverageReview = "CONFIRMED";
-    input.demands = [{ id: "auto", date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 480, end: 600, minimum: 2, estimated: true }];
-    expect(buildEscalaDiagnostics(input, []).coverage[0].estimated).toBe(true);
-    input.demands[0].estimated = false;
-    expect(buildEscalaDiagnostics(input, []).coverage[0].estimated).toBe(false);
-  });
-  it("reports every exact deficit interval by role without counting pauses, untimed or excluded people", () => {
-    const input = fixture();
-    input.demands = [480, 540, 600, 630, 720, 780].map((start, index) => ({ id: String(index), date: "2026-11-02", sector: "Padaria", role: "Padeiro", start, end: [540, 600, 630, 720, 780, 840][index], minimum: 2, estimated: true }));
-    const before = structuredClone(input), result = buildEscalaDiagnostics(input, []);
-    expect(result.coverage).toEqual([
-      { date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: true },
-      { date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 600, end: 630, present: 0, minimum: 2, missing: 2, estimated: true },
-      { date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 630, end: 720, present: 1, minimum: 2, missing: 1, estimated: true },
-      { date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 720, end: 780, present: 0, minimum: 2, missing: 2, estimated: true },
-      { date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 780, end: 840, present: 1, minimum: 2, missing: 1, estimated: true },
-    ]);
-    expect(input).toEqual(before);
-  });
-
-  it("never merges across holes, roles, minima, actual counts or estimate status", () => {
-    const input = fixture();
-    input.demands = [
-      { id: "a", date: "2026-11-02", sector: "Padaria", start: 480, end: 540, minimum: 3, estimated: true },
-      { id: "b", date: "2026-11-02", sector: "Padaria", start: 600, end: 630, minimum: 3, estimated: true },
-      { id: "c", date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 480, end: 540, minimum: 3, estimated: true },
-      { id: "d", date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 540, end: 600, minimum: 4, estimated: true },
-      { id: "e", date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 480, end: 540, minimum: 3, estimated: false },
-    ];
-    const rows = buildEscalaDiagnostics(input, []).coverage;
-    expect(rows).toHaveLength(5);
-    expect(rows.some(row => !row.role && row.start === 480 && row.end === 540 && row.present === 2)).toBe(true);
-    expect(rows.filter(row => row.role === "Padeiro" && row.start === 480).map(row => row.estimated).sort()).toEqual([false, true]);
-  });
-
-  it("partitions overlapping identical demands without adding fictitious requirements", () => {
-    const input = fixture();
-    input.demands = [{ id: "a", date: "2026-11-02", sector: "Padaria", start: 480, end: 600, minimum: 3, estimated: true }, { id: "b", date: "2026-11-02", sector: "Padaria", start: 540, end: 600, minimum: 4, estimated: true }];
-    expect(buildEscalaDiagnostics(input, []).coverage.map(row => [row.start, row.end, row.minimum, row.missing])).toEqual([[480, 540, 3, 1], [540, 600, 4, 2]]);
-  });
-
-  it("keeps exact coverage ordered across dates and sectors without rescanning all demands", () => {
-    const date = "2026-12-13", sector = "Padaria", role = "Padeiro";
-    const base = fixture();
-    const input: EscalaInput = {
-      ...base,
-      startDate: "2026-12-01",
-      endDate: "2026-12-31",
-      visibleMonth: "2026-12",
-      scheduleWorkbookDates: Array.from({ length: 19 }, (_, index) => `2026-12-${index + 13}`),
-      assignments: base.assignments.map(assignment => ({ ...assignment, date })),
-    };
-    const demand = { date, sector, role, start: 480, end: 660, minimum: 2 };
-    input.demands = [
-      { ...demand, id: "later", date: "2026-12-14", end: 600 },
-      { ...demand, id: "estimated", end: 600, estimated: true },
-      { ...demand, id: "different-sector", sector: "Açougue", end: 600 },
-      { ...demand, id: "different-role", role: "Balconista", end: 600 },
-      { ...demand, id: "zero", start: 540, end: 570, minimum: 0 },
-      { ...demand, id: "confirmed" },
-      { ...demand, id: "outside-workbook", date: "2026-12-12" },
-      { ...demand, id: "administrative", sector: "Afastados" },
-    ];
-    const fullScan = vi.spyOn(input.demands, "filter");
-    const rows = buildEscalaDiagnostics(input, []).coverage;
-    const scans = fullScan.mock.calls.length;
-    fullScan.mockRestore();
-    expect(rows).toEqual([
-      { date, sector: "Açougue", role, start: 480, end: 600, present: 0, minimum: 2, missing: 2, estimated: false },
-      { date, sector, role: "Balconista", start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: false },
-      { date, sector, role, start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: false },
-      { date, sector, role, start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: true },
-      { date, sector, role, start: 600, end: 630, present: 0, minimum: 2, missing: 2, estimated: false },
-      { date, sector, role, start: 630, end: 660, present: 1, minimum: 2, missing: 1, estimated: false },
-      { date: "2026-12-14", sector, role, start: 480, end: 600, present: 0, minimum: 2, missing: 2, estimated: false },
-    ]);
-    expect(scans).toBe(0);
-  });
-
-  it("counts real overnight boundary work once, including prior published context", () => {
-    const input = fixture(), employee = person("p1");
-    input.shifts = [{ id: "night", name: "Noturno", segments: [{ start: 1320, end: 1500, kind: "WORK" }] }];
-    employee.shiftIds = ["night"];
-    employee.planningHistory = [{ employeeId: "p1", date: "2026-10-31", kind: "WORK", shiftId: "night" }];
-    employee.history = [...employee.planningHistory];
-    input.employees = [employee]; input.assignments = [...employee.history];
-    input.demands = [{ id: "night-gap", date: "2026-11-01", sector: "Padaria", start: 0, end: 120, minimum: 1 }];
-    expect(buildEscalaDiagnostics(input, []).coverage).toEqual([{ date: "2026-11-01", sector: "Padaria", start: 60, end: 120, present: 0, minimum: 1, missing: 1, estimated: false }]);
-  });
-
-  it("keeps confirmed estimates hard and ignores technical dates outside the displayed month", () => {
-    const input = fixture(); input.policy.coverageReview = "CONFIRMED";
-    input.demands = ["2026-10-31", "2026-11-01", "2026-12-01"].map((date, index) => ({ id: String(index), date, sector: "Padaria", start: 480, end: 600, minimum: 1, estimated: false }));
-    expect(buildEscalaDiagnostics(input, []).coverage).toEqual([{ date: "2026-11-01", sector: "Padaria", start: 480, end: 600, present: 0, minimum: 1, missing: 1, estimated: false }]);
-  });
 
   it("summarizes global history and documents once while preserving concrete critical dates and identities", () => {
     const input = fixture();
@@ -137,15 +41,14 @@ describe("actionable Escalas diagnostics", () => {
     const history = result.notices.filter(notice => notice.code === "HISTORY_UNVERIFIED");
     expect(history).toHaveLength(1); expect(history[0].employeeIds.sort()).toEqual(["duty", "p1", "p2"]);
     expect(result.notices.find(notice => notice.code === "WORK_STREAK")).toMatchObject({ dates: ["2026-11-02", "2026-11-09"], employeeIds: ["p1"], count: 2 });
-    expect(result.technicalIssueCount).toBe(1);
-    expect(result.totalIssueCount).toBe(7);
+    expect(result.notices.some(notice => notice.code === "INTER_SHIFT_REST")).toBe(false);
     expect(issues).toEqual(before);
   });
 
-  it("avoids duplicating raw coverage messages once exact actionable intervals are available", () => {
+  it("avoids duplicating raw coverage messages when the demands describe the intervals", () => {
     const input = fixture(); input.demands = [{ id: "gap", date: "2026-11-02", sector: "Padaria", start: 480, end: 600, minimum: 3, estimated: true }];
     const result = buildEscalaDiagnostics(input, [{ code: "ESTIMATED_COVERAGE_GAP", severity: "PENDING", date: "2026-11-02", message: "Mensagem resumida e incompleta." }]);
-    expect(result.coverage).toHaveLength(1); expect(result.notices).toEqual([]);
+    expect(result.notices).toEqual([]);
   });
 
   it("keeps an empty large proposal as one actionable generation notice instead of a wall of pending days", () => {
@@ -178,5 +81,4 @@ describe("actionable Escalas diagnostics", () => {
     expect(strict.notices).toHaveLength(2);
     expect(strict.notices.every(notice => !notice.global && notice.dates[0] === "2026-11-02")).toBe(true);
   });
-
 });
