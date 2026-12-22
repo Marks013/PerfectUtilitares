@@ -23,7 +23,7 @@ const MAINTENANCE_TIMEOUT_MS = 40_000;
 const sampleSize = 12;
 const endpoint = "/api/escalas/turnos";
 
-export async function readCatalogPreparationSeal(signal: AbortSignal) {
+async function readCatalogPreparationSeal(signal: AbortSignal) {
   const status = await catalogRequest<{ sealedAt: string | null }>(`${endpoint}?limit=1`, { signal });
   if (status.sealedAt === null) return false;
   if (typeof status.sealedAt === "string" && Number.isFinite(Date.parse(status.sealedAt))) return true;
@@ -95,7 +95,7 @@ export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChan
       const { changedCount } = result;
       setNotice(operation === "DELETE_UNUSED"
         ? `${changedCount} ${changedCount === 1 ? "horário excluído" : "horários excluídos"} do catálogo global.`
-        : `${changedCount} ${changedCount === 1 ? "código atualizado" : "códigos atualizados"}. Se já preparou algum TXT, gere um novo com os códigos atualizados.`);
+        : `${changedCount} ${changedCount === 1 ? "código atualizado" : "códigos atualizados"}. Se já gerou algum relatório de horários, gere um novo com os códigos atualizados.`);
       onChange();
     }, { focusOnError: true, onError: message => `${message} Consulte a situação e gere uma nova prévia antes de tentar novamente.` });
     if (!finished) setReady(false);

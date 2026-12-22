@@ -5,7 +5,8 @@ import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import type { CatalogMaintenanceOperation, CatalogMaintenancePreview } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { EscalaAccessProvider } from "../access-context";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
-import { TurnoExport } from "./turno-export";
+import { CatalogManagement } from "./catalog-management";
+import { CatalogScope } from "./use-catalog-task";
 
 // Exercise the real handlers and HTTP transport without introducing a browser dependency into Vitest.
 const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], simulated: true, sealed: false }));
@@ -68,7 +69,7 @@ describe("preparação administrativa de códigos", () => {
     expect(button("Encontrar horários sem uso")).toBeUndefined();
     expect(button("Consultar situação dos códigos")).toBeDefined();
     state.simulated = false;
-    const html = (access: EscalaClientAccess) => renderToStaticMarkup(<EscalaAccessProvider value={access}><TurnoExport plans={[]} disabled={false} /></EscalaAccessProvider>);
+    const html = (access: EscalaClientAccess) => renderToStaticMarkup(<EscalaAccessProvider value={access}><CatalogScope allowed={access.channel === "ACCOUNT" && access.administrator}><CatalogManagement disabled={false} onChange={onChange} /></CatalogScope></EscalaAccessProvider>);
     expect(html(administrator)).toContain("Preparar códigos e horários");
     expect(html(operator)).not.toContain("Preparar códigos e horários");
   });

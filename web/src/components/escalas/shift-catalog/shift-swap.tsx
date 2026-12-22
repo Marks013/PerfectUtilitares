@@ -19,7 +19,7 @@ import styles from "../escalas.module.css";
 import local from "./flow.module.css";
 import { catalogPost, catalogRequest } from "./client";
 import { CatalogScope, useCatalogTask } from "./use-catalog-task";
-import { validCatalogEntry } from "./flow-model";
+import { validCatalogEntry } from "./catalog-entry";
 
 type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; initialDate?: string; disabled: boolean; onApplied: (saved: EscalaWorkspace, date: string) => void; onClose: () => void };
 type ShiftChoice = TurnoCatalogOptionsDto["entries"][number];

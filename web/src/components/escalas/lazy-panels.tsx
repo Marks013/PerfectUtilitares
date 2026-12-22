@@ -15,4 +15,4 @@ export const RevisionHistory = dynamic(() => import("./revision-history").then(m
 export const ScheduleWorkbookImport = dynamic(() => import("./schedule-workbook-import").then(module => module.ScheduleWorkbookImport), { loading });
 export const VacationReportDownload = dynamic(() => import("./vacation-report-download").then(module => module.VacationReportDownload), { loading });
 export const CatalogManagement = dynamic(() => import("./shift-catalog/catalog-management").then(module => module.CatalogManagement), { loading });
-export const TurnoExport = dynamic(() => import("./shift-catalog/turno-export").then(module => module.TurnoExport), { loading });
+export const ScheduleReports = dynamic(() => import("./shift-catalog/schedule-reports").then(module => module.ScheduleReports), { loading });

@@ -3,7 +3,7 @@ import { shortMealExemptInSimulation } from "../labor-rules";
 import reference from "../../../../ops/escalas/policy-reference.json" with { type: "json" };
 import type { TurnoClockMarks, TurnoCatalogEntryDto } from "./contracts";
 
-export type TurnoUnrepresentableReason =
+type TurnoUnrepresentableReason =
   | "ZERO_MARKINGS"
   | "PARTIAL"
   | "OVERNIGHT"
@@ -14,21 +14,9 @@ export type ShiftMarkingResult =
   | { ok: true; markings: TurnoClockMarks }
   | { ok: false; reason: TurnoUnrepresentableReason };
 
-export type TurnoTxtRow = {
-  registration: string;
-  branchCode?: string;
-  code: number;
-  markings: TurnoClockMarks;
-  fromValidator?: true;
-  validatorCodeText?: string;
-  catalogConfirmed?: true;
-};
 export const PAYROLL_REFERENCE_MAX_CODE = 1499;
 export const isValidatorIntegrationCode = (code: number): boolean =>
   Number.isInteger(code) && code > 0 && code <= PAYROLL_REFERENCE_MAX_CODE;
-
-export const TURNO_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;
-export type TurnoExportFormat = typeof TURNO_EXPORT_FORMATS[number];
 
 export function clockMinutes(value: string): number | null {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
@@ -183,49 +171,4 @@ export function appendCatalogEntries(
     ...existing,
     ...missing.map((markings, index) => ({ code: nextCode + index, markings, name: markings.join(" ") })),
   ];
-}
-
-function csvField(value: string): string {
-  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
-}
-
-export function supportsTurnoVinculos(rows: readonly Pick<TurnoTxtRow, "registration">[]): boolean {
-  return rows.every(row => row.registration.length > 0 && !/[;\u2028\u2029\p{Cc}]/u.test(row.registration));
-}
-
-const compareLiteral = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
-
-export function compareTurnoEmployeeRows(
-  left: Pick<TurnoTxtRow, "branchCode" | "registration">,
-  right: Pick<TurnoTxtRow, "branchCode" | "registration">,
-): number {
-  return compareLiteral(left.branchCode ?? "", right.branchCode ?? "") || compareLiteral(left.registration, right.registration);
-}
-
-export function isTurnoCatalogFileRow(row: Pick<TurnoTxtRow, "fromValidator" | "catalogConfirmed">): boolean {
-  return !row.fromValidator && !row.catalogConfirmed;
-}
-
-export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTxtRow[]): Uint8Array {
-  let lines: string[];
-  switch (format) {
-    case "TXT1":
-      lines = rows.filter(row => !row.fromValidator).map(row => [row.registration, ...row.markings].map(csvField).join(","));
-      break;
-    case "VINCULOS":
-      if (!supportsTurnoVinculos(rows)) return new Uint8Array();
-      lines = [...rows].sort(compareTurnoEmployeeRows)
-        .map(row => [row.registration, row.fromValidator && row.validatorCodeText ? row.validatorCodeText : row.code].join(";"));
-      break;
-    case "TXT2":
-    case "CADASTRO": {
-      const definitions = [...new Map(rows.filter(isTurnoCatalogFileRow).map(row => [row.code, row])).values()].sort((left, right) => left.code - right.code);
-      lines = definitions.map(row => {
-        const fields = [String(row.code), row.markings.join(" "), ...row.markings];
-        return format === "CADASTRO" ? fields.join(";") : fields.map(csvField).join(",");
-      });
-      break;
-    }
-  }
-  return new TextEncoder().encode(lines.length ? `${lines.join("\r\n")}\r\n` : "");
 }

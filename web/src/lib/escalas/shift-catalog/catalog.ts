@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getEscala, parseEscalaInput } from "../service";
@@ -9,10 +9,7 @@ import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
 import type { EscalaInput } from "../types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest, TurnoCatalogSyncSource, TurnoCatalogSyncResult } from "./contracts";
 import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
-import type { TurnoSelectionPayload } from "./selection-export";
 import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
-import { readLatestFpre113Confirmation } from "./payroll-reference-confirmation";
-import { storeTurnoExportCheckpoints, type TurnoIssuedFormat, type TurnoIssueLine } from "./export-checkpoints";
 
 type CatalogRow = {
   code: number;
@@ -332,7 +329,7 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
         const shift = shifts.get(id);
         if (!shift) throw new EscalaError(404, "TURNO_REFERENCE_NOT_FOUND", "Um dos horários selecionados não pertence à revisão.");
         const result = markingsFromShift(shift);
-        if (!result.ok) throw new EscalaError(422, `TURNO_${result.reason}`, "Um dos horários não pode ser representado pelas quatro marcações do TXT.");
+        if (!result.ok) throw new EscalaError(422, `TURNO_${result.reason}`, "Um dos horários não pode ser representado pelas quatro marcações da folha.");
         candidates.set(markingKey(result.markings), result.markings);
       }
     }
@@ -340,137 +337,4 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
 
     return writeCatalogMarkings(tx, actor, [...candidates.values()], { sourceMonths, sourceCount: request.sources.length, payrollSource });
   }));
-}
-
-export type TurnoManifestPayload = TurnoSelectionPayload | {
-  version: 1;
-  month: number;
-  year: number;
-  selections: { workspaceId: string; revision: number; employees: { employeeId: string; localShiftId: string }[] }[];
-  rowsHash: string;
-};
-
-function manifestOwner(actor: EscalaActor) {
-  if (!actor.userId && !actor.moduleSessionId) {
-    throw new EscalaError(403, "TURNO_MANIFEST_OWNER_REQUIRED", "A sessão autenticada não pode criar ou consultar este manifesto.");
-  }
-  return {
-    createdByUserId: actor.userId,
-    createdByAccountSessionId: actor.accountSessionId ?? null,
-    createdByModuleSessionId: actor.moduleSessionId ?? null,
-  };
-}
-
-export async function turnoCatalogStamp(_actor: EscalaActor, db: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry"> = prisma) {
-  const rows = await db.globalShiftCatalogEntry.findMany({ select: clockColumns, orderBy: { code: "asc" } });
-  return createHash("sha256").update(JSON.stringify(rows.map(row => [row.code, ...rowMarkings(row), Boolean(row.archivedAt)]))).digest("hex");
-}
-
-export async function turnoFileReferenceStamp(actor: EscalaActor, db: Pick<Prisma.TransactionClient,
-  "globalShiftCatalogEntry" | "escalaPayrollShiftReference" | "escalaWorkforce"> = prisma) {
-  const [catalog, payroll, workforce] = await Promise.all([
-    turnoCatalogStamp(actor, db),
-    db.escalaPayrollShiftReference.findMany({ select: { code: true, markings: true, linkOnly: true }, orderBy: { code: "asc" } }),
-    db.escalaWorkforce.findUnique({ where: { tenantId: actor.tenantId }, select: { revision: true } }),
-  ]);
-  return createHash("sha256").update(JSON.stringify([catalog, payroll, workforce?.revision])).digest("hex");
-}
-
-export async function isTurnoCatalogSealed(db: Pick<Prisma.TransactionClient, "globalShiftCatalogSequence"> = prisma) {
-  const sequence = await db.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { sealedAt: true } });
-  return Boolean(sequence?.sealedAt);
-}
-
-type TurnoFileIssue = {
-  format: TurnoIssuedFormat;
-  lines: readonly TurnoIssueLine[];
-  sources: readonly { workspaceId: string; revision: number }[];
-  fpre113Id?: string;
-  referenceStamp: string;
-  usesGlobalCodes: boolean;
-};
-
-/** Recheck the sources and record the delivered rows under the same locks as the first issue. */
-export async function admitTurnoFile(actor: EscalaActor, usedOnly: boolean, issue?: TurnoFileIssue) {
-  const check = (sequence: { sealedAt: Date | null; firstIssuedAt: Date | null } | null) => {
-    if (!sequence?.sealedAt) throw new EscalaError(409, "TURNO_CATALOG_PREPARATION", "Fixe a numeração ao conferir a seleção da primeira emissão.");
-    if (!sequence.firstIssuedAt && !usedOnly) throw new EscalaError(409, "TURNO_INITIAL_USED_ONLY", "A primeira emissão deve conter apenas turnos usados nas escalas selecionadas.");
-    return Boolean(sequence.firstIssuedAt);
-  };
-  const state = { where: { id: "global" }, select: { sealedAt: true, firstIssuedAt: true } } as const;
-  if (!issue && check(await prisma.globalShiftCatalogSequence.findUnique(state))) return;
-  await prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "export.integration", undefined, tx);
-    await lockGlobalTurnoCatalog(tx);
-    if (issue) {
-      const ids = issue.sources.map(source => source.workspaceId);
-      const sources = ids.length ? await tx.escalaWorkspace.findMany({
-        where: { tenantId: actor.tenantId, id: { in: ids } }, select: { id: true, revision: true },
-      }) : [];
-      const fpre113 = await readLatestFpre113Confirmation(actor.tenantId, tx);
-      if (fpre113?.id !== issue.fpre113Id || await turnoFileReferenceStamp(actor, tx) !== issue.referenceStamp || issue.sources.some(source =>
-        !sources.some(row => row.id === source.workspaceId && row.revision === source.revision))) {
-        throw new EscalaError(409, "TURNO_MANIFEST_STALE", "O planejamento ou a referência da folha mudou. Confira a seleção antes de emitir.");
-      }
-    }
-    const emittedAt = new Date();
-    if (!issue || issue.usesGlobalCodes) {
-      const current = await tx.globalShiftCatalogSequence.findUnique(state);
-      if (!check(current) && current?.sealedAt) {
-        const firstIssuedAt = new Date(Math.max(emittedAt.getTime(), current.sealedAt.getTime()));
-        await tx.globalShiftCatalogSequence.updateMany({ where: { id: "global", firstIssuedAt: null }, data: { firstIssuedAt } });
-      }
-    }
-    if (issue) await storeTurnoExportCheckpoints(tx, { tenantId: actor.tenantId, format: issue.format, lines: issue.lines,
-      batchId: randomUUID(), emittedAt });
-  });
-}
-
-export async function storeTurnoManifest(actor: EscalaActor, payload: TurnoManifestPayload, expiresAt: Date, expectedStamp: string,
-  sealCatalog = false): Promise<string> {
-  return prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "export.integration", undefined, tx);
-    await lockGlobalTurnoCatalog(tx);
-    if (await turnoCatalogStamp(actor, tx) !== expectedStamp) {
-      throw new EscalaError(409, "TURNO_MANIFEST_STALE", "O catálogo mudou durante a conferência. Gere uma nova prévia antes de baixar.");
-    }
-    if (sealCatalog) {
-      await requireEscalaCapability(actor, "settings.manage", undefined, tx);
-      if (!actor.admin || payload.version !== 2 || !payload.request.sources.length
-        || payload.request.mode === "CATALOG" && payload.request.scope === "ALL") {
-        throw new EscalaError(422, "TURNO_INITIAL_USED_ONLY", "A primeira emissão deve conter apenas turnos usados nas escalas selecionadas.");
-      }
-      const sources = payload.request.sources;
-      const ids = sources.map(source => source.workspaceId);
-      const current = await tx.escalaWorkspace.findMany({
-        where: { tenantId: actor.tenantId, id: { in: ids } }, select: { id: true, revision: true },
-      });
-      if (sources.some(source => !current.some(row => row.id === source.workspaceId && row.revision === source.revision))) {
-        throw new EscalaError(409, "TURNO_MANIFEST_STALE", "Um planejamento mudou. Confira a seleção novamente antes de fixar os códigos.");
-      }
-      const sealedAt = new Date();
-      const sealed = await tx.globalShiftCatalogSequence.updateMany({ where: { id: "global", sealedAt: null }, data: { sealedAt } });
-      if (sealed.count !== 1) {
-        throw new EscalaError(409, "TURNO_CATALOG_ALREADY_SEALED", "Os códigos já foram fixados. Confira a seleção novamente.");
-      }
-      await tx.auditLog.create({ data: { userId: actor.userId, action: "UPDATE", entity: "EscalaShiftCatalog",
-        entityId: "global", metadata: { sealedAt: sealedAt.toISOString(), tenantId: actor.tenantId } } });
-    }
-    const created = await tx.turnoExportManifest.create({
-      data: { tenantId: actor.tenantId, ...manifestOwner(actor), payload: payload as Prisma.InputJsonValue, expiresAt },
-      select: { id: true },
-    });
-    return created.id;
-  });
-}
-
-export async function readTurnoManifest(actor: EscalaActor, manifestId: string) {
-  const manifest = await prisma.turnoExportManifest.findFirst({
-    where: { id: manifestId, tenantId: actor.tenantId, ...manifestOwner(actor) },
-    select: { payload: true, expiresAt: true },
-  });
-  if (!manifest || manifest.expiresAt <= new Date()) throw new EscalaError(404, "TURNO_MANIFEST_NOT_FOUND", "O manifesto expirou ou não existe.");
-  return manifest.payload as unknown as TurnoManifestPayload;
 }

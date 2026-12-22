@@ -20,7 +20,7 @@ vi.mock("./lazy-panels", async () => ({
   ...await import("./schedule-workbook-import"),
   ...await import("./vacation-report-download"),
   ...await import("./shift-catalog/catalog-management"),
-  ...await import("./shift-catalog/turno-export"),
+  ...await import("./shift-catalog/schedule-reports"),
 }));
 vi.mock("./shift-catalog/catalog-management", () => ({ CatalogManagement: () => <p>Catálogo da empresa</p> }));
 vi.mock("./shift-catalog/use-catalog-task", async original => ({
@@ -166,10 +166,12 @@ function visit(state: ReturnType<typeof useEscalasWorkspace>, access: EscalaClie
   return markup(state, access);
 }
 
-function expectCatalog(html: string) {
-  expect(html).toContain('aria-label="TXT da folha"');
-  expect(html.match(/>Turnos e arquivos de integração<\/summary>/g)).toHaveLength(1);
+function expectReports(html: string) {
+  expect(html).toContain('aria-label="Relatórios para a folha"');
+  expect(html.match(/>Relatórios de horários<\/h3>/g)).toHaveLength(1);
 }
+
+const enabledReportButton = /<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Alterações de horário \(PDF\)<\/button>/;
 
 function generationButton(html: string) {
   const match = html.match(/<button\b[^>]*>Gerar escala e horários<\/button>/);
@@ -231,50 +233,42 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(visit(state, previewAccess, "Grade")).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Horários<\/button>/);
   });
 
-  it("mounts one usable TXT catalog in Empresa without any saved plans or an open workspace", () => {
+  it("shows the schedule reports in Empresa without any saved plans or an open workspace", () => {
     const state = { ...model(), workspace: null, input: null, validation: null, workspaces: [], canCreate: true };
-    expect(markup(state, administrator)).not.toContain('aria-label="TXT da folha"');
+    expect(markup(state, administrator)).not.toContain('aria-label="Relatórios para a folha"');
     const company = visit(state, administrator, "Empresa");
-    expectCatalog(company);
-    expect(company).toContain("Turnos cadastrados");
-    expect(company).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Consultar itens<\/button>/);
+    expectReports(company);
+    expect(company).toContain("Nenhum planejamento disponível.");
     expect(company).toContain("Escolher ou criar planejamento para editar definições");
   });
 
-  it("passes the saved planning period to the same TXT entry without opening a workspace", () => {
-    const state = { ...model(), workspace: null, input: null, validation: null };
+  it("offers the saved planning period without opening a workspace", () => {
+    const state = { ...model(), workspace: null, input: null, validation: null, saveState: "pending" as const };
     const company = visit(state, administrator, "Empresa");
-    expectCatalog(company);
-    const txt = company.slice(company.indexOf('aria-label="TXT da folha"'));
-    expect(txt).toContain('value="2026-11"');
-    expect(txt).not.toContain("Abrir definições deste planejamento");
+    expectReports(company);
+    const reports = company.slice(company.indexOf('aria-label="Relatórios para a folha"'));
+    expect(reports).toContain('value="2026-11"');
+    expect(reports).toMatch(enabledReportButton);
+    expect(reports).not.toContain("Abrir definições deste planejamento");
     expect(state.open).not.toHaveBeenCalled();
   });
 
-  it("does not let a detached save status block the TXT catalog with no open workspace", () => {
-    const state = { ...model(), workspace: null, input: null, validation: null, workspaces: [], saveState: "pending" as const };
-    const company = visit(state, administrator, "Empresa");
-    expectCatalog(company);
-    expect(company).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Consultar itens<\/button>/);
-    expect(company).toContain("Escolher planejamento para editar definições");
-  });
-
-  it("opens the existing definition editor from Empresa without duplicating the catalog", () => {
+  it("opens the existing definition editor from Empresa without duplicating the reports", () => {
     const state = model();
     const company = visit(state, administrator, "Empresa");
-    expectCatalog(company);
+    expectReports(company);
     expect(company).toContain("O cadastro no catálogo exige confirmação explícita");
     const branch = visit(state, administrator, "Abrir definições deste planejamento");
     expect(branch).toMatch(/<section id="escala-area-adjustments"/);
     expect(branch).toContain("Turnos específicos");
-    expectCatalog(branch);
+    expectReports(branch);
   });
 
-  it("disables TXT integration while an open workspace has edits awaiting confirmation", () => {
+  it("disables the reports while an open workspace has edits awaiting confirmation", () => {
     const state = { ...model(), dirty: true, saveState: "pending" as const };
     const company = visit(state, administrator, "Empresa");
-    expectCatalog(company);
-    expect(company).toMatch(/<button[^>]*disabled=""[^>]*>Consultar itens<\/button>/);
+    expectReports(company);
+    expect(company).not.toMatch(enabledReportButton);
   });
 
   it("opens the team vacation PDF directly under Files with branch PDF permission", () => {

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { fitsTurnoWorkBlockLimit, minutesClock, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
-import { CatalogMaintenancePanel, readCatalogPreparationSeal } from "./catalog-maintenance-panel";
+import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { PayrollReferencePanel } from "./payroll-reference-panel";
 import local from "./flow.module.css";
 import { catalogPost, catalogRequest } from "./client";
@@ -28,31 +28,6 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
   const [pending, setPending] = useState<TurnoCatalogEntryDto | null>(null);
   const [notice, setNotice] = useState("");
   const [sealed, setSealed] = useState(false);
-  const [maintenanceVersion, setMaintenanceVersion] = useState(0);
-  const [checkingSeal, setCheckingSeal] = useState(false);
-  const reportError = task.reportError;
-  useEffect(() => {
-    let active: AbortController | undefined;
-    function refreshSeal() {
-      active?.abort();
-      const request = new AbortController();
-      active = request;
-      setMaintenanceVersion(version => version + 1);
-      setCheckingSeal(true);
-      void readCatalogPreparationSeal(request.signal).then(current => {
-        if (!request.signal.aborted && current) setSealed(true);
-      }).catch(() => {
-        if (!request.signal.aborted) reportError("Não foi possível conferir a situação dos códigos. Consulte novamente no painel de preparação.");
-      }).finally(() => {
-        if (!request.signal.aborted) setCheckingSeal(false);
-      });
-    }
-    window.addEventListener("escalas:catalog-sealed", refreshSeal);
-    return () => {
-      active?.abort();
-      window.removeEventListener("escalas:catalog-sealed", refreshSeal);
-    };
-  }, [reportError]);
   const [entered, left, returned, ended] = marks;
   const simple = !returned && !ended;
   const markings = readTurnoClockMarks([entered, left, simple ? "00:00" : returned, simple ? "00:00" : ended].join(" "));
@@ -157,7 +132,7 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
     {result?.nextCursor && <button type="button" disabled={busy} className={buttonClass} onClick={() => void consult(result.nextCursor ?? undefined)}>Próxima página de horários</button>}
     {notice && <p role="status">{notice}</p>}
     </details>
-    <CatalogMaintenancePanel key={maintenanceVersion} disabled={disabled || checkingSeal} sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={() => {
+    <CatalogMaintenancePanel disabled={disabled} sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={() => {
       setResult(null);
       setPending(null);
       onChange();

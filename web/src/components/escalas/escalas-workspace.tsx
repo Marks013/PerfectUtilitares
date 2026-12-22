@@ -48,7 +48,7 @@ import { MUNICIPAL_HOLIDAYS_ID, MunicipalHolidaySettingsPanel } from "./municipa
 import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import { WorkforceSkippedPeople } from "./workforce-skipped-people";
-import { ApprovalAdministration, CatalogManagement, DeletePlan, OperationalReports, OperatorAdministration, PeriodReport, RevisionHistory, ScheduleWorkbookImport, TurnoExport, VacationReportDownload } from "./lazy-panels";
+import { ApprovalAdministration, CatalogManagement, DeletePlan, OperationalReports, OperatorAdministration, PeriodReport, RevisionHistory, ScheduleReports, ScheduleWorkbookImport, VacationReportDownload } from "./lazy-panels";
 
 type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments" | "company";
 const AREAS: { id: Area; label: string }[] = [
@@ -363,7 +363,6 @@ export function EscalasWorkspace() {
   const vacationReportBlockedReason = needsWorkforceSync
     ? (canSaveDraft ? "Use “Atualizar somente o necessário” para liberar o PDF da equipe." : WORKFORCE_UPDATE_REQUIRES_ACCESS)
     : reportBlockedReason ?? (!hasRoster || referencesOnly ? "Monte e salve a grade de folgas para liberar o PDF da equipe." : undefined);
-  const catalogContext = JSON.stringify([workspace?.id, workspace?.revision, input?.branchCode, input?.startDate, input?.endDate, input?.visibleMonth, model.dirty, Boolean(model.generated)]);
   const catalogDisabled = Boolean(model.busy || model.dirty || model.recovery || model.generated || workspace && model.saveState !== "saved");
   const canImportWorkbook = workspace?.status === "DRAFT" && workspace.canEdit && can("import.schedule.xlsx")
     && can("workspace.save") && can("schedule.apply") && can("shift.manage") && can("employee.manage");
@@ -466,8 +465,8 @@ export function EscalasWorkspace() {
       <MunicipalHolidaySettingsPanel />
       <OperatorAdministration /></AreaContent>
     </section>}
-    {unrestricted && can("export.integration") && visited.has("company") && <section hidden={area !== "company"} inert={area !== "company"} className={styles.stackSmall} aria-label="TXT da folha">
-      <TurnoExport key={catalogContext} plans={allowedPlans} disabled={catalogDisabled} showManagement={false} catalogVersion={catalogVersion} />
+    {unrestricted && can("export.integration") && visited.has("company") && <section hidden={area !== "company"} inert={area !== "company"} className={styles.stackSmall} aria-label="Relatórios para a folha">
+      <ScheduleReports plans={allowedPlans} disabled={catalogDisabled} />
       <div className={styles.inlineActions}>
         {readable && manageSettings && workspace ? <button type="button" className={buttonClass} onClick={() => { setDefinitionTarget(workspace.id); setArea("adjustments"); }}>Abrir definições deste planejamento</button>
           : <button type="button" className={buttonClass} onClick={focusPeriod}>{canCreate ? "Escolher ou criar planejamento para editar definições" : "Escolher planejamento para editar definições"}</button>}

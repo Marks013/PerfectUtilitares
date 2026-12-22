@@ -1,26 +1,10 @@
-import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "../types";
+import type { EscalaEmployee } from "../types";
 import { dayOfWeek } from "../dates";
-import { shortFpre136Minutes } from "../eligibility";
 import type { TurnoClockMarks } from "./contracts";
 import type { TurnoPayrollComparison } from "./flow-contracts";
-import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, readTurnoClockMarks } from "./domain";
+import { markingKey, readTurnoClockMarks } from "./domain";
 
-/** Undated files cannot represent two clock geometries for a single person. */
-export function hasConflictingWorkedClocks(days: readonly EscalaAssignment[], shifts: ReadonlyMap<string, EscalaShift>): boolean {
-  const ids = new Set(days.map(day => day.shiftId));
-  if (ids.size < 2) return false;
-  let first: string | undefined;
-  for (const id of ids) {
-    const shift = id ? shifts.get(id) : undefined;
-    const clock = shift && markingsFromShift(shift);
-    if (!clock?.ok) return true;
-    const key = markingKey(clock.markings);
-    if (first !== undefined && first !== key) return true;
-    first = key;
-  }
-  return false;
-}
-
+/** Marks as the payroll report writes them: "08:00-12:00 / 14:00-18:24". */
 export function readImportedClockMarks(value: string): TurnoClockMarks | null {
   const periods = value.trim().split(/\s*\/\s*/);
   if (periods.length === 1) periods.push("00:00-00:00");
@@ -41,20 +25,8 @@ function workedDayTypes(dates: readonly string[]) {
   return { weekday, saturday };
 }
 
-export function matchesImportedClockMarks(person: EscalaEmployee, marks: TurnoClockMarks, workedDates: readonly string[]): boolean {
-  const source = person.sourceSchedule;
-  if (source?.report !== "FPRE136") return false;
-  const key = markingKey(marks);
-  const matches = (value: string) => {
-    const imported = readImportedClockMarks(value);
-    return imported !== null && markingKey(imported) === key;
-  };
-  const days = workedDayTypes(workedDates);
-  return (!days.weekday || matches(source.weekday)) && (!days.saturday || matches(source.saturday));
-}
-
 /** Compare the selected shift with the imported payroll reference, not with OFF/FE cells
- * or with another proposed shift. A finished download is not proof of a payroll update. */
+ * or with another proposed shift. */
 export function importedPayrollComparison(person: EscalaEmployee, workedDates: readonly string[]): TurnoPayrollComparison | undefined {
   const source = person.sourceSchedule;
   if (source?.report !== "FPRE136" || !/^\d{1,10}$/.test(source.code)) return undefined;
@@ -73,11 +45,4 @@ export function importedPayrollComparison(person: EscalaEmployee, workedDates: r
     clocks.set(markingKey(marks), marks);
   }
   return { code: String(code).padStart(4, "0"), clocks: [...clocks].sort(([left], [right]) => left.localeCompare(right)).map(([, marks]) => marks) };
-}
-
-/** Guide a recorded partial journey to its own review; do not create a regular shift by inference. */
-export function needsReducedClockReview(person: EscalaEmployee, marks: TurnoClockMarks): boolean {
-  if (fitsTurnoWorkBlockLimit(marks) || shortFpre136Minutes(person) === undefined || !person.sourceSchedule) return false;
-  const weekday = readImportedClockMarks(person.sourceSchedule.weekday);
-  return weekday !== null && markingKey(weekday) === markingKey(marks);
 }

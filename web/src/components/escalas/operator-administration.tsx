@@ -109,7 +109,7 @@ function OperatorEditor({ operator, mode, busy, submit, onDirty }: { operator?: 
     </form>
     <fieldset disabled={busy || profileDirty} className={styles.stackSmall}><legend>Permissões por filial</legend>
       <p className={styles.muted}>Para entrar por nome, o operador ativo precisa poder consultar planejamentos em pelo menos uma filial com vínculo ativo. Nenhuma ação é concedida automaticamente.</p>
-      <p className={styles.muted}>Publicar não inclui reabrir uma publicação nem desbloquear dias. Catálogo da empresa, regras de jornada, importações globais, relatórios gerenciais e TXT ficam fora deste perfil.</p>
+      <p className={styles.muted}>Publicar não inclui reabrir uma publicação nem desbloquear dias. Catálogo da empresa, regras de jornada, importações globais, relatórios gerenciais e relatórios de horários ficam fora deste perfil.</p>
       {grants.map((grant, index) => <div key={grant.key} className={styles.stackSmall}>
         <Field label={`Código da filial ${index + 1}`}>{id => <input id={id} className={controlClass} required maxLength={160} value={grant.branchCode} onChange={event => setGrants(previous => previous.map((value, at) => at === index ? { ...value, branchCode: event.target.value } : value))} />}</Field>
         <Check label="Vínculo ativo nesta filial" checked={grant.active} onChange={value => setGrants(previous => previous.map((item, at) => at === index ? { ...item, active: value } : item))} />

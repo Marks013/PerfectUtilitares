@@ -208,26 +208,19 @@ describe("Escalas route authorization contract, before handler integration", () 
     for (const projection of [null, "admin", "", {}]) expect(classifyEscalaRoute({ ...request, projection }).kind).toBe("denied");
   });
 
-  it("scopes operational reports to the branch and keeps integration manifests and TXT formats administrative", () => {
+  it("scopes operational reports to the branch and keeps the payroll schedule reports administrative", () => {
     const report = { route: `${root}/operational-report`, method: "GET" };
     expect(hasCapabilities(report)).toBe(true);
     expect(hasCapabilities(report, operator(["workspace.read"]))).toBe(false);
     expect(hasCapabilities(report, operator(), "07")).toBe(false);
-    const requests = [
-      { route: `${root}/turnos/export/manifest`, method: "POST" },
-      ...["TXT1", "TXT2", "CADASTRO", "VINCULOS"].map(format => ({ route: `${root}/turnos/export`, method: "GET", format })),
-    ];
-    for (const request of requests) {
-      expect(hasCapabilities(request)).toBe(false);
-      expect(hasCapabilities(request, administrator)).toBe(true);
-      expect(hasCapabilities(request, administrator, "01", "tenant-b")).toBe(false);
-    }
-    for (const request of requests.slice(1)) {
-      expect(policy(request)).toMatchObject({
-        scope: "own-manifest", allOf: ["export.integration"],
-        requiredChecks: expect.arrayContaining(["owned-manifest", "authorization-recheck"]),
-      });
-    }
+    const request = { route: `${root}/turnos/report`, method: "GET" };
+    expect(hasCapabilities(request)).toBe(false);
+    expect(hasCapabilities(request, administrator)).toBe(true);
+    expect(hasCapabilities(request, administrator, "01", "tenant-b")).toBe(false);
+    expect(policy(request)).toMatchObject({
+      scope: "workspace-selection", allOf: ["export.integration"],
+      requiredChecks: expect.arrayContaining(["selection-revisions", "authorization-recheck"]),
+    });
   });
   it("requires branch read and PDF export access for the team vacation report", () => {
     const request = { route: `${root}/vacation-report`, method: "GET" };
@@ -248,16 +241,6 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(hasCapabilities({ ...request, action: "operational" }, operator(["workspace.read", "export.schedule.pdf"]))).toBe(false);
     expect(classifyEscalaRoute({ ...request, action: "operational", format: "xlsx" }).kind).toBe("denied");
     expect(classifyEscalaRoute({ ...request, projection: "ADMIN_FULL" }).kind).toBe("denied");
-  });
-
-  it("requires administration and an owned, checked manifest to make codes permanent", () => {
-    const command = { route: `${root}/turnos/export/manifest`, method: "POST", action: "FINALIZE_CODES" };
-    expect(hasCapabilities(command)).toBe(false);
-    expect(hasCapabilities(command, administrator)).toBe(true);
-    expect(policy(command)).toMatchObject({
-      scope: "own-manifest", allOf: ["export.integration", "settings.manage"],
-      requiredChecks: expect.arrayContaining(["owned-manifest", "selection-revisions", "preview-hash", "atomic-transaction"]),
-    });
   });
 
   it("allows scoped publication and preserves re-opening for a legacy APPROVER", () => {
@@ -282,7 +265,7 @@ describe("Escalas route authorization contract, before handler integration", () 
       { route: root, method: "POST" }, command("toString"), command("__proto__"), command("FUTURE"),
       shift("MANUAL"), { ...shift("PREVIEW_SWAP"), format: "pdf" },
       { route: `${root}/export`, method: "GET" }, { route: `${root}/export`, method: "GET", format: "TXT1" },
-      { route: `${root}/turnos/export`, method: "GET", format: "pdf" },
+      { route: `${root}/turnos/report`, method: "GET", format: "pdf" },
       { route: `${root}/export`, method: "GET", format: "pdf", action: "PUBLISH" },
     ]) expect(classifyEscalaRoute(request).kind).toBe("denied");
   });
@@ -375,8 +358,7 @@ describe("closed inventory of the current route files and literal action schemas
       ["operational-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
       ["vacation-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
       ["period-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
-      ["turnos/export/manifest", ["POST"], ["GET", "PATCH", "DELETE"]],
-      ["turnos/export", ["GET"], ["POST", "PATCH", "DELETE"]],
+      ["turnos/report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
     ];
     for (const [suffix, implemented, refused] of methods) {
       const exported = [...source(suffix).matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|DELETE|PATCH|PUT|HEAD|OPTIONS)\b/g)].map(match => match[1]).sort();
