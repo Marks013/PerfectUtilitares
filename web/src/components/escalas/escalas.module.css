@@ -250,7 +250,6 @@
 .referenceList li { min-inline-size: 0; display: grid; overflow-wrap: anywhere; }
 .teamIdentity { min-inline-size: 0; display: grid; justify-items: start; gap: .25rem; font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
  .coverageGapList { min-inline-size: 0; display: grid; align-content: start; align-items: start; gap: .75rem; margin: 0; padding: 0; list-style: none; }
-.reviewGroup { min-inline-size: 0; display: grid; gap: .75rem; }
 .reviewNotice { min-inline-size: 0; display: grid; align-content: start; justify-items: start; gap: .375rem; padding: .75rem; border: 1px solid var(--app-border); border-radius: .5rem; font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
 .reviewNotice[data-severity="ERROR"] { border-color: var(--app-danger-border); }
 .reviewNotice[data-severity="PENDING"] { border-color: var(--app-warning-border); }
