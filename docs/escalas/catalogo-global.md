@@ -8,7 +8,7 @@ O catálogo contém apenas o código e as quatro marcações de cada turno. Um c
 - Depois da migração, os novos cadastros usam a sequência global. As marcações não podem ser reescritas, e o banco impede códigos ou horários duplicados.
 - Na preparação, o administrador pode conferir e confirmar a exclusão definitiva de definições sem vínculo em qualquer empresa, ou ordenar novamente os códigos por horário. Um número explicitamente referenciado é protegido; a ordem pode ficar parcial. Nenhuma dessas ações reescreve as escalas publicadas.
 - A etapa **Fixar códigos e liberar arquivos** saiu junto com a exportação TXT. A exclusão de definições sem vínculo e a reordenação continuam disponíveis enquanto o catálogo não tiver sido fixado antes; um catálogo já fixado continua fixado.
-- O administrador pode corrigir o código ou o horário em **Alterar código ou horário de um turno**; escalas já salvas não são reescritas (ver [Operação de Escalas](OPERACAO.md)).
+- O administrador consulta, edita, arquiva e exclui turnos em **Turnos cadastrados**; só exclui o que não está em uso, e escalas já salvas não são reescritas (ver [Operação de Escalas](OPERACAO.md)).
 - Arquivar retira o turno das novas escolhas em todas as empresas. Escalas que já usam suas marcações continuam resolvendo o código. Dados de pessoas continuam isolados por empresa.
 
 ## Corte de produção

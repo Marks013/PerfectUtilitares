@@ -25,7 +25,8 @@ const mocks = vi.hoisted(() => ({
   previewMaintenance: vi.fn(),
   applyMaintenance: vi.fn(),
   seal: vi.fn(),
-  findEntry: vi.fn(),
+  registry: vi.fn(),
+  deleteEntry: vi.fn(),
   updateEntry: vi.fn(),
   sourceCodes: vi.fn(),
   ownCodes: vi.fn(),
@@ -49,7 +50,7 @@ vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
 vi.mock("@/lib/escalas/service", () => ({
   getEscala: mocks.current, parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input), saveEscala: mocks.saveDraft,
 }));
-vi.mock("@/lib/escalas/shift-catalog/catalog-edit", () => ({ readTurnoCatalogEditableEntry: mocks.findEntry, updateTurnoCatalogEntry: mocks.updateEntry }));
+vi.mock("@/lib/escalas/shift-catalog/catalog-edit", () => ({ listShiftRegistry: mocks.registry, deleteTurnoCatalogEntry: mocks.deleteEntry, updateTurnoCatalogEntry: mocks.updateEntry }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-for-clock", () => ({ createTurnoCatalogEntryForClock: mocks.createClock }));
 vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
@@ -480,16 +481,28 @@ describe("POST /api/escalas/turnos code corrections", () => {
   const marks = ["08:00", "12:00", "14:00", "18:24"];
   const update = { action: "UPDATE_CATALOG_ENTRY", code: 1500, nextCode: 1600, expectedMarkings: marks, markings: marks, confirm: true };
 
-  it("returns the current entry and applies an administrator's correction", async () => {
-    mocks.findEntry.mockResolvedValue({ code: 1500, markings: marks, source: "CATALOG" });
+  it("lists the registry, applies an administrator's correction and deletes an unused code", async () => {
+    mocks.registry.mockResolvedValue({ entries: [{ code: 1500, markings: marks, source: "CATALOG" }], total: 1, nextCursor: null });
     mocks.updateEntry.mockResolvedValue({ code: 1600, markings: marks, source: "CATALOG" });
-    const found = await POST(post({ action: "FIND_CATALOG_ENTRY", code: 1500 }));
-    expect(found.status).toBe(200);
-    await expect(found.json()).resolves.toMatchObject({ code: 1500, markings: marks });
+    mocks.deleteEntry.mockResolvedValue({ code: 1600 });
+    const listed = await GET(new Request("http://localhost/api/escalas/turnos?view=registry&filter=CATALOG&search=15&cursor=5"));
+    expect(listed.status).toBe(200);
+    await expect(listed.json()).resolves.toMatchObject({ total: 1, entries: [{ code: 1500 }] });
+    expect(mocks.registry).toHaveBeenCalledWith(actor, "15", "CATALOG", 5);
     const saved = await POST(post(update));
     expect(saved.status).toBe(200);
     await expect(saved.json()).resolves.toMatchObject({ code: 1600 });
     expect(mocks.updateEntry).toHaveBeenCalledWith(actor, expect.objectContaining({ code: 1500, nextCode: 1600 }));
+    const removed = await POST(post({ action: "DELETE_CATALOG_ENTRY", code: 1600, expectedMarkings: marks, confirm: true }));
+    expect(removed.status).toBe(200);
+    expect(mocks.deleteEntry).toHaveBeenCalledWith(actor, expect.objectContaining({ code: 1600 }));
+  });
+
+  it("rejects an unknown filter and a deletion without confirmation", async () => {
+    expect((await GET(new Request("http://localhost/api/escalas/turnos?view=registry&filter=X"))).status).toBe(400);
+    expect((await POST(post({ action: "DELETE_CATALOG_ENTRY", code: 1600, expectedMarkings: marks }))).status).toBe(400);
+    expect(mocks.registry).not.toHaveBeenCalled();
+    expect(mocks.deleteEntry).not.toHaveBeenCalled();
   });
 
   it("requires confirmation and forwards the administrator refusal", async () => {
