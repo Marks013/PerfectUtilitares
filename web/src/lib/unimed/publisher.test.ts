@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 const database = vi.hoisted(() => ({
   tx: {
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
     auditLog: {
       create: vi.fn(),
     },
@@ -155,6 +156,7 @@ beforeEach(() => {
   mocks.canUse.mockReturnValue(true);
 
   database.tx.$queryRaw.mockResolvedValue([]);
+  database.tx.$executeRaw.mockResolvedValue(2);
   database.tx.auditLog.create.mockResolvedValue({});
   database.tx.unimedAddress.createMany.mockResolvedValue({ count: 0 });
 
@@ -537,9 +539,14 @@ describe("Unimed publisher", () => {
     });
 
     expect(database.tx.unimedBranch.create).toHaveBeenCalledOnce();
-    expect(database.tx.unimedBeneficiary.updateMany.mock.calls).toEqual([
-      [{ where: { id: { in: ["dependent-db-1", "dependent-db-2"] } }, data: { holderId: "beneficiary-db-1" } }],
+    // Um único comando vincula todos os dependentes, sem uma ida ao banco por titular.
+    expect(database.tx.$executeRaw).toHaveBeenCalledOnce();
+    expect(database.tx.$executeRaw.mock.calls[0]?.[0].values).toEqual([
+      ["dependent-db-1", "dependent-db-2"],
+      ["beneficiary-db-1", "beneficiary-db-1"],
+      "competency-1",
     ]);
+    expect(database.tx.unimedBeneficiary.updateMany).not.toHaveBeenCalled();
     expect(database.tx.unimedBeneficiary.createMany).toHaveBeenCalledOnce();
     expect(database.tx.unimedInvoiceItem.createMany).toHaveBeenCalledOnce();
 
