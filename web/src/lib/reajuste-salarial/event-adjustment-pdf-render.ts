@@ -1,4 +1,3 @@
-import type PDFKit from "pdfkit";
 import type { EventAdjustmentEmployee, EventAdjustmentReport, EventAdjustmentResult } from "./event-adjustment-types";
 import { formatCents } from "./money";
 import { hasVerticalSpace } from "./pdf-layout";

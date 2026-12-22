@@ -1,4 +1,3 @@
-import type PDFKit from "pdfkit";
 import { formatCents, formatPercentageHundredThousandths } from "./money";
 import { salaryAdvanceScopeLabel, salaryAdvancePercentageLabel } from "./pdf-scope-display";
 import {
