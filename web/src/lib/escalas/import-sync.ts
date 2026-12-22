@@ -15,7 +15,7 @@ import { withoutOrphanMovementPriorities } from "./movement";
 import { ESCALA_CAPABILITIES } from "./permissions";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
-import { manualAssignmentIssues, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
+import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed, MAX_IMPORT_SYNC_JOURNEY_CODES, type ImportSyncCommand, type ImportSyncApplyResult, type ImportSyncPreview,
   type ImportSyncProblem, type ImportSyncPersonChange } from "./import-sync-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaWorkspace } from "./types";
@@ -243,8 +243,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         const old = existing.get(key(day));
         if (old?.kind !== "ABSENCE") {
           const officialHoliday = old?.kind === "HOLIDAY" && (holidayDates.has(day.date) || closedDates.has(day.date));
-          if ((person && manualShiftAt(person, day.date)) || (!officialHoliday && (old?.locked === true || old?.kind === "HOLIDAY"))) {
-            block("PROTECTED_ASSIGNMENT", "O dia está protegido por um bloqueio, ajuste manual ou feriado fora do calendário. Confira a marcação no rascunho antes de tentar novamente.", { employeeId: day.employeeId, date: day.date });
+          if (!officialHoliday && (old?.locked === true || old?.kind === "HOLIDAY")) {
+            block("PROTECTED_ASSIGNMENT", "O dia está protegido por um bloqueio ou feriado fora do calendário. Confira a marcação no rascunho antes de tentar novamente.", { employeeId: day.employeeId, date: day.date });
           } else if (closedDates.has(day.date) || officialHoliday) {
             skippedCalendarDays++;
             continue;

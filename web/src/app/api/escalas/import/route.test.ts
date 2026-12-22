@@ -8,7 +8,7 @@ import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
 import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
-import { withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
+import { materializeManualShiftOverrides, withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { validateEscala } from "@/lib/escalas/validation";
@@ -858,6 +858,66 @@ describe("multipart SCHEDULE_XLSX", () => {
     }) }));
     expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
+  it("lança AF sobre horário manual do mês e presença sem marca; com um dia fixado, aponta a linha e importa só as outras", async () => {
+    const current = scheduleFixture("06"), dates = ["2027-01-04", "2027-01-05"];
+    current.input = newInput("06", "Loja sintética", "2027-01", 42);
+    const [shift] = current.input.shifts;
+    const person = (index: number) => ({ ...newEmployee(42, shift.id), id: `p${index}`, registration: `000${index}`,
+      name: `Pessoa sintética ${index}`, sector: "Loja", role: "Operador", activeFrom: "2026-12-01",
+      ...(index === 2 ? { scheduleMode: "UNTIMED" as const, shiftIds: [] } : { scheduleMode: "TIMED" as const }) });
+    current.input.scheduleWorkbookDates = dates;
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.employees = [withManualShiftOverride(person(1), { catalogCode: 1500, shiftId: "catalog-1500",
+      markings: ["08:00", "12:00", "13:00", "17:24"], effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31", continues: true }), person(2)];
+    // p2 é o caso "sem horário fixo": presença gravada sem marca de fixação.
+    current.input.assignments = dates.flatMap((date): EscalaAssignment[] => [
+      { employeeId: "p1", date, kind: "WORK", shiftId: "catalog-1500", locked: false },
+      { employeeId: "p2", date, kind: "DUTY" },
+    ]);
+    current.input = materializeManualShiftOverrides(current.input);
+    current.workforce = { needsSync: false };
+    const source = structuredClone(current);
+    source.input.assignments = source.input.assignments.map(day => ({ employeeId: day.employeeId, date: day.date, kind: "ABSENCE" }));
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+    workbookDb.escalaWorkspace.findFirst.mockResolvedValue({ id: current.id, tenantId: "t1", branchCode: "06",
+      branchName: current.input.branchName, startDate: current.input.startDate, endDate: current.input.endDate,
+      revision: current.revision, status: current.status, updatedAt: new Date(current.updatedAt),
+      workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
+    workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot: { version: 1,
+      people: [person(1), person(2)].map(employee => ({ branchCode: "06", employee, dismissedFrom: null })),
+      catalogs: [{ branchCode: "06", shifts: current.input.shifts }], absences: [],
+    } });
+    workbookDb.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+    const rows = [5, 6].map(line => ({ line, markedStartDate: dates[0], startDate: dates[0], returnDate: "2027-01-06", reason: "VACATION" as const }));
+    const request = { ...command, absenceConfirmations: rows };
+
+    const clean = await POST(scheduleUpload(file, request));
+    expect(clean.status, await clean.clone().text()).toBe(200);
+    expect((await clean.json()).preview).toBeDefined();
+
+    const locked = structuredClone(current);
+    locked.input.assignments = locked.input.assignments.map(day => day.employeeId === "p2" && day.date === dates[0] ? { ...day, locked: true } : day);
+    mocks.workspace.mockResolvedValue(locked);
+    const blocked = await POST(scheduleUpload(file, request));
+    expect(blocked.status, await blocked.clone().text()).toBe(409);
+    const { error } = await blocked.json();
+    expect(error).toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT", message: expect.stringContaining("Matrícula 0002, 04/01/2027") });
+    expect(scheduleWorkbookDiagnosticsSchema.parse(error.details).issues).toMatchObject([{ line: 6, source: "DRAFT" }]);
+
+    const partial = { ...request, allowPartial: true };
+    const reviewed = await POST(scheduleUpload(file, partial));
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    const { preview } = await reviewed.json();
+    expect(preview.ignoredRows.issues).toMatchObject([{ line: 6 }]);
+    const applied = await POST(scheduleUpload(file, { ...partial, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json() as { workspace: EscalaWorkspace };
+    expect(workspace.input.assignments.filter(day => day.employeeId === "p1").map(day => day.kind)).toEqual(["ABSENCE", "ABSENCE"]);
+    expect(workspace.input.assignments.filter(day => day.employeeId === "p2")).toEqual(locked.input.assignments.filter(day => day.employeeId === "p2"));
+    expect(workspace.input.employees[0].manualShiftOverrides).toEqual(current.input.employees[0].manualShiftOverrides);
   });
 
   it("grava AF sem retorno da filial vinculada na Base Global e no rascunho pela aplicação autenticada", async () => {

@@ -9,8 +9,8 @@ const label = (date: string) => date.split("-").reverse().join("/");
 export type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
 
 export class ScheduleWorkbookContentError extends EscalaError {
-  constructor(message: string, public readonly details: ScheduleWorkbookDiagnostics, code = "ESCALA_WORKBOOK_CONTENT") {
-    super(422, code, message);
+  constructor(message: string, public readonly details: ScheduleWorkbookDiagnostics, code = "ESCALA_WORKBOOK_CONTENT", status = 422) {
+    super(status, code, message);
   }
 }
 

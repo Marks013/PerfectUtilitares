@@ -1,7 +1,7 @@
 import { ScheduleWorkbookContentError, type WorkbookIssue } from "./schedule-workbook-errors";
 
 const MAX_PARTIAL_PASSES = 5;
-const partialCodes = new Set(["ESCALA_WORKBOOK_CONTENT", "ESCALA_WORKBOOK_CONFLICT"]);
+const partialCodes = new Set(["ESCALA_WORKBOOK_CONTENT", "ESCALA_WORKBOOK_CONFLICT", "ESCALA_ABSENCE_CONFLICT"]);
 
 /**
  * Importação parcial da planilha: as linhas com erro ficam de fora e o resto entra.
