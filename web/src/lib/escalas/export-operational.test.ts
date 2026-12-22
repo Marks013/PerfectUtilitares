@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readSheet } from "read-excel-file/node";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { newInput, newEmployee } from "@/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "./types";
@@ -136,7 +136,8 @@ describe("lean operational files", () => {
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala"]);
     const person = (await readSheet(Buffer.from(bytes), "Escala")).find(row => row[2] === "Zélia");
-    expect(person?.[4]).toBe("08:00-12:00 / 13:00-17:24\n09:00-13:00 / 14:00-18:24");
+    // A célula visível mostra só o horário atual; as duas vigências seguem na coluna oculta e na reimportação.
+    expect(person?.[4]).toBe("09:00-13:00 / 14:00-18:24\nÚltima alteração dia 03/11");
     const metadata = String(person?.at(-1));
     expect(metadata).toMatch(/^ESCALAS_CLOCK_V1:/);
     expect(JSON.parse(metadata.slice("ESCALAS_CLOCK_V1:".length))).toMatchObject({
@@ -186,11 +187,11 @@ describe("lean operational files", () => {
 
   it("separates sectors and roles before exact schedules and names without day lists", async () => {
     const bytes = exportEscalaXlsx(scenario(), "hours"), rows = await readSheet(Buffer.from(bytes), "Horarios");
-    expect(rows.slice(4).map(row => row[0])).toEqual(["Açougue", "Padaria", "Padaria", "Padaria"]);
+    expect(rows.slice(4).map(row => row[0])).toEqual(["Açougue", "Padaria", "Padaria"]);
     expect(rows.slice(4).every(row => row[1] && row[2])).toBe(true);
     const people = rows.slice(4);
-    expect(people.map(row => row[1])).toEqual(["03", "01", "01", "02"]);
-    expect(people.filter(row => row[1] === "01").map(row => row[5])).toEqual(["08:00-12:00 / 13:00-17:24", "09:00-13:00 / 14:00-18:24"]);
+    expect(people.map(row => row[1])).toEqual(["03", "01", "02"]);
+    expect(people.filter(row => row[1] === "01").map(row => row[5])).toEqual(["09:00-13:00 / 14:00-18:24\nÚltima alteração dia 03/11"]);
     expect(rows.flat().join(" ")).not.toMatch(/2026-11-02|02\/11|Dia\(s\)|Dias com/);
   });
   it("uses the same sector, role and name order in rest PDF and Excel without duplicating people", async () => {
@@ -227,9 +228,8 @@ describe("lean operational files", () => {
     expect(text).toContain("08:00-12:00 / 13:00-17:24");
     expect(text).toContain("09:00-13:00 / 14:00-18:24");
     const schedule = text.split("Horários por colaborador.")[1].split("Desfalques de cobertura")[0];
-    expect(schedule).toMatch(/08:00-12:00 \/ 13:00-17:24\s+Datas: 02\/11\/2026/);
-    expect(schedule).toMatch(/09:00-13:00 \/ 14:00-18:24\s+Datas: 03\/11\/2026/);
-    expect(schedule.match(/Datas:/g)).toHaveLength(2);
+    expect(schedule).toMatch(/09:00-13:00 \/ 14:00-18:24\s+Última alteração dia 03\/11/);
+    expect(schedule).not.toContain("Datas:");
     expect(schedule).not.toMatch(/Dia\(s\)|Folga/);
     expect(text).not.toMatch(/Conferência da proposta|Informação administrativa|certifica conformidade|Histórico anterior/);
   }, 20000);
@@ -273,4 +273,24 @@ describe("lean operational files", () => {
     expect(text).not.toContain("24 de");
     expect(source).toEqual(before);
   }, 20000);
+});
+
+describe("reimportação da célula com o último horário", () => {
+  const sheet = "xl/worksheets/sheet1.xml";
+  const exported = (change: (xml: string) => string) => {
+    const source = scenario(), parts = unzipSync(Uint8Array.from(exportEscalaXlsx(source, "both")));
+    const xml = strFromU8(parts[sheet]), edited = change(xml);
+    expect(edited).not.toBe(xml);
+    return { input: source.input, bytes: Buffer.from(zipSync({ ...parts, [sheet]: strToU8(edited) })) };
+  };
+  const zelia = async ({ input, bytes }: ReturnType<typeof exported>) => (await readScheduleWorkbook(bytes, input)).find(row => row.registration === "01");
+
+  it("aplica o horário digitado mesmo que a linha da última alteração continue na célula", async () => {
+    const row = await zelia(exported(xml => xml.replace("09:00-13:00 / 14:00-18:24\nÚltima", "10:00-14:00 / 15:00-19:24\nÚltima")));
+    expect([...row?.clocks.values() ?? []]).toEqual(Array(2).fill(["10:00", "14:00", "15:00", "19:24"]));
+  });
+
+  it("recusa a célula resumida quando a coluna oculta se perde, em vez de repetir o horário em todos os dias", async () => {
+    await expect(zelia(exported(xml => xml.replaceAll("ESCALAS_CLOCK_V1:", "REMOVIDO:")))).rejects.toThrow("Horário proposto");
+  });
 });

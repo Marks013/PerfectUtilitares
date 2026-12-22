@@ -25,6 +25,7 @@ import { identityTargets, workbookIdentityChanges } from "./schedule-workbook-id
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import type { WorkbookIssue } from "./schedule-workbook-errors";
 import { withPartialRows } from "./schedule-workbook-partial";
+import { nameWorkbookError, nameWorkbookNotices, type WorkbookLinePeople } from "./schedule-workbook-people";
 import { scheduleWorkbookConflictDetails, type WorkbookPreservedMark } from "./schedule-workbook-diagnostics";
 import { assertTrainingDraftUnchanged } from "./training-draft-guard";
 import type { EscalaInput, EscalaIssue } from "./types";
@@ -134,7 +135,8 @@ function workbookMarkingWarnings(input: EscalaInput, rows: Awaited<ReturnType<ty
   } as const))].sort((first, second) => first.line - second.line) };
 }
 
-async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer, excluded: ReadonlySet<number>, ignored: WorkbookIssue[]) {
+async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer, excluded: ReadonlySet<number>, ignored: WorkbookIssue[],
+  people: WorkbookLinePeople) {
   const current = await getEscala(actor, command.workspaceId);
   const branch = current.input.branchCode;
   await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
@@ -150,7 +152,7 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
     throw new EscalaError(403, "ESCALA_WORKBOOK_IDENTITY_ADMIN_ONLY", "Somente administradores podem atualizar cargo e setor pela planilha.");
   }
   const issues: ScheduleWorkbookDiagnostics["issues"] = [];
-  const fileRows = await readScheduleWorkbook(bytes, current.input, issues);
+  const fileRows = await readScheduleWorkbook(bytes, current.input, issues, people);
   // Importação parcial: linhas com erro de passagens anteriores ficam de fora e intactas no rascunho.
   for (let index = issues.length - 1; excluded.size && index >= 0; index--) if (excluded.has(issues[index].line)) issues.splice(index, 1);
   const rows = fileRows.filter(row => !excluded.has(row.line));
@@ -287,5 +289,11 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   return { workspace };
 }
 
-export const processScheduleWorkbook = (actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) =>
-  withPartialRows(command.allowPartial, (excluded, ignored) => workbookPass(actor, command, bytes, excluded, ignored));
+export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {
+  const people: WorkbookLinePeople = new Map();
+  try {
+    const result = await withPartialRows(command.allowPartial, (excluded, ignored) => workbookPass(actor, command, bytes, excluded, ignored, people));
+    if (result.preview) return { ...result, preview: nameWorkbookNotices(result.preview, people) };
+    return result.workspace ? result : nameWorkbookNotices(result, people);
+  } catch (error) { throw nameWorkbookError(error, people); }
+}

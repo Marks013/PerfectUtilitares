@@ -63,6 +63,8 @@ export const spreadsheetText = (cell: SpreadsheetCell): string => typeof cell !=
       : cell.value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function spreadsheetLines(text: string, width: number): number {
+  // Horário e "última alteração" são curtos e cabem na coluna: contar as linhas reais não aumenta a linha.
+  if (text.includes("\nÚltima alteração dia ")) return text.split("\n").length;
   return text.split("\n").reduce((count, line) => count + Math.max(1, Math.ceil([...line].reduce((units, character) =>
     units + (/\s/u.test(character) ? 0.75 : /[MWmw@%]/u.test(character) ? 2 : /[A-ZÀ-Þ]/u.test(character) ? 1.5 : /[^\u0020-\u00ff]/u.test(character) ? 2 : 1.2), 0) / Math.max(1, width - 1))), 0);
 }

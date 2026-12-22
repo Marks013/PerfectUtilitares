@@ -766,6 +766,19 @@ describe("diagnósticos da importação de escala", () => {
     expect(html.match(/Use uma marcação válida\./g)).toHaveLength(1);
   });
 
+  it("mostra matrícula e nome nas linhas com problema, isoladas ou agrupadas", () => {
+    const check = { source: "FILE", title: "Marcação não reconhecida", message: "Use uma marcação válida.", dates: ["2026-12-15"] };
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({ issues: [
+      { line: 7, message: "Marcação não reconhecida.", checks: [check], registration: "0001", name: "Pessoa Um" },
+      { line: 9, message: "Marcação não reconhecida.", checks: [check], registration: "0002", name: "Pessoa Dois" },
+      { line: 11, message: "Preencha o horário proposto.", registration: "0003" },
+    ] });
+    const html = renderToStaticMarkup(<WorkbookError message="3 linhas precisam de ajuste antes de importar." diagnostics={diagnostics} />);
+    expect(html).toContain("Linha 7 · 0001 · Pessoa Um");
+    expect(html).toContain("Linha 9 · 0002 · Pessoa Dois");
+    expect(html).toContain("<strong>Linha 11 · 0003</strong>");
+  });
+
   it("mostra linha sem marcação como aviso de conferência", () => {
     const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({ issues: [
       { line: 5, source: "FILE", message: "Aline (matrícula 0001) está sem marcações. As marcações do rascunho serão mantidas." },

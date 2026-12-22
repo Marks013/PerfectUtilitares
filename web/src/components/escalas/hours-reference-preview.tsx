@@ -28,7 +28,7 @@ function savedClockGroups(input: EscalaInput) {
       : person.scheduleMode === "MISSING" ? "Sem horário fixo · informe uma referência para propor a jornada"
       : person.scheduleMode === "UNTIMED" ? "ENC · sem horário fixo, nenhum horário foi atribuído"
       : "";
-    const clocks = status ? { base: [], dated: [] } : savedEmployeeClocks(person, shifts);
+    const clocks = status ? { base: [], dated: [], current: undefined } : savedEmployeeClocks(person, shifts);
     const key = JSON.stringify([sector, role, imported, status, clocks]);
     const group = groups.get(key) ?? { sector, role, imported, status, clocks, people: [] };
     group.people.push(person);

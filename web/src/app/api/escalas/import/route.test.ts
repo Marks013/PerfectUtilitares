@@ -1276,7 +1276,8 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(response.status, await response.clone().text()).toBe(200);
     const { preview } = await response.json();
     expect(scheduleWorkbookDiagnosticsSchema.parse(preview.markingWarnings)).toEqual({
-      issues: [{ line: Number(blankLine), source: "FILE", message: expect.stringMatching(/Aline \(matrícula 0001\).+rascunho serão mantidas/) }],
+      issues: [{ line: Number(blankLine), source: "FILE", registration: "0001", name: "Aline",
+        message: expect.stringMatching(/Aline \(matrícula 0001\).+rascunho serão mantidas/) }],
     });
     expect(preview).toMatchObject({ restChanges: 1, newShifts: [], dateRanges: [{ from: date, to: nextDate }] });
     expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
@@ -1788,7 +1789,10 @@ describe("multipart SCHEDULE_XLSX", () => {
       { line: 6, clock: ["08:00", "11:23", "12:23", "17:24"], workMinutes: 504,
         periods: [{ period: "AFTER", start: "12:23", end: "17:24", minutes: 301, maxMinutes: 300 }] },
     ]);
-    expect(JSON.stringify(error)).not.toMatch(/0017|0061|"(?:17|61)"|(?:matrícula|cadastro)\W*(?:17|61)\b|Pessoa sintética/i);
+    // Cada linha diz de quem é, para quem importa; o texto dos avisos continua sem dados pessoais.
+    expect(issues.map(({ line, registration, name }) => [line, registration, name]))
+      .toEqual([[5, "0017", "Pessoa sintética 1"], [6, "0061", "Pessoa sintética 2"]]);
+    expect([error.message, ...issues.map(issue => issue.message)].join(" ")).not.toMatch(/0017|0061|Pessoa sintética/i);
     expect(mocks.save).not.toHaveBeenCalled();
 
     const invalidMarkParts = unzipSync(file);
@@ -1845,7 +1849,8 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(preview.people).toBe(1);
     const ignored = scheduleWorkbookDiagnosticsSchema.parse(preview.ignoredRows);
     expect(ignored.issues).toEqual([expect.objectContaining({ line: 5, message: expect.stringContaining("Marcação não reconhecida") })]);
-    expect(JSON.stringify(preview.ignoredRows)).not.toMatch(/0017|Pessoa sintética/);
+    expect(ignored.issues[0]).toMatchObject({ registration: "0017", name: "Pessoa sintética 1" });
+    expect(ignored.issues[0].message).not.toMatch(/0017|Pessoa sintética/);
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
@@ -1866,7 +1871,8 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(issues[0]).toMatchObject({ line: 5, checks: expect.arrayContaining([
       expect.objectContaining({ source: "FILE", title: "Distribuição da semana 5×2", message: expect.stringMatching(/13\/12\/2026 a 19\/12\/2026.+6 dias de trabalho.+5 dias de trabalho/) }),
     ]) });
-    expect(JSON.stringify(error)).not.toMatch(/7618|Pessoa confidencial/);
+    expect(issues[0]).toMatchObject({ registration: "7618", name: "Pessoa confidencial" });
+    expect([error.message, ...(issues[0].checks ?? []).map(check => check.message)].join(" ")).not.toMatch(/7618|Pessoa confidencial/);
     expect(mocks.save).not.toHaveBeenCalled();
   });
 

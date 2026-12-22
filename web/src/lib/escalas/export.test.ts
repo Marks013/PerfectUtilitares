@@ -324,17 +324,18 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
     ];
     const read = async () => (await pdfContent(await exportEscalaPdf(workspace, mode, { projection: "BASIC_SCHEDULE" })))
       .flat().map(item => item.str).join(" ").replace(/\s+/g, " ");
+    // Só o horário atual aparece, com o dia em que passou a valer; o anterior fica fora para não confundir.
     const initial = await read();
-    expect(initial).toMatch(/08:00-12:00 \/ 13:00-17:24 (?:· )?Datas: 14\/12\/2026/);
-    expect(initial).toMatch(/09:00-13:00 \/ 14:00-18:24 (?:· )?Datas: 15\/12\/2026/);
+    expect(initial).toMatch(/09:00-13:00 \/ 14:00-18:24 (?:· )?[Úú]ltima alteração dia 15\/12/);
+    expect(initial).not.toContain("08:00-12:00 / 13:00-17:24");
+    expect(initial).not.toContain("Datas:");
     if (mode !== "hours") expect(initial).toMatch(/ T T F /);
 
     input.assignments[0].shiftId = "later";
     input.assignments[1].shiftId = "day";
     const swapped = await read();
-    expect(swapped).toMatch(/08:00-12:00 \/ 13:00-17:24 (?:· )?Datas: 15\/12\/2026/);
-    expect(swapped).toMatch(/09:00-13:00 \/ 14:00-18:24 (?:· )?Datas: 14\/12\/2026/);
-    expect(swapped).not.toContain("Datas: 16/12/2026");
+    expect(swapped).toMatch(/08:00-12:00 \/ 13:00-17:24 (?:· )?[Úú]ltima alteração dia 15\/12/);
+    expect(swapped).not.toContain("09:00-13:00 / 14:00-18:24");
   });
 
   it("prints dates for identical working clocks with distinct paid breaks in the hours PDF", async () => {
@@ -355,7 +356,7 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
     expect(text).toContain("08:00-12:00 / 13:00-17:24 Datas: 15/12/2026 a 16/12/2026 12:00-13:00 (pausa remunerada) 09:24");
   });
 
-  it("keeps an oversized monthly list of applied variants inside the rest PDF pages", async () => {
+  it("shows a single current clock instead of a long monthly list in the rest PDF", async () => {
     const workspace = fixture("2026-12");
     const { input } = workspace;
     input.employees = [input.employees[0]];
@@ -366,10 +367,9 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
     }));
     input.employees[0].shiftIds = input.shifts.slice(0, 12).map(shift => shift.id);
     input.assignments = input.shifts.map(shift => ({ employeeId: "p1", date: shift.id, kind: "WORK", shiftId: shift.id }));
-    const text = (await pdfContent(await exportEscalaPdf(workspace, "rest"))).flat().map(item => item.str).join(" ");
-    expect(text).toContain("Horários detalhados a seguir.");
-    expect(text).toContain("Horários — 0001 - Áurea Silva");
-    for (const date of dateRange("2026-12-01", "2026-12-31")) expect(text).toContain(`${date.slice(8)}/12/2026`);
+    const text = (await pdfContent(await exportEscalaPdf(workspace, "rest"))).flat().map(item => item.str).join(" ").replace(/\s+/g, " ");
+    expect(text).toContain("última alteração dia 31/12");
+    expect(text).not.toContain("Horários detalhados a seguir.");
   });
 
   it("marks inherited monthly rests without changing holiday and rest semantics in PDF or Excel", async () => {

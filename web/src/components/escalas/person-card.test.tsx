@@ -28,7 +28,9 @@ describe("ficha única da pessoa", () => {
     expect(sections.map(section => section.title)).toEqual(["Dados", "Horários", "Folgas", "Autorizações do administrador", "Afastamentos"]);
     const text = sections.map(section => section.lines.join("\n")).join("\n");
     expect(text).toContain("Matrícula 0042 · Caixa · Operador");
-    expect(text).toContain("Horário manual 14/12/2026 a 20/12/2026: 08:00 12:00 13:00 17:24 (código 1520)");
+    // Só o horário atual, com o dia em que passou a valer.
+    expect(text).toContain("08:00 / 12:00 / 13:00 / 17:24 · última alteração dia 14/12");
+    expect(text).not.toContain("Horário manual");
     expect(text).toContain("Uma folga fixa: Dom");
     expect(text).toContain("Folga permanente em feriado fechado: liberada");
     expect(text).toContain("Dois domingos seguidos: liberado (o terceiro continua bloqueado)");

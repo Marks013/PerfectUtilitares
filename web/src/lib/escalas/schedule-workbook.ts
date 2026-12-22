@@ -15,6 +15,7 @@ import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
 import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest, nearestRowClock, resetSavedClocks, type WorkbookClockOptions } from "./schedule-workbook-planning-rules";
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
+import type { WorkbookLinePeople } from "./schedule-workbook-people";
 import type { WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-rest";
 import { clockValues, isZeroMarksReference, readWeeklyApplications } from "./schedule-workbook-clocks";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
@@ -55,7 +56,7 @@ function matchesTrainingMark(value: string, day: { direction: EscalaTrainingTran
   return value === "F" || value === "F*" || value === "FOLGA";
 }
 
-export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, collected?: WorkbookIssue[]) {
+export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, collected?: WorkbookIssue[], people?: WorkbookLinePeople) {
   bytes = prepareXlsxArchive(bytes, { strict: true, allowInertPrinterSettings: true, maxEntryUncompressedBytes: 4 * 1024 ** 2, maxTotalUncompressedBytes: 16 * 1024 ** 2 });
   let source: unknown[][];
   try { source = await readSheet(bytes, "Escala"); }
@@ -112,6 +113,10 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
   const ignoredHiddenRows = employeeLines.length - dataLines.length;
   if (!dataLines.length && ignoredHiddenRows) throw workbookError("Não há colaboradores visíveis na aba Escala. Exiba as linhas que deseja importar.");
   const registeredPeople = new Map(input.employees.map(person => [person.registration, person]));
+  for (const { row, line } of dataLines) {
+    const registration = text(row[1]), name = registeredPeople.get(registration)?.name ?? text(row[2]);
+    people?.set(line, { ...(registration ? { registration } : {}), ...(name ? { name } : {}) });
+  }
   const linkedDaysByRegistration = trainingRows(input);
   const extraRegistrations = new Set(dataLines.map(({ row }) => text(row[1])).filter(registration =>
     !registeredPeople.has(registration) && [...(linkedDaysByRegistration.get(registration)?.values() ?? [])].some(day => day.direction === "INBOUND")));
@@ -183,7 +188,9 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const visibleClock = text(row[4]);
     const entered = linked && !trainingOnly ? visibleClock.split(/(?:^|\r?\n)Treinamento:/, 1)[0].trim() : visibleClock;
     const savedReference = technical?.references.get(registration);
-    const reference = savedReference?.display === entered ? savedReference.reference : entered;
+    // Quem troca o horário pode deixar a linha "Última alteração" na célula: ela só informa.
+    const reference = !savedReference ? entered : savedReference.display === entered ? savedReference.reference
+      : entered.replace(/\r?\nÚltima alteração dia \d{2}\/\d{2}$/, "");
     const paidBreak = reference.endsWith(WORKBOOK_PAID_BREAK_MARKER);
     const untimedReference = /^ENC(?:\s|$)/i.test(reference) || isZeroMarksReference(reference);
     const rests = new Set<string>(), duties = new Set<string>(), works = new Set<string>(), held = new Set<string>(), workDates = new Set<string>();

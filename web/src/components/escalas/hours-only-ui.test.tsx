@@ -86,7 +86,7 @@ describe("hours-only scope and relevant controls", () => {
     expect(references).toContain("Horários sem escala diária"); expect(references).not.toContain("Revisar dia");
     expect(references).toContain("Nenhum dia de trabalho ou folga foi criado");
   });
-  it("shows the imported, standard and dated saved clocks independently to operators and administrators", () => {
+  it("shows the imported clock and only the latest saved clock to operators and administrators", () => {
     const input = fixture();
     input.shifts.push(
       { id: "manual", name: "Seleção A", segments: [{ kind: "WORK", start: 600, end: 840 }] },
@@ -105,10 +105,11 @@ describe("hours-only scope and relevant controls", () => {
     for (const view of [preview, team]) {
       for (const html of [renderToStaticMarkup(view), renderMarkup(<EscalaAccessProvider value={operator}>{view}</EscalaAccessProvider>)]) {
         expect(html).toMatch(/(?:Horário original do cadastro|Referência FPRE136 \(original importado\)):.*07:00 11:00 12:00 16:00/);
-        expect(html).toMatch(/Horário padrão:<\/strong> 08:00–12:00/);
-        expect(html).toContain("Alterações de horário salvas");
-        expect(html).toMatch(/<time dateTime="2026-11-12">12\/11\/2026<\/time> a <time dateTime="2026-11-15">15\/11\/2026<\/time> · 10:00–14:00/);
-        expect(html).toMatch(/<time dateTime="2026-11-20">20\/11\/2026<\/time> · 13:00–17:00/);
+        // Quem mudou de horário aparece só com o atual, sem a lista de vigências.
+        expect(html).toMatch(/Horário atual:<\/strong> 13:00–17:00 · última alteração dia 20\/11/);
+        expect(html).not.toContain("Alterações de horário salvas");
+        expect(html).not.toContain("Horário padrão:");
+        expect(html).not.toContain("10:00–14:00");
         expect(html).toContain("se houver trabalho");
         expect(html).not.toContain("Revisar dia");
       }
