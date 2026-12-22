@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   acquireJobLock: vi.fn(),
   findFirst: vi.fn(),
   getOwner: vi.fn(),
+  refreshAccess: vi.fn(),
   removeStorageKey: vi.fn(),
   transaction: vi.fn(),
   update: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("@/lib/pdf/access", () => ({
   pdfJobAccessWhere: vi
     .fn()
     .mockReturnValue({ ownerSessionHash: "owner-hash" }),
+  refreshPdfGuestAccess: mocks.refreshAccess,
 }));
 
 vi.mock("@/lib/pdf/capacity", () => ({
@@ -114,9 +116,14 @@ describe("POST /api/pdf/jobs/:id/files", () => {
     );
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ inputBytes: 15n }),
+        data: expect.objectContaining({
+          expiresAt: expect.any(Date),
+          inputBytes: 15n,
+        }),
       }),
     );
+    expect(mocks.refreshAccess).toHaveBeenCalledWith({ session: null }, "DRAFT");
+    expect(mocks.removeStorageKey).not.toHaveBeenCalled();
   });
 
   it("answers an unexpected failure with a JSON error instead of a bodyless 500", async () => {

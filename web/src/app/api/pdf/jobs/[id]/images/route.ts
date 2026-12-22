@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import sharp, { type Metadata } from "sharp";
 import {
   enforceSharedRateLimit,
@@ -9,28 +8,48 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
-import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
-import { acquirePdfJobLock } from "@/lib/pdf/capacity";
-import {
-  MAX_PDF_IMAGE_BYTES,
-  MAX_PDF_JOB_BYTES,
-  MAX_PDF_JOB_FILES,
-} from "@/lib/pdf/constants";
-import { serializePdfJob } from "@/lib/pdf/serialization";
+import { getPdfOwnerContext } from "@/lib/pdf/access";
+import { MAX_PDF_IMAGE_BYTES, MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
+import { receivePdfInput } from "@/lib/pdf/input-upload";
 import {
   PdfStorageError,
-  removePdfStorageKey,
   resolvePdfStorageKey,
   sanitizeImageFileName,
   writeImageUpload,
 } from "@/lib/pdf/storage";
-import { prisma } from "@/lib/prisma";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 
 export const runtime = "nodejs";
 
 type ImageMimeType = "image/jpeg" | "image/png" | "image/webp";
 type RouteContext = { params: Promise<{ id: string }> };
+
+const EXPECTED_FORMATS = {
+  "image/jpeg": "jpeg",
+  "image/png": "png",
+  "image/webp": "webp",
+} as const;
+
+async function verifyStoredImage(storageKey: string, mimeType: ImageMimeType) {
+  let metadata: Metadata | null = null;
+  try {
+    metadata = await sharp(resolvePdfStorageKey(storageKey), {
+      limitInputPixels: 100_000_000,
+    }).metadata();
+  } catch {
+    // Reported below, together with a file whose content is another format.
+  }
+  if (
+    metadata?.format !== EXPECTED_FORMATS[mimeType] ||
+    !metadata.width ||
+    !metadata.height
+  ) {
+    throw new PdfStorageError(
+      "INVALID_IMAGE",
+      "A imagem está corrompida ou usa um formato incompatível.",
+    );
+  }
+}
 
 export async function POST(request: Request, context: RouteContext) {
   const originError = requireSameOrigin(request);
@@ -66,130 +85,36 @@ export async function POST(request: Request, context: RouteContext) {
   const mimeType = request.headers
     .get("content-type")
     ?.split(";", 1)[0] as ImageMimeType;
-  let storageKey: string | null = null;
 
-  try {
-    return await prisma.$transaction(
-      async (tx) => {
-        await acquirePdfJobLock(tx, id);
-        const job = await tx.pdfJob.findFirst({
-          where: { id, ...pdfJobAccessWhere(owner) },
-          include: { _count: { select: { artifacts: true } } },
-        });
-        if (!job) {
-          return jsonError(
-            404,
-            "PDF_JOB_NOT_FOUND",
-            "Trabalho PDF não encontrado.",
-          );
-        }
-        if (job.operation !== "JPG_TO_PDF" || job.status !== "DRAFT") {
-          return jsonError(
-            409,
-            "PDF_JOB_LOCKED",
-            "Este trabalho não aceita novas imagens.",
-          );
-        }
-        if (job._count.artifacts >= MAX_PDF_JOB_FILES) {
-          return jsonError(
+  return receivePdfInput({
+    jobId: id,
+    mimeType,
+    owner,
+    jobTooLargeMessage: "O conjunto de imagens ultrapassa o limite de 500 MB.",
+    unexpectedFailureMessage:
+      "O servidor não conseguiu receber esta imagem. Tente novamente em instantes; se repetir, avise o suporte.",
+    refuse(job) {
+      if (job.operation !== "JPG_TO_PDF" || job.status !== "DRAFT") {
+        return jsonError(
+          409,
+          "PDF_JOB_LOCKED",
+          "Este trabalho não aceita novas imagens.",
+        );
+      }
+      return job._count.artifacts >= MAX_PDF_JOB_FILES
+        ? jsonError(
             409,
             "PDF_FILE_LIMIT",
             `Este trabalho aceita até ${MAX_PDF_JOB_FILES} imagens.`,
-          );
-        }
-
-        const originalName = sanitizeImageFileName(
-          request.headers.get("x-file-name"),
-          mimeType,
-        );
-        const upload = await writeImageUpload(
-          request.body,
-          job.id,
-          mimeType,
-          requestBytes,
-        );
-        storageKey = upload.storageKey;
-        let metadata: Metadata;
-        try {
-          metadata = await sharp(resolvePdfStorageKey(upload.storageKey), {
-            limitInputPixels: 100_000_000,
-          }).metadata();
-        } catch {
-          throw new PdfStorageError(
-            "INVALID_IMAGE",
-            "A imagem está corrompida ou usa um formato incompatível.",
-          );
-        }
-        const expectedFormat = {
-          "image/jpeg": "jpeg",
-          "image/png": "png",
-          "image/webp": "webp",
-        }[mimeType];
-        if (
-          metadata.format !== expectedFormat ||
-          !metadata.width ||
-          !metadata.height
-        ) {
-          await removePdfStorageKey(upload.storageKey);
-          storageKey = null;
-          return jsonError(
-            400,
-            "INVALID_IMAGE",
-            "A imagem está corrompida ou usa um formato incompatível.",
-          );
-        }
-        const nextInputBytes = job.inputBytes + upload.sizeBytes;
-        if (nextInputBytes > BigInt(MAX_PDF_JOB_BYTES)) {
-          await removePdfStorageKey(upload.storageKey);
-          storageKey = null;
-          return jsonError(
-            413,
-            "PDF_JOB_TOO_LARGE",
-            "O conjunto de imagens ultrapassa o limite de 500 MB.",
-          );
-        }
-
-        const updatedJob = await tx.pdfJob.update({
-          where: { id: job.id },
-          data: {
-            inputBytes: nextInputBytes,
-            artifacts: {
-              create: {
-                id: upload.artifactId,
-                kind: "INPUT",
-                mimeType,
-                originalName,
-                sha256: upload.sha256,
-                sizeBytes: upload.sizeBytes,
-                storageKey: upload.storageKey,
-              },
-            },
-          },
-          include: { artifacts: { orderBy: { createdAt: "asc" } } },
-        });
-        return NextResponse.json(
-          {
-            artifactId: upload.artifactId,
-            job: serializePdfJob(updatedJob),
-          },
-          { status: 201 },
-        );
-      },
-      { maxWait: 5_000, timeout: 10 * 60_000 },
-    );
-  } catch (error) {
-    if (storageKey) {
-      await removePdfStorageKey(storageKey).catch(() => undefined);
-    }
-    if (error instanceof PdfStorageError) {
-      return jsonError(
-        error.code === "FILE_TOO_LARGE" ? 413 : 400,
-        error.code,
-        error.message,
-      );
-    }
-    throw error;
-  }
+          )
+        : null;
+    },
+    readOriginalName: () =>
+      sanitizeImageFileName(request.headers.get("x-file-name"), mimeType),
+    write: (jobId) =>
+      writeImageUpload(request.body, jobId, mimeType, requestBytes),
+    verify: (storageKey) => verifyStoredImage(storageKey, mimeType),
+  });
 }
 
 export function GET() {

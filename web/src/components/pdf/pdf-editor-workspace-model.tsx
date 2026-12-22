@@ -16,13 +16,8 @@ import {
 } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
-import {
-  bindPdfUploadAbort,
-  markTransientUpload,
-  retryTransientUpload,
-  storedUploadReconciler,
-  uploadFallbackMessage,
-} from "./pdf-upload-abort";
+import { PdfWorkspaceError } from "./pdf-job-polling";
+
 export type EditorOperation = "EDIT" | "ANNOTATE";
 export type EditorTool = "SELECT" | "TEXT" | "HIGHLIGHT" | "RECTANGLE" | "DRAW";
 export type Point = { x: number; y: number };
@@ -95,82 +90,11 @@ export async function createJob(operation: EditorOperation, signal?: AbortSignal
   });
   const body = (await response.json()) as { job: { id: string } } | ApiError;
   if (!response.ok || !("job" in body)) {
-    throw new Error(readApiError(body, "Não foi possível iniciar a edição."));
+    throw new PdfWorkspaceError(
+      readApiError(body, "Não foi possível iniciar a edição."),
+    );
   }
   return body.job.id;
-}
-
-export function uploadPdf(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal?: AbortSignal,
-  knownArtifactIds?: ReadonlySet<string>,
-) {
-  return retryTransientUpload(
-    () => uploadPdfOnce(jobId, file, onProgress, signal),
-    signal,
-    {
-      reconcile: storedUploadReconciler(
-        { file, jobId, knownArtifactIds },
-        signal,
-        (artifactId) => artifactId,
-      ),
-    },
-  );
-}
-
-function uploadPdfOnce(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal?: AbortSignal,
-) {
-  return new Promise<string>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open("POST", `/api/pdf/jobs/${jobId}/files`);
-    request.setRequestHeader("Content-Type", "application/pdf");
-    request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-    request.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    });
-    request.addEventListener("load", () => {
-      let body: { artifactId?: unknown; error?: { message?: string } } | null;
-      try {
-        body = JSON.parse(request.responseText) as typeof body;
-      } catch {
-        body = null;
-      }
-      if (
-        request.status >= 200 &&
-        request.status < 300 &&
-        typeof body?.artifactId === "string"
-      ) {
-        resolve(body.artifactId);
-      } else {
-        reject(
-          markTransientUpload(
-            new Error(readApiError(body, uploadFallbackMessage(request.status))),
-            request.status,
-            Boolean(body?.error?.message),
-          ),
-        );
-      }
-    });
-    request.addEventListener("error", () => {
-      reject(
-        markTransientUpload(
-          new Error("A conexão foi interrompida durante o envio."),
-          0,
-          false,
-        ),
-      );
-    });
-    bindPdfUploadAbort(request, signal, reject);
-    request.send(file);
-  });
 }
 
 function clampPoint(point: Point): Point {

@@ -66,7 +66,8 @@ class TestRequest extends EventTarget {
     this.dispatchEvent(new Event("loadend"));
   }
   succeed() {
-    this.status = 200;
+    this.status = 201;
+    this.responseText = JSON.stringify({ artifactId: `artifact-${this.file?.name}` });
     this.dispatchEvent(new Event("load"));
     this.dispatchEvent(new Event("loadend"));
   }
@@ -126,7 +127,8 @@ describe("controle de reenvio da compactação", () => {
 
   it("aborts the failed batch and never reopens upload progress from that batch", async () => {
     await seedFiles(4);
-    fetcher.mockResolvedValueOnce(Response.json({ job: { id: "first" } }));
+    fetcher.mockResolvedValueOnce(Response.json({ job: { id: "first" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const first = render().processFiles();
     await vi.waitFor(() => expect(TestRequest.started).toHaveLength(3));
     const [failing, sibling, other] = TestRequest.started;
@@ -139,7 +141,9 @@ describe("controle de reenvio da compactação", () => {
     sibling.succeed();
     expect(render().work.phase).toBe("IDLE");
     expect(TestRequest.started).toHaveLength(3);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenLastCalledWith("/api/pdf/jobs/first", expect.objectContaining({ method: "DELETE" }));
+    expect(render().jobId).toBeNull();
 
     render().updateSettings({ dpi: 96 });
     fetcher.mockResolvedValueOnce(Response.json({ job: { id: "retry" } }))
@@ -147,7 +151,7 @@ describe("controle de reenvio da compactação", () => {
     vi.mocked(pollPdfJob).mockResolvedValueOnce([output]);
     const retry = render().processFiles();
     await vi.waitFor(() => expect(TestRequest.started).toHaveLength(6));
-    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toMatchObject({
+    expect(JSON.parse(String(fetcher.mock.calls[2][1]?.body))).toMatchObject({
       options: { quality: "AUTOMATIC", dpi: 96, userOverrides: { dpi: true } },
     });
     TestRequest.started[3].succeed();
@@ -155,6 +159,21 @@ describe("controle de reenvio da compactação", () => {
     for (const request of TestRequest.started.slice(4)) request.succeed();
     await retry;
     expect(render()).toMatchObject({ jobId: "retry", outputs: [output], work: { phase: "UNCHANGED" }, error: null });
+  });
+
+  it("starts from the balanced preset when the browser cannot analyze any file", async () => {
+    vi.mocked(analyzePdfForCompression).mockRejectedValue(new Error("sem suporte"));
+    await seedFiles(2);
+    vi.mocked(analyzePdfForCompression).mockReset();
+    expect(render().settings?.preset).toBe("BALANCED");
+    expect(render().warning).toContain("análise final será feita no servidor");
+  });
+
+  it("refuses the drop that passes the file limit instead of hiding the extra files", async () => {
+    await seedFiles(19);
+    hooks.drop?.(["a", "b"].map((name) => new File(["x"], `${name}.pdf`, { type: "application/pdf" })));
+    expect(render().files).toHaveLength(19);
+    expect(render().error).toBe("Comprima até 20 PDFs por vez.");
   });
 
   it("keeps the finished result when a new drop is rejected or would exceed the batch limit", async () => {

@@ -56,7 +56,7 @@ function assertCompleteUpload(size: number, expectedBytes?: number) {
   if (expectedBytes && size !== expectedBytes) {
     throw new PdfStorageError(
       "INCOMPLETE_UPLOAD",
-      "O arquivo recebido esta incompleto. Envie novamente.",
+      "O arquivo recebido está incompleto. Envie novamente.",
     );
   }
 }

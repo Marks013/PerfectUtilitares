@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   deleteMany: vi.fn(),
   findFirst: vi.fn(),
   getOwner: vi.fn(),
+  refreshAccess: vi.fn(),
   readJsonBody: vi.fn(),
   removeJobFiles: vi.fn(),
   safeParse: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("@/lib/pdf/access", () => ({
   pdfJobAccessWhere: vi
     .fn()
     .mockReturnValue({ ownerSessionHash: "owner-hash" }),
+  refreshPdfGuestAccess: mocks.refreshAccess,
 }));
 
 vi.mock("@/lib/pdf/capacity", () => ({
@@ -245,6 +247,9 @@ describe("PATCH /api/pdf/jobs/:id", () => {
       "job-12345678",
     );
     expect(mocks.update).toHaveBeenCalledOnce();
+    const { expiresAt } = mocks.update.mock.calls[0][0].data;
+    expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 29 * 60_000);
+    expect(mocks.refreshAccess).toHaveBeenCalledWith({ session: null }, "DRAFT");
   });
 
   it("rejects a manifest when queueing won the job lock", async () => {

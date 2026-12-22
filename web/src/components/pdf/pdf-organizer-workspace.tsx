@@ -71,13 +71,12 @@ import {
   readApiError,
   triggerDownload,
   createOrganizerJob,
-  discardEmptyDraft,
-  uploadPdf,
-  nextRotation,
+  rotateWorkspacePage,
   SortablePage
 } from "./pdf-organizer-workspace-model";
 export * from "./pdf-organizer-workspace-model";
 import { PdfOrganizerWorkspaceView } from "./pdf-organizer-workspace-view";
+import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 
 const pageLimitMessage = `O documento pode ter até ${MAX_PDF_MANIFEST_PAGES.toLocaleString("pt-BR")} páginas. Remova páginas ou divida o PDF antes de continuar.`;
 
@@ -346,9 +345,14 @@ export function usePdfOrganizerWorkspaceController({
               signal.throwIfAborted();
               setJobId(currentJobId);
             }
-            artifactId = await uploadPdf(currentJobId, file, (progress) =>
-              setUpload({ fileName: file.name, progress }), signal,
-              new Set(documents.current.keys()));
+            artifactId = await uploadPdfInput({
+              claimedArtifactIds: new Set(documents.current.keys()),
+              contentType: "application/pdf",
+              file,
+              jobId: currentJobId,
+              onProgress: (progress) => setUpload({ fileName: file.name, progress }),
+              signal,
+            });
             signal.throwIfAborted();
           } catch (cause) {
             disposePdfPreviewDocument(document);
@@ -370,13 +374,10 @@ export function usePdfOrganizerWorkspaceController({
           commitPages((current) => [...current, ...importedPages]);
         }
       } catch (caught) {
+        const unusedDraft = documents.current.size === 0 ? createdJobId : null;
+        if (unusedDraft) void discardPdfDraft(unusedDraft);
         if (signal.aborted) return;
-        if (createdJobId && documents.current.size === 0) {
-          // Nothing was attached: free the draft so it does not count against
-          // the public limit of open jobs for the next 30 minutes.
-          void discardEmptyDraft(createdJobId);
-          setJobId(null);
-        }
+        if (unusedDraft) setJobId(null);
         if (caught instanceof PdfWorkspaceError) setError(caught.message);
         else if (caught instanceof Error && caught.name === "PasswordException") {
           setError("Este PDF exige senha. Adicione uma cópia sem proteção para editar as páginas.");
@@ -493,12 +494,11 @@ export function usePdfOrganizerWorkspaceController({
   function rotate(ids: Set<string>) {
     if (!ids.size) return;
     commitPages((current) =>
-      current.map((page) =>
-        ids.has(page.id)
-          ? { ...page, rotation: nextRotation(page.rotation) }
-          : page,
-      ),
+      current.map((page) => (ids.has(page.id) ? rotateWorkspacePage(page) : page)),
     );
+    if (cropPreviewPage && ids.has(cropPreviewPage.id)) {
+      setCropMargins((current) => sourceMarginsToDisplay(90, current));
+    }
     setMenuPageId(null);
   }
 

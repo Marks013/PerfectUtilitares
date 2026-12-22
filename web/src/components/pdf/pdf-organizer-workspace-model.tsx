@@ -15,14 +15,8 @@ import {
 } from "lucide-react";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
+import { sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 import { PdfWorkspaceError } from "./pdf-job-polling";
-import {
-  bindPdfUploadAbort,
-  markTransientUpload,
-  retryTransientUpload,
-  storedUploadReconciler,
-  uploadFallbackMessage,
-} from "./pdf-upload-abort";
 export type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -210,101 +204,13 @@ export async function createOrganizerJob(operation: StructuralPdfOperation, sign
   return body.job.id;
 }
 
-export async function discardEmptyDraft(jobId: string) {
-  try {
-    await fetch(`/api/pdf/jobs/${jobId}`, { method: "DELETE" });
-  } catch {
-    // The draft expires by itself in 30 minutes.
-  }
-}
-
-export function uploadPdf(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal?: AbortSignal,
-  knownArtifactIds?: ReadonlySet<string>,
-) {
-  return retryTransientUpload(
-    () => uploadPdfOnce(jobId, file, onProgress, signal),
-    signal,
-    {
-      reconcile: storedUploadReconciler(
-        { file, jobId, knownArtifactIds },
-        signal,
-        (artifactId) => artifactId,
-      ),
-    },
-  );
-}
-
-function uploadPdfOnce(
-  jobId: string,
-  file: File,
-  onProgress: (progress: number) => void,
-  signal?: AbortSignal,
-) {
-  return new Promise<string>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open("POST", `/api/pdf/jobs/${jobId}/files`);
-    request.setRequestHeader("Content-Type", "application/pdf");
-    request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-
-    request.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    });
-
-    request.addEventListener("load", () => {
-      let body: { artifactId?: unknown; error?: { message?: string } } | null =
-        null;
-      try {
-        body = JSON.parse(request.responseText) as {
-          artifactId?: unknown;
-          error?: { message?: string };
-        };
-      } catch {
-        body = null;
-      }
-
-      if (
-        request.status >= 200 &&
-        request.status < 300 &&
-        typeof body?.artifactId === "string"
-      ) {
-        resolve(body.artifactId);
-        return;
-      }
-
-      reject(
-        markTransientUpload(
-          new PdfWorkspaceError(
-            readApiError(body, uploadFallbackMessage(request.status)),
-          ),
-          request.status,
-          Boolean(body?.error?.message),
-        ),
-      );
-    });
-
-    request.addEventListener("error", () => {
-      reject(
-        markTransientUpload(
-          new PdfWorkspaceError("A conexão foi interrompida durante o envio."),
-          0,
-          false,
-        ),
-      );
-    });
-
-    bindPdfUploadAbort(request, signal, reject);
-    request.send(file);
-  });
-}
-
-export function nextRotation(rotation: PageRotation): PageRotation {
-  return ((rotation + 90) % 360) as PageRotation;
+export function rotateWorkspacePage(page: WorkspacePage): WorkspacePage {
+  return {
+    ...page,
+    // The margins follow the page as the person sees it.
+    cropMargins: page.cropMargins && sourceMarginsToDisplay(90, page.cropMargins),
+    rotation: ((page.rotation + 90) % 360) as PageRotation,
+  };
 }
 
 type SortablePageProps = {
