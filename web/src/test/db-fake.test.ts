@@ -72,6 +72,13 @@ describe("dublê de banco: forma canônica", () => {
     expect(() => orm.JornadaRule.orderBy(rule => (rule.active as unknown as { desc(): never }).desc())).toThrow(TypeError);
   });
 
+  it("não mistura a ordenação no filtro em SQL direto", async () => {
+    await orm.AuditLog.where((row, { fns }) => jsonPathEquals(fns, row.metadata, ["a"], 1)).all();
+
+    expect(dbFake.models.AuditLog.all).toHaveBeenCalledWith({ where: { RAW: "(? #> ?::text[] = ?::jsonb)", values: [{ column: "metadata" }, "{a}", "1"] } });
+    expect(Object.keys(dbFake.calls[0]?.args.where as object)).toEqual(["RAW", "values"]);
+  });
+
   it("substitui o select anterior e mantém as relações incluídas", async () => {
     await orm.User.select("id").include("tenant").select("email").first();
 

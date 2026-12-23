@@ -105,7 +105,9 @@ function rawFragment(strings: TemplateStringsArray, ...values: unknown[]) {
     const column = node.RAW === "?" ? (node.values[0] as { column?: string }).column : undefined;
     return column ? { [column]: direction } : { ...node, sort: direction };
   };
-  return { ...node, returns: () => ({ ...node, asc: order("asc"), desc: order("desc") }) };
+  // Não enumeráveis: assim o fragmento usado como filtro continua sendo só `RAW` e `values`.
+  const sortableNode = () => Object.defineProperties({ ...node }, { asc: { value: order("asc") }, desc: { value: order("desc") } });
+  return { ...node, returns: sortableNode };
 }
 
 const fns = { raw: rawFragment };
