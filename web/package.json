@@ -120,7 +120,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "@playwright/test": "1.62.1",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "4.3.5",
     "@types/archiver": "8.0.0",
     "@types/node": "24.19.4",
