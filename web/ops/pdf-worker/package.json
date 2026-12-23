@@ -15,10 +15,16 @@
     }
   },
   "dependencies": {
+    "@bugsnag/cuid": "3.2.2",
     "@napi-rs/canvas": "1.2.1",
     "@pdf-lib/fontkit": "1.1.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@prisma/orm-family-sql": "8.0.1",
+    "@prisma/orm-framework": "8.0.1",
+    "@prisma/orm-postgres": "8.0.1",
+    "@prisma/orm-target-postgres": "8.0.1",
+    "@prisma/orm-toolchain": "8.0.1",
     "@sentry/node": "11.29.0",
     "fflate": "0.8.4",
     "pdf-lib": "1.17.1",
@@ -27,6 +33,7 @@
     "pg-boss": "12.43.0",
     "resend": "6.51.2",
     "sharp": "0.35.6",
+    "temporal-polyfill": "1.0.9",
     "zod": "4.6.7"
   }
 }

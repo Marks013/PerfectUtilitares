@@ -470,7 +470,7 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
     throw new Error("A revisão em execução deve existir no checkout e ser ancestral da revisão emergencial.", { cause });
   }
   const databaseChanges = execute("git", [
-    "diff", "--name-only", "--no-ext-diff", deployed, revision, "--", ":(top)web/prisma", ":(top)web/prisma.config.ts",
+    "diff", "--name-only", "--no-ext-diff", deployed, revision, "--", ":(top)web/prisma", ":(top)web/prisma7.config.ts",
   ], { capture: true });
   if (databaseChanges) throw new Error("A implantação emergencial não aceita mudanças em Prisma; use o fluxo normal de migração.");
   const office = healthyOffice(env, execute);

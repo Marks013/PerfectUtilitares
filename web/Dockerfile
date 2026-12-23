@@ -49,9 +49,10 @@ RUN --mount=type=cache,target=/root/.npm \
     PRISMA_SKIP_POSTINSTALL_GENERATE=true npm ci --omit=dev
 
 FROM deps AS prisma-generated
-COPY prisma.config.ts ./
+COPY prisma7.config.ts ./
 COPY prisma ./prisma
-RUN PRISMA_ALLOW_LOCAL_FALLBACK=true npm run prisma:generate
+# O contrato do Prisma 8 é versionado (src/generated/contract) e conferido na qualidade.
+RUN PRISMA_ALLOW_LOCAL_FALLBACK=true npm run prisma7:generate
 
 FROM base AS builder
 ARG AUTH_URL=http://localhost:3002
@@ -90,7 +91,7 @@ FROM node-runtime-base AS migrator
 ENV NODE_ENV=production
 COPY --from=migrator-deps --chown=1000:1000 /app/node_modules ./node_modules
 COPY ops/migrator/package*.json ./
-COPY prisma.config.ts ./
+COPY prisma7.config.ts ./
 COPY tsconfig.json ./
 COPY prisma ./prisma
 COPY --from=prisma-generated /app/src/generated/prisma ./src/generated/prisma
@@ -109,10 +110,10 @@ LABEL org.opencontainers.image.title="PerfectUtilitares Migrator" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}"
 USER 1000:1000
-CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+CMD ["node", "node_modules/@prisma/prisma7/build/prisma7.js", "migrate", "deploy"]
 
 FROM prisma-generated AS pdf-worker-builder
-COPY prisma.config.ts tsconfig.json ./
+COPY prisma7.config.ts tsconfig.json ./
 COPY prisma ./prisma
 COPY src ./src
 RUN npm run build:pdf-worker

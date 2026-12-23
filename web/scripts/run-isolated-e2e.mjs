@@ -449,8 +449,8 @@ try {
     PLAYWRIGHT_JSON_OUTPUT_FILE: path.join(artifactDirectory, "report.json"),
   };
   // The fixture creates the nominal tenant by API (201). Never seed that slug.
-  await run("npx", ["prisma", "generate"], seedEnv);
-  await run("npx", ["prisma", "migrate", "deploy"], seedEnv);
+  await run("npx", ["prisma7", "generate"], seedEnv);
+  await run("npx", ["prisma7", "migrate", "deploy"], seedEnv);
   await run("npm", ["run", "prisma:seed"], seedEnv);
   const queueDatabase = new Client({ connectionString: testUrl.toString() });
   try {

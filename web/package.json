@@ -56,14 +56,17 @@
     "test:escalas:properties": "node --conditions=react-server --import tsx scripts/escalas/verify-model.mjs --docker web-escalas-solver-development --properties",
     "quality:dead-code": "knip",
     "quality": "node scripts/release-quality.mjs",
-    "quality:code": "npm run prisma:validate && npm run typecheck && npm run format:check && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
+    "quality:code": "npm run prisma:validate && npm run contract:check && npm run typecheck && npm run format:check && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
     "pretypecheck": "npm run prisma:generate",
     "typecheck": "tsc --noEmit",
-    "prisma:generate": "prisma generate",
-    "prisma:validate": "prisma validate",
-    "prisma:migrate": "prisma migrate dev",
+    "prisma:generate": "npm run prisma7:generate && npm run contract:emit",
+    "prisma7:generate": "prisma7 generate",
+    "contract:emit": "node scripts/emit-contract.mjs",
+    "contract:check": "node scripts/emit-contract.mjs --check",
+    "prisma:validate": "prisma7 validate",
+    "prisma:migrate": "prisma7 migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
-    "db:deploy": "prisma migrate deploy",
+    "db:deploy": "prisma7 migrate deploy",
     "build:deploy": "npm run build && npm run db:deploy",
     "prisma:smoke": "tsx scripts/prisma7-smoke.ts",
     "presence:concurrency-smoke": "tsx scripts/presence-concurrency-smoke.ts",
@@ -77,6 +80,7 @@
     "lint:report": "biome lint src --diagnostic-level=warn --max-diagnostics=200 --reporter=summary"
   },
   "dependencies": {
+    "@bugsnag/cuid": "3.2.2",
     "@dnd-kit/core": "6.3.1",
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
@@ -87,6 +91,11 @@
     "@perfectutilitares/smtp": "npm:nodemailer@11.1.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@prisma/orm-family-sql": "8.0.1",
+    "@prisma/orm-framework": "8.0.1",
+    "@prisma/orm-postgres": "8.0.1",
+    "@prisma/orm-target-postgres": "8.0.1",
+    "@prisma/orm-toolchain": "8.0.1",
     "@radix-ui/react-alert-dialog": "1.2.6",
     "@sentry/nextjs": "11.29.0",
     "@sentry/node": "11.29.0",
@@ -116,11 +125,13 @@
     "resend": "6.51.2",
     "sharp": "0.35.6",
     "tailwind-merge": "3.7.3",
+    "temporal-polyfill": "1.0.9",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@playwright/test": "1.66.1",
+    "@prisma/prisma7": "7.10.1",
     "@tailwindcss/postcss": "4.3.5",
     "@types/archiver": "8.0.0",
     "@types/node": "24.19.4",
@@ -132,7 +143,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
     "knip": "6.57.0",
-    "prisma": "7.10.1",
+    "prisma": "8.0.1",
     "tailwindcss": "4.3.5",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
@@ -156,7 +167,13 @@
     "vite": {
       "lightningcss": "1.32.0"
     },
-    "effect": "3.22.1"
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "tar": "8.1.12",
+    "rolldown-plugin-dts": {
+      "typescript": "$typescript"
+    }
   },
   "allowScripts": {
     "@sentry/cli@2.58.6": true,

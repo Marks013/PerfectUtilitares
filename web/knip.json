@@ -25,5 +25,11 @@
   ],
   "ignoreBinaries": [
     "qpdf"
-  ]
+  ],
+  "prisma": {
+    "config": [
+      "prisma.config.ts",
+      "prisma7.config.ts"
+    ]
+  }
 }

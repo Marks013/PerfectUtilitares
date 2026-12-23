@@ -16,3 +16,6 @@ src/generated/prisma
 storage
 
 .env.backup.*
+
+# Schema derivado para a emissão do contrato do Prisma 8
+.contract-build/

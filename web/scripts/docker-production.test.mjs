@@ -28,10 +28,10 @@ test("the release migrator defaults to schema migrations and leaves seed opt-in"
   const stage = dockerfile.split(/^FROM .+ AS migrator\r?$/m)[1]?.split(/^FROM /m)[0];
   const command = stage?.match(/^CMD (.+)$/m)?.[1];
   assert.ok(command, "The migrator stage must define a default command.");
-  assert.deepEqual(JSON.parse(command), ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]);
+  assert.deepEqual(JSON.parse(command), ["node", "node_modules/@prisma/prisma7/build/prisma7.js", "migrate", "deploy"]);
   for (const filename of ["../package.json", "../ops/migrator/package.json"]) {
     const { scripts } = JSON.parse(readFileSync(new URL(filename, import.meta.url), "utf8"));
-    assert.equal(scripts["db:deploy"], "prisma migrate deploy");
+    assert.equal(scripts["db:deploy"], "prisma7 migrate deploy");
     assert.equal(scripts["prisma:seed"], "tsx prisma/seed.ts");
   }
 });
@@ -594,7 +594,7 @@ test("emergency release refuses incompatible origins, Prisma changes and an unhe
   const migration = emergencyFixture();
   migration.state.prismaDiff = "web/prisma/migrations/new/migration.sql";
   assert.throws(() => releaseEmergency(revision, "Incidente", migration), /mudanças em Prisma/);
-  const paths = [":(top)web/prisma", ":(top)web/prisma.config.ts"];
+  const paths = [":(top)web/prisma", ":(top)web/prisma7.config.ts"];
   const diff = migration.calls.find(call => call[0] === "git" && call[1] === "diff");
   assert.deepEqual(diff?.slice(-5), [migration.state.deployed, revision, "--", ...paths]);
 });

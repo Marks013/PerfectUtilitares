@@ -84,8 +84,8 @@ try {
     RESEND_API_KEY: "audit-placeholder",
     RESEND_FROM_EMAIL: "audit@example.invalid",
   };
-  run("npx", ["prisma", "generate"], env);
-  run("npx", ["prisma", "migrate", "deploy"], env);
+  run("npx", ["prisma7", "generate"], env);
+  run("npx", ["prisma7", "migrate", "deploy"], env);
   console.log("Disposable PostgreSQL: all migrations applied");
   if (process.argv.includes("--compare-baseline"))
     env.VERIFY_UNIMED_BASELINE = "1";
