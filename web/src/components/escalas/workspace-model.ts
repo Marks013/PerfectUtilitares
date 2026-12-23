@@ -3,6 +3,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation, W
 import { effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, usesMixed42Week } from "@/lib/escalas/validation/labor-rules";
 import { planningWeeklyHours } from "@/lib/escalas/generation/preparation";
 import { withoutLocalClockChoices } from "@/lib/escalas/hours-reference";
+import { withoutSaturdayClocks } from "@/lib/escalas/rest/saturday-clock";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
@@ -239,7 +240,7 @@ export function scenarioDefinitionChanged(previous: EscalaInput, next: EscalaInp
   // A single person's manual clock is a local adjustment: it never makes the generated scenario obsolete.
   // Key and list order are presentation: reapplying an unchanged form or moving a person in the list changes nothing.
   const byId = (items: readonly { id?: unknown }[]) => [...items].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const before = withoutLocalClockChoices(previous), after = withoutLocalClockChoices(next);
+  const before = withoutLocalClockChoices(withoutSaturdayClocks(previous)), after = withoutLocalClockChoices(withoutSaturdayClocks(next));
   return (["employees", "shifts"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(byId(before[key])) !== stableEscalaJson(byId(after[key])))
     || (["policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(previous[key]) !== stableEscalaJson(next[key]));
 }

@@ -104,7 +104,7 @@ describe("monthly draft creation feedback", () => {
     state.createMonth("06", "2027-01");
     await state.run.mock.results[0].value;
     expect(operationalCommand).toHaveBeenLastCalledWith({ action: "CREATE_MONTH", branchCode: "06", month: "2027-01" }, state.signal);
-    expect(state.acceptOpenedWorkspace).toHaveBeenCalledWith(saved, state.signal, expect.any(Function));
+    expect(state.acceptOpenedWorkspace).toHaveBeenCalledWith(saved, state.signal, expect.any(Function), true);
     expect(state.setNotice).toHaveBeenCalledWith(notice);
   });
 
@@ -114,7 +114,7 @@ describe("monthly draft creation feedback", () => {
     vi.mocked(operationalCommand).mockResolvedValueOnce(saved);
     state.createMonth("06", "2027-01");
     await state.run.mock.results[0].value;
-    expect(state.acceptOpenedWorkspace).toHaveBeenCalledWith(saved, state.signal, expect.any(Function));
+    expect(state.acceptOpenedWorkspace).toHaveBeenCalledWith(saved, state.signal, expect.any(Function), false);
     expect(state.acceptWorkspace).not.toHaveBeenCalled();
     expect(state.setNotice).toHaveBeenCalledWith("Planejamento existente aberto na última revisão salva.");
   });

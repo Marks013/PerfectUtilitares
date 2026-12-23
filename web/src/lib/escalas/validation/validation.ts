@@ -120,7 +120,7 @@ export function validateEscala(
     issues.push({
       code: "SCENARIO_OUTDATED",
       severity: "PENDING",
-      message: "A proposta está desatualizada. Gere e aplique uma nova proposta antes da aprovação interna.",
+      message: "A proposta está desatualizada. Gere e aplique uma nova proposta para liberar a planilha XLSX e a aprovação interna.",
     });
   if (!input.employees.length) issues.push({ code: "EMPLOYEES_PENDING", severity: "PENDING", message: "Cadastre os colaboradores da filial." });
   else if (
