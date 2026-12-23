@@ -122,6 +122,8 @@ jobs:
           if-no-files-found: ignore
       - name: Smoke Prisma runtime
         run: npm run prisma:smoke
+      - name: Check data layer behaviour against PostgreSQL
+        run: npm run test:db
       - name: Ensure checks did not modify tracked files
         working-directory: .
         run: git diff --exit-code -- .
