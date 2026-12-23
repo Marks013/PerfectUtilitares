@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import JSZip from "jszip";
+import { strToU8, unzipSync, zipSync } from "fflate";
 
 const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(),
@@ -21,6 +21,8 @@ import {
   renderUnimedDocumentTemplate,
   UnimedDocumentError,
 } from "@/lib/unimed/documents";
+import { openZip, type ZipArchive } from "@/lib/zip-archive";
+import { tamperZip } from "@/lib/zip-test-support";
 
 const rn561Fields = [
   "Razão_social",
@@ -58,43 +60,31 @@ function complexMergeField(field: string) {
   ].join("");
 }
 
-async function syntheticTemplate(fields = rn561Fields) {
-  const zip = new JSZip();
-  zip.file(
-    "[Content_Types].xml",
-    '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
-  );
-  zip.file(
-    "word/document.xml",
-    [
+function syntheticTemplate(fields = rn561Fields) {
+  const files: Record<string, Uint8Array> = {};
+  files["[Content_Types].xml"] = strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+  files["word/document.xml"] = strToU8([
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
       "<w:body><w:tbl><w:tr><w:tc><w:p>",
       ...fields.map(complexMergeField),
       "</w:p></w:tc></w:tr></w:tbl></w:body></w:document>",
-    ].join(""),
-  );
-  zip.file(
-    "word/settings.xml",
-    '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:zoom w:percent="100"/><w:mailMerge><w:mainDocumentType w:val="formLetters"/></w:mailMerge></w:settings>',
-  );
-  zip.file(
-    "word/_rels/settings.xml.rels",
-    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/mailMergeSource" Target="source.xlsx" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme.xml"/></Relationships>',
-  );
-  zip.file("word/header1.xml", "<w:hdr>LAYOUT_HEADER</w:hdr>");
-  zip.file("word/media/image1.png", Uint8Array.from([1, 2, 3, 4, 5]));
-  return zip.generateAsync({ type: "nodebuffer" });
+    ].join(""));
+  files["word/settings.xml"] = strToU8('<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:zoom w:percent="100"/><w:mailMerge><w:mainDocumentType w:val="formLetters"/></w:mailMerge></w:settings>');
+  files["word/_rels/settings.xml.rels"] = strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/mailMergeSource" Target="source.xlsx" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme.xml"/></Relationships>');
+  files["word/header1.xml"] = strToU8("<w:hdr>LAYOUT_HEADER</w:hdr>");
+  files["word/media/image1.png"] = Uint8Array.from([1, 2, 3, 4, 5]);
+  return Buffer.from(zipSync(files));
 }
 
-function requireZipFile(zip: JSZip, fileName: string) {
-  const file = zip.file(fileName);
+function zipText(zip: ZipArchive, fileName: string) {
+  const file = zip.get(fileName);
 
   if (!file) {
     throw new Error(`Arquivo esperado não encontrado no ZIP: ${fileName}`);
   }
 
-  return file;
+  return file.read().toString("utf8");
 }
 
 function beneficiary(
@@ -142,8 +132,8 @@ describe("Unimed DOCX documents", () => {
         "scripts/unimed/templates/MODELO_RN561_FORMULARIO _EXCLUSAO.docx",
       ),
     );
-    const zip = await JSZip.loadAsync(template, { checkCRC32: true });
-    const documentXml = await requireZipFile(zip, "word/document.xml").async("string");
+    const zip = openZip(template);
+    const documentXml = zipText(zip, "word/document.xml");
     const dateParagraph = [
       ...documentXml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g),
     ].find((match) => match[0].includes("<w:t>DATA</w:t>"))?.[0];
@@ -284,19 +274,18 @@ describe("Unimed DOCX documents", () => {
   });
 
   it("replaces cached merge results, removes data links and preserves layout parts", async () => {
-    const input = await syntheticTemplate();
+    const input = syntheticTemplate();
     const values = Object.fromEntries(
       rn561Fields.map((field) => [field, `VALOR_${field}`]),
     );
     values.NOME = "Pessoa & Teste";
 
     const output = await renderUnimedDocumentTemplate(input, "RN561", values);
-    const zip = await JSZip.loadAsync(output, { checkCRC32: true });
-    const documentXml = await requireZipFile(zip, "word/document.xml").async("string");
-    const settingsXml = await requireZipFile(zip, "word/settings.xml").async("string");
-    const relationships = await requireZipFile(zip, "word/_rels/settings.xml.rels")
-      .async("string");
-    const image = await requireZipFile(zip, "word/media/image1.png").async("uint8array");
+    const zip = openZip(output);
+    const documentXml = zipText(zip, "word/document.xml");
+    const settingsXml = zipText(zip, "word/settings.xml");
+    const relationships = zipText(zip, "word/_rels/settings.xml.rels");
+    const image = zip.get("word/media/image1.png")?.read() ?? [];
 
     expect(documentXml).not.toContain("OLD_");
     expect(documentXml).toContain("Pessoa &amp; Teste");
@@ -306,13 +295,13 @@ describe("Unimed DOCX documents", () => {
     expect(relationships).toContain("theme.xml");
     expect(relationships).not.toContain("mailMergeSource");
     expect([...image]).toEqual([1, 2, 3, 4, 5]);
-    expect(await requireZipFile(zip, "word/header1.xml").async("string")).toBe(
+    expect(zipText(zip, "word/header1.xml")).toBe(
       "<w:hdr>LAYOUT_HEADER</w:hdr>",
     );
   });
 
   it("blocks a template whose merge field structure differs", async () => {
-    const template = await syntheticTemplate(rn561Fields.slice(0, -1));
+    const template = syntheticTemplate(rn561Fields.slice(0, -1));
 
     await expect(
       renderUnimedDocumentTemplate(template, "RN561", {}),
@@ -320,6 +309,34 @@ describe("Unimed DOCX documents", () => {
       code: "UNIMED_DOCUMENT_TEMPLATE_INVALID",
       status: 503,
     });
+  });
+
+  it.each([
+    ["CRC divergente numa parte usada", (zip: Buffer) => tamperZip(zip, "word/document.xml", "crc")],
+    ["CRC divergente numa parte apenas copiada", (zip: Buffer) => tamperZip(zip, "word/media/image1.png", "crc")],
+    ["entrada cifrada", (zip: Buffer) => tamperZip(zip, "word/document.xml", "flags")],
+    ["método não suportado", (zip: Buffer) => tamperZip(zip, "word/media/image1.png", "method")],
+    ["arquivo truncado", (zip: Buffer) => zip.subarray(0, zip.length - 30)],
+  ])("recusa modelo com %s", async (_label, damage) => {
+    const template = damage(syntheticTemplate());
+    const values = Object.fromEntries(rn561Fields.map((field) => [field, "x"]));
+
+    await expect(renderUnimedDocumentTemplate(template, "RN561", values))
+      .rejects.toMatchObject({ code: "UNIMED_DOCUMENT_TEMPLATE_INVALID", status: 503 });
+  });
+
+  it("keeps the part order of the template in a deflated DOCX", async () => {
+    const template = syntheticTemplate();
+    const values = Object.fromEntries(rn561Fields.map((field) => [field, "x"]));
+
+    const output = await renderUnimedDocumentTemplate(template, "RN561", values);
+
+    const methods: Record<string, number> = {};
+    unzipSync(output, { filter: (file) => { methods[file.name] = file.compression; return false; } });
+    const source: string[] = [];
+    unzipSync(template, { filter: (file) => { source.push(file.name); return false; } });
+    expect(Object.keys(methods)).toEqual(source);
+    expect(methods["word/document.xml"]).toBe(8);
   });
 
   it("queries beneficiary from the two retained competencies", async () => {
@@ -379,23 +396,16 @@ describe("Unimed DOCX documents", () => {
           const sourceBytes = await readFile(
             path.join(process.env.UNIMED_TEMPLATE_DIR, realCase.fileName),
           );
-          const sourceZip = await JSZip.loadAsync(sourceBytes, {
-            checkCRC32: true,
-          });
+          const sourceZip = openZip(sourceBytes);
           const generated = await generateUnimedDocument(
             "tenant-test-123",
             "beneficiary-test-123",
             realCase.reasonCode,
           );
-          const zip = await JSZip.loadAsync(generated.bytes, {
-            checkCRC32: true,
-          });
-          const sourceDocumentXml = await requireZipFile(sourceZip, "word/document.xml")
-            .async("string");
-          const documentXml = await requireZipFile(zip, "word/document.xml")
-            .async("string");
-          const settingsXml = await requireZipFile(zip, "word/settings.xml")
-            .async("string");
+          const zip = openZip(generated.bytes);
+          const sourceDocumentXml = zipText(sourceZip, "word/document.xml");
+          const documentXml = zipText(zip, "word/document.xml");
+          const settingsXml = zipText(zip, "word/settings.xml");
           const cpfValues = [
             ...documentXml.matchAll(/\d{3}\.\d{3}\.\d{3}-\d{2}/g),
           ].map((match) => match[0]);
@@ -413,24 +423,12 @@ describe("Unimed DOCX documents", () => {
             sourceDocumentXml.match(/<w:drawing\b/g)?.length ?? 0,
           );
 
-          const preservedParts = Object.keys(sourceZip.files).filter(
-            (name) =>
-              !sourceZip.files[name].dir &&
-              (/^word\/media\//.test(name) ||
-                /^word\/(?:header|footer)\d+\.xml$/.test(name)),
-          );
-          expect(
-            Object.keys(zip.files).filter(
-              (name) =>
-                !zip.files[name].dir &&
-                (/^word\/media\//.test(name) ||
-                  /^word\/(?:header|footer)\d+\.xml$/.test(name)),
-            ),
-          ).toEqual(preservedParts);
+          const preservedPart = (name: string) =>
+            /^word\/media\/[^/]+$/.test(name) || /^word\/(?:header|footer)\d+\.xml$/.test(name);
+          const preservedParts = [...sourceZip.keys()].filter(preservedPart);
+          expect([...zip.keys()].filter(preservedPart)).toEqual(preservedParts);
           for (const partName of preservedParts) {
-            expect(await requireZipFile(zip, partName).async("uint8array")).toEqual(
-              await requireZipFile(sourceZip, partName).async("uint8array"),
-            );
+            expect(zip.get(partName)?.read()).toEqual(sourceZip.get(partName)?.read());
           }
         }
       } finally {

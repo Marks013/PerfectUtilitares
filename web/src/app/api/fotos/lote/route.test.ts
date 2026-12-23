@@ -1,4 +1,4 @@
-import JSZip from "jszip";
+import { strFromU8, unzipSync } from "fflate";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -46,8 +46,8 @@ describe("/api/fotos/lote route", () => {
     const response = await POST(await requestBatch());
     expect(response.status).toBe(200);
     expect(response.headers.get("x-processed-count")).toBe("1");
-    const zip = await JSZip.loadAsync(await response.arrayBuffer());
-    expect(Object.keys(zip.files)).toHaveLength(1);
+    const zip = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    expect(Object.keys(zip)).toHaveLength(1);
     expect(mocks.checkLimit).toHaveBeenNthCalledWith(1, expect.stringContaining(authenticated ? ":user:" : ":ip:"), expect.objectContaining({
       limit: authenticated ? 10 : 5,
     }));
@@ -93,7 +93,7 @@ describe("/api/fotos/lote route", () => {
     batch.set("photoEdits", JSON.stringify(edits));
     const response = await POST(send(routePath, batch));
     expect(response.status).toBe(200);
-    const zip = await JSZip.loadAsync(await response.arrayBuffer());
+    const zip = unzipSync(new Uint8Array(await response.arrayBuffer()));
     const pixels: Buffer[] = [];
     for (const [index, edit] of edits.entries()) {
       const file = files[index];
@@ -105,10 +105,10 @@ describe("/api/fotos/lote route", () => {
       form.set("crop", JSON.stringify(edit.crop));
       const individual = await processOne(send("/api/fotos/processar", form));
       expect(individual.status).toBe(200);
-      const entry = zip.file(file.name);
-      expect(entry).not.toBeNull();
+      const entry = zip[file.name];
+      expect(entry).toBeDefined();
       const individualPixels = await sharp(Buffer.from(await individual.arrayBuffer())).raw().toBuffer();
-      const batchPixels = await sharp(await entry?.async("nodebuffer")).raw().toBuffer();
+      const batchPixels = await sharp(entry).raw().toBuffer();
       expect(batchPixels.equals(individualPixels)).toBe(true);
       pixels.push(batchPixels);
     }
@@ -123,9 +123,9 @@ describe("/api/fotos/lote route", () => {
     }));
     expect(response.status).toBe(200);
     expect(response.headers.get("x-error-count")).toBe("1");
-    const zip = await JSZip.loadAsync(await response.arrayBuffer());
-    expect(await zip.file("falhas.txt")?.async("string")).toContain("2. foto-inválida.png: O conteúdo não corresponde ao formato informado.");
-    expect(Object.keys(zip.files)).toHaveLength(2);
+    const zip = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    expect(strFromU8(zip["falhas.txt"])).toContain("2. foto-inválida.png: O conteúdo não corresponde ao formato informado.");
+    expect(Object.keys(zip)).toHaveLength(2);
   });
 
   it("rejects an incomplete or shifted edit mapping", async () => {

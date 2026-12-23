@@ -1,4 +1,4 @@
-import JSZip from "jszip";
+import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -82,24 +82,24 @@ function validationRequest(options: {
 }
 
 async function syntheticForm() {
-  const zip = new JSZip();
-  zip.file("[Content_Types].xml", "<Types/>");
-  zip.file("_rels/.rels", "<Relationships/>");
+  const files: Record<string, Uint8Array> = {};
+  files["[Content_Types].xml"] = strToU8("<Types/>");
+  files["_rels/.rels"] = strToU8("<Relationships/>");
   const namespace = "http://schemas.openxmlformats.org";
   const office = `${namespace}/officeDocument/2006/relationships`;
-  zip.file("xl/workbook.xml", `<workbook xmlns="${namespace}/spreadsheetml/2006/main" xmlns:r="${office}">
+  files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}/spreadsheetml/2006/main" xmlns:r="${office}">
     <sheets><sheet name="Jornada importada" sheetId="2" r:id="rId1"/></sheets>
     </workbook>`);
-  zip.file("xl/_rels/workbook.xml.rels", `<Relationships xmlns="${namespace}/package/2006/relationships">
+  files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${namespace}/package/2006/relationships">
     <Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet2.xml"/>
     </Relationships>`);
-  zip.file("xl/worksheets/sheet2.xml", `<worksheet><sheetData>
+  files["xl/worksheets/sheet2.xml"] = strToU8(`<worksheet><sheetData>
     <row r="3"><c r="A3" t="inlineStr"><is><t>TESTE01</t></is></c>
     <c r="B3" t="inlineStr"><is><t>08:00 às 12:00 e 13:00 às 17:00</t></is></c></row>
     <row r="5"><c r="A5" t="inlineStr"><is><t>TESTE02</t></is></c>
     <c r="B5" t="inlineStr"><is><t>Marcação ilegível</t></is></c></row>
     </sheetData></worksheet>`);
-  const bytes = await zip.generateAsync({ type: "uint8array" });
+  const bytes = zipSync(files);
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(bytes)]), "jornada-teste.xlsx");
   form.set("usarHorariosAgrupados", "true");
@@ -318,13 +318,13 @@ describe("Jornada batch validation upload", () => {
 
   it("refuses a sheet whose filled area would exhaust memory", async () => {
     mocks.enforceSharedRateLimit.mockResolvedValue(null);
-    const zip = new JSZip();
-    zip.file("[Content_Types].xml", "<Types/>");
-    zip.file("_rels/.rels", "<Relationships/>");
-    zip.file("xl/workbook.xml", "<workbook/>");
-    zip.file("xl/worksheets/sheet1.xml", '<worksheet><sheetData><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>');
+    const files: Record<string, Uint8Array> = {};
+    files["[Content_Types].xml"] = strToU8("<Types/>");
+    files["_rels/.rels"] = strToU8("<Relationships/>");
+    files["xl/workbook.xml"] = strToU8("<workbook/>");
+    files["xl/worksheets/sheet1.xml"] = strToU8('<worksheet><sheetData><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>');
     const form = new FormData();
-    form.append("file", new Blob([new Uint8Array(await zip.generateAsync({ type: "uint8array" }))]), "grande.xlsx");
+    form.append("file", new Blob([new Uint8Array(zipSync(files))]), "grande.xlsx");
     const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
       method: "POST",
       headers: { origin: "http://localhost" },

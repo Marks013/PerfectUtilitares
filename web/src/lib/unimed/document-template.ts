@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import JSZip from "jszip";
+import { type Zippable, zipSync } from "fflate";
+import { openZip } from "@/lib/zip-archive";
 import {
   MAX_TEMPLATE_BYTES,
   MAX_XML_BYTES,
@@ -150,33 +151,40 @@ export async function renderUnimedDocumentTemplate(
   values: MergeValues,
 ) {
   const definition = TEMPLATE_DEFINITIONS[kind];
-  let zip: JSZip;
+  // Todas as partes são lidas já na abertura: CRC divergente recusa o modelo, mesmo em parte só copiada.
+  const parts = new Map<string, { content: Buffer; modified: Date }>();
   try {
-    zip = await JSZip.loadAsync(template, { checkCRC32: true });
+    for (const entry of openZip(template).values()) {
+      parts.set(entry.name, { content: entry.read(), modified: entry.modified });
+    }
   } catch {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_INVALID", 503);
   }
 
-  if (!zip.file("[Content_Types].xml") || !zip.file("word/document.xml")) {
+  if (!parts.has("[Content_Types].xml") || !parts.has("word/document.xml")) {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_INVALID", 503);
   }
 
+  const rewrite = (name: string, transform: (xml: string) => string) => {
+    const part = parts.get(name);
+    if (part) part.content = Buffer.from(transform(part.content.toString("utf8")));
+  };
+
   const seen = new Set<string>();
-  const xmlParts = Object.keys(zip.files).filter((name) =>
+  const xmlParts = [...parts.keys()].filter((name) =>
     /^word\/(?:document|header\d+|footer\d+)\.xml$/.test(name),
   );
   for (const partName of xmlParts) {
-    const part = zip.file(partName);
-    if (!part) continue;
-    const xml = await part.async("string");
-    if (Buffer.byteLength(xml, "utf8") > MAX_XML_BYTES) {
-      throw new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_INVALID", 503);
-    }
-    const result = replaceMergeFieldResults(xml, definition.fields, values);
-    result.seen.forEach((field) => {
-      seen.add(field);
+    rewrite(partName, (xml) => {
+      if (Buffer.byteLength(xml, "utf8") > MAX_XML_BYTES) {
+        throw new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_INVALID", 503);
+      }
+      const result = replaceMergeFieldResults(xml, definition.fields, values);
+      result.seen.forEach((field) => {
+        seen.add(field);
+      });
+      return result.rendered;
     });
-    zip.file(partName, result.rendered);
   }
 
   const expected = new Set(definition.fields.map(normalizeFieldName));
@@ -187,23 +195,15 @@ export async function renderUnimedDocumentTemplate(
     throw new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_INVALID", 503);
   }
 
-  const settings = zip.file("word/settings.xml");
-  if (settings) {
-    const xml = await settings.async("string");
-    zip.file("word/settings.xml", removeMailMergeConfiguration(xml));
-  }
+  rewrite("word/settings.xml", removeMailMergeConfiguration);
+  rewrite("word/_rels/settings.xml.rels", removeMailMergeRelationships);
 
-  const settingsRelationships = zip.file("word/_rels/settings.xml.rels");
-  if (settingsRelationships) {
-    const xml = await settingsRelationships.async("string");
-    zip.file("word/_rels/settings.xml.rels", removeMailMergeRelationships(xml));
+  // A ordem das partes do modelo é mantida no DOCX.
+  const files: Zippable = {};
+  for (const [name, { content, modified }] of parts) {
+    files[name] = [content, { level: name.endsWith("/") ? 0 : 6, mtime: modified }];
   }
-
-  return zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
-  });
+  return Buffer.from(zipSync(files));
 }
 
 function templatePath(kind: GeneratedDocumentKind) {

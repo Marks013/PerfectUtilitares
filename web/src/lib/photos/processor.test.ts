@@ -1,4 +1,4 @@
-import JSZip from "jszip";
+import { strFromU8, unzipSync } from "fflate";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
@@ -257,9 +257,9 @@ describe("photo processor", () => {
     );
 
     const zipBuffer = await buildPhotoZip([photo]);
-    const zip = await JSZip.loadAsync(zipBuffer);
+    const zip = unzipSync(zipBuffer);
 
-    expect(Object.keys(zip.files)).toEqual(["foto_editado.jpg"]);
+    expect(Object.keys(zip)).toEqual(["foto_editado.jpg"]);
   });
 
   it("can force JPG output and replace the original file name", async () => {
@@ -309,9 +309,9 @@ describe("photo processor", () => {
     );
 
     const zipBuffer = await buildPhotoZip([photo, photo]);
-    const zip = await JSZip.loadAsync(zipBuffer);
+    const zip = unzipSync(zipBuffer);
 
-    expect(Object.keys(zip.files)).toEqual([
+    expect(Object.keys(zip)).toEqual([
       "foto_editado.jpg",
       "foto_editado-2.jpg",
     ]);
@@ -325,13 +325,13 @@ describe("photo processor", () => {
       { ...settings, replaceOriginal: true },
     )));
     const failureReport = "Uma imagem não pôde ser processada.";
-    const zip = await JSZip.loadAsync(await buildPhotoZip(photos, failureReport));
+    const zip = unzipSync(await buildPhotoZip(photos, failureReport));
 
-    expect(Object.keys(zip.files)).toEqual([
+    expect(Object.keys(zip)).toEqual([
       "foto.jpg", "FOTO-2.jpg", "FOTO-3.jpg", "foto-4.jpg", "falhas.txt",
     ]);
-    await expect(zip.file("FOTO-3.jpg")?.async("nodebuffer")).resolves.toEqual(photos[2].buffer);
-    await expect(zip.file("falhas.txt")?.async("string")).resolves.toBe(failureReport);
+    expect(Buffer.from(zip["FOTO-3.jpg"])).toEqual(photos[2].buffer);
+    expect(strFromU8(zip["falhas.txt"])).toBe(failureReport);
   });
 
   it("applies legacy-style brightness, contrast and border settings", async () => {
@@ -367,4 +367,14 @@ describe("photo processor", () => {
       expect(pixel(20, 5)).toEqual([128, 168, 216]);
     }
   });
+});
+
+it("preserva nomes com acentos no ZIP", async () => {
+  const photo = { fileName: "João Conceição.jpg", contentType: "image/jpeg", buffer: Buffer.from("abc"), width: 1, height: 1 };
+
+  const files = unzipSync(await buildPhotoZip([photo], "1. fotão: inválida"));
+
+  expect(Object.keys(files)).toEqual(["João Conceição.jpg", "falhas.txt"]);
+  expect(strFromU8(files["João Conceição.jpg"])).toBe("abc");
+  expect(strFromU8(files["falhas.txt"])).toBe("1. fotão: inválida");
 });

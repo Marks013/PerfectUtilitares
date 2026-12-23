@@ -1,6 +1,6 @@
-import JSZip from "jszip";
 import { firstXlsxWorksheet, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
 import { unwrapCdata, xmlElements } from "@/lib/spreadsheets/xml-elements";
+import { openZip } from "@/lib/zip-archive";
 import {
   calcularDuracaoMinutos,
   parseHorario,
@@ -46,11 +46,6 @@ function columnIndexFromReference(reference: string) {
     .toUpperCase()
     .split("")
     .reduce((total, char) => total * 26 + char.charCodeAt(0) - 64, 0) - 1;
-}
-
-function findZipEntry(zip: JSZip, candidates: string[]) {
-  const names = Object.keys(zip.files);
-  return candidates.find((candidate) => names.includes(candidate));
 }
 
 function extractTextNodes(xml: string) {
@@ -119,18 +114,14 @@ function parseSheetXml(xml: string, sharedStrings: string[]): unknown[][] {
 }
 
 export async function parseJornadaBatchXlsx(buffer: Buffer): Promise<ParsedSheet> {
-  const zip = await JSZip.loadAsync(buffer);
-  const { name, entry } = await firstXlsxWorksheet(zip);
+  const zip = openZip(buffer);
+  const { name, entry } = firstXlsxWorksheet(zip);
 
-  const sharedStringsEntry = findZipEntry(zip, [
-    "xl/sharedStrings.xml",
-    "xl\\sharedStrings.xml",
-  ]);
-  const sharedStringsXml = await readXlsxXml(
-    sharedStringsEntry ? zip.file(sharedStringsEntry) : null,
+  const sharedStringsXml = readXlsxXml(
+    zip.get("xl/sharedStrings.xml") ?? zip.get("xl\\sharedStrings.xml"),
   );
   const sharedStrings = parseSharedStrings(sharedStringsXml);
-  const sheetXml = await readXlsxXml(entry);
+  const sheetXml = readXlsxXml(entry);
 
   if (!sheetXml) {
     throw new Error("Não foi possível ler a primeira planilha do arquivo .xlsx.");

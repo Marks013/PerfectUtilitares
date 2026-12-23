@@ -1,9 +1,9 @@
 import { parse as parseCsv } from "csv-parse/sync";
-import JSZip from "jszip";
 import { readSheet } from "read-excel-file/node";
 import { z } from "zod";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { firstXlsxWorksheet, parseXlsxXml, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
+import { openZip } from "@/lib/zip-archive";
 import { formatCodigoJornada, invalidCodigoJornada, numericCodigoJornada } from "./code-format";
 import {
   normalizarHorarios,
@@ -161,13 +161,11 @@ export async function parseCodigoXlsxBuffer(
   buffer: Buffer,
 ): Promise<CodigoImportParseResult> {
   const archive = prepareXlsxArchive(buffer, { maxEntryUncompressedBytes: 16 * 1024 * 1024, maxTotalUncompressedBytes: 64 * 1024 * 1024 });
-  const zip = await JSZip.loadAsync(archive);
-  const { entry } = await firstXlsxWorksheet(zip);
-  const [sheet, styles, rows] = await Promise.all([
-    readXlsxXml(entry),
-    readXlsxXml(zip.file("xl/styles.xml")),
-    readSheet(archive),
-  ]);
+  const zip = openZip(archive);
+  const { entry } = firstXlsxWorksheet(zip);
+  const sheet = readXlsxXml(entry);
+  const styles = readXlsxXml(zip.get("xl/styles.xml"));
+  const rows = await readSheet(archive);
   const styleXml = styles && parseXlsxXml(styles);
   const customFormats = new Map(styleXml ? Array.from(styleXml.getElementsByTagNameNS("*", "numFmt"),
     (element) => [element.getAttribute("numFmtId"), element.getAttribute("formatCode")] as const,

@@ -1,4 +1,4 @@
-import JSZip from "jszip";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JORNADA_RULES } from "./default-rules";
 import {
@@ -9,10 +9,8 @@ import {
 } from "./batch-validation";
 import { validarJornadaManual } from "./validator";
 
-async function createWorkbook(sheetXml: string) {
-  const zip = new JSZip();
-  zip.file("xl\\sheet1.xml", sheetXml);
-  return Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+function createWorkbook(sheetXml: string) {
+  return Buffer.from(zipSync({ "xl\\sheet1.xml": strToU8(sheetXml) }));
 }
 
 describe("normalizarHorarioLote", () => {
@@ -27,7 +25,7 @@ describe("normalizarHorarioLote", () => {
 describe("validarJornadaBatchXlsx", () => {
   it("mantém linhas ilegíveis, incompletas e ENC com o número original", async () => {
     const contents = ["08:00 às 12:00", "por conferir", "08:00 12:00 / ilegível", "NÃO SUBORNIDADO Á HORÁRIO", ""];
-    const buffer = await createWorkbook(`<worksheet><sheetData><row r="12"><c r="A12" t="inlineStr"><is><t>Matrícula</t></is></c></row>${contents.map((value, index) => {
+    const buffer = createWorkbook(`<worksheet><sheetData><row r="12"><c r="A12" t="inlineStr"><is><t>Matrícula</t></is></c></row>${contents.map((value, index) => {
       const row = index * 2 + 3;
       return `<row r="${row}"><c r="A${row}"><v>${index + 1}</v></c><c r="B${row}" t="inlineStr"><is><t>${value}</t></is></c></row>`;
     }).join("")}</sheetData></worksheet>`);
@@ -42,7 +40,7 @@ describe("validarJornadaBatchXlsx", () => {
   });
 
   it("não emite relatório sem nenhuma linha avaliável", async () => {
-    const buffer = await createWorkbook('<worksheet><sheetData><row r="3"><c r="A3" t="inlineStr"><is><t>Matrícula</t></is></c></row></sheetData></worksheet>');
+    const buffer = createWorkbook('<worksheet><sheetData><row r="3"><c r="A3" t="inlineStr"><is><t>Matrícula</t></is></c></row></sheetData></worksheet>');
     await expect(validarJornadaBatchXlsx({
       buffer, fileName: "jornadas.xlsx",
       config: { ...DEFAULT_JORNADA_BATCH_CONFIG, usarHorariosAgrupados: true },
@@ -56,7 +54,7 @@ describe("validarJornadaBatchXlsx", () => {
       { ...DEFAULT_JORNADA_RULES[0], nome: "Jornada 42h", duracaoMinutos: 504, diasValidos: ["util"], intervaloMin: 60, intervaloMax: 120, limitePeriodoMinutos: 300 },
       { ...DEFAULT_JORNADA_RULES[0], nome: "Mais de 10h", duracaoMinutos: 601, diasValidos: ["util"], intervaloMin: 60, intervaloMax: 120, limitePeriodoMinutos: 360 },
     ];
-    const buffer = await createWorkbook(`<worksheet><sheetData>${markings.map((hours, index) =>
+    const buffer = createWorkbook(`<worksheet><sheetData>${markings.map((hours, index) =>
       `<row r="${index + 3}"><c r="A${index + 3}"><v>${index + 1}</v></c><c r="B${index + 3}" t="inlineStr"><is><t>${hours}</t></is></c></row>`,
     ).join("")}</sheetData></worksheet>`);
     const report = await validarJornadaBatchXlsx({
@@ -76,7 +74,7 @@ describe("validarJornadaBatchXlsx", () => {
     { validarPeriodos: false, validarJornada: true, validarIntervalos: false, valido: true, reason: "Jornada configurada" },
     { validarPeriodos: false, validarJornada: false, validarIntervalos: true, valido: false, reason: "requer intervalo" },
   ])("respeita as opções escolhidas em jornadas com duas marcações", async ({ valido, reason, ...toggles }) => {
-    const buffer = await createWorkbook('<worksheet><sheetData><row r="3"><c r="A3"><v>1</v></c><c r="B3" t="inlineStr"><is><t>07:00 12:00</t></is></c></row></sheetData></worksheet>');
+    const buffer = createWorkbook('<worksheet><sheetData><row r="3"><c r="A3"><v>1</v></c><c r="B3" t="inlineStr"><is><t>07:00 12:00</t></is></c></row></sheetData></worksheet>');
     const report = await validarJornadaBatchXlsx({
       buffer,
       fileName: "jornadas.xlsx",
@@ -88,24 +86,24 @@ describe("validarJornadaBatchXlsx", () => {
   });
 
   it("reads the first logical sheet with its name, preserving order, duplicates and midnight", async () => {
-    const zip = new JSZip();
+    const files: Record<string, Uint8Array> = {};
     const ns = "http://schemas.openxmlformats.org";
     const office = `${ns}/officeDocument/2006/relationships`;
-    zip.file("xl/workbook.xml", `<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${office}"><sheets>
+    files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${office}"><sheets>
       <sheet name="Jornada atual" sheetId="2" r:id="actual"/>
       <sheet name="Histórico" sheetId="1" r:id="old"/>
     </sheets></workbook>`);
-    zip.file("xl/_rels/workbook.xml.rels", `<Relationships xmlns="${ns}/package/2006/relationships">
+    files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${ns}/package/2006/relationships">
       <Relationship Id="old" Type="${office}/worksheet" Target="worksheets/sheet1.xml"/>
       <Relationship Id="actual" Type="${office}/worksheet" Target="/xl/worksheets/sheet2.xml"/>
     </Relationships>`);
-    zip.file("xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>");
+    files["xl/worksheets/sheet1.xml"] = strToU8("<worksheet><sheetData/></worksheet>");
     const markings = ["13:00 17:00 08:00 12:00", "08:00 12:00 12:00 13:00 17:00", "00:00 04:00"];
-    zip.file("xl/worksheets/sheet2.xml", `<worksheet><sheetData>${markings.map((hours, index) =>
+    files["xl/worksheets/sheet2.xml"] = strToU8(`<worksheet><sheetData>${markings.map((hours, index) =>
       `<row r="${index + 3}"><c r="A${index + 3}"><v>${index + 1}</v></c><c r="B${index + 3}" t="inlineStr"><is><t>${hours}</t></is></c></row>`,
     ).join("")}</sheetData></worksheet>`);
     const report = await validarJornadaBatchXlsx({
-      buffer: await zip.generateAsync({ type: "nodebuffer" }),
+      buffer: Buffer.from(zipSync(files)),
       fileName: "jornadas.xlsx",
       config: { ...DEFAULT_JORNADA_BATCH_CONFIG, usarHorariosAgrupados: true },
       rules: DEFAULT_JORNADA_RULES,
@@ -118,7 +116,7 @@ describe("validarJornadaBatchXlsx", () => {
   });
 
   it("lê relatório 110 e valida 13:35 sem transformar em 13:34", async () => {
-    const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
+    const buffer = createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
           <row r="1"><c r="C1" t="inlineStr"><is><t>J MARTINS SUPERMERCADOS PLANALTO LTDA</t></is></c></row>
@@ -150,7 +148,7 @@ describe("validarJornadaBatchXlsx", () => {
   });
 
   it("respeita limite configurado de 5 horas na validação em lote", async () => {
-    const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
+    const buffer = createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
           <row r="3">
@@ -182,7 +180,7 @@ describe("validarJornadaBatchXlsx", () => {
   });
 
   it("contabiliza jornada 00:00 como não subordinada a horário", async () => {
-    const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
+    const buffer = createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
           <row r="3">
@@ -217,7 +215,7 @@ describe("validarJornadaBatchXlsx", () => {
   });
 
   it("lê formato agrupado com código na coluna A e jornada na coluna B", async () => {
-    const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
+    const buffer = createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
           <row r="3">
@@ -249,7 +247,7 @@ describe("validarJornadaBatchXlsx", () => {
   });
 
   it("lê linha de sábado sem nome e aponta cada linha com erro", async () => {
-    const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
+    const buffer = createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
           <row r="3">
@@ -291,7 +289,7 @@ describe("validarJornadaBatchXlsx", () => {
     { remainingHours: '<c r="L4" t="inlineStr"><is><t>14:00</t></is></c><c r="N4" t="inlineStr"><is><t>18:00</t></is></c>', accepted: false },
     { remainingHours: '<c r="L4"><v>0</v></c><c r="N4"><v>0</v></c>', accepted: true },
   ])("aplica a regra de complemento de sábado quando a jornada principal é 08:00 (válido: $accepted)", async ({ remainingHours, accepted }) => {
-    const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
+    const buffer = createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
           <row r="3">

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import sharp from "sharp";
-import JSZip from "jszip";
+import { unzipSync } from "fflate";
 
 export async function exerciseProductionPhoto(page, baseURL) {
   assert.equal(baseURL, "https://perfectutilitares.duckdns.org");
@@ -155,11 +155,10 @@ export async function exerciseArchitectureFlows(page, database, baseURL) {
       page.getByRole("button", { name: "Baixar ZIP", exact: true }).click(),
     );
     assert.equal(zip.subarray(0, 2).toString(), "PK");
-    const archive = await JSZip.loadAsync(zip, { checkCRC32: true });
-    const entries = Object.values(archive.files).filter((entry) => !entry.dir);
+    const entries = Object.values(unzipSync(zip));
     assert.equal(entries.length, 2);
     for (const entry of entries) {
-      const photo = await sharp(await entry.async("nodebuffer")).metadata();
+      const photo = await sharp(entry).metadata();
       assert.equal(photo.width, 364);
       assert.equal(photo.height, 482);
     }

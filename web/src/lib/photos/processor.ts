@@ -1,4 +1,4 @@
-import JSZip from "jszip";
+import { strToU8, type Zippable, zipSync } from "fflate";
 import sharp, { type Sharp } from "sharp";
 import { uniqueZipEntryName } from "@/lib/zip-entry-name";
 import {
@@ -273,18 +273,15 @@ export async function processPhoto(
 }
 
 export async function buildPhotoZip(photos: ProcessedPhoto[], failureReport?: string) {
-  const zip = new JSZip();
+  const files: Zippable = {};
   const usedNames = new Set<string>();
 
   photos.forEach((photo) => {
     const uniqueName = uniqueZipEntryName(photo.fileName, usedNames);
-    zip.file(uniqueName, photo.buffer);
+    // JPG, PNG e WEBP já são compactados: recompactar não reduz e prenderia o servidor.
+    files[uniqueName] = [photo.buffer, { level: 0 }];
   });
-  if (failureReport) zip.file("falhas.txt", failureReport);
+  if (failureReport) files["falhas.txt"] = [strToU8(failureReport), { level: 6 }];
 
-  return zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
-  });
+  return Buffer.from(zipSync(files));
 }
