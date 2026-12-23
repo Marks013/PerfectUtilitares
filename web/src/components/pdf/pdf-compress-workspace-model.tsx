@@ -9,6 +9,7 @@ import type {
   PdfCompressionAnalysis,
 } from "@/lib/pdf/client-compression-analysis";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
+import { MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
 import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
 
 export { readApiError, formatBytes, triggerDownload };
@@ -253,6 +254,17 @@ export const COLOR_OPTIONS: Array<{
 
 export function getFileKey(file: File) {
   return `${file.name}-${file.size}-${file.lastModified}`;
+}
+
+export const fileLimitMessage = `Comprima até ${MAX_PDF_JOB_FILES} PDFs por vez.`;
+
+/** What stops the whole selection from being compressed together. */
+export function getCompressionSelectionError(files: readonly File[]) {
+  if (files.length > MAX_PDF_JOB_FILES) return fileLimitMessage;
+  if (files.reduce((sum, file) => sum + file.size, 0) > 500 * 1024 * 1024) {
+    return "O conjunto de arquivos ultrapassa o limite total de 500 MB.";
+  }
+  return null;
 }
 
 export function getContentKindLabel(analysis: PdfCompressionAnalysis) {

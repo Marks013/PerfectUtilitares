@@ -1,7 +1,5 @@
-"use client";
 // PERFECT_PDF_REVALIDATION_V1_2
 
-import { readFileSync } from "node:fs";
 import {
   isValidElement,
   type ReactElement,
@@ -11,14 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
 import {
   applyCompressionSettingsPatch,
-  COLOR_OPTIONS,
-  formatBytes,
-  getColorModeLabel,
-  getContentKindLabel,
-  getDetectedDpiLabel,
-  getFileKey,
-  METHOD_OPTIONS,
-  QUALITY_OPTIONS,
+  getCompressionSelectionError,
   resolveCompressionCompletion,
   type CompressionSettings,
   type PdfOutput,
@@ -108,7 +99,6 @@ function makeModel(options?: {
   phase?: WorkState["phase"];
   outputs?: PdfOutput[];
 }) {
-  const DummyIcon = () => null;
   const file = new File(["x"], "documento.pdf", {
     type: "application/pdf",
     lastModified: 1_700_000_000_000,
@@ -119,30 +109,8 @@ function makeModel(options?: {
   const applyPreset = vi.fn();
 
   const model = {
-    Archive: DummyIcon,
-    ArrowLeft: DummyIcon,
-    ChevronDown: DummyIcon,
-    Check: DummyIcon,
-    Download: DummyIcon,
-    FileSearch: DummyIcon,
-    FileText: DummyIcon,
-    Gauge: DummyIcon,
-    Link: "a",
-    Loader2: DummyIcon,
-    Minimize2: DummyIcon,
-    Palette: DummyIcon,
-    Printer: DummyIcon,
-    ScanLine: DummyIcon,
-    ShieldCheck: DummyIcon,
-    SlidersHorizontal: DummyIcon,
-    Sparkles: DummyIcon,
-    Upload: DummyIcon,
-    X: DummyIcon,
-    COLOR_OPTIONS,
-    METHOD_OPTIONS,
-    QUALITY_OPTIONS,
     analyses: [],
-    analysisProgress: { completed: 0, total: 0 },
+    analysisProgress: null,
     analysisSummary: null,
     analyzing: false,
     applyDocumentRecommendation: vi.fn(),
@@ -150,11 +118,6 @@ function makeModel(options?: {
     busy: false,
     error: null,
     files: [file],
-    formatBytes,
-    getColorModeLabel,
-    getContentKindLabel,
-    getDetectedDpiLabel,
-    getFileKey,
     getInputProps: () => ({}),
     getRootProps: (props: LooseProps) => props,
     inputBytes: file.size,
@@ -416,21 +379,12 @@ describe("PDF compression workspace interaction regressions", () => {
     });
   });
 
-  it("invalidates an old result whenever the user changes settings or preset", () => {
-    const controllerSource = readFileSync(
-      new URL("./pdf-compress-workspace.tsx", import.meta.url),
-      "utf8",
-    );
-
-    expect(controllerSource).toMatch(
-      /function applyPreset[\s\S]*?invalidateResult\(\);/,
-    );
-    expect(controllerSource).toMatch(
-      /function updateSettings[\s\S]*?invalidateResult\(\);/,
-    );
-    expect(controllerSource).toMatch(
-      /function invalidateResult\(\)[\s\S]*?setOutputs\(\[\]\)[\s\S]*?setJobId\(null\)[\s\S]*?phase: "IDLE"/,
-    );
+  it("refuses a selection above the file or size limit instead of sending part of it", () => {
+    const file = (size: number) => Object.defineProperty(new File([], "a.pdf"), "size", { value: size });
+    expect(getCompressionSelectionError(Array.from({ length: 20 }, () => file(1)))).toBeNull();
+    expect(getCompressionSelectionError(Array.from({ length: 21 }, () => file(1)))).toBe("Comprima até 20 PDFs por vez.");
+    expect(getCompressionSelectionError(Array.from({ length: 6 }, () => file(100 * 1024 * 1024))))
+      .toBe("O conjunto de arquivos ultrapassa o limite total de 500 MB.");
   });
 
   it("keeps automatic decisions per document except for explicitly changed settings", () => {

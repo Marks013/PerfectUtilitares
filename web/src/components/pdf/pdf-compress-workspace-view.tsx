@@ -2,9 +2,40 @@
 // PERFECT_PDF_ADAPTIVE_V4_2
 // PERFECT_PDF_FULL32_V2_2
 
+import {
+  Archive,
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Download,
+  FileSearch,
+  FileText,
+  Gauge,
+  Loader2,
+  Minimize2,
+  Palette,
+  Printer,
+  ScanLine,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Upload,
+  X,
+} from "lucide-react";
+import Link from "next/link";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
 import type { usePdfCompressWorkspaceController } from "./pdf-compress-workspace";
-import type { PdfOutput } from "./pdf-compress-workspace-model";
+import {
+  COLOR_OPTIONS,
+  formatBytes,
+  getColorModeLabel,
+  getContentKindLabel,
+  getDetectedDpiLabel,
+  getFileKey,
+  METHOD_OPTIONS,
+  type PdfOutput,
+  QUALITY_OPTIONS,
+} from "./pdf-compress-workspace-model";
 
 type Model = ReturnType<typeof usePdfCompressWorkspaceController>;
 const DPI_OPTIONS = [72, 96, 120, 150, 200, 220, 300] as const;
@@ -27,28 +58,6 @@ function unchangedResultHint(output: PdfOutput, settings: Model["settings"]): st
 
 export function PdfCompressWorkspaceView({ model }: { model: Model }) {
   const {
-    Archive,
-    ArrowLeft,
-    ChevronDown,
-    COLOR_OPTIONS,
-    Check,
-    Download,
-    FileSearch,
-    FileText,
-    Gauge,
-    Link,
-    Loader2,
-    METHOD_OPTIONS,
-    Minimize2,
-    Palette,
-    Printer,
-    QUALITY_OPTIONS,
-    ScanLine,
-    ShieldCheck,
-    SlidersHorizontal,
-    Sparkles,
-    Upload,
-    X,
     analyses,
     analysisProgress,
     analysisSummary,
@@ -58,11 +67,6 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
     busy,
     error,
     files,
-    formatBytes,
-    getColorModeLabel,
-    getContentKindLabel,
-    getDetectedDpiLabel,
-    getFileKey,
     getInputProps,
     getRootProps,
     inputBytes,
@@ -139,7 +143,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               <strong>Configuração da compactação</strong>
               <small>
                 {analyzing
-                  ? `Analisando ${analysisProgress.completed} de ${analysisProgress.total}`
+                  ? `Analisando ${analysisProgress?.completed} de ${analysisProgress?.total}`
                   : analyses.length
                     ? "Ajuste inicial calculado conforme o conteúdo enviado."
                     : "Confira o arquivo enviado e tente novamente."}
@@ -455,7 +459,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               </strong>
               <small>{formatBytes(inputBytes)} no total</small>
             </div>
-            <button type="button" className="pdf-primary-button" disabled={busy || analyzing || !settings} onClick={() => void processFiles()}>
+            <button type="button" className="pdf-primary-button" disabled={busy || analyzing || !settings} onClick={processFiles}>
               {busy || analyzing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Minimize2 className="size-4" aria-hidden="true" />}
               {analyzing ? "Analisando" : busy ? "Compactando arquivos" : outputs.length ? "Comprimir novamente" : "Comprimir arquivos"}
             </button>
