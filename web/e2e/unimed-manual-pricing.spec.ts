@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./fixtures";
 import { waitForHydration } from "./hydration";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../src/generated/prisma/client";
+import { createDatabase } from "../src/lib/db";
+import { requireRecord } from "../src/lib/db-errors";
+import { toDbDecimal } from "../src/lib/db-values";
 
 test("manual dependent calculates through the real API without a beneficiary base for the exclusion month", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
@@ -17,33 +18,31 @@ test("manual dependent calculates through the real API without a beneficiary bas
       || target.pathname !== "/perfectutilitares_e2e_general_" + run[1] + "_" + run[2]) {
     throw new Error("This fixture only runs in the disposable E2E database.");
   }
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+  const db = createDatabase({ DATABASE_URL: databaseUrl });
+  const tables = db.orm.public;
   const id = randomUUID();
   const holderId = `holder-${id}`;
-  const date = (value: string) => new Date(`${value}T00:00:00.000Z`);
   try {
-    const tenant = await db.tenant.findUniqueOrThrow({ where: { slug: "principal" } });
-    await db.unimedCompetency.create({ data: {
-      id, tenantId: tenant.id, year: 2026, month: 9, status: "ACTIVE",
-    } });
-    await db.unimedBeneficiary.create({ data: {
+    const tenant = requireRecord(await tables.Tenant.select("id").first({ slug: "principal" }));
+    await tables.UnimedCompetency.create({ id, tenantId: tenant.id, year: 2026, month: 9, status: "ACTIVE" });
+    await tables.UnimedBeneficiary.create({
       id: holderId, tenantId: tenant.id, competencyId: id,
       sourceKey: id, registration: "987650", fullName: "Titular sintético manual",
       cpf: "52998224725", category: "HOLDER", planCode: id,
-      inclusionDate: date("2022-08-01"), birthDate: null, hasAddon: true,
-    } });
-    await db.unimedAgeBracket.create({ data: {
+      inclusionDate: "2022-08-01", birthDate: null, hasAddon: true,
+    });
+    await tables.UnimedAgeBracket.create({
       id, tenantId: tenant.id, code: id, label: "27 anos", minAge: 27, maxAge: 27, sortOrder: 9000,
-    } });
-    await db.unimedPlanPriceVersion.createMany({ data: [
+    });
+    await tables.UnimedPlanPriceVersion.createAll([
       { id: `aug-${id}`, tenantId: tenant.id, ageBracketId: id, planCode: id,
-        companyAmount: 310, employeeAmount: 310, validFrom: date("2026-08-01"), validTo: date("2026-08-31") },
+        companyAmount: toDbDecimal(310), employeeAmount: toDbDecimal(310), validFrom: "2026-08-01", validTo: "2026-08-31" },
       { id: `sep-${id}`, tenantId: tenant.id, ageBracketId: id, planCode: id,
-        companyAmount: 341, employeeAmount: 341, validFrom: date("2026-09-01") },
-    ] });
-    await db.unimedBillingSetting.create({ data: {
-      id, tenantId: tenant.id, closure: "AUTOMATIC_DAY_25", closingDay: 25, validFrom: date("2026-08-01"),
-    } });
+        companyAmount: toDbDecimal(341), employeeAmount: toDbDecimal(341), validFrom: "2026-09-01" },
+    ]);
+    await tables.UnimedBillingSetting.create({
+      id, tenantId: tenant.id, closure: "AUTOMATIC_DAY_25", closingDay: 25, validFrom: "2026-08-01",
+    });
     await page.goto("/unimed/acesso");
     expect((await page.request.post("/api/unimed/access/session", {
       headers: { origin: new URL(page.url()).origin }, data: { password },
@@ -80,10 +79,8 @@ test("manual dependent calculates through the real API without a beneficiary bas
     await expect(page.getByText("Dependente sintético manual", { exact: true })).toHaveCount(0);
 
     // The latest imported base may be newer than the requested exclusion date.
-    await db.unimedCompetency.update({ where: { id }, data: { month: 10 } });
-    await db.unimedBeneficiary.update({ where: { id: holderId }, data: {
-      birthDate: date("1999-02-23"), hasAddon: false,
-    } });
+    await tables.UnimedCompetency.where({ id }).updateAll({ month: 10 });
+    await tables.UnimedBeneficiary.where({ id: holderId }).updateAll({ birthDate: "1999-02-23", hasAddon: false });
     await page.locator("#unimed-reason").selectOption("5");
     await page.locator("#unimed-exclusion").fill("2026-09-30");
     await page.getByLabel("Pesquisar beneficiário").fill("Titular sintético manual");
@@ -100,11 +97,11 @@ test("manual dependent calculates through the real API without a beneficiary bas
     await expect(page.getByRole("alert", { name: "Não foi possível concluir" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("resignation-newer-base.png") });
   } finally {
-    await db.unimedPlanPriceVersion.deleteMany({ where: { id: { in: [`aug-${id}`, `sep-${id}`] } } });
-    await db.unimedAgeBracket.deleteMany({ where: { id } });
-    await db.unimedBillingSetting.deleteMany({ where: { id } });
-    await db.unimedBeneficiary.deleteMany({ where: { id: holderId } });
-    await db.unimedCompetency.deleteMany({ where: { id } });
-    await db.$disconnect();
+    await tables.UnimedPlanPriceVersion.where(price => price.id.in([`aug-${id}`, `sep-${id}`])).deleteAll();
+    await tables.UnimedAgeBracket.where({ id }).deleteAll();
+    await tables.UnimedBillingSetting.where({ id }).deleteAll();
+    await tables.UnimedBeneficiary.where({ id: holderId }).deleteAll();
+    await tables.UnimedCompetency.where({ id }).deleteAll();
+    await db.close();
   }
 });

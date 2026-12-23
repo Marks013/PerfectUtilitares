@@ -34,12 +34,6 @@ describe("classificação de erros do banco", () => {
     expect(isLockUnavailable({ severity: "ERROR", code: "EPIPE" })).toBe(false);
   });
 
-  it("reconhece os códigos do Prisma 7 enquanto os dois clientes convivem", () => {
-    expect([isUniqueViolation({ code: "P2002" }), isForeignKeyViolation({ code: "P2003" }), isWriteConflict({ code: "P2034" })]).toEqual([true, true, true]);
-    expect([isRecordNotFound({ code: "P2025" }), isTransactionTimeout({ code: "P2028" }), isConnectionTimeout({ code: "P2024" })]).toEqual([true, true, true]);
-    expect(isLockUnavailable({ code: "P2010", meta: { code: "55P03" } })).toBe(true);
-  });
-
   it("trata ausência de registro e prazos", () => {
     expect(requireRecord(0)).toBe(0);
     expect(() => requireRecord(null)).toThrow(RecordNotFoundError);

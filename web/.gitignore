@@ -12,7 +12,6 @@ playwright-report
 !.env.example
 !.env.production.example
 tsconfig.tsbuildinfo
-src/generated/prisma
 storage
 
 .env.backup.*

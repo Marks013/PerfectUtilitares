@@ -247,11 +247,11 @@ describe("vacation advisory PDF", () => {
 describe("vacation report unexpected failures", () => {
   it("records only the error class and code, never the message", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "P2024" }));
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "57014" }));
     try {
       const response = await GET(request());
       expect(response.status).toBe(500);
-      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_vacation_report_failure", name: "TypeError", code: "P2024" }));
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_vacation_report_failure", name: "TypeError", code: "57014" }));
     } finally {
       log.mockRestore();
     }

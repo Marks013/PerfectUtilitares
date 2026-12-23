@@ -1,16 +1,15 @@
-import { PrismaPg } from "@prisma/adapter-pg";
 import type { PoolConfig } from "pg";
 
 const DEFAULT_POOL_MAX = 10;
 const DEFAULT_CONNECTION_TIMEOUT_MS = 5_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
 
-type PrismaPgRuntimeConfig = {
+type DatabaseRuntimeConfig = {
   pool: PoolConfig;
   schema: string;
 };
 
-type PrismaPgEnvironment = Partial<
+type DatabaseEnvironment = Partial<
   Pick<NodeJS.ProcessEnv, "DATABASE_URL" | "DATABASE_POOL_MAX" | "DATABASE_CONNECTION_TIMEOUT_MS" | "DATABASE_IDLE_TIMEOUT_MS">
 >;
 
@@ -46,7 +45,7 @@ function parseDatabaseUrl(connectionString: string) {
   };
 }
 
-export function createPrismaPgConfig(env: PrismaPgEnvironment = process.env as unknown as PrismaPgEnvironment): PrismaPgRuntimeConfig {
+export function createDatabaseConfig(env: DatabaseEnvironment = process.env as unknown as DatabaseEnvironment): DatabaseRuntimeConfig {
   const rawConnectionString = env.DATABASE_URL?.trim();
   if (!rawConnectionString) {
     throw new Error("DATABASE_URL não está configurada para o Prisma.");
@@ -63,9 +62,4 @@ export function createPrismaPgConfig(env: PrismaPgEnvironment = process.env as u
     },
     schema,
   };
-}
-
-export function createPrismaAdapter(env: PrismaPgEnvironment = process.env as unknown as PrismaPgEnvironment) {
-  const { pool, schema } = createPrismaPgConfig(env);
-  return new PrismaPg(pool, { schema });
 }

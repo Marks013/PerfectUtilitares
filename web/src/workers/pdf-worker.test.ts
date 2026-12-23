@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   cleanupVitals: vi.fn().mockResolvedValue(undefined),
   cleanupInputs: vi.fn().mockResolvedValue(undefined),
   close: vi.fn().mockResolvedValue(undefined),
-  disconnect: vi.fn().mockResolvedValue(undefined),
   flush: vi.fn().mockResolvedValue(undefined),
   processJob: vi.fn(),
   registerRecovery: vi.fn().mockResolvedValue(undefined),
@@ -37,7 +36,6 @@ vi.mock("node:fs/promises", () => ({
 
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 // A recuperação de senha, a presença e outras rotinas ainda podem abrir o cliente do Prisma 7; o worker só o desconecta.
-vi.mock("@/lib/prisma", () => ({ prisma: { $disconnect: mocks.disconnect } }));
 
 vi.mock("@/lib/pdf/processor", () => ({
   processPdfJob: mocks.processJob,
@@ -508,13 +506,13 @@ describe("Office batch deadlines", () => {
 
 // Por último: o encerramento desliga os temporizadores do worker importado.
 describe("PDF worker shutdown", () => {
-  it("stops the queue and closes both database clients before exiting on SIGTERM", async () => {
+  it("stops the queue and closes the database before exiting on SIGTERM", async () => {
     const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
     try {
       expect([...shutdownHandlers.keys()]).toEqual(["SIGINT", "SIGTERM"]);
       shutdownHandlers.get("SIGTERM")?.();
       await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
-      const order = [mocks.stopQueue, dbFake.close, mocks.disconnect, mocks.close, exit].map(mock => mock.mock.invocationCallOrder[0]);
+      const order = [mocks.stopQueue, dbFake.close, mocks.close, exit].map(mock => mock.mock.invocationCallOrder[0]);
       expect(order).toEqual([...order].sort((left, right) => Number(left) - Number(right)));
       expect(order).not.toContain(undefined);
     } finally {

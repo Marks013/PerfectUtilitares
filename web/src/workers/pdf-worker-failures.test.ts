@@ -30,7 +30,6 @@ vi.mock("node:fs/promises", () => ({
 }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 // A recuperação de senha, a presença e outras rotinas ainda podem abrir o cliente do Prisma 7; o worker só o desconecta.
-vi.mock("@/lib/prisma", () => ({ prisma: { $disconnect: vi.fn() } }));
 vi.mock("@/lib/pdf/processor", () => ({ processPdfJob: mocks.processJob }));
 vi.mock("@/lib/auth/password-recovery-worker", () => ({
   registerPasswordRecoveryWorker: vi.fn().mockResolvedValue(undefined),

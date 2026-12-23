@@ -19,10 +19,9 @@ describe("private scheduling error boundary", () => {
   });
   it("explica o tempo esgotado da transação como gravação em andamento e pede nova tentativa", async () => {
     const failures = [
-      { code: "P2028" },
-      { code: "P2034" },
       { code: "RUNTIME.TRANSACTION_TIMEOUT" },
       { kind: "sql_query", sqlState: "40001" },
+      { kind: "sql_query", sqlState: "40P01" },
       { kind: "sql_connection", message: "timeout exceeded when trying to connect" },
     ];
     for (const failure of failures) {

@@ -48,12 +48,6 @@ COPY ops/pdf-worker/package*.json ./
 RUN --mount=type=cache,target=/root/.npm \
     PRISMA_SKIP_POSTINSTALL_GENERATE=true npm ci --omit=dev
 
-FROM deps AS prisma-generated
-COPY prisma7.config.ts ./
-COPY prisma ./prisma
-# O contrato do Prisma 8 é versionado (src/generated/contract) e conferido na qualidade.
-RUN PRISMA_ALLOW_LOCAL_FALLBACK=true npm run prisma7:generate
-
 FROM base AS builder
 ARG AUTH_URL=http://localhost:3002
 ARG NEXTAUTH_URL=http://localhost:3002
@@ -75,9 +69,9 @@ ENV SENTRY_ORG=$SENTRY_ORG
 ENV SENTRY_PROJECT=$SENTRY_PROJECT
 ENV SOURCE_REVISION=$SOURCE_REVISION
 ENV BUILD_DATE=$BUILD_DATE
-COPY --from=prisma-generated /app/node_modules ./node_modules
+# O contrato do Prisma 8 é versionado (src/generated/contract) e conferido na qualidade.
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-COPY --from=prisma-generated /app/src/generated/prisma ./src/generated/prisma
 RUN --mount=type=cache,id=perfectutilitares-next-cache,target=/app/.next/cache,sharing=locked \
     --mount=type=secret,id=sentry_auth_token,required=false \
     if [ -f /run/secrets/sentry_auth_token ]; then \
@@ -94,10 +88,10 @@ COPY ops/migrator/package*.json ./
 COPY prisma7.config.ts ./
 COPY tsconfig.json ./
 COPY prisma ./prisma
-COPY --from=prisma-generated /app/src/generated/prisma ./src/generated/prisma
+COPY src/generated/contract ./src/generated/contract
 COPY scripts ./scripts
 COPY src/lib/jornada ./src/lib/jornada
-COPY src/lib/prisma-adapter.ts ./src/lib/prisma-adapter.ts
+COPY src/lib/db.ts src/lib/db-config.ts src/lib/db-errors.ts src/lib/db-sql.ts src/lib/db-values.ts ./src/lib/
 COPY src/lib/auth/password.ts ./src/lib/auth/password.ts
 COPY src/lib/system/seed-admin.ts ./src/lib/system/seed-admin.ts
 COPY src/lib/unimed/defaults.ts ./src/lib/unimed/defaults.ts
@@ -112,7 +106,7 @@ LABEL org.opencontainers.image.title="PerfectUtilitares Migrator" \
 USER 1000:1000
 CMD ["node", "node_modules/@prisma/prisma7/build/prisma7.js", "migrate", "deploy"]
 
-FROM prisma-generated AS pdf-worker-builder
+FROM deps AS pdf-worker-builder
 COPY prisma7.config.ts tsconfig.json ./
 COPY prisma ./prisma
 COPY src ./src

@@ -3,7 +3,6 @@ import { createEscalaExportCache } from "./export-cache";
 import { createEscalaExportDescriptor, ESCALA_EXPORT_PROJECTION_CONTRACT_VERSION } from "./export-projection-contract";
 
 // Only the real in-process cache is exercised. No database client or service is needed.
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 const metadata = () => ({
   tenantId: "tenant-a",

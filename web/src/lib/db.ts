@@ -3,7 +3,7 @@ import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
 import type { Contract, FieldOutputTypes } from "@/generated/contract/contract.d.ts";
 import contractJson from "@/generated/contract/contract.json" with { type: "json" };
-import { createPrismaPgConfig } from "@/lib/prisma-adapter";
+import { createDatabaseConfig } from "@/lib/db-config";
 
 // Importe os combinadores daqui: é o que permite ao dublê de testes interpretá-los.
 export { all, and, not, or } from "@prisma/orm-postgres/orm-client";
@@ -63,9 +63,9 @@ export const databaseLog = {
   },
 };
 
-export function createDatabaseOptions(env: Parameters<typeof createPrismaPgConfig>[0] = process.env as Parameters<typeof createPrismaPgConfig>[0]) {
+export function createDatabaseOptions(env: Parameters<typeof createDatabaseConfig>[0] = process.env as Parameters<typeof createDatabaseConfig>[0]) {
   const url = env?.DATABASE_URL?.trim() || (process.env.NODE_ENV === "test" ? "postgresql://test:test@127.0.0.1:5432/perfectutilitares_test" : undefined);
-  const { pool, schema } = createPrismaPgConfig({ ...env, DATABASE_URL: url });
+  const { pool, schema } = createDatabaseConfig({ ...env, DATABASE_URL: url });
   // O SQL do Prisma 8 usa o schema do contrato; outro `?schema=` seria ignorado em silêncio.
   if (schema !== "public") throw new Error("DATABASE_URL deve usar o schema public.");
   const { connectionString, max, connectionTimeoutMillis } = pool;

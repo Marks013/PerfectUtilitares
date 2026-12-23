@@ -58,7 +58,6 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: [
     "@perfectutilitares/smtp",
-    "@prisma/adapter-pg",
     "archiver",
     "pdfjs-dist",
     "pdfkit",

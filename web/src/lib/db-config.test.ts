@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createPrismaPgConfig } from "@/lib/prisma-adapter";
+import { createDatabaseConfig } from "@/lib/db-config";
 
-describe("createPrismaPgConfig", () => {
+describe("createDatabaseConfig", () => {
   it("mantém limites equivalentes ao comportamento anterior por padrão", () => {
     expect(
-      createPrismaPgConfig({
+      createDatabaseConfig({
         DATABASE_URL: "postgresql://postgres:secret@db:5432/app?schema=unimed&sslmode=require",
       }),
     ).toEqual({
@@ -20,7 +20,7 @@ describe("createPrismaPgConfig", () => {
 
   it("aceita ajustes explícitos do pool", () => {
     expect(
-      createPrismaPgConfig({
+      createDatabaseConfig({
         DATABASE_URL: "postgresql://postgres:secret@db:5432/app",
         DATABASE_POOL_MAX: "4",
         DATABASE_CONNECTION_TIMEOUT_MS: "2500",
@@ -37,13 +37,13 @@ describe("createPrismaPgConfig", () => {
   });
 
   it("recusa configuração ausente ou inválida", () => {
-    expect(() => createPrismaPgConfig({})).toThrow("DATABASE_URL");
+    expect(() => createDatabaseConfig({})).toThrow("DATABASE_URL");
     expect(() =>
-      createPrismaPgConfig({
+      createDatabaseConfig({
         DATABASE_URL: "postgresql://db/app",
         DATABASE_POOL_MAX: "0",
       }),
     ).toThrow("DATABASE_POOL_MAX");
-    expect(() => createPrismaPgConfig({ DATABASE_URL: "mysql://db/app" })).toThrow("postgresql://");
+    expect(() => createDatabaseConfig({ DATABASE_URL: "mysql://db/app" })).toThrow("postgresql://");
   });
 });

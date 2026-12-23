@@ -3,7 +3,6 @@ import { constants as fsConstants } from "node:fs";
 import { access, rename, writeFile } from "node:fs/promises";
 import type { JobWithMetadata } from "pg-boss";
 import { db } from "@/lib/db";
-import { prisma } from "@/lib/prisma";
 import { registerPasswordRecoveryWorker } from "@/lib/auth/password-recovery-worker";
 import { processPdfJob } from "@/lib/pdf/processor";
 import { pdfProcessorSocket, readPdfProcessorHealth } from "@/lib/pdf/processor-client";
@@ -360,8 +359,6 @@ async function shutdown(signal: string) {
   await presenceMaintenancePromise;
   await stopPdfQueue();
   await db.close();
-  // Presence, retention and password recovery may still use the Prisma 7 client.
-  await prisma.$disconnect();
   await Sentry.close(2_000);
   process.exit(0);
 }
