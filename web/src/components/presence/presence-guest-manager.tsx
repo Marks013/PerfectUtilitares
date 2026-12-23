@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import {
   ChevronDown, Clipboard, Download, Link2, Mail, Pencil, Plus, QrCode, Save, Search, Send, Trash2, Users,
 } from "lucide-react";
+import { useForm } from "react-hook-form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,13 +27,14 @@ import styles from "./presence-guest-manager.module.css";
 
 type Guest = PresenceEventDetail["guests"][number];
 type GuestAction = "reset" | "decline" | "link" | "delete";
+export type GuestValues = { name: string; email: string; guestSlug: string };
 
 type PresenceGuestManagerProps = {
   detail: PresenceEventDetail;
   busy: string | null;
   latestLink: string | null;
-  onCreate: (form: HTMLFormElement) => Promise<void>;
-  onSave: (id: string, form: HTMLFormElement) => Promise<void>;
+  onCreate: (values: GuestValues) => Promise<boolean>;
+  onSave: (id: string, values: GuestValues) => Promise<void>;
   onAction: (id: string, action: GuestAction) => Promise<void>;
   onSend: (ids: string[]) => Promise<void>;
   onRetry: (id: string) => Promise<void>;
@@ -69,28 +71,41 @@ function ConfirmAction({ trigger, title, description, label, onConfirm }: {
   );
 }
 
-function GuestFields({ guest }: { guest?: Guest }) {
+/** New guests clear the fields once created; saved guests are remounted when the server values change. */
+function GuestForm({ guest, busy, label, icon, onSubmit }: {
+  guest?: Guest;
+  busy: boolean;
+  label: string;
+  icon: ReactNode;
+  /** Resolves to true when the fields should be cleared. */
+  onSubmit: (values: GuestValues) => Promise<boolean>;
+}) {
+  const { register, handleSubmit, reset } = useForm<GuestValues>({
+    defaultValues: { name: guest?.name ?? "", email: guest?.email ?? "", guestSlug: guest?.guestSlug ?? "" },
+  });
   return (
-    <>
+    <form
+      className={styles.form}
+      onSubmit={handleSubmit(async (values) => {
+        if (await onSubmit(values)) reset();
+      })}
+    >
       <label>
         Nome
-        <input name="name" required maxLength={120} defaultValue={guest?.name} />
+        <input {...register("name")} required maxLength={120} />
       </label>
       <label>
         E-mail (opcional)
-        <input name="email" type="email" maxLength={254} defaultValue={guest?.email ?? ""} />
+        <input {...register("email")} type="email" maxLength={254} />
       </label>
       <label>
         Identificação do link
-        <input
-          name="guestSlug"
-          required={Boolean(guest)}
-          maxLength={80}
-          defaultValue={guest?.guestSlug}
-          placeholder={guest ? undefined : "Gerada pelo nome"}
-        />
+        <input {...register("guestSlug")} required={Boolean(guest)} maxLength={80} placeholder={guest ? undefined : "Gerada pelo nome"} />
       </label>
-    </>
+      <button type="submit" className={styles.primary} disabled={busy}>
+        {icon} {label}
+      </button>
+    </form>
   );
 }
 
@@ -198,19 +213,12 @@ export function PresenceGuestManager({
           <Plus aria-hidden="true" />
           <h2 id={`${id}-create`}>Adicionar convidado</h2>
         </div>
-        <form
-          className={styles.form}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void onCreate(event.currentTarget);
-          }}
-        >
-          <GuestFields />
-          <button type="submit" className={styles.primary} disabled={mutating}>
-            <Plus aria-hidden="true" />
-            {busy === "guest-create" ? "Gerando convite…" : "Gerar convite"}
-          </button>
-        </form>
+        <GuestForm
+          busy={mutating}
+          icon={<Plus aria-hidden="true" />}
+          label={busy === "guest-create" ? "Gerando convite…" : "Gerar convite"}
+          onSubmit={onCreate}
+        />
         {latestLink ? <PrivateLink key={latestLink} link={latestLink} /> : null}
       </section>
 
@@ -439,19 +447,17 @@ function GuestRow({
           <Pencil aria-hidden="true" /> Editar convite
           <ChevronDown aria-hidden="true" className={styles.chevron} />
         </summary>
-        <form
-          className={styles.form}
+        <GuestForm
           key={JSON.stringify([guest.name, guest.email, guest.guestSlug])}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void onSave(guest.id, event.currentTarget);
+          guest={guest}
+          busy={mutating}
+          icon={<Save aria-hidden="true" />}
+          label="Salvar convite"
+          onSubmit={async (values) => {
+            await onSave(guest.id, values);
+            return false;
           }}
-        >
-          <GuestFields guest={guest} />
-          <button type="submit" className={styles.primary} disabled={mutating}>
-            <Save aria-hidden="true" /> Salvar convite
-          </button>
-        </form>
+        />
         <div className={styles.actions}>
           <button type="button" className={styles.button} onClick={() => void onAction(guest.id, "reset")} disabled={mutating}>
             Aguardar resposta

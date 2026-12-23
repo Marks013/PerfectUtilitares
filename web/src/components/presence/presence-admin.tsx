@@ -1,25 +1,24 @@
 "use client";
 
-import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChartNoAxesColumn, ChevronDown, Copy, Gift, LoaderCircle, Mail, Plus, RefreshCw, Trash2, Users,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { presenceShortUrlForOrigin } from "@/lib/presence/public-url";
-import {
-  type PresenceEventDetail, type PresenceEventSummary, type PresenceStatus,
-  presenceApi, slugifyPresence, statusLabel,
-} from "./presence-admin-model";
+import { type PresenceStatus, presenceApi, slugifyPresence, statusLabel } from "./presence-admin-model";
+import styles from "./presence-admin.module.css";
 import { PresenceAdminOverview } from "./presence-admin-overview";
 import { PresenceEditor } from "./presence-editor";
-import { PresenceGuestManager } from "./presence-guest-manager";
 import { PresenceGiftManager } from "./presence-gift-manager";
-import styles from "./presence-admin.module.css";
+import { type GuestValues, PresenceGuestManager } from "./presence-guest-manager";
+import { type EventList, eventKey, eventListKey, usePresenceEvent, usePresenceEvents } from "./presence-queries";
 
 const areas = [
   { key: "editor", label: "Convite", icon: Mail },
@@ -36,9 +35,7 @@ const availableStatuses: Record<PresenceStatus, PresenceStatus[]> = {
   ARCHIVED: ["ARCHIVED", "DRAFT"],
 };
 
-const EVENT_PAGE = 50;
-// The list route accepts 1 000; one row is the "there is more" probe.
-const MAX_LISTED_EVENTS = 999;
+type Task = { key: string; fallback: string; run: () => Promise<void> };
 
 function ErrorNote({ message }: { message: string | null }) {
   return message ? (
@@ -54,122 +51,59 @@ function formatDate(value: string) {
 
 export function PresenceAdmin() {
   const { confirm, dialog } = useConfirm();
-  const [events, setEvents] = useState<PresenceEventSummary[]>([]);
-  const [moreEvents, setMoreEvents] = useState(false);
-  const listed = useRef(EVENT_PAGE);
-  const [selection, setSelection] = useState<{ id: string } | null>(null);
-  const selectionRef = useRef(selection);
-  const selectedId = selection?.id;
-  const detailRequest = useRef<{ controller: AbortController; promise: Promise<boolean> } | null>(null);
-  const [loadedDetail, setDetail] = useState<PresenceEventDetail | null>(null);
-  const detail = loadedDetail?.id === selectedId ? loadedDetail : null;
-  const [listLoading, setListLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const loading = listLoading || detailLoading;
+  const queryClient = useQueryClient();
+  const eventsQuery = usePresenceEvents();
+  const events = eventsQuery.data?.events ?? [];
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"edit" | "new" | "duplicate">("edit");
+  const detailQuery = usePresenceEvent(selectedId);
+  const detail = detailQuery.data ?? null;
   const [refreshing, setRefreshing] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [latestLink, setLatestLink] = useState<string | null>(null);
-  const [mode, setMode] = useState<"edit" | "new" | "duplicate">("edit");
   const [area, setArea] = useState<Area>("editor");
   const [dirty, setDirty] = useState(false);
   const switcher = useRef<HTMLDetailsElement>(null);
+  const selected = useRef(selectedId);
+  useEffect(() => {
+    selected.current = selectedId;
+  }, [selectedId]);
 
-  const cancelDetail = useCallback(() => {
-    detailRequest.current?.controller.abort();
-    detailRequest.current = null;
-  }, []);
+  // Without a selection the newest event opens; with no events, the creation form does.
+  if (eventsQuery.data && selectedId === null) {
+    if (events.length) setSelectedId(events[0].id);
+    else if (mode === "edit") setMode("new");
+  }
 
-  const selectEvent = useCallback((id: string | null) => {
-    if ((selectionRef.current?.id ?? null) === id) return;
-    cancelDetail();
-    const next = id === null ? null : { id };
-    selectionRef.current = next;
-    setDetail(null);
-    setDetailError(null);
-    setDetailLoading(next !== null);
+  const task = useMutation({
+    mutationFn: ({ run }: Task) => run(),
+    onMutate: () => {
+      setError(null);
+      setNotice(null);
+      setLatestLink(null);
+    },
+    onError: (cause, { fallback }) => setError(clientErrorMessage(cause, fallback)),
+  });
+  const busy = task.isPending ? task.variables.key : null;
+  const perform = (key: string, fallback: string, run: Task["run"]) =>
+    task.mutateAsync({ key, fallback, run }).then(() => true, () => false);
+
+  const listLoading = eventsQuery.isPending;
+  const loading = listLoading || (selectedId !== null && detailQuery.isPending);
+  const listError = !eventsQuery.data && eventsQuery.error ? eventsQuery.error.message : null;
+  const detailError = !detail && detailQuery.error ? detailQuery.error.message : null;
+
+  function selectEvent(id: string) {
+    if (id === selectedId) return;
     setLatestLink(null);
-    setSelection(next);
-  }, [cancelDetail]);
-
-  const loadEvents = useCallback(async (signal?: AbortSignal) => {
-    const limit = listed.current;
-    const data = await presenceApi<PresenceEventSummary[]>(`/api/admin/presencas?limit=${limit + 1}`, { signal });
-    if (signal?.aborted) return;
-    setEvents(data.slice(0, limit));
-    setMoreEvents(data.length > limit && limit < MAX_LISTED_EVENTS);
-    if (!selectionRef.current) {
-      if (data.length) selectEvent(data[0].id);
-      else setMode("new");
-    }
-  }, [selectEvent]);
-
-  const loadDetail = useCallback((target: { id: string }, afterMutation = false): Promise<boolean> => {
-    if (selectionRef.current !== target) return Promise.resolve(false);
-    if (!afterMutation && detailRequest.current) return detailRequest.current.promise;
-    cancelDetail();
-    const controller = new AbortController();
-    const { signal } = controller;
-    const isCurrent = () => !signal.aborted && selectionRef.current === target;
-    const promise = presenceApi<PresenceEventDetail>(`/api/admin/presencas/${target.id}`, { signal })
-      .then((data) => {
-        if (!isCurrent()) return false;
-        if (data.id !== target.id) throw new Error("Não foi possível carregar o evento selecionado.");
-        setDetail(data);
-        setDetailError(null);
-        return true;
-      })
-      .catch((cause: unknown) => {
-        if (!isCurrent()) return false;
-        throw cause;
-      })
-      .finally(() => {
-        if (!isCurrent()) return;
-        detailRequest.current = null;
-        setDetailLoading(false);
-      });
-    detailRequest.current = { controller, promise };
-    return promise;
-  }, [cancelDetail]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    loadEvents(signal)
-      .catch((cause: Error) => {
-        if (!signal.aborted) setError(cause.message);
-      })
-      .finally(() => {
-        if (!signal.aborted) setListLoading(false);
-      });
-    return () => controller.abort();
-  }, [loadEvents]);
-
-  useEffect(() => {
-    if (!selection) return;
-    void loadDetail(selection).catch((cause: Error) => {
-      if (selectionRef.current === selection) setDetailError(cause.message);
-    });
-    const updateWhenVisible = () => {
-      if (document.visibilityState !== "visible" || detailRequest.current) return;
-      void loadDetail(selection).catch(() => undefined);
-    };
-    const timer = window.setInterval(updateWhenVisible, 5_000);
-    document.addEventListener("visibilitychange", updateWhenVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", updateWhenVisible);
-      if (selectionRef.current === selection) cancelDetail();
-    };
-  }, [cancelDetail, loadDetail, selection]);
+    setSelectedId(id);
+  }
 
   async function loadOlderEvents() {
-    listed.current = Math.min(listed.current + EVENT_PAGE, MAX_LISTED_EVENTS);
     setError(null);
     try {
-      await loadEvents();
+      await eventsQuery.loadOlder();
     } catch (cause) {
       setError(clientErrorMessage(cause, "Não foi possível carregar os eventos anteriores."));
     }
@@ -177,27 +111,24 @@ export function PresenceAdmin() {
 
   async function refreshAfterMutation(eventId: string) {
     setError(null);
-    const target = selectionRef.current;
-    await Promise.all([loadEvents(), target?.id === eventId ? loadDetail(target, true) : undefined]);
+    await Promise.all([eventListKey, eventKey(eventId)].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }, { throwOnError: true })));
   }
 
   async function refreshFromButton() {
-    let target = selectionRef.current;
+    const target = selectedId;
+    const stillHere = () => target === null || selected.current === target;
     setRefreshing(true);
     setError(null);
     setNotice(null);
     try {
-      const list = loadEvents();
-      if (!target) {
-        await list;
-        target = selectionRef.current;
-      }
-      const [, applied] = await Promise.all([list, target ? loadDetail(target) : true]);
-      if (applied && selectionRef.current === target) setNotice("Eventos atualizados.");
+      await Promise.all([
+        eventsQuery.refetch({ throwOnError: true }),
+        target && queryClient.refetchQueries({ queryKey: eventKey(target) }, { throwOnError: true }),
+      ]);
+      if (stillHere()) setNotice("Eventos atualizados.");
     } catch (cause) {
-      if (selectionRef.current === target) {
-        setError(clientErrorMessage(cause, "Não foi possível atualizar os eventos. Tente novamente."));
-      }
+      if (stillHere()) setError(clientErrorMessage(cause, "Não foi possível atualizar os eventos. Tente novamente."));
     } finally {
       setRefreshing(false);
     }
@@ -205,177 +136,109 @@ export function PresenceAdmin() {
 
   async function sendInvitations(guestIds: string[]) {
     if (!detail || !guestIds.length) return;
-    setLatestLink(null);
-    setBusy("delivery-send");
-    setError(null);
-    setNotice(null);
-    try {
+    await perform("delivery-send", "Não foi possível enviar os convites.", async () => {
       const result = await presenceApi<{
         results: Array<{ status: "SENT" | "FAILED" | "SKIPPED" | "SENDING" }>;
       }>(`/api/admin/presencas/${detail.id}/entregas`, {
         method: "POST",
         body: JSON.stringify({ requestId: crypto.randomUUID(), guestIds }),
       });
-      const sent = result.results.filter((item) => item.status === "SENT").length;
-      const failed = result.results.filter((item) => item.status === "FAILED").length;
-      const pending = result.results.filter((item) => item.status === "SENDING").length;
-      const skipped = result.results.filter((item) => item.status === "SKIPPED").length;
+      const count = (status: string) => result.results.filter((item) => item.status === status).length;
+      const [sent, failed, pending, skipped] = ["SENT", "FAILED", "SENDING", "SKIPPED"].map(count);
       setNotice(
         `${sent} convite${sent === 1 ? " enviado" : "s enviados"}.${pending ? ` ${pending} em envio.` : ""}${failed ? ` ${failed} falharam.` : ""}${skipped ? ` ${skipped} ignorados.` : ""}`,
       );
       await refreshAfterMutation(detail.id);
-    } catch (cause) {
-      setError(clientErrorMessage(cause, "Não foi possível enviar os convites."));
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
   async function retryDelivery(deliveryId: string) {
     if (!detail) return;
-    setLatestLink(null);
-    setBusy(`delivery-${deliveryId}`);
-    setError(null);
-    setNotice(null);
-    try {
+    await perform(`delivery-${deliveryId}`, "Não foi possível reenviar o convite.", async () => {
       await presenceApi(`/api/admin/presencas/${detail.id}/entregas/${deliveryId}/reenviar`, { method: "POST" });
       setNotice("Convite reenviado.");
       await refreshAfterMutation(detail.id);
-    } catch (cause) {
-      setError(clientErrorMessage(cause, "Não foi possível reenviar o convite."));
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
   async function saveEvent(payload: Record<string, unknown>) {
     const editing = mode === "edit" && Boolean(detail);
-    setBusy(editing ? "event-update" : "event-create");
-    setError(null);
-    setNotice(null);
-    try {
+    return perform(editing ? "event-update" : "event-create", "Confira os dados e tente salvar outra vez.", async () => {
       const saved = await presenceApi<{ id: string }>(
         editing ? `/api/admin/presencas/${detail?.id}` : "/api/admin/presencas",
         { method: editing ? "PATCH" : "POST", body: JSON.stringify(payload) },
       );
       if (!editing) {
-        selectEvent(saved.id);
+        setSelectedId(saved.id);
         setMode("edit");
         setArea("editor");
       }
-      setLatestLink(null);
       setDirty(false);
       setNotice(editing ? "Alterações salvas." : "Rascunho criado. Adicione os convidados e publique quando estiver pronto.");
       try {
         if (editing) await refreshAfterMutation(saved.id);
-        else await loadEvents();
+        else await queryClient.invalidateQueries({ queryKey: eventListKey }, { throwOnError: true });
       } catch {
         setError("O evento foi salvo. Use Atualizar para carregar a versão mais recente.");
       }
-      return true;
-    } catch (cause) {
-      setError(clientErrorMessage(cause, "Confira os dados e tente salvar outra vez."));
-      return false;
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
   async function deleteEvent() {
     if (!detail) return;
-    setNotice(null);
-    setError(null);
-    setBusy("event-delete");
-    try {
+    await perform("event-delete", "Não foi possível excluir o evento.", async () => {
       await presenceApi(`/api/admin/presencas/${detail.id}`, { method: "DELETE" });
-      selectEvent(null);
+      // Drop it from the list first, so the next selection cannot be the deleted event.
+      queryClient.setQueryData<EventList>(eventListKey, (list) =>
+        list && { ...list, events: list.events.filter((item) => item.id !== detail.id) });
+      setSelectedId(null);
       setArea("editor");
-      await loadEvents();
+      await queryClient.invalidateQueries({ queryKey: eventListKey }, { throwOnError: true });
       setNotice("Evento excluído.");
-    } catch (cause) {
-      setError(clientErrorMessage(cause, "Não foi possível excluir o evento."));
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
-  async function createGuest(form: HTMLFormElement) {
-    if (!detail) return;
-    const data = new FormData(form);
-    const name = String(data.get("name") ?? "").trim();
-    setNotice(null);
-    setError(null);
-    setBusy("guest-create");
-    setLatestLink(null);
-    try {
+  async function createGuest({ name, email, guestSlug }: GuestValues) {
+    if (!detail) return false;
+    let created = false;
+    await perform("guest-create", "Não foi possível criar o convite.", async () => {
       const result = await presenceApi<{ shortUrl: string }>(`/api/admin/presencas/${detail.id}/convidados`, {
         method: "POST",
-        body: JSON.stringify({
-          name,
-          email: String(data.get("email") ?? ""),
-          guestSlug: slugifyPresence(String(data.get("guestSlug") || name)),
-        }),
+        body: JSON.stringify({ name: name.trim(), email, guestSlug: slugifyPresence(guestSlug || name.trim()) }),
       });
-      form.reset();
-      setLatestLink(
-        presenceShortUrlForOrigin(result.shortUrl, window.location.origin),
-      );
+      created = true;
+      setLatestLink(presenceShortUrlForOrigin(result.shortUrl, window.location.origin));
       await refreshAfterMutation(detail.id);
-    } catch (cause) {
-      setError(clientErrorMessage(cause, "Não foi possível criar o convite."));
-    } finally {
-      setBusy(null);
-    }
+    });
+    return created;
   }
 
   async function guestAction(guestId: string, action: "decline" | "reset" | "link" | "delete") {
     if (!detail) return;
-    setNotice(null);
-    setError(null);
-    setBusy(`guest-${guestId}`);
-    setLatestLink(null);
-    try {
+    const guestUrl = `/api/admin/presencas/${detail.id}/convidados/${guestId}`;
+    await perform(`guest-${guestId}`, "Não foi possível atualizar o convite.", async () => {
       if (action === "link") {
-        const result = await presenceApi<{ shortUrl: string }>(`/api/admin/presencas/${detail.id}/convidados/${guestId}/renovar-link`, { method: "POST" });
-        setLatestLink(
-          presenceShortUrlForOrigin(result.shortUrl, window.location.origin),
-        );
+        const result = await presenceApi<{ shortUrl: string }>(`${guestUrl}/renovar-link`, { method: "POST" });
+        setLatestLink(presenceShortUrlForOrigin(result.shortUrl, window.location.origin));
       } else if (action === "delete") {
-        await presenceApi(`/api/admin/presencas/${detail.id}/convidados/${guestId}`, { method: "DELETE" });
+        await presenceApi(guestUrl, { method: "DELETE" });
       } else {
         const status = action === "decline" ? "DECLINED" : "PENDING";
-        await presenceApi(`/api/admin/presencas/${detail.id}/convidados/${guestId}`, { method: "PATCH", body: JSON.stringify({ rsvpStatus: status }) });
+        await presenceApi(guestUrl, { method: "PATCH", body: JSON.stringify({ rsvpStatus: status }) });
       }
       await refreshAfterMutation(detail.id);
-    } catch (cause) {
-      setError(clientErrorMessage(cause, "Não foi possível atualizar o convite."));
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
-  async function saveGuest(guestId: string, form: HTMLFormElement) {
+  async function saveGuest(guestId: string, { name, email, guestSlug }: GuestValues) {
     if (!detail) return;
-    const data = new FormData(form);
-    setLatestLink(null);
-    setNotice(null);
-    setError(null);
-    setBusy(`guest-${guestId}`);
-    try {
+    await perform(`guest-${guestId}`, "Não foi possível salvar o convite.", async () => {
       await presenceApi(`/api/admin/presencas/${detail.id}/convidados/${guestId}`, {
         method: "PATCH",
-        body: JSON.stringify({
-          name: String(data.get("name") ?? ""),
-          email: String(data.get("email") ?? "") || null,
-          guestSlug: slugifyPresence(String(data.get("guestSlug") ?? "")),
-        }),
+        body: JSON.stringify({ name, email: email || null, guestSlug: slugifyPresence(guestSlug) }),
       });
       await refreshAfterMutation(detail.id);
-    } catch (cause) {
-      setError(clientErrorMessage(cause, "Não foi possível salvar o convite."));
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
   const creating = mode !== "edit";
@@ -421,7 +284,7 @@ export function PresenceAdmin() {
                     <small>{formatDate(item.startsAt)} · {statusLabel[item.status]}</small>
                   </button>
                 ))}
-                {moreEvents && (
+                {eventsQuery.data?.more && (
                   <button type="button" disabled={locked} onClick={() => void loadOlderEvents()}>
                     <span>Carregar eventos anteriores</span>
                   </button>
@@ -437,7 +300,7 @@ export function PresenceAdmin() {
           </button>}
         </div>
       </header>
-      <ErrorNote message={error} />
+      <ErrorNote message={error ?? listError} />
       <ErrorNote message={detailError} />
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
       {loading && !detail && !creating && <p role="status" className={styles.loading}><LoaderCircle aria-hidden="true" />Carregando eventos…</p>}

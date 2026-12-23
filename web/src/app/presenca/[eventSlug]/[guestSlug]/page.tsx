@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Providers } from "@/app/providers";
 import { PresenceInvitation } from "@/components/presence/presence-invitation";
 
 export const metadata: Metadata = {
@@ -13,5 +14,9 @@ type PageProps = {
 
 export default async function PresencePage({ params }: PageProps) {
   const { eventSlug, guestSlug } = await params;
-  return <PresenceInvitation eventSlug={eventSlug} guestSlug={guestSlug} />;
+  return (
+    <Providers>
+      <PresenceInvitation eventSlug={eventSlug} guestSlug={guestSlug} />
+    </Providers>
+  );
 }

@@ -1,8 +1,8 @@
 "use client";
 
-import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { useMutation } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Eye, EyeOff, FolderOpen, Gift, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
-import { type SubmitEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,204 +14,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { type PresenceEventDetail, type PresenceGiftAdmin, presenceApi } from "./presence-admin-model";
+import { CategoryForm, CategoryOptions, type CategoryValues, GiftForm } from "./presence-gift-forms";
 import styles from "./presence-gift-manager.module.css";
+import { type GiftCategory, type GiftValues, giftGroups, giftIsAvailable, giftPayload } from "./presence-gift-model";
 
-const categoryEmojiOptions = [
-  ["🏠", "Casa"],
-  ["🏡", "Lar"],
-  ["🏢", "Apartamento"],
-  ["🍳", "Cozinha"],
-  ["🧑‍🍳", "Cozinha gourmet"],
-  ["🛋️", "Sala"],
-  ["📺", "Sala de TV"],
-  ["🍽️", "Sala de jantar"],
-  ["🛏️", "Quarto"],
-  ["👗", "Closet"],
-  ["🛁", "Banheiro"],
-  ["🧺", "Lavanderia"],
-  ["🧹", "Limpeza"],
-  ["💻", "Escritório"],
-  ["📚", "Biblioteca"],
-  ["🧸", "Quarto infantil"],
-  ["👶", "Bebê"],
-  ["🎮", "Lazer"],
-  ["🎉", "Festa"],
-  ["🧰", "Ferramentas"],
-  ["🚗", "Garagem"],
-  ["🏊", "Piscina"],
-  ["🍖", "Churrasqueira"],
-  ["🌻", "Jardim"],
-  ["🌿", "Área externa"],
-  ["🐾", "Animais"],
-  ["✈️", "Viagem"],
-  ["💝", "Cotas especiais"],
-  ["✨", "Outros"],
-] as const;
-
-const giftEmojiOptions = [
-  ["🎁", "Presente"],
-  ["🎀", "Lembrança"],
-  ["💝", "Presente especial"],
-  ["🍽️", "Mesa"],
-  ["🍴", "Talheres"],
-  ["🥄", "Utensílios"],
-  ["🥣", "Tigelas"],
-  ["🍲", "Panelas"],
-  ["🥘", "Frigideira"],
-  ["🫖", "Bule"],
-  ["🍷", "Taças"],
-  ["🥂", "Brinde"],
-  ["🥃", "Copos"],
-  ["☕", "Café"],
-  ["🍳", "Cozinha"],
-  ["🔪", "Utensílios"],
-  ["🧊", "Geladeira"],
-  ["🔥", "Fogão"],
-  ["🧁", "Confeitaria"],
-  ["🛏️", "Cama"],
-  ["🛌", "Roupa de cama"],
-  ["🪞", "Espelho"],
-  ["👗", "Vestuário"],
-  ["🛁", "Banho"],
-  ["🧴", "Cuidados"],
-  ["🧺", "Lavanderia"],
-  ["🧹", "Limpeza"],
-  ["🪣", "Organização"],
-  ["🪴", "Decoração"],
-  ["🖼️", "Quadro"],
-  ["🕯️", "Vela"],
-  ["🕰️", "Relógio"],
-  ["💡", "Iluminação"],
-  ["🛋️", "Móvel"],
-  ["🪑", "Cadeira"],
-  ["📺", "Eletrônico"],
-  ["🔊", "Áudio"],
-  ["📱", "Tecnologia"],
-  ["💻", "Informática"],
-  ["🎮", "Jogos"],
-  ["🧸", "Infantil"],
-  ["👶", "Bebê"],
-  ["🐾", "Pet"],
-  ["🧰", "Ferramenta"],
-  ["🌻", "Jardim"],
-  ["🏕️", "Área externa"],
-  ["🚗", "Automóvel"],
-  ["✈️", "Viagem"],
-  ["🏨", "Lua de mel"],
-  ["🎟️", "Experiência"],
-  ["💵", "Contribuição"],
-  ["💳", "Cota"],
-  ["✨", "Outro"],
-] as const;
-
-type GiftCategory = PresenceEventDetail["giftCategories"][number];
-
-function IconSelect({ value, options }: { value: string; options: ReadonlyArray<readonly [string, string]> }) {
-  return (
-    <label className={styles.field}>
-      Ícone
-      <select name="emoji" defaultValue={value}>
-        {!options.some(([icon]) => icon === value) && <option value={value}>{value}</option>}
-        {options.map(([icon, label]) => (
-          <option key={icon} value={icon}>
-            {icon} {label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function CategoryOptions({ categories }: { categories: GiftCategory[] }) {
-  return categories.map((category) => (
-    <option key={category.id} value={category.id}>
-      {category.emoji} {category.name}
-    </option>
-  ));
-}
-
-function GiftForm({
-  detail,
-  gift,
-  busy,
-  saving,
-  onCancel,
-  onSubmit,
-}: {
-  detail: PresenceEventDetail;
-  gift?: PresenceGiftAdmin;
-  busy: boolean;
-  saving: boolean;
-  onCancel: () => void;
-  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
-}) {
-  const [unlimited, setUnlimited] = useState(gift?.quantity === null);
-  return (
-    <form className={styles.editor} onSubmit={onSubmit}>
-      <fieldset className={styles.giftFields} disabled={busy}>
-        <label className={`${styles.field} ${styles.wide}`}>
-          Nome do presente
-          <input name="title" required maxLength={160} defaultValue={gift?.title} />
-        </label>
-        <IconSelect options={giftEmojiOptions} value={gift?.emoji ?? "🎁"} />
-        <label className={styles.field}>
-          Categoria
-          <select name="categoryId" defaultValue={gift?.categoryId ?? ""}>
-            <option value="">Sem categoria</option>
-            <CategoryOptions categories={detail.giftCategories} />
-          </select>
-        </label>
-        <label className={styles.field}>
-          Disponibilidade
-          <select name="availability" value={unlimited ? "UNLIMITED" : "LIMITED"} onChange={(event) => setUnlimited(event.target.value === "UNLIMITED")}>
-            <option value="LIMITED">Quantidade definida</option>
-            <option value="UNLIMITED">Ilimitado</option>
-          </select>
-        </label>
-        <label className={styles.field} hidden={unlimited}>
-          Quantidade
-          <input name="quantity" type="number" min={1} max={9999} defaultValue={gift?.quantity ?? 1} disabled={unlimited} />
-        </label>
-        <label className={`${styles.field} ${styles.wide}`}>
-          Situação
-          <select name="reservation" defaultValue={gift ? "KEEP" : "AVAILABLE"}>
-            {gift && (
-              <option value="KEEP">
-                {gift.reservedCount === 1 && gift.reservedByGuest ? `Manter escolha de ${gift.reservedByGuest.name}` : "Manter situação atual"}
-              </option>
-            )}
-            <option value="AVAILABLE">{gift?.reservedCount ? "Disponível (liberar todas as escolhas)" : "Disponível"}</option>
-            <option value="MARKED">Marcar como já escolhido</option>
-            <optgroup label="Vincular a uma pessoa">
-              {detail.guests.map((guest) => (
-                <option key={guest.id} value={`guest:${guest.id}`}>
-                  {guest.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
-        <label className={`${styles.field} ${styles.wide}`}>
-          Link (opcional)
-          <input name="externalUrl" type="url" maxLength={2000} defaultValue={gift?.externalUrl ?? ""} />
-        </label>
-        <label className={`${styles.field} ${styles.full}`}>
-          Descrição (opcional)
-          <textarea name="description" maxLength={500} rows={2} defaultValue={gift?.description ?? ""} />
-        </label>
-      </fieldset>
-      <div className={styles.actions}>
-        <button type="button" className={styles.button} onClick={onCancel} disabled={busy}>
-          Cancelar
-        </button>
-        <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={busy}>
-          {saving ? "Salvando…" : gift ? "Salvar presente" : "Adicionar presente"}
-        </button>
-      </div>
-    </form>
-  );
-}
+type Change = { key: string; url: string; method: "POST" | "PATCH" | "DELETE"; message: string; body?: object };
 
 function ReorderButtons({
   name,
@@ -277,34 +86,6 @@ function ConfirmAction({
   );
 }
 
-function normalizeSearch(text: string) {
-  return text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
-}
-
-function giftIsAvailable(gift: PresenceGiftAdmin) {
-  return gift.active && (gift.quantity === null || gift.reservedCount < gift.quantity);
-}
-
-function giftPayload(data: FormData) {
-  const reservation = String(data.get("reservation") ?? "AVAILABLE");
-  const parsedQuantity = Number(data.get("quantity") ?? 1);
-  const quantity = Number.isFinite(parsedQuantity) && parsedQuantity >= 1 ? Math.min(9999, Math.trunc(parsedQuantity)) : 1;
-  return {
-    categoryId: String(data.get("categoryId") ?? "") || null,
-    emoji: String(data.get("emoji") ?? "🎁") || "🎁",
-    title: String(data.get("title") ?? ""),
-    description: String(data.get("description") ?? ""),
-    externalUrl: String(data.get("externalUrl") ?? "") || null,
-    quantity: data.get("availability") === "UNLIMITED" ? null : quantity,
-    ...(reservation === "KEEP"
-      ? {}
-      : {
-          reservedManually: reservation === "MARKED",
-          reservedByGuestId: reservation.startsWith("guest:") ? reservation.slice(6) : null,
-        }),
-  };
-}
-
 export function PresenceGiftManager({
   detail,
   onRefresh,
@@ -314,34 +95,40 @@ export function PresenceGiftManager({
   onRefresh: () => Promise<void>;
   onError: (message: string) => void;
 }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [giftEditor, setGiftEditor] = useState<string | null>(null);
   const [categoryEditor, setCategoryEditor] = useState<string | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const editorTrigger = useRef<HTMLButtonElement>(null);
-  const categoryTrigger = useRef<HTMLButtonElement>(null);
+  const editorTrigger = useRef<HTMLButtonElement | null>(null);
+  const categoryTrigger = useRef<HTMLButtonElement | null>(null);
+  const focusBack = useRef<HTMLButtonElement | null>(null);
   const giftUrl = `/api/admin/presencas/${detail.id}/presentes`;
   const categoryUrl = `/api/admin/presencas/${detail.id}/categorias-presentes`;
 
-  async function run(key: string, url: string, method: "POST" | "PATCH" | "DELETE", message: string, body?: object) {
-    if (busy) return false;
-    setBusy(key);
-    setNotice("");
-    try {
+  const change = useMutation({
+    mutationFn: async ({ url, method, body }: Change) => {
       await presenceApi(url, { method, ...(body && { body: JSON.stringify(body) }) });
       await onRefresh();
-      setNotice(message);
-      return true;
-    } catch (error) {
-      onError(clientErrorMessage(error, "Não foi possível atualizar a lista de presentes."));
-      return false;
-    } finally {
-      setBusy(null);
-    }
+    },
+    onError: (error) => onError(clientErrorMessage(error, "Não foi possível atualizar a lista de presentes.")),
+  });
+  const busy = change.isPending ? change.variables.key : null;
+  const notice = change.isSuccess ? change.variables.message : "";
+
+  // A button stays disabled while its change is saved, so focus returns after that render.
+  useEffect(() => {
+    const trigger = focusBack.current;
+    if (!trigger || change.isPending) return;
+    focusBack.current = null;
+    if (trigger.isConnected && !trigger.disabled) trigger.focus();
+    else searchInput.current?.focus();
+  });
+
+  async function run(key: string, url: string, method: Change["method"], message: string, body?: object) {
+    if (change.isPending) return false;
+    return change.mutateAsync({ key, url, method, message, body }).then(() => true, () => false);
   }
 
   function openGiftEditor(key: string, trigger: HTMLButtonElement) {
@@ -350,10 +137,8 @@ export function PresenceGiftManager({
   }
 
   function closeGiftEditor() {
+    focusBack.current = editorTrigger.current;
     setGiftEditor(null);
-    const trigger = editorTrigger.current;
-    if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-    else searchInput.current?.focus();
   }
 
   function toggleCategoryEditor(key: string, trigger: HTMLButtonElement) {
@@ -362,25 +147,20 @@ export function PresenceGiftManager({
   }
 
   function closeCategoryEditor() {
+    focusBack.current = categoryTrigger.current;
     setCategoryEditor(null);
-    const trigger = categoryTrigger.current;
-    if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-    else searchInput.current?.focus();
   }
 
-  async function saveGift(event: SubmitEvent<HTMLFormElement>, gift?: PresenceGiftAdmin) {
-    event.preventDefault();
-    const payload = giftPayload(new FormData(event.currentTarget));
+  async function saveGift(values: GiftValues, gift?: PresenceGiftAdmin) {
+    const payload = giftPayload(values, detail.giftCategories);
     const saved = gift
       ? await run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", "Presente atualizado.", payload)
       : await run("new-gift", giftUrl, "POST", "Presente adicionado.", { ...payload, active: true });
     if (saved) closeGiftEditor();
   }
 
-  async function saveCategory(event: SubmitEvent<HTMLFormElement>, category?: GiftCategory) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const payload = { name: String(data.get("name") ?? ""), emoji: String(data.get("emoji") ?? "🏠") || "🏠" };
+  async function saveCategory(values: CategoryValues, category?: GiftCategory) {
+    const payload = { name: values.name, emoji: values.emoji || "🏠" };
     const saved = category
       ? await run(category.id, `${categoryUrl}/${category.id}`, "PATCH", "Categoria atualizada.", payload)
       : await run("new-category", categoryUrl, "POST", "Categoria adicionada.", payload);
@@ -417,49 +197,21 @@ export function PresenceGiftManager({
     searchInput.current?.focus();
   }
 
-  const normalizedQuery = normalizeSearch(query.trim());
-  const hasFilters = Boolean(normalizedQuery) || statusFilter !== "ALL" || categoryFilter !== "ALL";
-  const filteredGifts = detail.gifts.filter((gift) => {
-    const matchesQuery =
-      !normalizedQuery || normalizeSearch(gift.title).includes(normalizedQuery) || normalizeSearch(gift.description ?? "").includes(normalizedQuery);
-    const matchesStatus =
-      statusFilter === "ALL" ||
-      (statusFilter === "AVAILABLE" && giftIsAvailable(gift)) ||
-      (statusFilter === "RESERVED" && gift.reservedCount > 0) ||
-      (statusFilter === "HIDDEN" && !gift.active);
-    const matchesCategory = categoryFilter === "ALL" || (categoryFilter === "UNCATEGORIZED" && !gift.categoryId) || gift.categoryId === categoryFilter;
-    return matchesQuery && matchesStatus && matchesCategory;
-  });
-  const groups = [...detail.giftCategories.map(({ id, emoji, name }) => ({ id, emoji, name })), { id: null, emoji: "", name: "Sem categoria" }]
-    .map((group) => ({
-      ...group,
-      gifts: filteredGifts.filter((gift) => gift.categoryId === group.id),
-    }))
-    .filter((group) => group.gifts.length > 0);
+  const hasFilters = Boolean(query.trim()) || statusFilter !== "ALL" || categoryFilter !== "ALL";
+  const groups = giftGroups(detail.gifts, detail.giftCategories, { query, status: statusFilter, category: categoryFilter });
+  const filteredCount = groups.reduce((total, group) => total + group.gifts.length, 0);
   const available = detail.gifts.filter(giftIsAvailable).length;
   const reserved = detail.gifts.reduce((total, gift) => total + gift.reservedCount, 0);
 
-  function categoryForm(category?: GiftCategory) {
-    return (
-      <form className={styles.editor} onSubmit={(event) => void saveCategory(event, category)}>
-        <fieldset className={styles.categoryFields} disabled={Boolean(busy)}>
-          <label className={styles.field}>
-            Nome da categoria
-            <input name="name" maxLength={80} required defaultValue={category?.name} />
-          </label>
-          <IconSelect options={categoryEmojiOptions} value={category?.emoji ?? "🏠"} />
-        </fieldset>
-        <div className={styles.actions}>
-          <button type="button" className={styles.button} disabled={Boolean(busy)} onClick={closeCategoryEditor}>
-            Cancelar
-          </button>
-          <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={Boolean(busy)}>
-            {busy === (category?.id ?? "new-category") ? "Salvando…" : category ? "Salvar categoria" : "Criar categoria"}
-          </button>
-        </div>
-      </form>
-    );
-  }
+  const categoryForm = (category?: GiftCategory) => (
+    <CategoryForm
+      category={category}
+      busy={Boolean(busy)}
+      saving={busy === (category?.id ?? "new-category")}
+      onCancel={closeCategoryEditor}
+      onSubmit={(values) => void saveCategory(values, category)}
+    />
+  );
 
   return (
     <section className={styles.manager} aria-label="Lista de presentes">
@@ -495,7 +247,7 @@ export function PresenceGiftManager({
       </header>
 
       {giftEditor === "new" && (
-        <GiftForm detail={detail} busy={Boolean(busy)} saving={busy === "new-gift"} onCancel={closeGiftEditor} onSubmit={(event) => void saveGift(event)} />
+        <GiftForm detail={detail} busy={Boolean(busy)} saving={busy === "new-gift"} onCancel={closeGiftEditor} onSubmit={(values) => void saveGift(values)} />
       )}
 
       <details className={styles.categories}>
@@ -599,7 +351,7 @@ export function PresenceGiftManager({
         {busy ? "Atualizando lista…" : notice}
         {hasFilters && (
           <span>
-            {filteredGifts.length} {filteredGifts.length === 1 ? "resultado" : "resultados"}
+            {filteredCount} {filteredCount === 1 ? "resultado" : "resultados"}
           </span>
         )}
       </p>
@@ -690,7 +442,7 @@ export function PresenceGiftManager({
                     busy={Boolean(busy)}
                     saving={busy === gift.id}
                     onCancel={closeGiftEditor}
-                    onSubmit={(event) => void saveGift(event, gift)}
+                    onSubmit={(values) => void saveGift(values, gift)}
                   />
                 )}
               </li>

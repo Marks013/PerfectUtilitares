@@ -1,3 +1,4 @@
+import { useForm, useWatch } from "react-hook-form";
 import { Bell, Check, Eye, Maximize2, Monitor, Palette, PencilLine, RotateCcw, Save, Smartphone, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -33,7 +34,11 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
   const creating = !detail || duplicate;
   const [openedAt] = useState(Date.now);
   const saved = useMemo(() => invitationDraft(detail, duplicate, openedAt), [detail, duplicate, openedAt]);
-  const [edit, setEdit] = useState<{ original: InvitationDraft; draft: InvitationDraft } | null>(null);
+  const form = useForm<InvitationDraft>({ defaultValues: saved });
+  const draft = useWatch({ control: form.control }) as InvitationDraft;
+  // What the fields were loaded from; the saved data may move on while they are being edited.
+  const original = form.formState.defaultValues as InvitationDraft;
+  const edited = JSON.stringify(draft) !== JSON.stringify(original);
   const [page, setPage] = useState<EditorPage>("content");
   const [issue, setIssue] = useState("");
   const [compact, setCompact] = useState(false);
@@ -41,33 +46,38 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
   const preview = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState(false);
   const message = useRef<HTMLParagraphElement>(null);
-  const draft = edit?.draft ?? saved;
-  const stale = !creating && edit && JSON.stringify(saved) !== JSON.stringify(edit.original);
+  const moved = JSON.stringify(saved) !== JSON.stringify(original);
+  const stale = !creating && edited && moved;
   const guest = !creating && detail.guests.find((person) => person.id === guestId);
   const instant = eventInstant(draft.startsAt, draft.timeZone);
   const deadline = eventInstant(draft.confirmationDeadline, draft.timeZone);
 
+  const { reset: load } = form;
   useEffect(() => {
-    if (!edit) return;
+    if (moved && !edited) load(saved);
+  }, [edited, load, moved, saved]);
+
+  useEffect(() => {
+    onDirty(edited);
+  }, [edited, onDirty]);
+
+  useEffect(() => {
+    if (!edited) return;
     function warnBeforeLeaving(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", warnBeforeLeaving);
     return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
-  }, [edit]);
+  }, [edited]);
 
   function change(fields: Partial<InvitationDraft>) {
-    const next = { ...draft, ...fields };
-    const original = edit?.original ?? saved;
-    const dirty = JSON.stringify(next) !== JSON.stringify(original);
-    setEdit(dirty ? { original, draft: next } : null);
+    form.setValues((values) => ({ ...values, ...fields }));
     setIssue("");
-    onDirty(dirty);
   }
 
   function reset() {
-    setEdit(null);
+    form.reset(saved);
     setIssue("");
     onDirty(false);
   }
@@ -82,7 +92,11 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
       return;
     }
     const payload = invitationPayload(draft, creating ? undefined : saved);
-    if (await onSave(payload)) reset();
+    // The saved data arrives with the refresh, so the fields just stop counting as edited.
+    if (await onSave(payload)) {
+      form.reset(draft);
+      onDirty(false);
+    }
   }
 
   function expandPreview() {
@@ -174,16 +188,16 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
             </>
           )}
         </fieldset>
-        <div className={styles.footer} data-editing={Boolean(edit) || creating}>
+        <div className={styles.footer} data-editing={edited || creating}>
           {stale && <p role="alert">Os dados salvos mudaram durante a edição. Confira suas anotações e use “Recarregar” para abrir a versão atual.</p>}
           {issue && <p role="alert" ref={message} tabIndex={-1}>{issue}</p>}
-          {edit && <button type="button" className={styles.undo} disabled={busy} onClick={async () => { if (await confirm("Descartar suas alterações e voltar aos dados salvos?", { title: "Descartar alterações?", confirmLabel: "Descartar", danger: true })) reset(); }}>
+          {edited && <button type="button" className={styles.undo} disabled={busy} onClick={async () => { if (await confirm("Descartar suas alterações e voltar aos dados salvos?", { title: "Descartar alterações?", confirmLabel: "Descartar", danger: true })) reset(); }}>
             <RotateCcw aria-hidden="true" />{stale ? "Recarregar" : "Desfazer"}
           </button>}
           {onCancel && <button type="button" disabled={busy} onClick={onCancel}>Cancelar</button>}
-          <button className={styles.save} type="submit" disabled={busy || Boolean(stale) || (!creating && !edit)}>
-            {!creating && !edit ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />}
-            {saving ? "Salvando…" : customizing ? "Aguarde…" : creating ? "Criar evento" : edit ? "Salvar alterações" : "Salvo"}
+          <button className={styles.save} type="submit" disabled={busy || Boolean(stale) || (!creating && !edited)}>
+            {!creating && !edited ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />}
+            {saving ? "Salvando…" : customizing ? "Aguarde…" : creating ? "Criar evento" : edited ? "Salvar alterações" : "Salvo"}
           </button>
         </div>
       </form>
