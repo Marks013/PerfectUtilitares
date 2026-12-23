@@ -86,6 +86,20 @@ describe("stable endpoint selection in clock generation", () => {
     expect(matchesRestOnlyReferences(prepared, [{ employeeId: "person", date: "2026-11-09", kind: "WORK", shiftId: "escolhido" }])).toBe(true);
   });
 
+  // Mês novo sem aprovação administrativa: a compensação fica sem confirmação, e isso é aviso, não bloqueio.
+  it.each([["01", "Matriz"], ["10", "Atacado"], ["07", "Hiper"]])("gera folgas na %s %s com o 8h24 oficial da Base sem compensação confirmada", (code, name) => {
+    const input = newInput(code, name, "2027-01", 42);
+    input.generationMode = "REST_ONLY";
+    input.employees = [{ ...fixture().employees[0], shiftIds: [], sourceSchedule: { report: "FPRE136", code: "996", description: "Folga",
+      weekday: "07:36-11:30 / 13:30-18:00", saturday: "00:00-00:00 / 00:00-00:00" } }];
+    expect(input.policy.compensationAuthorized).toBe(false);
+
+    const prepared = prepareGeneration(input, { officialFpre136EmployeeIds: ["person"] }).input;
+
+    expect(prepared.shifts.find(shift => shift.id === prepared.employees[0].fixedImportedShiftId)?.segments).toEqual(standardSegments);
+    expect(prepared.policy.compensationAuthorized).toBe(false);
+  });
+
   it("selects the nearest endpoint geometry without changing imported reference text or meal duration", () => {
     const input = fixture(), original = structuredClone(input), result = prepareGeneration(input).input;
     const shifts = result.employees[0].shiftIds.map(id => result.shifts.find(shift => shift.id === id));

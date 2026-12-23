@@ -37,7 +37,7 @@ const GUIDANCE: Record<string, Guidance> = {
   ACTIVE_EMPLOYEES_PENDING: { title: "Nenhum colaborador incluído", instruction: "Confira quem está fora da geração e os motivos antes de continuar.", target: "team", action: "Conferir equipe" },
   SHIFTS_PENDING: { title: "Preparar os horários da equipe", instruction: "A sugestão em massa prepara horários compatíveis quando há referência suficiente. Cadastros sem adaptação segura ficam identificados para conferência.", target: "generate", action: "Abrir Montar escala" },
   TRANSITION_WEEK_PENDING: { title: "Confirmar a semana de mudança da jornada", instruction: "A escala atravessa uma redução da carga legal. Confira a adoção da carga menor para a semana completa.", target: "rules", action: "Conferir a transição" },
-  COMPENSATION_REQUIRED: { title: "Conferir a autorização da jornada", instruction: "A distribuição acima de oito horas depende da autorização aplicável. Informe os dados reais do instrumento ou ajuste os horários.", target: "rules", action: "Conferir autorização" },
+  COMPENSATION_REQUIRED: { title: "Conferir a autorização da jornada", instruction: "A distribuição acima da jornada diária padrão depende da autorização aplicável. Informe os dados reais do instrumento ou ajuste os horários.", target: "rules", action: "Conferir autorização" },
   COVERAGE: { title: "Equipe insuficiente em algumas faixas", instruction: "Confira os mínimos por setor e os horários disponíveis. A solução precisa preservar os descansos e a cobertura cadastrada.", target: "coverage", action: "Conferir cobertura" },
 };
 
@@ -67,7 +67,7 @@ export function reviewNoticeText(code: string): { title: string; message: string
     HISTORY_UNKNOWN: { title: "Sem dados do mês anterior", message: "O histórico é opcional para o rascunho. Informe somente os dias que você conhece." },
     COVERAGE_PENDING: { title: "Faixas sem estimativa de cobertura", message: "A presença prevista vem da grade. As estimativas são calculadas automaticamente quando há dados suficientes." },
     COVERAGE_REVIEW_PENDING: { title: "Cobertura sugerida automaticamente", message: "Use a estimativa para conferir a distribuição da equipe. Os mínimos confirmados aparecem separadamente." },
-    COMPENSATION_REQUIRED: { title: "Jornada acima de 8h no rascunho", message: "A proposta usa a jornada escolhida. A autorização necessária deve ser conferida antes do uso definitivo." },
+    COMPENSATION_REQUIRED: { title: "Jornada acima da diária padrão no rascunho", message: "A proposta usa a jornada escolhida. A autorização necessária deve ser conferida antes do uso definitivo." },
   };
   return text[code];
 }
