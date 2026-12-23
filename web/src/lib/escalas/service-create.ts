@@ -18,7 +18,7 @@ import { loadEscalaApproval, inputFromEscalaApproval } from "./approved-policy-s
 import { loadLatestEscalaImportedTeam } from "./imports/latest-imported-team";
 import { createInputFromEscalaApprovedPolicy } from "./approved-policy";
 import { stableEscalaJson } from "./operational-input-policy";
-import type { EscalaApprovedCreationMetadata } from "./access/access-contracts";
+import type { EscalaClockOrigin, EscalaApprovedCreationMetadata } from "./access/access-contracts";
 import { assertManualCatalogSelections } from "./draft-save-policy";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holidays/holiday-rest";
@@ -44,7 +44,7 @@ export async function createEscala(
   approvedPolicyVersionId?: string,
   origin?: EscalaWorkspace,
   reuseImportedTeam = false,
-  scopedMonth: boolean | { preferredApprovalId?: string } = false,
+  scopedMonth: boolean | { preferredApprovalId?: string; clockOrigin?: EscalaClockOrigin } = false,
 ): Promise<EscalaWorkspace & EscalaApprovedCreationMetadata & { approvedPolicyVersionId: string | null; openedExisting?: true }> {
   assertNoTrainingOnCreation(input);
   if ((input.scheduleWorkbookDates || input.scheduleWorkbookLegacyPrefixOmitted) && !origin)
@@ -150,6 +150,7 @@ export async function createEscala(
         applicableApproval,
         creationContext,
         Boolean(scopedMonth),
+        typeof scopedMonth === "object" ? scopedMonth.clockOrigin : undefined,
       );
       const holidays = scopedMonth ? missingClosedHolidayAssignments(inherited.input) : [];
       input = parseEscalaInput(holidays.length ? { ...inherited.input, assignments: [...inherited.input.assignments, ...holidays] } : inherited.input);
@@ -221,12 +222,13 @@ export async function createEscalaMonth(
   actor: EscalaActor,
   branchCode: string,
   month: string,
-  options: { periodMode?: EscalaPeriodMode; branchName?: string; approvedPolicyVersionId?: string } = {},
+  options: { periodMode?: EscalaPeriodMode; branchName?: string; approvedPolicyVersionId?: string; clockOrigin?: EscalaClockOrigin } = {},
 ) {
   if (options.branchName && !actor.admin) throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "Apenas a administração pode definir o nome da filial.");
   const input = parseEscalaInput(scopedMonthDraft(branchCode, month, options.periodMode, options.branchName));
   const saved = await createEscala(actor, input, undefined, undefined, Boolean(options.approvedPolicyVersionId), {
     preferredApprovalId: options.approvedPolicyVersionId,
+    clockOrigin: options.clockOrigin ?? "BASE",
   });
   if (saved.input.periodMode !== input.periodMode)
     throw new EscalaError(409, "ESCALA_CALENDAR_CONFLICT", "Já existe um planejamento desse intervalo com outro calendário.");

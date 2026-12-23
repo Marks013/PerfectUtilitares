@@ -45,6 +45,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // As outras suítes leem todas as revisões: os rascunhos sintéticos deste arquivo não podem sobrar.
+  // A origem de uma configuração aprovada é histórico imutável e fica.
+  await sql.rows(
+    `DELETE FROM "EscalaRevision" r WHERE r."tenantId" = $1 AND NOT EXISTS
+       (SELECT 1 FROM "EscalaBranchPolicyVersion" p WHERE p."tenantId" = r."tenantId" AND p."originWorkspaceId" = r."workspaceId" AND p."originRevision" = r."revision")`,
+    [tenantId],
+  );
   await sql.close();
   await db.close();
 });

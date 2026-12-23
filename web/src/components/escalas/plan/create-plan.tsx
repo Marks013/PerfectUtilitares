@@ -1,17 +1,18 @@
 "use client";
 
 import { useForm, useWatch } from "react-hook-form";
+import type { EscalaClockOrigin } from "@/lib/escalas/access/access-contracts";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import { useEscalaClientAccess } from "../access-context";
 import { controlClass, Field, primaryClass } from "../controls";
 import { createPlanDefaults } from "./create-plan-defaults";
 import styles from "../escalas.module.css";
-import { PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
+import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { errorMessage } from "../workspace/workspace-model";
 import type { CreateMonth } from "../workspace/workspace-team-actions";
 
-type PlanForm = { code: string; name: string | null; month: string | null; periodMode: EscalaPeriodMode };
+type PlanForm = { code: string; name: string | null; month: string | null; periodMode: EscalaPeriodMode; clockOrigin: EscalaClockOrigin };
 
 export function CreatePlan({
   disabled,
@@ -34,9 +35,9 @@ export function CreatePlan({
     setError,
     formState: { errors },
   } = useForm<PlanForm>({
-    defaultValues: { code: "", name: null, month: null, periodMode: "CALENDAR_MONTH" },
+    defaultValues: { code: "", name: null, month: null, periodMode: "CALENDAR_MONTH", clockOrigin: "BASE" },
   });
-  const [code, typedName, chosenMonth, periodMode] = useWatch({ control, name: ["code", "name", "month", "periodMode"] });
+  const [code, typedName, chosenMonth, periodMode, clockOrigin] = useWatch({ control, name: ["code", "name", "month", "periodMode", "clockOrigin"] });
   const defaults = createPlanDefaults(plans, code, openId);
   const name = typedName ?? defaults.name,
     month = chosenMonth ?? defaults.month;
@@ -46,7 +47,11 @@ export function CreatePlan({
       if (!administrative) throw new Error("A configuração deste período precisa ser preparada pelo administrador.");
       if (!code.trim()) throw new Error("Informe o código da filial.");
       if (!period) throw new Error("Selecione um mês válido para este tipo de período.");
-      createMonth(code.trim(), month, { periodMode, ...(name.trim() ? { branchName: name.trim() } : {}) });
+      createMonth(code.trim(), month, {
+        periodMode,
+        ...(name.trim() ? { branchName: name.trim() } : {}),
+        ...(clockOrigin === "PREVIOUS" ? { clockOrigin } : {}),
+      });
     } catch (cause) {
       setError("root", { message: errorMessage(cause) });
     }
@@ -74,6 +79,7 @@ export function CreatePlan({
             {id => <input id={id} maxLength={120} value={name} onChange={event => setValue("name", event.target.value)} className={controlClass} />}
           </Field>
           <PlanningPeriodFields month={month} mode={periodMode} onMode={mode => setValue("periodMode", mode)} onMonth={value => setValue("month", value)} />
+          <ClockOriginField value={clockOrigin} onChange={value => setValue("clockOrigin", value)} />
         </div>
         {errors.root && (
           <p role="alert" className={styles.errorText}>

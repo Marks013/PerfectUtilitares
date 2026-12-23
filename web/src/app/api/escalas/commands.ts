@@ -16,6 +16,7 @@ export const command = z.discriminatedUnion("action", [
     periodMode: z.enum(["CALENDAR_MONTH", "PAYROLL_21_20"]).optional(),
     branchName: z.string().trim().min(1).max(160).optional(),
     approvedPolicyVersionId: id.optional(),
+    clockOrigin: z.enum(["BASE", "PREVIOUS"]).optional(),
   }),
   z.strictObject({ action: z.literal("APPLY_PROPOSAL"), ...version, input: z.unknown(), proposalProof: z.string().min(1).max(4096) }),
   z

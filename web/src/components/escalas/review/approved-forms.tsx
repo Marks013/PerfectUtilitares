@@ -4,7 +4,7 @@ import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
-import type { EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
+import type { EscalaClockOrigin, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -13,7 +13,7 @@ import { approvedPoliciesFor } from "../workspace/operational-client";
 import { createPlanDefaults } from "../plan/create-plan-defaults";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import { PlanningPeriodFields, selectedPlanningPeriod } from "../plan/planning-period-fields";
+import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "../plan/planning-period-fields";
 import type { CreateMonth } from "../workspace/workspace-team-actions";
 import styles from "../escalas.module.css";
 
@@ -71,6 +71,7 @@ export function CreateApprovedPlan({
   const month = chosenMonth ?? createPlanDefaults(plans, branchCode, openId).month;
   const [periodMode, setPeriodMode] = useState<EscalaPeriodMode>("CALENDAR_MONTH");
   const [selected, setSelected] = useState("");
+  const [clockOrigin, setClockOrigin] = useState<EscalaClockOrigin>("BASE");
   const period = selectedPlanningPeriod(month, periodMode);
   const policies = useApprovedPolicies(branchCode, period?.startDate ?? "", period?.endDate ?? "", Boolean(branchCode && period), 0, periodMode);
   const available = policies.policies.filter(policy => !policy.revokedAt);
@@ -82,7 +83,11 @@ export function CreateApprovedPlan({
       onSubmit={event => {
         event.preventDefault();
         if (!ready) return;
-        createMonth(branchCode, month, { periodMode, ...(selection ? { approvedPolicyVersionId: selection.id } : {}) });
+        createMonth(branchCode, month, {
+          periodMode,
+          ...(selection ? { approvedPolicyVersionId: selection.id } : {}),
+          ...(clockOrigin === "PREVIOUS" ? { clockOrigin } : {}),
+        });
       }}
     >
       <p className={styles.muted}>
@@ -122,6 +127,7 @@ export function CreateApprovedPlan({
             setSelected("");
           }}
         />
+        <ClockOriginField value={clockOrigin} onChange={setClockOrigin} />
         {selection && (
           <Field label="Configuração aprovada">
             {id => (

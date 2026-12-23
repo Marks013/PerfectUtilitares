@@ -478,7 +478,9 @@ describe("observed monthly draft inheritance", () => {
           : { employeeId: old.id, date, kind: "WORK", shiftId: stored.id },
     );
     const options = { officialFpre136EmployeeIds: [person.id] };
-    expect(() => prepareGeneration(target, options)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    // Sem a herança, o mês novo já usa o padrão da filial; a herança continua recuperando o horário publicado.
+    const direct = prepareGeneration(target, options).input;
+    expect(direct.shifts.find(s => s.id === direct.employees[0].fixedImportedShiftId)?.segments).toEqual(stored.segments);
     const recovered = inheritObservedMonthlySetup(target, source);
     expect(recovered.inherited).toEqual({ clocks: 1, fixedRest: 1, restPreferences: 0 });
     expect(recovered.input.assignments).toEqual(target.assignments);

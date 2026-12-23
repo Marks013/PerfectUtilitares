@@ -49,7 +49,7 @@ export function ShiftSwapReview({
         <strong>Nesta grade:</strong>{" "}
         {restoreReview
           ? rangeLabel(restoreReview.range)
-          : `${displayDate(from)} a ${displayDate(currentPreview.effectiveUntil ?? until)}. ${currentPreview.continues ? "O horário segue vigente para os próximos planejamentos compatíveis." : "A vigência respeita o fim do vínculo e as trocas já programadas."}`}
+          : `${displayDate(from)} a ${displayDate(currentPreview.effectiveUntil ?? until)}. ${currentPreview.continues ? "O horário segue nos próximos planejamentos criados com os horários do planejamento anterior." : "A vigência respeita o fim do vínculo e as trocas já programadas."}`}
       </p>
       <p>
         {currentPreview.affected.length} {currentPreview.affected.length === 1 ? "dia" : "dias"} com troca · {currentPreview.preserved.length}{" "}

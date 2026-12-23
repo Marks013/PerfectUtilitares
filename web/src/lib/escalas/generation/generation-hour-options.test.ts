@@ -99,6 +99,50 @@ describe("stable endpoint selection in clock generation", () => {
       expect(prepareRoster(input, 42).assignments).toEqual(input.assignments);
     },
   );
+  it.each([
+    ["01", "Matriz"],
+    ["10", "Atacado"],
+  ])("usa o horário de 8h24 da filial %s %s em mês novo para quem ainda tem 8h", (code, name) => {
+    const input = fixture();
+    Object.assign(input, { branchCode: code, branchName: name, generationMode: "REST_ONLY" });
+    const prepared = prepareGeneration(input).input;
+    const [person] = prepared.employees;
+    const standard = prepared.shifts.find(shift => shift.id === person.fixedImportedShiftId);
+    expect(standard?.segments).toEqual(standardSegments);
+    expect(person.shiftIds).toEqual([standard?.id]);
+    expect(person.sourceSchedule).toEqual(input.employees[0].sourceSchedule);
+    const day = { employeeId: "person", date: "2026-11-03", kind: "WORK" as const, shiftId: standard?.id };
+    expect(matchesRestOnlyReferences(prepared, [day])).toBe(true);
+    expect(prepareGeneration(escalaInputSchema.parse(prepared)).input.employees[0].shiftIds).toEqual(person.shiftIds);
+
+    // Dias de trabalho já salvos mantêm o horário: a troca continua sendo decisão de quem monta a escala.
+    input.assignments = [{ employeeId: "person", date: "2026-11-03", kind: "WORK", shiftId: "source", locked: false }];
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+  });
+
+  it.each([
+    ["01", "Matriz"],
+    ["10", "Atacado"],
+  ])("gera folgas na %s %s com o horário de 8h24 escolhido à mão, fora do padrão da filial", (code, name) => {
+    const input = fixture();
+    Object.assign(input, { branchCode: code, branchName: name, generationMode: "REST_ONLY" });
+    // A folha ainda está em 8h; a escolha datada é 09:36-13:30 / 15:30-20:00 e não cobre o mês inteiro.
+    const choice = {
+      shiftId: "escolhido",
+      catalogCode: 1519,
+      markings: ["09:36", "13:30", "15:30", "20:00"] as [string, string, string, string],
+      effectiveFrom: "2026-11-02",
+      effectiveUntil: "2026-11-06",
+    };
+    input.shifts.push(manualCatalogShift(choice));
+    input.employees = [withManualShiftOverride(input.employees[0], choice)];
+    const prepared = prepareGeneration(escalaInputSchema.parse(input)).input;
+    expect(prepared.employees[0].shiftIds).toEqual(["escolhido"]);
+    expect(prepared.employees[0].manualShiftOverrides).toEqual([choice]);
+    expect(prepared.shifts.some(shift => shift.segments[0].start === standardSegments[0].start)).toBe(false);
+    expect(matchesRestOnlyReferences(prepared, [{ employeeId: "person", date: "2026-11-09", kind: "WORK", shiftId: "escolhido" }])).toBe(true);
+  });
+
   it("selects the nearest endpoint geometry without changing imported reference text or meal duration", () => {
     const input = fixture(),
       original = structuredClone(input),

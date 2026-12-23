@@ -69,6 +69,8 @@ export type EscalaOperationalCommand =
   | ({ action: "ADMIN_REBASE"; approvedPolicyVersionId: string } & EscalaVersionTarget)
   | ({ action: "VALIDATE" | "SAVE"; input: EscalaInput } & EscalaVersionTarget);
 export type EscalaWorkspaceAccessMetadata = { approvedPolicyVersionId: string | null; approvedPolicyRevoked?: true };
+/** Clock used by a new planning: the Base Global (default) or the previous planning of the branch. */
+export type EscalaClockOrigin = "BASE" | "PREVIOUS";
 /** A clock of the previous month that was not carried over; the person keeps the default and needs a manual choice. */
 export type EscalaNotInheritedClock = {
   registration: string;

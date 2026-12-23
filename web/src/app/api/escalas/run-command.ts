@@ -42,6 +42,7 @@ export async function runEscalaCommand(request: Request, actor: EscalaActor, dat
         periodMode: data.periodMode,
         branchName: data.branchName,
         approvedPolicyVersionId: data.approvedPolicyVersionId,
+        clockOrigin: data.clockOrigin,
       });
       return escalaJson(await completeMonthlyDraft(actor, request, workspace), workspace.openedExisting ? 200 : 201);
     }

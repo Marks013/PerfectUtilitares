@@ -2,7 +2,7 @@ import { applySaturdayClocks, revertSaturdayClocks } from "../rest/saturday-cloc
 import { all, and, type DatabaseExecutor, type Transaction } from "@/lib/db";
 import { jsonPathEquals, textArray } from "@/lib/db-sql";
 import type { EscalaActor } from "../access/access";
-import type { EscalaMonthlyInheritance, EscalaNotInheritedClock } from "../access/access-contracts";
+import type { EscalaClockOrigin, EscalaMonthlyInheritance, EscalaNotInheritedClock } from "../access/access-contracts";
 import { approvedShiftIdsForEmployee, buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "../approved-policy";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { applyLocalHolidayCalendar } from "../calendar";
@@ -15,6 +15,7 @@ import { withRequiredMonthlyBoundaryRest } from "./monthly-boundary-rest";
 import { carryMonthlyConfiguration, precedesMonthlyPeriod, precedingMonth, scheduledMonth } from "./monthly-creation";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { inheritMonthlyPattern } from "./monthly-pattern";
+import { adoptPreviousClocks, baseClockServes, carryClockChoice } from "./monthly-previous-clocks";
 import { stableEscalaJson } from "../operational-input-policy";
 import { decideEscalaPermission, type EscalaPermissionContext } from "../access/permissions";
 import { isPayrollPeriod, planningPeriodForMonth } from "../planning-calendar";
@@ -22,16 +23,7 @@ import { reducedClockMinutes } from "../reduced-clock";
 import { escalaInputSchema } from "../schema";
 import { applyFixedWeekendProfile, usesFixedWeekendProfile } from "../rest/rest-configuration";
 import { isValidatorIntegrationCode, markingKey, markingsFromShift, turnoClockWorkMinutes } from "../shift-catalog/domain";
-import {
-  catalogShiftId,
-  manualAssignmentIssues,
-  manualCatalogShift,
-  manualShiftAt,
-  manualShiftIssues,
-  materializeManualShiftOverrides,
-  resolveManualShiftWindow,
-  withManualShiftOverride,
-} from "../shift-catalog/manual-override";
+import { catalogShiftId, manualCatalogShift, manualShiftAt, resolveManualShiftWindow } from "../shift-catalog/manual-override";
 import { readShiftCodeRenumbering } from "../shift-catalog/code-renumbering";
 import { canAssignCatalogShift } from "../shift-catalog/reference-choices";
 import { outboundTrainingDates } from "../training/training-coverage";
@@ -86,6 +78,7 @@ export async function inheritMonthlyCatalogClocks(
   approval?: MonthlyApproval,
   publishedSource = false,
   notInherited?: EscalaNotInheritedClock[],
+  clockOrigin?: EscalaClockOrigin,
 ): Promise<EscalaInput> {
   if ((!actor.admin && !approval && !publishedSource) || target.branchCode !== source.branchCode || !precedesMonthlyPeriod(source, target)) return target;
   const previousEnd = visibleDates(source).at(-1);
@@ -138,6 +131,9 @@ export async function inheritMonthlyCatalogClocks(
       continue;
     const from = person.activeFrom > begin ? person.activeFrom : begin;
     if (from > target.endDate || manualShiftAt(person, from)) continue;
+    // "BASE" keeps the Base Global clock whenever it completes the week; "PREVIOUS" was asked for explicitly.
+    if (clockOrigin === "BASE" && baseClockServes(target, person, shifts)) continue;
+    const asked = clockOrigin === "PREVIOUS";
     // One person's clock that cannot be carried over never aborts the month: it is listed for a manual choice.
     const leave = (reason: EscalaNotInheritedClock["reason"]) => {
       notInherited?.push({ registration, name: person.name, reason });
@@ -155,12 +151,12 @@ export async function inheritMonthlyCatalogClocks(
             choice.effectiveUntil < previousEnd &&
             dateRange(addDays(choice.effectiveUntil, 1), previousEnd).every(date => lastTraining.has(date)),
         );
-    const saved = exact?.continues ? exact : continuedThroughTraining || (publishedSource && !lastTraining?.has(previousEnd) ? exact : undefined);
+    const saved = exact?.continues ? exact : continuedThroughTraining || (asked || (publishedSource && !lastTraining?.has(previousEnd)) ? exact : undefined);
     if (!saved || saved.catalogCode === null) continue;
     currentCode ??= await readShiftCodeRenumbering(tx);
     // A code renumbered by an administrator, with the same clock, is still the same choice.
     const selection = { ...saved, catalogCode: currentCode(saved.catalogCode, saved.markings) };
-    if (!selection.continues) {
+    if (!selection.continues && !asked) {
       // Older published workbooks did not store a continuation choice. Adopt
       // the observed closing clock as a new reference, never extend the old snapshot.
       const worked = (workByEmployee.get(old.id) ?? []).filter(
@@ -184,7 +180,7 @@ export async function inheritMonthlyCatalogClocks(
     const newDefault = workforceClock(person, shifts);
     const previousDefault = workforceClock(old, previousShifts);
     // An explicit new workforce/configuration clock takes precedence over a recurring choice.
-    if (newDefault && stableEscalaJson(newDefault.segments) !== stableEscalaJson(previousDefault?.segments)) continue;
+    if (!asked && newDefault && stableEscalaJson(newDefault.segments) !== stableEscalaJson(previousDefault?.segments)) continue;
     const validatorGeometry = fromValidator ? stableEscalaJson(manualCatalogShift(selection).segments) : undefined;
     if (fromValidator) {
       // This is a recurring choice from the saved predecessor, never a new client selection.
@@ -260,28 +256,13 @@ export async function inheritMonthlyCatalogClocks(
       continue;
     }
     const window = resolveManualShiftWindow(target, person, from);
-    const updated = withManualShiftOverride(person, { ...selection, shiftId, continues: undefined, ...window });
-    if (person.originalShiftIds === undefined) delete updated.originalShiftIds;
-    let candidate: EscalaInput;
-    try {
-      candidate = materializeManualShiftOverrides({
-        ...target,
-        employees: [updated],
-        shifts: [...shifts.values()],
-        assignments: commitments.get(person.id) ?? [],
-      });
-    } catch (error) {
-      if (!(error instanceof EscalaError)) throw error;
-      leave(error.code === "ESCALA_SHIFT_LIMIT" ? "SHIFT_LIMIT" : "RULES");
+    const carried = carryClockChoice(target, person, { ...selection, shiftId, continues: undefined, ...window }, shifts, commitments.get(person.id) ?? []);
+    if ("reason" in carried) {
+      leave(carried.reason);
       continue;
     }
-    // Check a hypothetical working day throughout the interval without creating attendance on any date.
-    if (manualShiftIssues({ ...candidate, generationMode: "HOURS_ONLY" }).length || manualAssignmentIssues(candidate).length) {
-      leave("RULES");
-      continue;
-    }
-    for (const shift of candidate.shifts) shifts.set(shift.id, shift);
-    planned.set(person.id, candidate.employees[0]);
+    for (const shift of carried.shifts) shifts.set(shift.id, shift);
+    planned.set(person.id, carried.person);
   }
   return planned.size ? { ...target, employees: target.employees.map(person => planned.get(person.id) ?? person), shifts: [...shifts.values()] } : target;
 }
@@ -428,13 +409,24 @@ export async function inheritMonthlyDraft(
   approval: MonthlyApproval | undefined,
   context: EscalaPermissionContext,
   scopedMonth: boolean,
+  clockOrigin?: EscalaClockOrigin,
 ) {
   const canAssign = decideEscalaPermission(context, "shift.manage").allowed;
   const notInherited: EscalaNotInheritedClock[] = [];
   let input =
     previous?.clockSource && canAssign
-      ? await inheritMonthlyCatalogClocks(tx, actor, target, previous.clockSource.input, approval, previous.clockSourcePublished, notInherited)
+      ? await inheritMonthlyCatalogClocks(tx, actor, target, previous.clockSource.input, approval, previous.clockSourcePublished, notInherited, clockOrigin)
       : target;
+  const approved = new Map(approval?.seed.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
+  const scheduled = new Map(input.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
+  const canUseClock = (person: EscalaInput["employees"][number], shift: EscalaInput["shifts"][number]) => {
+    if (!canAssign) return false;
+    if (!approval && actor.admin) return true;
+    const geometry = stableEscalaJson(shift.segments);
+    if (approval) return [...approvedShiftIdsForEmployee(approval, person)].some(id => approved.get(id) === geometry);
+    return person.shiftIds.some(id => scheduled.get(id) === geometry);
+  };
+  if (previous?.clockSource && canAssign) input = adoptPreviousClocks(input, previous.clockSource.input, clockOrigin, canUseClock, notInherited);
 
   let monthlyInheritance: EscalaMonthlyInheritance | undefined;
   let observedFixedRests: ReadonlyMap<string, readonly number[]> | undefined;
@@ -446,18 +438,12 @@ export async function inheritMonthlyDraft(
       person => stableEscalaJson(person.manualShiftOverrides) !== stableEscalaJson(originalOverrides.get(person.id)),
     ).length;
     const canAdjustRest = decideEscalaPermission(context, "employee.manage").allowed;
-    const approved = new Map(approval?.seed.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
-    const scheduled = new Map(input.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
+    const calendar = applyLocalHolidayCalendar(input),
+      current = new Map(calendar.shifts.map(shift => [shift.id, shift]));
     const inherited = inheritObservedMonthlySetup(
-      applyLocalHolidayCalendar(input),
+      calendar,
       source.input,
-      (person, shift) => {
-        if (!canAssign) return false;
-        if (!approval && actor.admin) return true;
-        const geometry = stableEscalaJson(shift.segments);
-        if (approval) return [...approvedShiftIdsForEmployee(approval, person)].some(id => approved.get(id) === geometry);
-        return person.shiftIds.some(id => scheduled.get(id) === geometry);
-      },
+      (person, shift) => !(clockOrigin === "BASE" && baseClockServes(calendar, person, current)) && canUseClock(person, shift),
       canAdjustRest,
       source.status,
     );

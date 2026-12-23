@@ -45,11 +45,8 @@ export function selectExistingClockReference(
   const { input, entryOnly, closing, shifts, savedOrdinaryClocks, invalidAutomaticMeal, manualOnlyEmployees, missingClocks } = context;
   // Only select an existing reference. Rebalancing blocks, moving clocks, or
   // converting a 6×1 journey are hour changes and require the other mode.
-  const accepted = (shift: EscalaShift) =>
-    fitsStoreClosing(shift, closing) &&
-    !invalidAutomaticMeal(shift) &&
-    !exceedsShiftWorkBlock(shift) &&
-    (!branchClock || keepsClockAfterFirstEntry(branchClock, shift));
+  const sound = (shift: EscalaShift) => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift);
+  const accepted = (shift: EscalaShift) => sound(shift) && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift));
   const baseUsable = allowed.filter(shift => accepted(shift) && (!fixedForty || targets.has(paidMinutes(shift))));
   // A dated manual choice that already has the required daily duration also serves the dates it does not cover
   // (weekends, holidays), so the base clock does not have to repeat it; otherwise the whole month would be blocked.
@@ -59,12 +56,29 @@ export function selectExistingClockReference(
         .flatMap(id => shifts.get(id) ?? [])
         .filter(
           shift =>
-            accepted(shift) &&
             targets.has(paidMinutes(shift)) &&
+            // Sem horário base da duração exigida, a escolha manual vale com as marcações dela, mesmo fora do padrão da filial.
+            (accepted(shift) || (sound(shift) && !baseUsable.some(other => targets.has(paidMinutes(other))))) &&
             !baseUsable.some(other => other.id === shift.id) &&
             !baseUsable.some(other => paidMinutes(other) === paidMinutes(shift)),
         );
   const usable = [...baseUsable, ...covering];
+  // Matriz e Atacado: quem não tem horário da duração exigida, e ainda não tem dia de trabalho neste planejamento,
+  // recebe o horário padrão da filial. Na jornada de 42h só existe a geração de folgas, sem outro caminho.
+  if (
+    branchClock &&
+    !fixedForty &&
+    !usable.length &&
+    !person.manualShiftOverrides?.length &&
+    accepted(branchClock) &&
+    targets.has(paidMinutes(branchClock)) &&
+    !allowed.some(shift => targets.has(paidMinutes(shift))) &&
+    !input.assignments.some(day => day.employeeId === person.id && day.kind === "WORK")
+  ) {
+    const clock = shifts.get(branchClock.id) ?? branchClock;
+    shifts.set(branchClock.id, clock);
+    usable.push(clock);
+  }
   if (!usesBaseReference && !usable.length && allowed.length) {
     // All editable dates use the explicit clock. Keep the saved, registered base
     // for round-tripping the override, not as the ordinary clock of those dates.
