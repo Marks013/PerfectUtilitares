@@ -3,84 +3,29 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPurpose } from "@/lib/escalas/imports/import-sync-contracts";
+import type { ImportSyncPreview, ImportSyncPurpose } from "@/lib/escalas/imports/import-sync-contracts";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/imports/import-sync-contracts";
-import { isDate } from "@/lib/escalas/dates";
-import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "../access-context";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
-import { Fpre136MissingJourneys } from "../roster/fpre136-missing-journeys";
+import { buttonClass, controlClass, Field, panelClass } from "../controls";
 import importLayout from "./import-layout.module.css";
-import { ImportDiagnostics } from "./import-diagnostics";
-import { importReplacementFileSizeMessage, type ReplaceImport } from "./import-replacement-client";
+import { importReplacementFileSizeMessage } from "./import-replacement-client";
+import { renderPendingEmployeeDetails, renderRegistrationCorrections } from "./import-replacement-corrections";
+import {
+  dateLabel,
+  replacementDateErrors,
+  type DetailFields,
+  type EmployeeDetailRows,
+  type EmployeeDetails,
+  type ImportReplacementProps,
+  type RegistrationCorrections,
+  type RegistrationRows,
+  type ReplacementFields,
+} from "./import-replacement-model";
+import { renderReplacementPreview } from "./import-replacement-preview";
 import styles from "../escalas.module.css";
 import local from "./import-replacement.module.css";
 
-export type ImportReplacementProps = {
-  workspace: EscalaWorkspace;
-  disabled: boolean;
-  operationPending?: boolean;
-  pendingSave?: boolean;
-  onSave?: () => void;
-  replaceImport: ReplaceImport;
-};
-const layouts = {
-  ESCALA_TEMPLATE: "Modelo de equipe",
-  FPRE136: "Relatório de equipe FPRE136",
-  FPHI105: "Relatório de afastamentos FPHI105",
-  UNRECOGNIZED: "Formato não reconhecido",
-};
-const dateLabel = (value: string) => value.split("-").reverse().join("/");
-const quantity = (value: number, singular: string, plural: string) => `${value} ${value === 1 ? singular : plural}`;
-const kindLabels = { WORK: "Trabalho", DUTY: "Presença", OFF: "Folga", ABSENCE: "Afastamento", HOLIDAY: "Feriado" };
-const fieldLabels: Record<string, string> = {
-  name: "nome",
-  sector: "setor",
-  role: "cargo",
-  registration: "matrícula",
-  shiftIds: "referências de horário",
-  activeFrom: "data de admissão",
-  sex: "sexo cadastral",
-  activeUntil: "fim do vínculo",
-  weeklyHours: "carga semanal",
-  maxConsecutiveSundays: "regra de domingos",
-  sourceSchedule: "horário informado no relatório",
-  scheduleMode: "tipo de horário",
-  weeklyHoursMode: "origem da carga semanal",
-};
-
-type RegistrationRows = NonNullable<ImportSyncPreview["missingRegistrations"]>;
-type RegistrationCorrections = NonNullable<ImportSyncCommand["registrationCorrections"]>;
-type EmployeeDetailRows = NonNullable<ImportSyncPreview["missingEmployeeDetails"]>;
-type EmployeeDetails = NonNullable<ImportSyncCommand["employeeDetails"]>;
-type DetailFields = Omit<EmployeeDetails[number], "registration">;
-
-export function replacementDateErrors(start: string, end: string, bounds: { startDate: string; endDate: string }) {
-  const check = (date: string, label: string) =>
-    !date
-      ? `Informe a data ${label}.`
-      : !isDate(date)
-        ? `Informe uma data ${label} real.`
-        : date < bounds.startDate || date > bounds.endDate
-          ? `Escolha a data ${label} entre ${dateLabel(bounds.startDate)} e ${dateLabel(bounds.endDate)}.`
-          : undefined;
-  const errors = { start: check(start, "inicial"), end: check(end, "final") };
-  if (!errors.start && !errors.end) {
-    if (end < start) errors.end = "A data final precisa ser igual ou posterior à data inicial.";
-    else if (Date.parse(end) - Date.parse(start) > 41 * 86_400_000) errors.end = "Escolha uma data final que complete um intervalo de até 42 dias.";
-  }
-  return errors;
-}
-
-type ReplacementFields = {
-  file: File | null;
-  coverage: boolean;
-  confirmed: boolean;
-  start: string;
-  end: string;
-  registrations: Record<number, string>;
-  details: Record<string, DetailFields>;
-};
+export { replacementDateErrors, type ImportReplacementProps } from "./import-replacement-model";
 
 export function ImportReplacement(props: ImportReplacementProps & { purpose: ImportSyncPurpose }) {
   const access = useEscalaClientAccess();
@@ -507,111 +452,26 @@ function ReplacementSession({
       <p className={styles.muted}>
         Esta declaração não comprova o arquivo automaticamente e não libera arquivo identificado como parcial, vazio, inválido ou ambíguo.
       </p>
-      {employees && registrationRows.length > 0 && (
-        <section ref={registrationRef} aria-label="Matrículas do arquivo" className={local.registrations}>
-          <h3>Matrículas ausentes no arquivo</h3>
-          <p>
-            Informe a matrícula oficial de cada pessoa, incluindo os zeros à esquerda. Se a pessoa já tem matrícula, mantenha o mesmo número, mesmo que tenha
-            mudado de filial. Nenhuma matrícula será deduzida pelo nome.
-          </p>
-          <p>Confira a substituição novamente depois de preencher ou alterar um campo.</p>
-          <div className={local.registrationFields}>
-            {registrationRows.map(row => {
-              const value = registrations[row.line] ?? "";
-              const currentRow = preview?.missingRegistrations?.find(item => item.line === row.line);
-              const blocker = preview?.blockers.find(item => item.line === row.line && (item.code === "SOURCE_IDENTITY" || item.code === "SOURCE_PARTIAL"));
-              const fieldError =
-                numericRegistration && value.trim() && !/^\d+$/.test(value.trim())
-                  ? "Informe somente números."
-                  : (blocker?.message ?? (currentRow && !currentRow.resolved ? "Informe a matrícula para conferir a substituição." : undefined));
-              return (
-                <Field
-                  key={row.line}
-                  label={`Matrícula — ${row.name} (linha ${row.line})`}
-                  hint={[row.sector, row.role].filter(Boolean).join(" · ") || undefined}
-                  error={fieldError}
-                >
-                  {(id, accessibility) => (
-                    <input
-                      {...accessibility}
-                      id={id}
-                      className={controlClass}
-                      type="text"
-                      inputMode={numericRegistration ? "numeric" : "text"}
-                      maxLength={60}
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={value}
-                      disabled={disabled || pendingSave || Boolean(busy)}
-                      onChange={event => {
-                        const registration = event.target.value;
-                        invalidate();
-                        resetDetails();
-                        setValue("registrations", { ...form.getValues("registrations"), [row.line]: registration });
-                      }}
-                    />
-                  )}
-                </Field>
-              );
-            })}
-          </div>
-        </section>
-      )}
-      {employees && detailRows.length > 0 && (
-        <section ref={detailsRef} aria-label="Dados cadastrais pendentes" className={local.registrations}>
-          <h3>{canConfirm ? "Dados cadastrais conferidos" : "Dados cadastrais pendentes"}</h3>
-          <p>Preencha só os campos solicitados para os novos colaboradores. Depois confira novamente antes de confirmar.</p>
-          {detailRows.map(row => {
-            const values = details[row.registration];
-            const fieldDisabled = disabled || pendingSave || Boolean(busy);
-            return (
-              <fieldset key={row.registration} className={local.registrationFields} disabled={fieldDisabled}>
-                <legend>
-                  {row.name} · Matrícula {row.registration}
-                </legend>
-                {row.needsSex && (
-                  <Field label="Sexo cadastral" error={preview && !values?.sex ? "Informe o sexo registrado no RH." : undefined}>
-                    {(id, a11y) => (
-                      <select
-                        {...a11y}
-                        id={id}
-                        className={controlClass}
-                        value={values?.sex ?? ""}
-                        required
-                        onChange={event => {
-                          const sex = event.target.value;
-                          updateDetails(row.registration, { sex: sex === "M" || sex === "F" ? sex : undefined });
-                        }}
-                      >
-                        <option value="">Selecione</option>
-                        <option value="F">Feminino</option>
-                        <option value="M">Masculino</option>
-                      </select>
-                    )}
-                  </Field>
-                )}
-                {row.needsAdmission && (
-                  <Field label="Data de admissão" error={preview && !values?.activeFrom ? "Informe a data de admissão." : undefined}>
-                    {(id, a11y) => (
-                      <input
-                        {...a11y}
-                        id={id}
-                        className={controlClass}
-                        type="date"
-                        min="1900-01-01"
-                        max="2099-12-31"
-                        value={values?.activeFrom ?? ""}
-                        required
-                        onChange={event => updateDetails(row.registration, { activeFrom: event.target.value || undefined })}
-                      />
-                    )}
-                  </Field>
-                )}
-              </fieldset>
-            );
-          })}
-        </section>
-      )}
+      {employees &&
+        registrationRows.length > 0 &&
+        renderRegistrationCorrections({
+          registrationRef,
+          registrationRows,
+          registrations,
+          preview,
+          numericRegistration,
+          disabled,
+          pendingSave,
+          busy,
+          onRegistrationChange: (line, registration) => {
+            invalidate();
+            resetDetails();
+            setValue("registrations", { ...form.getValues("registrations"), [line]: registration });
+          },
+        })}
+      {employees &&
+        detailRows.length > 0 &&
+        renderPendingEmployeeDetails({ detailsRef, detailRows, details, canConfirm, preview, disabled, pendingSave, busy, updateDetails })}
       <button
         ref={reviewButton}
         type="button"
@@ -643,148 +503,26 @@ function ReplacementSession({
         </div>
       )}
       {notice && <p role="status">{notice}</p>}
-      {preview && (
-        <section ref={previewRef} tabIndex={-1} aria-label="Conferência da substituição" className={`${styles.stackSmall} ${local.review}`}>
-          <h3 className={styles.sectionTitle}>Confira o que será substituído</h3>
-          <p>
-            {layouts[preview.layout]} · filial {preview.context.branchCode} · revisão {preview.context.revision} · {dateLabel(preview.scope.startDate)} a{" "}
-            {dateLabel(preview.scope.endDate)}.
-          </p>
-          <p>
-            {preview.coverage.sourcePeriod
-              ? `Período identificado no relatório: ${dateLabel(preview.coverage.sourcePeriod.startDate)} a ${dateLabel(preview.coverage.sourcePeriod.endDate)}.`
-              : employees
-                ? "Confira se o arquivo contém toda a equipe da filial no intervalo. A prévia usa a declaração administrativa."
-                : "Não foi possível confirmar o período completo no relatório de afastamentos."}
-          </p>
-          <ImportDiagnostics
-            diagnostics={previewBlockers ?? []}
-            blocking
-            personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"}
-          />
-          {missingJourneys.length > 0 && (
-            <Fpre136MissingJourneys
-              missing={missingJourneys}
-              creatable={preview.creatableJourneyCodes ?? []}
-              disabled={disabled || Boolean(busy) || pendingSave}
-              onCancel={cancelFile}
-              reviewButton={reviewButton}
-            />
-          )}
-          <p>
-            {employees
-              ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} · ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} · ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} · ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.`
-              : `${quantity(preview.counts.addedAbsenceDays, "dia de afastamento incluído", "dias de afastamento incluídos")} · ${quantity(preview.counts.removedAbsenceDays, "dia retirado", "dias retirados")} · ${quantity(preview.counts.unchangedAbsenceDays, "dia mantido", "dias mantidos")}.`}{" "}
-            {quantity(preview.counts.assignmentChanges, "atribuição alterada", "atribuições alteradas")}.
-          </p>
-          {employees &&
-            (
-              [
-                ["removed", "Pessoas retiradas"],
-                ["added", "Pessoas incluídas"],
-                ["updated", "Pessoas atualizadas"],
-                ["unchanged", "Pessoas mantidas"],
-              ] as const
-            )
-              .filter(([key]) => preview.impact.people[key].length > 0)
-              .map(([key, label]) => (
-                <details key={key} open={key === "removed"} className={key === "removed" ? local.departures : undefined}>
-                  <summary className={styles.disclosureTrigger}>
-                    {label} ({preview.impact.people[key].length})
-                  </summary>
-                  {key === "removed" && (
-                    <p>
-                      Estas pessoas não constam no arquivo. Se você salvar a substituição, elas sairão da equipe deste rascunho. Isso não registra uma demissão
-                      nem define uma data de desligamento.
-                    </p>
-                  )}
-                  <ul>
-                    {preview.impact.people[key].map(p => (
-                      <li key={p.id}>
-                        {p.registration} · {p.name}
-                        {p.fields.length > 0 ? ` · Campos: ${p.fields.map(field => fieldLabels[field] ?? "outro dado informado no arquivo").join(", ")}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ))}
-          {(!employees || preview.counts.addedAbsenceDays + preview.counts.removedAbsenceDays + preview.counts.unchangedAbsenceDays > 0) &&
-            (
-              [
-                ["added", "Dias de afastamento incluídos"],
-                ["removed", "Dias de afastamento retirados"],
-                ["unchanged", "Dias de afastamento mantidos"],
-              ] as const
-            ).map(([key, label]) => (
-              <details key={key} open={key === "removed" && preview.impact.absences[key].length > 0}>
-                <summary className={styles.disclosureTrigger}>
-                  {label} ({preview.impact.absences[key].length})
-                </summary>
-                <ul>
-                  {preview.impact.absences[key].map(d => (
-                    <li key={`${d.employeeId}:${d.date}`}>
-                      {labelPerson(d.employeeId, d.registration)} · {dateLabel(d.date)}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ))}
-          <details>
-            <summary className={styles.disclosureTrigger}>
-              Atribuições e referências alteradas ({preview.impact.assignments.length + preview.impact.references.length})
-            </summary>
-            <ul>
-              {preview.impact.assignments.map(d => (
-                <li key={`${d.employeeId}:${d.date}`}>
-                  {labelPerson(d.employeeId, d.registration)} · {dateLabel(d.date)} · {d.previousKind ? kindLabels[d.previousKind] : "Sem atribuição"} →{" "}
-                  {d.nextKind ? kindLabels[d.nextKind] : "Sem atribuição"}
-                </li>
-              ))}
-              {preview.impact.references.map(r => (
-                <li key={JSON.stringify(r)}>
-                  {labelPerson(r.employeeId, r.registration)} · {r.before} → {r.after}
-                </li>
-              ))}
-            </ul>
-          </details>
-          <ImportDiagnostics diagnostics={preview.warnings} personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
-          {preview.effect.noChanges ? (
-            <p role="status">Nenhuma alteração na equipe. O planejamento e a revisão atual foram mantidos.</p>
-          ) : (
-            <>
-              {canConfirm && (
-                <p>
-                  Será salva uma nova revisão de rascunho. {preview.context.status === "PUBLISHED" ? "A publicação anterior permanece no histórico. " : ""}
-                  {preview.effect.approvalInvalidated
-                    ? "A aprovação incompatível será desvinculada; será necessário conferir a configuração administrativa. "
-                    : ""}
-                  {preview.effect.needsRegeneration ? "A escala precisará ser gerada novamente após a conferência. " : ""}Nada será publicado ou gerado
-                  automaticamente.
-                </p>
-              )}
-              <label className={styles.check}>
-                <input
-                  className={styles.checkInput}
-                  type="checkbox"
-                  checked={confirmed}
-                  disabled={disabled || Boolean(busy) || !canConfirm}
-                  onChange={event => setValue("confirmed", event.target.checked)}
-                />
-                Confirmo substituir {title} da filial {preview.context.branchCode} de {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)},
-                incluindo as remoções listadas, em uma nova revisão de rascunho.
-              </label>
-              <button
-                type="button"
-                className={primaryClass}
-                disabled={disabled || pendingSave || Boolean(busy) || !canConfirm || !confirmed}
-                onClick={() => void execute(true)}
-              >
-                Confirmar e salvar substituição de {title}
-              </button>
-            </>
-          )}
-        </section>
-      )}
+      {preview &&
+        renderReplacementPreview({
+          previewRef,
+          preview,
+          employees,
+          title,
+          previewBlockers,
+          reviewPeople,
+          labelPerson,
+          missingJourneys,
+          canConfirm,
+          confirmed,
+          disabled,
+          pendingSave,
+          busy,
+          reviewButton,
+          cancelFile,
+          onConfirmedChange: value => setValue("confirmed", value),
+          onApply: () => void execute(true),
+        })}
     </details>
   );
 }
