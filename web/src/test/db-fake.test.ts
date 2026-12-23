@@ -55,6 +55,13 @@ describe("dublê de banco: forma canônica", () => {
     expect(dbFake.query).toHaveBeenCalledWith({ sql: "SELECT ?", values: [["a"]] });
   });
 
+  it("ordena coluna booleana somente por SQL direto, como o cliente real", async () => {
+    await orm.JornadaRule.orderBy([(rule, { fns }) => fns.raw`${rule.active}`.returns("pg/bool@1").desc(), rule => rule.duracaoMinutos.asc()]).all();
+
+    expect(dbFake.models.JornadaRule.all).toHaveBeenCalledWith({ orderBy: [{ active: "desc" }, { duracaoMinutos: "asc" }] });
+    expect(() => orm.JornadaRule.orderBy(rule => (rule.active as unknown as { desc(): never }).desc())).toThrow(TypeError);
+  });
+
   it("substitui o select anterior e mantém as relações incluídas", async () => {
     await orm.User.select("id").include("tenant").select("email").first();
 

@@ -100,7 +100,12 @@ function rawFragment(strings: TemplateStringsArray, ...values: unknown[]) {
     RAW: strings.join("?").replace(/\s+/g, " ").trim(),
     values: values.map(rawValue),
   };
-  return { ...node, returns: () => node };
+  // Ordenar pela coluna em SQL direto grava `{ coluna: "desc" }`, como `row.coluna.desc()`.
+  const order = (direction: "asc" | "desc") => () => {
+    const column = node.RAW === "?" ? (node.values[0] as { column?: string }).column : undefined;
+    return column ? { [column]: direction } : { ...node, sort: direction };
+  };
+  return { ...node, returns: () => ({ ...node, asc: order("asc"), desc: order("desc") }) };
 }
 
 const fns = { raw: rawFragment };
@@ -122,7 +127,9 @@ function fieldProxy(model: string): unknown {
   );
 }
 
+/** Como no cliente real, colunas booleanas não têm `asc()` nem `desc()`. */
 function columnExpression(model: string, field: string) {
+  const sortable = modelOf(model).fields[field]?.type.codecId !== "pg/bool@1";
   const compare = (operator: string) => (value: unknown) => {
     checkValue(model, field, value, operator);
     return { [field]: { [operator]: value } };
@@ -145,8 +152,12 @@ function columnExpression(model: string, field: string) {
     ilike: compare("ilike"),
     isNull: () => ({ [field]: null }),
     isNotNull: () => ({ [field]: { not: null } }),
-    asc: (options?: { nulls?: string }) => ({ [field]: options ? { sort: "asc", ...options } : "asc" }),
-    desc: (options?: { nulls?: string }) => ({ [field]: options ? { sort: "desc", ...options } : "desc" }),
+    ...(sortable
+      ? {
+          asc: (options?: { nulls?: string }) => ({ [field]: options ? { sort: "asc", ...options } : "asc" }),
+          desc: (options?: { nulls?: string }) => ({ [field]: options ? { sort: "desc", ...options } : "desc" }),
+        }
+      : {}),
   };
 }
 
@@ -314,7 +325,9 @@ function chain(model: string, state: State, run: Executor, refinement = false): 
       return next({ include: { ...state.include, [name]: Object.keys(spec).length ? spec : true } });
     },
     orderBy: (input: unknown) => {
-      const entries = (Array.isArray(input) ? input : [input]).map(entry => (entry as (row: unknown) => Condition)(fieldProxy(model)));
+      const entries = (Array.isArray(input) ? input : [input]).map(entry =>
+        (entry as (row: unknown, helpers: unknown) => Condition)(fieldProxy(model), { fns }),
+      );
       return next({ orderBy: [...(state.orderBy ?? []), ...entries] });
     },
     limit: (take: number) => next({ take }),
