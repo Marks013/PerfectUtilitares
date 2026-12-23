@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useDropzone } from "react-dropzone";
+import { type FileRejection, useDropzone } from "react-dropzone";
+import { useForm, useWatch } from "react-hook-form";
 import { getPdfInputFileLimit } from "@/lib/pdf/constants";
 import { PdfImagePagesNotice } from "./pdf-image-pages-notice";
 import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
@@ -22,6 +23,7 @@ import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
+import { usePdfRun } from "./use-pdf-run";
 
 type OfficeOperation =
   | "PDF_TO_WORD"
@@ -167,12 +169,13 @@ function PdfOfficeConvertWorkspaceSession({
   operation: OfficeOperation;
   reportActivity: PdfWorkspaceActivityReporter;
 }) {
-  const processingAbort = useRef<AbortController | null>(null);
+  const { isRunning, start } = usePdfRun();
   const resumableJob = useRef<string | null>(null);
   const converter = CONVERTERS[operation];
   const exportingPdf = converter.inputLabel === "PDF";
   const maxFiles = getPdfInputFileLimit(operation);
-  const [files, setFiles] = useState<File[]>([]);
+  const form = useForm<{ files: File[] }>({ defaultValues: { files: [] } });
+  const files = useWatch({ control: form.control, name: "files" });
   const [jobId, setJobId] = useState<string | null>(null);
   const [phase, setPhase] = useState<
     "IDLE" | "UPLOADING" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "PAUSED"
@@ -205,23 +208,32 @@ function PdfOfficeConvertWorkspaceSession({
     setConnectionIssue(null);
   }, []);
 
-  const onDrop = useCallback((acceptedFiles: File[]) => {
-    if (!acceptedFiles.length || protectFiles) return;
-    const existing = new Set(files.map(fileKey));
-    const next = [
-      ...files,
-      ...acceptedFiles.filter((file) => !existing.has(fileKey(file))),
-    ];
-    if (next.length > maxFiles) {
-      setError(`Selecione no máximo ${maxFiles} arquivos por conversão.`);
-      return;
+  function onDrop(acceptedFiles: File[], rejections: FileRejection[]) {
+    if (acceptedFiles.length && !protectFiles) {
+      const current = form.getValues("files");
+      const existing = new Set(current.map(fileKey));
+      const next = [
+        ...current,
+        ...acceptedFiles.filter((file) => !existing.has(fileKey(file))),
+      ];
+      if (next.length > maxFiles) setError(`Selecione no máximo ${maxFiles} arquivos por conversão.`);
+      else if (next.length !== current.length) {
+        clearJob();
+        form.setValue("files", next);
+      }
     }
-    if (next.length === files.length) return;
-    clearJob();
-    setFiles(next);
-  }, [clearJob, files, maxFiles, protectFiles]);
+    const code = rejections[0]?.errors[0]?.code;
+    if (!code) return;
+    setError(
+      code === "file-too-large"
+        ? "Cada arquivo pode ter no máximo 100 MB."
+        : code === "too-many-files"
+          ? `Selecione no máximo ${maxFiles} arquivos por conversão.`
+          : `Selecione arquivos ${converter.extension} válidos.`,
+    );
+  }
 
-  const { fileRejections, getInputProps, getRootProps, isDragActive } =
+  const { getInputProps, getRootProps, isDragActive } =
     useDropzone({
       accept: converter.accept,
       disabled: protectFiles,
@@ -230,17 +242,6 @@ function PdfOfficeConvertWorkspaceSession({
       multiple: true,
       onDrop,
     });
-
-  useEffect(() => {
-    if (!fileRejections.length) return;
-    setError(
-      fileRejections[0]?.errors[0]?.code === "file-too-large"
-        ? "Cada arquivo pode ter no máximo 100 MB."
-        : fileRejections[0]?.errors[0]?.code === "too-many-files"
-          ? `Selecione no máximo ${maxFiles} arquivos por conversão.`
-          : `Selecione arquivos ${converter.extension} válidos.`,
-    );
-  }, [converter.extension, fileRejections, maxFiles]);
 
   const watchConversion = useCallback(async (currentJobId: string, signal: AbortSignal, download: boolean) => {
     let terminal = false;
@@ -303,41 +304,19 @@ function PdfOfficeConvertWorkspaceSession({
     if (currentJobId && /^[\w-]{1,128}$/.test(currentJobId)) {
       resumableJob.current = currentJobId;
       setJobId(currentJobId);
-      const controller = new AbortController();
-      processingAbort.current = controller;
-      void watchConversion(currentJobId, controller.signal, false).finally(() => {
-        if (processingAbort.current === controller) processingAbort.current = null;
-      });
+      start(({ signal }) => watchConversion(currentJobId, signal, false));
     }
-    return () => {
-      processingAbort.current?.abort();
-      processingAbort.current = null;
-    };
-  }, [watchConversion]);
+  }, [start, watchConversion]);
 
-  async function convert() {
-    const existing = resumableJob.current;
-    if (processingAbort.current || (!existing && !files.length)) return;
-    const controller = new AbortController();
-    processingAbort.current = controller;
-    const { signal } = controller;
+  async function sendAndConvert(selected: File[], signal: AbortSignal) {
     let unusedDraft: string | null = null;
-    setError(null);
-    setOutputs([]);
-
     try {
-      if (existing) {
-        await watchConversion(existing, signal, true);
-        return;
-      }
-      setPhase("UPLOADING");
-      setProgress(0);
       const currentJobId = await createJob(operation, signal);
       unusedDraft = currentJobId;
       signal.throwIfAborted();
       setJobId(currentJobId);
       const claimedArtifactIds = new Set<string>();
-      for (const [index, file] of files.entries()) {
+      for (const [index, file] of selected.entries()) {
         setDetail(`Enviando ${file.name}`);
         await uploadPdfInput({
           claimedArtifactIds,
@@ -349,7 +328,7 @@ function PdfOfficeConvertWorkspaceSession({
           onProgress(uploadProgress) {
             setProgress(
               Math.round(
-                ((index + uploadProgress / 100) / files.length) * 45,
+                ((index + uploadProgress / 100) / selected.length) * 45,
               ),
             );
           },
@@ -372,14 +351,27 @@ function PdfOfficeConvertWorkspaceSession({
           : "A conversão não foi concluída. Confira se o documento abre normalmente e tente novamente.",
       );
       setPhase("FAILED");
-    } finally {
-      if (processingAbort.current === controller) processingAbort.current = null;
     }
+  }
+
+  function convert() {
+    const existing = resumableJob.current;
+    const selected = form.getValues("files");
+    if (isRunning() || (!existing && !selected.length)) return;
+    setError(null);
+    setOutputs([]);
+    if (existing) {
+      start(({ signal }) => watchConversion(existing, signal, true));
+      return;
+    }
+    setPhase("UPLOADING");
+    setProgress(0);
+    start(({ signal }) => sendAndConvert(selected, signal));
   }
 
   function reset() {
     clearJob();
-    setFiles([]);
+    form.setValue("files", []);
   }
 
   const InputIcon = operation === "EXCEL_TO_PDF" ? FileSpreadsheet : FileText;
@@ -447,9 +439,7 @@ function PdfOfficeConvertWorkspaceSession({
                   disabled={protectFiles}
                   onClick={() => {
                     clearJob();
-                    setFiles((current) =>
-                      current.filter((item) => fileKey(item) !== fileKey(file)),
-                    );
+                    form.setValue("files", files.filter((item) => fileKey(item) !== fileKey(file)));
                   }}
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
@@ -552,7 +542,7 @@ function PdfOfficeConvertWorkspaceSession({
             type="button"
             className="pdf-primary-action"
             disabled={(!files.length && phase !== "PAUSED") || locked || phase === "SUCCEEDED"}
-            onClick={() => void convert()}
+            onClick={convert}
           >
             {locked ? (
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
