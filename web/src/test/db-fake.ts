@@ -175,7 +175,9 @@ function relationFilter(name: string, target: string) {
       if (typeof key !== "string") return undefined;
       if (key in known) return known[key];
       // `orderBy` por campo da relação: `row.rel.campo.asc()`.
-      if (!modelOf(target).fields[key]) throw new Error(`Campo inexistente: ${target}.${key}`);
+      const definition = modelOf(target).fields[key];
+      if (!definition) throw new Error(`Campo inexistente: ${target}.${key}`);
+      if (definition.type.codecId === "pg/bool@1") return {};
       const direction = (value: "asc" | "desc") => () => ({ [name]: { [key]: value } });
       return { asc: direction("asc"), desc: direction("desc") };
     },

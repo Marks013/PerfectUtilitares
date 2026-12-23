@@ -44,6 +44,7 @@ describe("dublê de banco: forma canônica", () => {
     expect(() => orm.UnimedPlanPriceVersion.orderBy(price => (price.ageBracket as unknown as Record<string, { asc(): never }>).inexistente?.asc())).toThrow(
       "Campo inexistente",
     );
+    expect(() => orm.UnimedInvoiceItem.orderBy(item => (item.beneficiary as unknown as Record<string, { asc(): never }>).hasAddon!.asc())).toThrow(TypeError);
   });
 
   it("registra escritas aninhadas, agregações, SQL direto e transação", async () => {
