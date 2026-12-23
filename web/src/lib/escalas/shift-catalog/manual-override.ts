@@ -1,17 +1,20 @@
+import { manualCatalogShift, manualShiftAt } from "./manual-shift";
 import { addDays, dateRange, escalaDuration, isDate, operationalDates, weekStart, workbookHistoryDates } from "../dates";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
 import { EscalaError } from "../errors";
-import { hasFpre136FortyHourWeek } from "../fpre136-schedule";
-import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek, effectiveWeeklyHours, SUNDAY_RULE_START, usesMixed42Week } from "../labor-rules";
+import { hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
+import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek, effectiveWeeklyHours, SUNDAY_RULE_START, usesMixed42Week } from "../validation/labor-rules";
 import { referenceNotices } from "../reference-notices";
 import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
 import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
-import { validateJourney, workJourney } from "../validation-time";
-import { isSaturdayClockDay } from "../saturday-clock";
+import { validateJourney, workJourney } from "../validation/validation-time";
+import { isSaturdayClockDay } from "../rest/saturday-clock";
 import { canStartShiftOnClosedSunday, manualCalendarProtection, manualRosterKey } from "../manual-roster-edit";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import type { TurnoClockMarks } from "./contracts";
-import { clockMinutes, markingKey, markingsFromShift } from "./domain";
+import { markingKey, markingsFromShift } from "./domain";
+
+export { manualCatalogShift, manualShiftAt, manualShiftSelectionAt } from "./manual-shift";
 
 export function resolveManualShiftWindow(input: Pick<EscalaInput, "startDate" | "endDate" | "scheduleWorkbookDates">,
   person: EscalaEmployee, effectiveFrom: string, requestedUntil?: string): Pick<EscalaManualShiftOverride, "effectiveFrom" | "effectiveUntil" | "continues"> {
@@ -43,25 +46,6 @@ export function resolveCatalogShiftWindow(input: EscalaInput, person: EscalaEmpl
     throw new EscalaError(422, "TURNO_PROTECTED_START", "Escolha um dia sem feriado ou fechamento. Para iniciar em um domingo fechado, a folga já deve estar na grade e a data final precisa ser posterior.");
   }
   return resolveManualShiftWindow({ ...input, scheduleWorkbookDates: dates }, person, from, until);
-}
-
-export function manualCatalogShift(selection: EscalaManualShiftOverride): EscalaShift {
-  const values = selection.markings.map(clockMinutes);
-  const [start, firstEnd, secondStart, end] = values;
-  if (values.some(value => value === null) || start === null || firstEnd === null || secondStart === null || end === null
-    || firstEnd <= start || !((secondStart === 0 && end === 0) || secondStart >= firstEnd && end > secondStart)) {
-    throw new EscalaError(422, "MANUAL_SHIFT_MARKINGS", "As quatro marcações do turno manual precisam formar períodos completos, ordenados e sem sobreposição.");
-  }
-  const segments: EscalaShift["segments"] = [{ start, end: firstEnd, kind: "WORK" }];
-  if (secondStart !== 0 || end !== 0) {
-    if (secondStart > firstEnd) segments.push({ start: firstEnd, end: secondStart, kind: "BREAK" });
-    segments.push({ start: secondStart, end, kind: "WORK" });
-  }
-  const paid = segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0);
-  if (paid <= 0 || paid > 600 || (segments.at(-1) as (typeof segments)[number]).end - start > 1080) {
-    throw new EscalaError(422, "MANUAL_SHIFT_MARKINGS", "O turno manual excede os limites estruturais de duração ou amplitude.");
-  }
-  return { id: selection.shiftId, name: selection.markings.join(" "), segments };
 }
 
 /**
@@ -130,14 +114,6 @@ export function withManualShiftsInsideEmployment(person: EscalaEmployee): Escala
   const { manualShiftOverrides: _overrides, manualShiftByDate: _byDate, manualShiftBaseIds: base, ...rest } = person;
   return kept.length ? { ...rest, manualShiftOverrides: kept, ...(base ? { manualShiftBaseIds: base } : {}) }
     : { ...rest, shiftIds: [...(base ?? person.shiftIds)] };
-}
-
-export function manualShiftSelectionAt(person: EscalaEmployee, date: string): EscalaManualShiftOverride | undefined {
-  return person.manualShiftOverrides?.find(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil);
-}
-
-export function manualShiftAt(person: EscalaEmployee, date: string): string | undefined {
-  return manualShiftSelectionAt(person, date)?.shiftId;
 }
 
 /** An exact saved interval is removed, never a substring or another change with the same clock. */

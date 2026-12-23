@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { EscalaError } from "@/lib/escalas/errors";
-import { readHolidayWorkReportHours } from "@/lib/escalas/holiday-work-hours.server";
+import { readHolidayWorkReportHours } from "@/lib/escalas/holidays/holiday-work-hours.server";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { GET, POST } from "./route";
 
@@ -11,15 +11,15 @@ const mocks = vi.hoisted(() => ({
   workforce: vi.fn(), calendar: vi.fn(), denials: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.auth }));
-vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(),
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.auth }));
+vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(),
   lockEscalaAccess: mocks.lock, requireEscalaCapability: mocks.guard }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.load }));
 vi.mock("@/lib/escalas/approved-policy-service", () => ({ loadEscalaApproval: vi.fn() }));
-vi.mock("@/lib/escalas/municipal-holiday-projection.server", () => ({ requireCurrentMunicipalHolidays: mocks.calendar }));
-vi.mock("@/lib/escalas/municipal-holiday-settings.server", () => ({ readHolidayWorkDenials: mocks.denials }));
-vi.mock("@/lib/escalas/global-workforce-binding", async original => ({
-  ...await original<typeof import("@/lib/escalas/global-workforce-binding")>(), checkWorkforceWrite: mocks.workforce,
+vi.mock("@/lib/escalas/holidays/municipal-holiday-projection.server", () => ({ requireCurrentMunicipalHolidays: mocks.calendar }));
+vi.mock("@/lib/escalas/holidays/municipal-holiday-settings.server", () => ({ readHolidayWorkDenials: mocks.denials }));
+vi.mock("@/lib/escalas/workforce/global-workforce-binding", async original => ({
+  ...await original<typeof import("@/lib/escalas/workforce/global-workforce-binding")>(), checkWorkforceWrite: mocks.workforce,
 }));
 vi.mock("@/lib/api/security", async original => ({
   ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate,

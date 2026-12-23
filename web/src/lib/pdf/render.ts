@@ -11,6 +11,7 @@ import { ensureServerLocalStorage } from "@/lib/pdf/server-runtime";
 import { buildStructuralPdf } from "@/lib/pdf/structural";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
 import { pageUserUnit, USER_UNIT } from "./page-units";
+import { toolProcessEnvironment } from "./office-process-environment";
 
 const MAX_JPEG_PIXELS = 40_000_000;
 const MAX_JPEG_DIMENSION = 8_192;
@@ -53,6 +54,7 @@ function runPoppler(args: string[], timeoutMs = 10 * 60 * 1_000) {
     const executable = process.env.PDF_POPPLER_PATH?.trim() || "pdftoppm";
     throwIfPdfExecutionAborted();
     const childProcess = spawn(executable, args, {
+      env: toolProcessEnvironment(),
       shell: false,
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,

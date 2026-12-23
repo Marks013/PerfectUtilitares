@@ -1,4 +1,5 @@
 import {
+  prepareXlsxArchive,
   validateXlsxArchive,
   XlsxSecurityError,
 } from "@/lib/spreadsheets/xlsx-security";
@@ -14,13 +15,22 @@ export class UnimedXlsxSecurityError extends Error {
   }
 }
 
-export function validateUnimedXlsxArchive(bytes: Buffer) {
+function guarded<T>(read: () => T) {
   try {
-    return validateXlsxArchive(bytes);
+    return read();
   } catch (error) {
     if (error instanceof XlsxSecurityError) {
       throw new UnimedXlsxSecurityError(error.reason);
     }
     throw error;
   }
+}
+
+export function validateUnimedXlsxArchive(bytes: Buffer) {
+  return guarded(() => validateXlsxArchive(bytes));
+}
+
+/** Conteúdo conferido item a item; é este arquivo que o leitor de planilha deve receber. */
+export function prepareUnimedXlsxArchive(bytes: Buffer) {
+  return guarded(() => prepareXlsxArchive(bytes));
 }

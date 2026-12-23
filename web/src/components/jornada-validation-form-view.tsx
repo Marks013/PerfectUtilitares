@@ -13,8 +13,8 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
         <header className="jornada-command__intro">
           <h1 id="jornada-validator-title">Validar jornada</h1>
           {temJornadaNoturna ? (
-            <aside className="rounded-xl border border-amber-300/40 bg-amber-100/10 p-4 text-sm leading-relaxed text-[color:var(--app-muted)]">
-            <strong className="block text-[color:var(--app-fg)]">
+            <aside className="rounded-xl border border-amber-300/40 bg-amber-100/10 p-4 text-sm leading-relaxed text-app-muted">
+            <strong className="block text-app-fg">
               Hora noturna reduzida — aviso orientativo
             </strong>
             <span className="mt-1 block">

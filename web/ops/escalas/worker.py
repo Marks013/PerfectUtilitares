@@ -1,5 +1,6 @@
 """One disposable, owned process per solve. Only sanitized outcomes leave it."""
 from control import SolveCancelled, SolveControl, SolveTimedOut
+from model_input import ModelInputError
 
 
 def run_worker(payload, cancel_event, deadline, connection):
@@ -14,7 +15,8 @@ def run_worker(payload, cancel_event, deadline, connection):
         outcome = {"state": "CANCELLED"}
     except SolveTimedOut:
         outcome = {"state": "TIMED_OUT"}
-    except (ValueError, KeyError, TypeError, OverflowError):
+    except ModelInputError:
+        # Any other error is a defect or a configuration problem, not the input.
         outcome = {"state": "FAILED", "error": "INVALID_MODEL_INPUT"}
     except BaseException:
         # Exception text may contain personal input. Never emit a traceback or payload.

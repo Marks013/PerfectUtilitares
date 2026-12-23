@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { requireReajusteAccess } from "@/lib/reajuste-salarial/access.server";
+import { reajusteDisabledResponse } from "@/lib/reajuste-salarial/feature";
 import { SalaryAdjustmentError } from "@/lib/reajuste-salarial/errors";
 import { parseFpre131Workbook } from "@/lib/reajuste-salarial/fpre131-parser";
 import {
@@ -40,6 +41,8 @@ export function GET() {
 }
 
 export async function POST(request: Request) {
+  const disabled = reajusteDisabledResponse();
+  if (disabled) return disabled;
   const originError = requireSameOrigin(request);
   if (originError) return originError;
   const moduleAccess = await requireReajusteAccess();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { adaptCompatibleSchedules } from "./schedule-adaptation";
+import { escalaInputSchema } from "./schema";
+import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 
 function sample() {
   const input = newInput("02", "Loja", "2026-11", 42);
@@ -104,5 +106,16 @@ describe("explicit compatible schedule adaptation", () => {
     expect(result.input.shifts).toEqual(input.shifts);
     expect(result.input.employees).toEqual(input.employees);
     expect(result.exceptions).toEqual([expect.objectContaining({ reason: expect.stringContaining("primeira entrada") })]);
+  });
+
+  it("mantém o horário escolhido à mão para datas específicas ao adaptar quem ainda não tem grade", () => {
+    const input = newInput("07", "Loja", "2027-02", 42);
+    const person = { ...newEmployee(42, input.shifts[0].id), id: "one", registration: "1", name: "Pessoa", sector: "Caixa",
+      role: "Operador", activeFrom: "2026-01-01", scheduleMode: "TIMED" as const, weeklyHoursMode: "BRANCH" as const };
+    input.employees = [withManualShiftOverride(person, { catalogCode: 1500, shiftId: "catalog-1500",
+      markings: ["07:00", "11:00", "13:00", "17:24"], effectiveFrom: "2027-02-08", effectiveUntil: "2027-02-14" })];
+    const result = adaptCompatibleSchedules(materializeManualShiftOverrides(input), "BOTH");
+    expect(result.input.shifts.map(shift => shift.id)).toContain("catalog-1500");
+    expect(escalaInputSchema.safeParse(result.input).success).toBe(true);
   });
 });

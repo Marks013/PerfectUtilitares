@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { maxPhotoBorderWidth, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
 import { PhotoWorkspaceError } from "./photo-3x4-workspace-model";
 import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
+import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 
@@ -388,7 +389,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
               <select
                 {...form.register("format")}
                 aria-label="Formato"
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+                className={textFieldClass}
               >
                 <option value="jpeg">JPG</option>
                 <option value="png">PNG</option>
@@ -451,7 +452,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                     aria-invalid={Boolean(borderError)}
                     aria-describedby={borderError ? "photo-border-width-error" : undefined}
                     {...form.register("borderWidth", { valueAsNumber: true })}
-                    className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+                    className={textFieldClass}
                   />
                   {borderError ? (
                     <span id="photo-border-width-error" className="mt-1 block text-xs">
@@ -463,7 +464,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                   Cor
                   <select
                     {...form.register("borderColor")}
-                    className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+                    className={textFieldClass}
                   >
                     <option value="black">Preta</option>
                     <option value="white">Branca</option>
@@ -489,7 +490,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
           </div>
 
           {Object.values(form.formState.errors).length ? (
-            <div role="alert" className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <div role="alert" className={`mt-4 ${dangerNotice}`}>
               <p className="font-medium">Revise as configurações da foto.</p>
               <ul className="mt-2 list-disc space-y-1 pl-5">
                 {getPhotoFormErrorMessages(form.formState.errors).map((message) => (
@@ -553,7 +554,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
               ) : null}
             </div>
           {singlePhotoMutation.isError || zipMutation.isError ? (
-            <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p role="alert" className={`mt-3 ${dangerNotice}`}>
               {processingErrorMessage}
             </p>
           ) : null}

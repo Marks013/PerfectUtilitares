@@ -2,8 +2,8 @@
 
 import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
-import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
+import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { useId } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { changeGenerationMode } from "./workspace-model";

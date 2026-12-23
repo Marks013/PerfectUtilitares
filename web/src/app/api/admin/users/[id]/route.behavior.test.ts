@@ -207,6 +207,18 @@ describe("admin user resource behavior", () => {
     expect((await DELETE(request("DELETE"), context())).status).toBe(400);
   });
 
+  it.each([
+    { method: "DELETE", handler: DELETE, body: undefined, mock: () => mocks.deleteAccount },
+    { method: "PATCH", handler: PATCH, body: { tenantId: "other-company" }, mock: () => mocks.update },
+  ])("answers 409 when $method would detach an Escalas policy approver", async ({ method, handler, body, mock }) => {
+    mock().mockResolvedValueOnce({ ok: false, reason: "ESCALA_POLICY_APPROVER" });
+    const response = await handler(request(method, body), context());
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatchObject({
+      code: "ESCALA_POLICY_APPROVER", message: expect.stringContaining("Bloqueie"),
+    });
+  });
+
   it("lets an active administrator transfer a user to another company", async () => {
     const tenantId = "other-company";
     const response = await PATCH(request("PATCH", { tenantId }), context());

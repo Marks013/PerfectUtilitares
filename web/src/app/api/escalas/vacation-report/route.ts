@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
-import { requireEscalaCapability } from "@/lib/escalas/access";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
+import { requireEscalaCapability } from "@/lib/escalas/access/access";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { EscalaError } from "@/lib/escalas/errors";
-import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
+import { checkWorkforceReady } from "@/lib/escalas/workforce/global-workforce-binding";
 import { getEscala } from "@/lib/escalas/service";
-import { exportVacationReportPdf } from "@/lib/escalas/vacation-report-pdf";
+import { exportVacationReportPdf } from "@/lib/escalas/reports/vacation-report-pdf";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
+import { logEscalaFailure } from "../failure-log";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
     const capacity = resourceCapacityErrorResponse(error);
     if (capacity) return capacity;
     if (error instanceof EscalaError) return escalaFailure(error);
+    logEscalaFailure("escalas_vacation_report_failure", error);
     return jsonError(500, "ESCALA_VACATION_REPORT_FAILED", "Não foi possível gerar a consulta de férias em PDF. Tente novamente.");
   }
 }

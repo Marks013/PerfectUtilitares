@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays, dateRange, dayOfWeek } from "@/lib/escalas/dates";
-import { exportEscalaXlsx } from "@/lib/escalas/export";
-import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
-import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
-import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
+import { exportEscalaXlsx } from "@/lib/escalas/export/export";
+import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/imports/import";
+import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
+import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { validateEscala } from "@/lib/escalas/validation";
+import { validateEscala } from "@/lib/escalas/validation/validation";
 import { DELETE, GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn(), catalogBatch: vi.fn(), payrollBatch: vi.fn() }));
@@ -23,10 +23,10 @@ const workbookDb = vi.hoisted(() => ({
   auditLog: { create: vi.fn() },
   $executeRaw: vi.fn(),
 }));
-vi.mock("@/lib/escalas/module-session", () => ({ getEscalaModuleSession: vi.fn(async () => null) }));
-vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
-vi.mock("@/lib/escalas/access", async original => {
-  const actual = await original<typeof import("@/lib/escalas/access")>();
+vi.mock("@/lib/escalas/access/module-session", () => ({ getEscalaModuleSession: vi.fn(async () => null) }));
+vi.mock("@/lib/escalas/access/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
+vi.mock("@/lib/escalas/access/access", async original => {
+  const actual = await original<typeof import("@/lib/escalas/access/access")>();
   return { ...actual, requireEscalaCapability: vi.fn(async (actor: { admin: boolean }, capability: string, branch?: string) => {
     if (actor.admin || branch === "06" && ["import.schedule.xlsx", "workspace.save", "schedule.apply", "shift.manage", "employee.manage"].includes(capability)) {
       return { tenantId: "t1", branchCode: branch, mode: "SCOPED", principal: {

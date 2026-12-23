@@ -3,7 +3,7 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { isDate } from "@/lib/escalas/dates";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import {
@@ -174,7 +174,7 @@ export function WorkforceTrainingPreview({ allowed, branchCode, registration, di
     });
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!allowed || disabled || request.current || !destination || sameBranch || reversedDates
       || !isDate(fields.startDate) || !isDate(fields.endDate)) return;

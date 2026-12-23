@@ -14,7 +14,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
           description="Uma única tabela de preço atende todos os códigos de plano."
           className={
             fieldErrors["config-age-brackets-section"]
-              ? "!border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]"
+              ? "!border-app-coral ring-2 ring-app-danger-soft"
               : ""
           }
         >
@@ -34,7 +34,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                   };
                 })
               }
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2 text-sm font-black text-[color:var(--app-fg)]"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
               <Plus className="size-4" aria-hidden="true" />
               Adicionar faixa
@@ -42,14 +42,14 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
           </div>
           {fieldErrors["config-age-brackets-section"] ? (
             <p
-              className="mb-4 text-xs font-bold text-[color:var(--app-danger-text)]"
+              className="mb-4 text-xs font-bold text-app-danger-text"
               role="alert"
             >
               {fieldErrors["config-age-brackets-section"]}
             </p>
           ) : null}
           {form.ageBrackets.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] p-5 text-center text-sm text-[color:var(--app-muted)]">
+            <p className="rounded-xl border border-dashed border-app-border-strong bg-app-surface p-5 text-center text-sm text-app-muted">
               Nenhuma faixa cadastrada. Valores permanecem vazios até inclusão.
             </p>
           ) : (
@@ -57,7 +57,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
               {form.ageBrackets.map((bracket, index) => (
                 <div
                   key={bracket.localId}
-                  className="grid gap-3 rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 sm:grid-cols-2 xl:grid-cols-[0.7fr_1.2fr_0.55fr_0.55fr_0.55fr_0.8fr_0.8fr_auto]"
+                  className="grid gap-3 rounded-2xl border border-app-border bg-app-surface p-4 sm:grid-cols-2 xl:grid-cols-[0.7fr_1.2fr_0.55fr_0.55fr_0.55fr_0.8fr_0.8fr_auto]"
                 >
                   <div>
                     <FieldLabel htmlFor={`age-code-${bracket.localId}`}>
@@ -181,7 +181,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                           ),
                         }));
                       }}
-                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)]"
+                      className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                       aria-label={`Remover faixa ${index + 1}`}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTurnoCatalogEntry, findTurnoCatalogCode, getActiveTurnoCatalogEntry, listTurnoCatalog, setTurnoCatalogArchived, syncTurnoCatalog } from "./catalog";
-vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(),
+import { createTurnoCatalogEntry, findTurnoCatalogCode, getActiveTurnoCatalogEntry, listTrainingCatalogClocks, listTurnoCatalog, setTurnoCatalogArchived, syncTurnoCatalog } from "./catalog";
+vi.mock("../access/access", async original => ({ ...await original<typeof import("../access/access")>(),
   requireEscalaCapability: async (actor: { admin: boolean }) => {
     if (!actor.admin) { const { EscalaError } = await import("../errors"); throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administrador define turnos."); }
   }, lockEscalaAccess: async () => undefined }));
@@ -284,4 +284,16 @@ describe("turn catalog registration", () => {
     await expect(sync("w1", ["a"])).rejects.toMatchObject({ code: "TURNO_INITIAL_DECEMBER_REQUIRED" });
     expect(state.entries).toHaveLength(0);
   });
+});
+
+it("offers every active clock to training edits, without cutting the list at 500", async () => {
+  const rows = Array.from({ length: 1_201 }, (_, index) => ({ code: 1500 + index,
+    firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020, archivedAt: null }));
+  const findMany = vi.fn(async ({ take }: { take?: number }) => rows.slice(0, take));
+  const db = { globalShiftCatalogEntry: { findMany } } as unknown as Parameters<typeof listTrainingCatalogClocks>[0];
+
+  const clocks = await listTrainingCatalogClocks(db);
+
+  expect(clocks).toHaveLength(1_201);
+  expect(clocks.at(-1)?.code).toBe(2700);
 });

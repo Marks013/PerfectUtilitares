@@ -1,15 +1,15 @@
 "use client";
 
 import { LockKeyhole } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type SubmitEvent, type ReactNode } from "react";
 import styles from "./operational-access.module.css";
 import { buttonClass, controlClass, primaryClass } from "./controls";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 import { EscalaAccessProvider } from "./access-context";
 import { ESCALA_ACCESS_REQUEST_TIMEOUT_MS, startOperatorSession } from "./operational-client";
 import { EscalaRequestError } from "./workspace-feedback-model";
-import { ESCALA_CAPABILITIES, ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/permissions";
+import { ESCALA_CAPABILITIES, ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 
 type Access = "ACCOUNT" | "MODULE" | null;
@@ -129,7 +129,7 @@ export function EscalaAccessBoundary({ children, initialAccess, initialExpiresAt
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [access, expiresAt, locked]);
 
-  async function unlock(event: FormEvent<HTMLFormElement>) {
+  async function unlock(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current || access === "ACCOUNT" || initial.current !== incoming.current) return;
     pending.current = true; setBusy(true); setError("");

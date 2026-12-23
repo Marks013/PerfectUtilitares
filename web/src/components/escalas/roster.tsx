@@ -3,7 +3,7 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
+import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -11,14 +11,14 @@ import { useRosterKeyboard } from "./roster-keyboard";
 import styles from "./escalas.module.css";
 import filtersStyles from "./planning-controls.module.css";
 import { dateRange, dayOfWeek, escalaDuration, operationalDates } from "@/lib/escalas/dates";
-import { eligibleHolidayWork, holidayWorkKey, type HolidayWorkCategory, type HolidayWorkEntry } from "@/lib/escalas/holiday-work-hours";
-import { canApproveClosedHolidayRest, type ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approval";
+import { eligibleHolidayWork, holidayWorkKey, type HolidayWorkCategory, type HolidayWorkEntry } from "@/lib/escalas/holidays/holiday-work-hours";
+import { canApproveClosedHolidayRest, type ClosedHolidayRestCommand } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import { holidayLabel, operationalClosedHolidayDates } from "@/lib/escalas/calendar";
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
 import { compareSectors, sortHoursEmployees, type EscalaDisplayOrder } from "@/lib/escalas/order";
 import { rosterCellColors, ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
-import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { assignmentPresentation, buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";
@@ -530,14 +530,14 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 <span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span>
                 <details className={styles.rosterFacts}><summary aria-label={`Horários e opções de ${employee.name}`}>Horários e opções</summary>
                 <strong className="block whitespace-normal">{employee.name}</strong>
-                <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.role}</span>
-                <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido` : `${employee.weeklyHours}h por semana`}</span>
+                <span className="block text-xs font-normal text-app-muted">{employee.role}</span>
+                <span className="block text-xs font-normal text-app-muted">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido` : `${employee.weeklyHours}h por semana`}</span>
                 <RosterClockSummary person={scheduleByEmployee.get(employee.id)} />
                 {employee.sourceSchedule && <details className="font-normal"><summary className="min-h-11 cursor-pointer py-1 text-xs">Horário importado</summary><p className="max-w-64 whitespace-normal text-xs">{employee.sourceSchedule.code} · {employee.sourceSchedule.description}<br />{employee.sourceSchedule.weekday}</p></details>}
                 {summary && <span className="block text-xs font-normal">{summary.workDays} dias trabalhados · {summary.offDays} folgas
                   {!!summary.holidayOffDays && <span className="block">{summary.offDays - summary.holidayOffDays} comuns · {summary.holidayOffDays} em feriado</span>}
                 </span>}
-                {employee.planningEnabled === false && <span className="block text-xs font-normal text-[color:var(--app-danger-text)]">Não incluído · {employee.planningExclusionReason || "Conferência necessária"}</span>}
+                {employee.planningEnabled === false && <span className="block text-xs font-normal text-app-danger-text">Não incluído · {employee.planningExclusionReason || "Conferência necessária"}</span>}
                 {scheduleAction(employee)}
                 {canConsultVacation && <button type="button" className={styles.vacationAction} aria-haspopup="dialog"
                   aria-label={`Consultar início de férias de ${employee.name}`}
@@ -617,7 +617,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           const holidayRest = canInspectHolidayRest(assignments.get(`${employee.id}:${currentDate}`));
           const record = holidayEntry(employee.id, currentDate);
           const action = canEditDay(assignments.get(`${employee.id}:${currentDate}`), currentDate) ? "Editar dia" : "Consultar dia";
-            return [...(heading ? [<tr key={`hours-sector-${employee.sector}`}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row"><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
+            return [...(heading ? [<tr key={`hours-sector-${employee.sector}`}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-app-border"><th scope="row"><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
               {scheduleAction(employee, currentDate)}
               {(!unavailable || holiday || holidayRest) && <button type="button" className={buttonClass} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
                 {holidayRest ? "Conferir feriado e exceção de folga" : holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, currentDate)), currentDate, record) : action}<span className="sr-only"> · {employee.name}, {displayDate(currentDate)}</span>
@@ -688,10 +688,10 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     <details className={styles.disclosure} onToggle={event => setShiftSummaryOpen(event.currentTarget.open)}>
       <summary className={styles.disclosureTrigger}>Turnos utilizados na escala</summary>{shiftSummary}
     </details>
-    {presentation.excluded.length > 0 && <details className="border-t border-[color:var(--app-border)] pt-3"><summary className={styles.disclosureTrigger}>{presentation.excluded.length} colaborador(es) não incluído(s) — relação separada</summary>
+    {presentation.excluded.length > 0 && <details className="border-t border-app-border pt-3"><summary className={styles.disclosureTrigger}>{presentation.excluded.length} colaborador(es) não incluído(s) — relação separada</summary>
       <ul className="space-y-3 text-sm">{presentation.excluded.map(({ employee, code, reason, guidance }) => <li key={employee.id}><p><strong>{code} · {employee.registration} · {employee.name}</strong> · {employee.role} · {employee.sector}</p><p>Motivo: {reason}</p><p>{guidance}</p>{onReviewEmployee && <button type="button" className={buttonClass} onClick={() => onReviewEmployee(employee.id)}>Conferir colaborador</button>}</li>)}</ul>
     </details>}
-    <p className="text-xs text-[color:var(--app-muted)]">As sugestões em massa consideram todos os colaboradores incluídos da filial, inclusive os ocultos pelos filtros. Os dias técnicos adjacentes continuam sendo conferidos, sem entrar nos totais mensais.</p>
+    <p className="text-xs text-app-muted">As sugestões em massa consideram todos os colaboradores incluídos da filial, inclusive os ocultos pelos filtros. Os dias técnicos adjacentes continuam sendo conferidos, sem entrar nos totais mensais.</p>
     <p role="status" aria-live="polite" className="text-sm">{notice}</p>
   </section>;
 }, inactiveViewPropsEqual);

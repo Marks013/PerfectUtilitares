@@ -6,11 +6,11 @@ import { pathToFileURL } from "node:url";
 import { BASELINE_REVISION, benchmarkPython as python, sourceSnapshot } from "./benchmark-runtime";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { previewEscalaImport } from "../../src/lib/escalas/import";
-import { previewFphi105Import } from "../../src/lib/escalas/fphi105";
-import { prepareGeneration } from "../../src/lib/escalas/generation";
+import { previewEscalaImport } from "../../src/lib/escalas/imports/import";
+import { previewFphi105Import } from "../../src/lib/escalas/imports/fphi105";
+import { prepareGeneration } from "../../src/lib/escalas/generation/generation";
 import { escalaInputSchema } from "../../src/lib/escalas/schema";
-import { validateEscala } from "../../src/lib/escalas/validation";
+import { validateEscala } from "../../src/lib/escalas/validation/validation";
 import { newInput, changeBranchWeeklyHours } from "../../src/components/escalas/workspace-model";
 import type { EscalaInput, EscalaSolveResult } from "../../src/lib/escalas/types";
 

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { EscalaAccessProvider } from "./access-context";
 import { ImportDiagnostics } from "./import-diagnostics";
 import { ImportReplacement, replacementDateErrors } from "./import-replacement";

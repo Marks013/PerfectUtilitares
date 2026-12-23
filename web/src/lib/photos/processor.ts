@@ -190,11 +190,9 @@ function unreadableImageError() {
   );
 }
 
-async function normalizeInput(input: PhotoInput) {
+async function orientedSize(input: PhotoInput) {
   try {
-    return await sharp(input.buffer, PHOTO_INPUT_OPTIONS)
-      .rotate()
-      .toBuffer({ resolveWithObject: true });
+    return (await sharp(input.buffer, PHOTO_INPUT_OPTIONS).metadata()).autoOrient;
   } catch {
     throw unreadableImageError();
   }
@@ -208,15 +206,12 @@ export async function processPhoto(
   validateInput(input);
   const output = resolvePhotoOutput(input, settings);
 
-  let pipeline: Sharp;
+  // One pipeline: an intermediate file would compress JPEG and WEBP twice.
+  let pipeline: Sharp = sharp(input.buffer, PHOTO_INPUT_OPTIONS).autoOrient();
   if (crop) {
     // Manual crop coordinates refer to the fully oriented image.
-    const normalized = await normalizeInput(input);
-    pipeline = sharp(normalized.data, PHOTO_INPUT_OPTIONS).extract(
-      clampCrop(crop, normalized.info.width, normalized.info.height),
-    );
-  } else {
-    pipeline = sharp(input.buffer, PHOTO_INPUT_OPTIONS).autoOrient();
+    const size = await orientedSize(input);
+    pipeline = pipeline.extract(clampCrop(crop, size.width, size.height));
   }
 
   const borderWidth = settings.addBorder ? settings.borderWidth : 0;
@@ -259,10 +254,9 @@ export async function processPhoto(
     });
   }
 
-  const buffer = await pipeline.toBuffer().catch((error: unknown) => {
-    // Without a manual crop, input decoding occurs in the final pipeline.
-    if (!crop) throw unreadableImageError();
-    throw error;
+  // The input is only decoded here.
+  const buffer = await pipeline.toBuffer().catch(() => {
+    throw unreadableImageError();
   });
 
   return {

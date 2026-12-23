@@ -10,23 +10,23 @@ import { preserveLockedAssignments } from "./draft-save-policy";
 import { removeEscalaEmployee } from "./service";
 import { reopenEscalaPublication } from "./reopen-publication";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
-import { refreshInformationalCoverage } from "./automatic-coverage";
-import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
-import { allowedBranches, branchPermission, escalaActor, requireEscalaPermission, requireEscalaCapability } from "./access";
+import { refreshInformationalCoverage } from "./generation/automatic-coverage";
+import { ESCALA_OPERATOR_CAPABILITIES } from "./access/permissions";
+import { allowedBranches, branchPermission, escalaActor, requireEscalaPermission, requireEscalaCapability } from "./access/access";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { validateEscala } from "./validation";
+import { validateEscala } from "./validation/validation";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { generationScenarioBasis } from "./hours-reference";
-import { withFixedRestSlots } from "./fixed-rest";
+import { withFixedRestSlots } from "./rest/fixed-rest";
 import { admitCandidateReference, issueCandidateReceipt, selectCandidateReference } from "./candidate-reference.server";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
-import { preparedShiftSignature } from "./preparation";
+import { preparedShiftSignature } from "./generation/preparation";
 import { escalaInputSchema } from "./schema";
-import { prepareGeneration } from "./generation";
-import { signEscalaProposal } from "./proposal-proof";
+import { prepareGeneration } from "./generation/generation";
+import { signEscalaProposal } from "./solver/proposal-proof";
 
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 const mocks = vi.hoisted(() => ({
@@ -62,14 +62,14 @@ vi.mock("node:fs", async original => {
     } }),
   };
 });
-vi.mock("./solver-client", async (original) => ({ ...await original<typeof import("./solver-client")>(), solveEscala: mocks.solve }));
+vi.mock("./solver/solver-client", async (original) => ({ ...await original<typeof import("./solver/solver-client")>(), solveEscala: mocks.solve }));
 vi.mock("./shift-catalog/catalog", async original => ({
   ...await original<typeof import("./shift-catalog/catalog")>(),
   getTurnoCatalogEntry: mocks.catalogEntry, getActiveTurnoCatalogEntry: mocks.catalogEntry, findTurnoCatalogCode: async () => null,
 }));
-vi.mock("./solver-transport", async original => {
+vi.mock("./solver/solver-transport", async original => {
   const crypto = await import("node:crypto");
-  return { ...await original<typeof import("./solver-transport")>(), candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "synthetic-receipt-key").update(payload).digest("hex") };
+  return { ...await original<typeof import("./solver/solver-transport")>(), candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "synthetic-receipt-key").update(payload).digest("hex") };
 });
 const actor = { tenantId: "company-a", userId: "user-a", admin: true, accountSessionId: "test-login" };
 const operator = { ...actor, userId: "operator-a", admin: false };
@@ -308,7 +308,7 @@ describe("canonical scheduling branch service", () => {
     expect(pythonDays.every(day => !("locked" in day))).toBe(true);
     const worker = vi.fn(async () => Response.json({ status: "FEASIBLE", assignments: pythonDays, wallTimeSeconds: 1, message: "Synthetic" }));
     vi.stubGlobal("fetch", worker);
-    const actual = await vi.importActual<typeof import("./solver-client")>("./solver-client");
+    const actual = await vi.importActual<typeof import("./solver/solver-client")>("./solver/solver-client");
     mocks.solve.mockImplementation(actual.solveEscala); useCurrent(value);
     try {
       const generated = await generateEscala(actor, "w1", 1);
@@ -3256,6 +3256,20 @@ describe("approved operational write boundary", () => {
     expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval-new", input: { needsRegeneration: true } });
     expect(mocks.revision.create).toHaveBeenCalledTimes(1);
     expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ revision: 2, approvedPolicyVersionId: "approval-new" }) });
+  });
+  it("keeps the training transfer of the draft when linking another approval", async () => {
+    const { baseline } = scopedSavedFixture();
+    const day = baseline.assignments.find(item => item.kind === "OFF") ?? baseline.assignments[0];
+    Object.assign(day, { kind: "OFF", shiftId: undefined, locked: true });
+    const linked: EscalaInput = { ...baseline, trainingTransfers: [{ id: "training-1", direction: "OUTBOUND",
+      peerWorkspaceId: "peer", peerBranchCode: "03", employeeId: day.employeeId, registration: baseline.employees[0].registration,
+      employeeName: baseline.employees[0].name, startDate: day.date, endDate: day.date, days: [{ date: day.date, kind: "OFF" }] }] };
+    mocks.revision.findUnique.mockResolvedValue({ ...version(linked), approvedPolicyVersionId: "approval" });
+
+    const saved = await rebaseEscalaApproval(actor, "w1", 1, "approval-new");
+
+    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval-new" });
+    expect(saved.input.trainingTransfers).toEqual(linked.trainingTransfers);
   });
   it.each([false, true])("preserves saved municipal dates at rebase when registry writes are paused (concurrent change: %s)", async concurrent => {
     const { baseline } = scopedSavedFixture();

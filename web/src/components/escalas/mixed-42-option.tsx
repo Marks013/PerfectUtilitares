@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { planningWeekDates } from "@/lib/escalas/dates";
-import { legalWeeklyHours } from "@/lib/escalas/labor-rules";
+import { legalWeeklyHours } from "@/lib/escalas/validation/labor-rules";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, Check, panelClass } from "./controls";
 import styles from "./escalas.module.css";

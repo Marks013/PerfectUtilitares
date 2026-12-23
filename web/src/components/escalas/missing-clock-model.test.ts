@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
+import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import { newEmployee, newInput } from "./workspace-model";
 import { checkTypedClock, clockStartDate, missingClockPeople } from "./missing-clock-model";
 

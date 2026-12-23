@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { defaultPresenceAccessExpiry } from "@/lib/presence/access-expiry";
 import { checkCover, missingCover } from "@/lib/presence/cover-access";
+import { presenceEventAnalytics, withGiftAvailability } from "@/lib/presence/event-analytics";
+import { resolveEventUpdate } from "@/lib/presence/event-update-rules";
 import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
@@ -13,6 +15,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import {
+  PRESENCE_GIFT_LIMIT,
   presenceEventUpdateSchema,
   zodPresenceIssues,
 } from "@/lib/presence/schema";
@@ -23,15 +26,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ eventId: string }> };
-type EventStatus = "DRAFT" | "PUBLISHED" | "CLOSED" | "ARCHIVED";
-
-const statusTransitions: Record<EventStatus, readonly EventStatus[]> = {
-  DRAFT: ["DRAFT", "PUBLISHED", "ARCHIVED"],
-  PUBLISHED: ["PUBLISHED", "CLOSED", "ARCHIVED"],
-  CLOSED: ["CLOSED", "PUBLISHED", "ARCHIVED"],
-  ARCHIVED: ["ARCHIVED", "DRAFT"],
-};
-
 function tenantRequired() {
   return jsonError(
     403,
@@ -103,8 +97,8 @@ export async function GET(_request: Request, context: RouteContext) {
           },
           _count: { select: { reservedGifts: true } },
         },
+        // The screen edits, filters and selects guests locally: send them all.
         orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-        take: 1_000,
       },
       giftCategories: {
         select: {
@@ -134,7 +128,7 @@ export async function GET(_request: Request, context: RouteContext) {
           _count: { select: { reservations: true } },
         },
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-        take: 1_000,
+        take: PRESENCE_GIFT_LIMIT,
       },
       _count: { select: { guests: true, gifts: true, deliveries: true } },
     },
@@ -149,56 +143,16 @@ export async function GET(_request: Request, context: RouteContext) {
     where: { eventId: event.id },
     _count: { _all: true },
   });
-  const rsvp = event.guests.reduce(
-    (totals, guest) => {
-      totals[guest.rsvpStatus] += 1;
-      if (guest.rsvpStatus === "CONFIRMED") {
-        totals.adultsExpected += guest.adultCount;
-        totals.childrenExpected += guest.childCount;
-        totals.expectedAttendance += guest.adultCount + guest.childCount;
-      }
-      return totals;
-    },
-    {
-      PENDING: 0,
-      CONFIRMED: 0,
-      DECLINED: 0,
-      expectedAttendance: 0,
-      adultsExpected: 0,
-      childrenExpected: 0,
-    },
-  );
-  const gifts = event.gifts.map(({ _count, ...gift }) => {
-    const reservedCount =
-      _count.reservations + (gift.reservedManually ? 1 : 0);
-    return {
-      ...gift,
-      reservedCount,
-      availableCount:
-        gift.quantity === null
-          ? null
-          : Math.max(0, gift.quantity - reservedCount),
-    };
-  });
-  const activeGifts = gifts.filter((gift) => gift.active);
-  const analytics = {
-    rsvp,
-    responseRate:
-      event.guests.length === 0
-        ? 0
-        : Math.round(
-            ((rsvp.CONFIRMED + rsvp.DECLINED) / event.guests.length) * 100,
-          ),
-    gifts: {
-      active: activeGifts.length,
-      reserved: activeGifts.filter(
-        (gift) => gift.reservedCount > 0,
-      ).length,
-    },
-    deliveries: Object.fromEntries(
-      deliveryGroups.map((group) => [group.status, group._count._all]),
-    ),
-  };
+  const rsvpGroups = event._count.guests
+    ? await prisma.presenceGuest.groupBy({
+        by: ["rsvpStatus"],
+        where: { eventId: event.id },
+        _count: { _all: true },
+        _sum: { adultCount: true, childCount: true },
+      })
+    : [];
+  const gifts = withGiftAvailability(event.gifts);
+  const analytics = presenceEventAnalytics(rsvpGroups, deliveryGroups, gifts);
 
   return NextResponse.json({
     ...event,
@@ -260,56 +214,9 @@ export async function PATCH(request: Request, context: RouteContext) {
     return jsonError(404, "EVENT_NOT_FOUND", "Evento não encontrado.");
   }
 
-  const startsAt = parsed.data.startsAt
-    ? new Date(parsed.data.startsAt)
-    : current.startsAt;
-  const confirmationDeadline = parsed.data.confirmationDeadline
-    ? new Date(parsed.data.confirmationDeadline)
-    : current.confirmationDeadline;
-  if (confirmationDeadline.getTime() > startsAt.getTime()) {
-    return jsonError(
-      400,
-      "INVALID_CONFIRMATION_DEADLINE",
-      "O prazo de confirmação deve terminar antes do evento.",
-    );
-  }
-
-  const reminderAt =
-    parsed.data.reminderAt === undefined
-      ? current.reminderAt
-      : parsed.data.reminderAt
-        ? new Date(parsed.data.reminderAt)
-        : null;
-  if (reminderAt && reminderAt.getTime() > confirmationDeadline.getTime()) {
-    return jsonError(
-      400,
-      "INVALID_REMINDER_AT",
-      "O lembrete deve ser enviado antes do fim das confirmações.",
-    );
-  }
-
-  const retentionUntil =
-    parsed.data.retentionUntil === undefined
-      ? current.retentionUntil
-      : parsed.data.retentionUntil
-        ? new Date(parsed.data.retentionUntil)
-        : null;
-  if (retentionUntil && retentionUntil.getTime() <= startsAt.getTime()) {
-    return jsonError(
-      400,
-      "INVALID_RETENTION_UNTIL",
-      "A retenção deve terminar depois do evento.",
-    );
-  }
-
-  const nextStatus = parsed.data.status ?? current.status;
-  if (!statusTransitions[current.status].includes(nextStatus)) {
-    return jsonError(
-      409,
-      "INVALID_STATUS_TRANSITION",
-      "A alteração de situação solicitada não é permitida.",
-    );
-  }
+  const next = resolveEventUpdate(current, parsed.data);
+  if (!next.ok) return jsonError(next.httpStatus, next.code, next.message);
+  const { startsAt, confirmationDeadline, reminderAt, retentionUntil, status: nextStatus } = next;
 
   const problem = await checkCover(tenantId, parsed.data.theme?.coverPhotoId);
   if (problem) return problem;

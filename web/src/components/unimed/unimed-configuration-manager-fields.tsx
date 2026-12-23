@@ -22,7 +22,7 @@ export function FieldLabel({
   return (
     <label
       htmlFor={htmlFor}
-      className="mb-2 block text-xs font-black text-[color:var(--app-fg)]"
+      className="mb-2 block text-xs font-black text-app-fg"
     >
       {children}
     </label>
@@ -63,12 +63,12 @@ export function TextInput({
           validation.clear(id);
           onChange(event.target.value);
         }}
-        className={`min-h-11 w-full rounded-xl border bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-70 ${error ? "border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]" : "border-[color:var(--app-border)] focus:border-[color:var(--app-teal)]"}`}
+        className={`min-h-11 w-full rounded-xl border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg disabled:cursor-not-allowed disabled:opacity-70 ${error ? "border-app-coral ring-2 ring-app-danger-soft" : "border-app-border focus:border-app-teal"}`}
       />
       {error ? (
         <p
           id={`${id}-error`}
-          className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
+          className="mt-1.5 text-xs font-bold text-app-danger-text"
           role="alert"
         >
           {error}
@@ -95,7 +95,7 @@ export function DecimalInput({
     <>
       <div className="relative">
         <span
-          className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-black text-[color:var(--app-fg)]"
+          className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-black text-app-fg"
           aria-hidden="true"
         >
           {prefix}
@@ -116,13 +116,13 @@ export function DecimalInput({
             const formatted = formatPtBrDecimal(value);
             if (formatted) onChange(formatted);
           }}
-          className={`min-h-11 w-full rounded-xl border bg-[color:var(--app-input)] py-2.5 pr-3 pl-10 text-sm font-semibold text-[color:var(--app-fg)] ${error ? "border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]" : "border-[color:var(--app-border)] focus:border-[color:var(--app-teal)]"}`}
+          className={`min-h-11 w-full rounded-xl border bg-app-input py-2.5 pr-3 pl-10 text-sm font-semibold text-app-fg ${error ? "border-app-coral ring-2 ring-app-danger-soft" : "border-app-border focus:border-app-teal"}`}
         />
       </div>
       {error ? (
         <p
           id={`${id}-error`}
-          className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
+          className="mt-1.5 text-xs font-bold text-app-danger-text"
           role="alert"
         >
           {error}
@@ -143,14 +143,14 @@ export function SectionHeading({
 }) {
   return (
     <div className="mb-5 flex items-start gap-3">
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-teal)]">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-surface-strong text-app-teal">
         <Icon className="size-5" aria-hidden="true" />
       </span>
       <div>
-        <h2 className="text-lg font-black text-[color:var(--app-fg)]">
+        <h2 className="text-lg font-black text-app-fg">
           {title}
         </h2>
-        <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+        <p className="mt-1 text-sm text-app-muted">
           {description}
         </p>
       </div>
@@ -180,16 +180,16 @@ export function ConfigSection({
       id={id}
       open={defaultOpen}
       tabIndex={-1}
-      className={`group scroll-mt-28 rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 shadow-[var(--app-shadow)] outline-none focus-within:border-[color:var(--app-teal)] sm:p-6 ${className}`}
+      className={`group scroll-mt-28 rounded-(--app-radius-lg) border border-app-border bg-app-card p-4 shadow-[var(--app-shadow)] outline-none focus-within:border-app-teal sm:p-6 ${className}`}
     >
-      <summary className="flex min-h-11 cursor-pointer list-none items-start justify-between gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--app-teal)] [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-start justify-between gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-teal [&::-webkit-details-marker]:hidden">
         <SectionHeading icon={icon} title={title} description={description} />
         <ChevronDown
-          className="mt-2 size-5 shrink-0 text-[color:var(--app-fg)] transition-transform group-open:rotate-180"
+          className="mt-2 size-5 shrink-0 text-app-fg transition-transform group-open:rotate-180"
           aria-hidden="true"
         />
       </summary>
-      <div className="min-w-0 border-t border-[color:var(--app-border)] pt-5">
+      <div className="min-w-0 border-t border-app-border pt-5">
         {children}
       </div>
     </details>

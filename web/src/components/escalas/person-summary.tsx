@@ -1,4 +1,4 @@
-import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
+import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass } from "./controls";

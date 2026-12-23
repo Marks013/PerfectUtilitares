@@ -1,17 +1,17 @@
+import { assignmentKey } from "./assignment-key";
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { dayOfWeek, planningWeekDates, workbookHistoryDates } from "./dates";
-import { effectiveScheduleMode } from "./fpre136-schedule";
-import { fpre136ClockPolicy } from "./fpre136-clock-policy";
-import { canUseSingleRestDecemberWeek, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
-import { assignmentKey } from "./manual-absence";
+import { effectiveScheduleMode } from "./imports/fpre136-schedule";
+import { fpre136ClockPolicy } from "./imports/fpre136-clock-policy";
+import { canUseSingleRestDecemberWeek, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./validation/labor-rules";
 import { referenceNotices } from "./reference-notices";
-import { usesEntryOnlyClockProfile } from "./rest-configuration";
+import { usesEntryOnlyClockProfile } from "./rest/rest-configuration";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaShift, EscalaValidation } from "./types";
-import { validateJourney, workJourney } from "./validation-time";
+import { validateJourney, workJourney } from "./validation/validation-time";
 
 import { manualShiftAt, manualShiftIssues } from "./shift-catalog/manual-override";
-import { matchesImportedClockAlias, savedReducedClocks } from "./generation-references";
+import { matchesImportedClockAlias, savedReducedClocks } from "./generation/generation-references";
 import { hasPreparedReducedClock } from "./reduced-clock";
 /** Person fields that never define a scenario: labels, published context and local clock choices. */
 const SCENARIO_IGNORED_EMPLOYEE_KEYS = ["name", "planningHistory", "planningFuture", "fixedImportedShiftId", "originalShiftIds", "manualShiftByDate",

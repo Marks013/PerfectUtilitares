@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 
-const loading = () => <p role="status" className="text-sm text-[color:var(--app-muted)]">Carregando…</p>;
+const loading = () => <p role="status" className="text-sm text-app-muted">Carregando…</p>;
 
 // Painéis fora da primeira tela do Escalas: o código só é baixado quando a área é aberta.
 // Não colocar aqui painéis cujo elemento é alvo de foco ou de navegação de recuperação.

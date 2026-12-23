@@ -2,6 +2,8 @@ export const UNIMED_IMPORT_LIMITS = {
   maxFiles: 50,
   maxFileBytes: 10 * 1024 * 1024,
   maxTotalBytes: 20 * 1024 * 1024,
+  maxRecords: 250_000,
+  maxRejectedRows: 1_000,
 } as const;
 
 export class UnimedImportValidationError extends Error {
@@ -243,9 +245,14 @@ export function parseBrazilianMoney(value: unknown) {
     .replace(/\s+/g, "");
   if (!raw) return null;
 
+  // "1.234" typed as text is a thousands separator; a numeric cell is not.
+  const groupedText =
+    typeof value === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(raw);
   const normalized = raw.includes(",")
     ? raw.replace(/\./g, "").replace(",", ".")
-    : raw;
+    : groupedText
+      ? raw.replace(/\./g, "")
+      : raw;
   if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) return null;
 
   const negative = normalized.startsWith("-");

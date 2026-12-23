@@ -6,7 +6,7 @@ import type { EscalaEmployee, EscalaShift } from "../types";
 import { applyCatalogMaintenance, getTurnoCatalogSeal, previewCatalogMaintenance, readShiftCodeUsage } from "./catalog-maintenance";
 
 const access = vi.hoisted(() => ({ lock: vi.fn(), capability: vi.fn(), global: vi.fn() }));
-vi.mock("../access", () => ({ lockEscalaAccess: access.lock, requireEscalaCapability: access.capability }));
+vi.mock("../access/access", () => ({ lockEscalaAccess: access.lock, requireEscalaCapability: access.capability }));
 vi.mock("./catalog", () => ({ lockGlobalTurnoCatalog: access.global }));
 const tx = {
   $queryRaw: vi.fn(),

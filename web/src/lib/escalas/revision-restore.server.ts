@@ -1,10 +1,12 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
+import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access/access";
 import { keepBranchProfile } from "./branch-profile";
+import { withoutOrphanMovementPriorities } from "./movement";
 import { stableEscalaJson } from "./operational-input-policy";
 import { getEscala, parseEscalaInput } from "./service";
-import type { EscalaAssignment, EscalaInput } from "./types";
+import { withManualShiftsInsideEmployment } from "./shift-catalog/manual-override";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
 /** Older revisions an administrator can list; autosave grouping and retention may have removed intermediate ones. */
 const REVISION_LIST_LIMIT = 100;
@@ -61,16 +63,44 @@ export async function listEscalaRevisions(actor: EscalaActor, id: string): Promi
 
 const cellKey = (day: Pick<EscalaAssignment, "employeeId" | "date">) => `${day.employeeId}\u0000${day.date}`;
 
+/** Employment data never belongs to one revision: a desligamento, sector change or admission recorded later stays. */
+function withCurrentEmployment(saved: EscalaEmployee, now: EscalaEmployee | undefined): EscalaEmployee {
+  if (!now) return saved;
+  const { activeUntil: _until, leadership: _leadership, ...rest } = saved;
+  return withManualShiftsInsideEmployment({
+    ...rest, registration: now.registration, name: now.name, sector: now.sector, role: now.role, activeFrom: now.activeFrom,
+    ...(now.sex ? { sex: now.sex } : {}),
+    ...(now.leadership ? { leadership: now.leadership } : {}),
+    ...(now.activeUntil ? { activeUntil: now.activeUntil } : {}),
+  });
+}
+
+/** What a proposal depends on; a corrected name or registration does not ask for a new one. */
+const planningEmployment = (employees: readonly EscalaEmployee[]) =>
+  stableEscalaJson(employees.map(({ name: _name, registration: _registration, ...rest }) => rest));
+
 /**
  * The older grid comes back as it was, except what never belongs to one revision: the absences in force now
- * (the source of truth for afastamentos), the stamped branch profile and the branch label.
+ * (the source of truth for afastamentos), the employment data, the stamped branch profile and the branch label.
  */
 function restoredRevisionInput(current: EscalaInput, source: EscalaInput): EscalaInput {
+  const nowById = new Map(current.employees.map(person => [person.id, person]));
+  const employees = source.employees.map(person => withCurrentEmployment(person, nowById.get(person.id)));
+  const byId = new Map(employees.map(person => [person.id, person]));
+  const employed = (day: EscalaAssignment) => {
+    const person = byId.get(day.employeeId);
+    return person !== undefined && day.date >= person.activeFrom && (!person.activeUntil || day.date <= person.activeUntil);
+  };
   const absences = new Map(current.assignments.filter(day => day.kind === "ABSENCE").map(day => [cellKey(day), day]));
-  const assignments = source.assignments.filter(day => day.kind !== "ABSENCE" && !absences.has(cellKey(day)));
-  const people = new Set(source.employees.map(person => person.id));
-  for (const day of absences.values()) if (people.has(day.employeeId)) assignments.push(day);
-  return keepBranchProfile(current, { ...source, branchName: current.branchName, assignments });
+  const assignments = source.assignments.filter(day => day.kind !== "ABSENCE" && !absences.has(cellKey(day)) && employed(day));
+  for (const day of absences.values()) if (byId.has(day.employeeId)) assignments.push(day);
+  const restored = { ...source, branchName: current.branchName, employees, assignments };
+  if (planningEmployment(employees) === planningEmployment(source.employees)) return keepBranchProfile(current, restored);
+  // Sectors and days may have left the restored grid: it needs a new proposal and no stale coverage.
+  return keepBranchProfile(current, {
+    ...restored, movementPriorities: withoutOrphanMovementPriorities(restored),
+    needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined,
+  });
 }
 
 /**
@@ -108,7 +138,7 @@ export async function restoreEscalaRevision(actor: EscalaActor, id: string, expe
     if (current.workforce && stableEscalaJson(old.employees.map(person => person.id).sort()) !== stableEscalaJson(now.employees.map(person => person.id).sort()))
       throw new EscalaError(409, "ESCALA_REVISION_TEAM_CHANGED",
         "A equipe da Base Global mudou desde essa revisão. Só é possível restaurar uma revisão com as mesmas pessoas; escolha uma revisão mais recente.");
-    const input = restoredRevisionInput(now, old);
+    const input = parseEscalaInput(restoredRevisionInput(now, old));
     // An approval certifies one configuration; it carries over only when both revisions were under the same one.
     const approvedPolicyVersionId = source.approvedPolicyVersionId && source.approvedPolicyVersionId === latest.approvedPolicyVersionId
       ? source.approvedPolicyVersionId : null;

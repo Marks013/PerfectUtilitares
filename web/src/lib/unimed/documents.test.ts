@@ -219,12 +219,12 @@ describe("Unimed DOCX documents", () => {
   });
 
   it("blocks category mismatch, missing CPF and more than six dependents", () => {
-    expect(() => buildUnimedDocumentValues(beneficiary(), 1)).toThrowError(
+    expect(() => buildUnimedDocumentValues(beneficiary(), 1)).toThrow(
       expect.objectContaining({ code: "UNIMED_DOCUMENT_REASON_MISMATCH" }),
     );
     expect(() =>
       buildUnimedDocumentValues(beneficiary({ cpf: null }), 8),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({ code: "UNIMED_DOCUMENT_CPF_REQUIRED" }),
     );
     expect(() =>
@@ -237,7 +237,7 @@ describe("Unimed DOCX documents", () => {
         }),
         2,
       ),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({ code: "UNIMED_DOCUMENT_DEPENDENT_LIMIT" }),
     );
   });

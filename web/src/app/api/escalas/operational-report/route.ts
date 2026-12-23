@@ -1,17 +1,18 @@
 import { createHash } from "node:crypto";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { EscalaError, requireEscalaCapability } from "@/lib/escalas/access";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { EscalaError, requireEscalaCapability } from "@/lib/escalas/access/access";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
 import { getEscalaForOperationalReport } from "@/lib/escalas/service";
-import { buildOperationalReport, operationalReportContext } from "@/lib/escalas/operational-report";
-import { exportOperationalReportPdf } from "@/lib/escalas/operational-report-pdf";
+import { buildOperationalReport, operationalReportContext } from "@/lib/escalas/reports/operational-report";
+import { exportOperationalReportPdf } from "@/lib/escalas/reports/operational-report-pdf";
 import { validateHoursReferences } from "@/lib/escalas/hours-reference";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
-import { operationalReportFilename, parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/operational-report-contracts";
+import { checkWorkforceReady } from "@/lib/escalas/workforce/global-workforce-binding";
+import { operationalReportFilename, parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/reports/operational-report-contracts";
 import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
+import { logEscalaFailure } from "../failure-log";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
     const capacity = resourceCapacityErrorResponse(error);
     if (capacity) return capacity;
     if (error instanceof EscalaError) return escalaFailure(error);
+    logEscalaFailure("escalas_operational_report_failure", error);
     return jsonError(500, "ESCALA_OPERATIONAL_REPORT_FAILED", "Não foi possível emitir o PDF operacional.");
   }
 }

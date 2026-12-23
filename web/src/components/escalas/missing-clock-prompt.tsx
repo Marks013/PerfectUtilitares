@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
+import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import { escalaDuration } from "@/lib/escalas/dates";
 import type { TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
 import { planningMealContext } from "@/lib/escalas/shift-catalog/domain";

@@ -65,4 +65,26 @@ describe("payroll OOXML reader", () => {
       ),
     ).toThrow("512 colunas");
   });
+
+  it.each([
+    ["linha", "<worksheet><sheetData>" + '<row r="1">'.repeat(20_000)],
+    ["célula", '<worksheet><sheetData><row r="1">' + '<c r="A1">'.repeat(20_000) + "</row></sheetData></worksheet>"],
+    ["texto", '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is>' + "<t>".repeat(20_000) + "</is></c></row></sheetData></worksheet>"],
+  ])("recusa %s sem fechamento sem travar", (_label, sheetXml) => {
+    const started = performance.now();
+    expect(() => readPayrollWorkbookSheets(workbook(sheetXml))).toThrow("XML inválido");
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it("lê atributos em tempo linear mesmo com um nome enorme", () => {
+    const started = performance.now();
+    readPayrollWorkbookSheets(workbook(`<worksheet><sheetData><row r="1" ${"a".repeat(200_000)}></row></sheetData></worksheet>`));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it("recusa célula com texto longo demais", () => {
+    expect(() => readPayrollWorkbookSheets(workbook(
+      `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${"A".repeat(1_001)}</t></is></c></row></sheetData></worksheet>`,
+    ))).toThrow("1.000 caracteres");
+  });
 });

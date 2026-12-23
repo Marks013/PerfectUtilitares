@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { holidayWorkCommand, holidayWorkSelection } from "@/lib/escalas/holiday-work-hours";
-import { getHolidayWorkHours, saveHolidayWorkHours } from "@/lib/escalas/holiday-work-hours.server";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { holidayWorkCommand, holidayWorkSelection } from "@/lib/escalas/holidays/holiday-work-hours";
+import { getHolidayWorkHours, saveHolidayWorkHours } from "@/lib/escalas/holidays/holiday-work-hours.server";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";

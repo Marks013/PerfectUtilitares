@@ -1,11 +1,11 @@
 import { readMultipartBody } from "@/lib/api/multipart";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
-import { requireEscalaCapability } from "@/lib/escalas/access";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { CsvImportDiagnosticsError } from "@/lib/escalas/csv-import-diagnostics";
-import { withAbsencePropagation } from "@/lib/escalas/global-workforce-absence-propagation";
-import { editEscalaWorkforce, importEscalaWorkforce, readEscalaWorkforceBranch } from "@/lib/escalas/global-workforce-service";
-import { isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
+import { requireEscalaCapability } from "@/lib/escalas/access/access";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { CsvImportDiagnosticsError } from "@/lib/escalas/imports/csv-import-diagnostics";
+import { withAbsencePropagation } from "@/lib/escalas/workforce/global-workforce-absence-propagation";
+import { editEscalaWorkforce, importEscalaWorkforce, readEscalaWorkforceBranch } from "@/lib/escalas/workforce/global-workforce-service";
+import { isImportSyncFileSizeAllowed } from "@/lib/escalas/imports/import-sync-contracts";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";

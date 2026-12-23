@@ -1,6 +1,6 @@
 import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
-import { restOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
-import { workforceConflictContext } from "@/lib/escalas/workforce-conflict";
+import { restOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
+import { workforceConflictContext } from "@/lib/escalas/workforce/workforce-conflict";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaRequestError, responseCode } from "./workspace-feedback-model";
 import { responseMessage } from "./workspace-model";

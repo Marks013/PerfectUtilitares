@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EmployeeEditor, Employees } from "./employees";
 import { FixedRestFields } from "./fixed-rest-fields";
 import { newEmployee, newInput } from "./workspace-model";
-import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
+import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-rest";
 import { EscalaAccessProvider } from "./access-context";
 
 describe("independent explicit fixed rests", () => {

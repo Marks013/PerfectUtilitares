@@ -1,9 +1,9 @@
 import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } from "@/lib/escalas/types";
 import { escalaDuration } from "@/lib/escalas/dates";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
-import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
-import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
-import { WEEKLY_CONTINUITY_CONFLICT } from "@/lib/escalas/weekly-continuity-feedback";
+import type { WorkforceConflictContext } from "@/lib/escalas/workforce/workforce-conflict";
+import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
+import { WEEKLY_CONTINUITY_CONFLICT } from "@/lib/escalas/generation/weekly-continuity-feedback";
 import type { SaveState } from "./draft-persistence";
 import { shouldShowReviewIssue } from "./validation-guidance";
 

@@ -10,6 +10,8 @@ import {
   type CodigoJornadaFormInput,
   type CodigoJornadaFormValues,
 } from "@/lib/codigos/schema";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
+import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
 type CodigoJornada = {
   id: string;
@@ -35,10 +37,6 @@ type ImportResult = {
   erros: Array<{ linha: number; mensagem: string }>;
 };
 
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
-
 const defaultValues: CodigoJornadaFormInput = {
   codigo: "",
   horariosOriginal: "",
@@ -46,21 +44,8 @@ const defaultValues: CodigoJornadaFormInput = {
 
 const importErrorsPerPage = 20;
 
-async function getErrorMessage(
-  response: Response,
-  fallback = "Falha ao salvar código",
-) {
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") {
-      return data.error;
-    }
-
-    return data.error?.message ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
+const getErrorMessage = (response: Response, fallback = "Falha ao salvar código") =>
+  readResponseErrorMessage(response, fallback);
 
 export function CodigoJornadaManager({
   initialPage,
@@ -231,7 +216,7 @@ export function CodigoJornadaManager({
               Código
               <input
                 {...form.register("codigo")}
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               />
             </label>
 
@@ -240,18 +225,18 @@ export function CodigoJornadaManager({
               <input
                 {...form.register("horariosOriginal")}
                 placeholder="08:00 12:00 13:00 17:00"
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               />
             </label>
 
             {Object.values(form.formState.errors).length ? (
-              <p className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+              <p className={dangerNotice}>
                 Informe código e 2 ou 4 horários no formato HH:MM.
               </p>
             ) : null}
 
             {saveMutation.isError ? (
-              <p className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+              <p className={dangerNotice}>
                 {saveMutation.error.message}
               </p>
             ) : null}
@@ -289,7 +274,7 @@ export function CodigoJornadaManager({
           </div>
 
           {importMutation.isError ? (
-            <p className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p className={`mt-3 ${dangerNotice}`}>
               {importMutation.error.message}
             </p>
           ) : null}
@@ -354,7 +339,7 @@ export function CodigoJornadaManager({
               value={searchText}
               maxLength={80}
               onChange={(event) => setSearchText(event.currentTarget.value)}
-              className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+              className={textFieldClass}
             />
           </label>
           <button type="submit" className={tableControlClass}>
@@ -454,7 +439,7 @@ export function CodigoJornadaManager({
         )}
 
         {deleteMutation.isError ? (
-          <p className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+          <p className={`m-4 ${dangerNotice}`}>
             {deleteMutation.error.message}
           </p>
         ) : null}

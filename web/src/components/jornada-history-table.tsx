@@ -5,6 +5,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { dangerNotice } from "@/components/ui/classes";
 
 type JornadaHistoryItem = {
   id: string;
@@ -102,7 +103,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
       </div>
 
       {error ? (
-        <div className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <div className={dangerNotice}>
           {error}
         </div>
       ) : null}

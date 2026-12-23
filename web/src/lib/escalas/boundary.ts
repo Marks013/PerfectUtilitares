@@ -1,7 +1,7 @@
 import { addDays, dayOfWeek, isDate, weekStart } from "./dates";
 import { sortEmployees } from "./order";
 import type { EscalaAssignment, EscalaInput } from "./types";
-import { SUPERMARKET_CCT } from "./labor-rules";
+import { SUPERMARKET_CCT } from "./validation/labor-rules";
 
 /**
  * Explicit planning commitments from approved fixed days, not attendance history.

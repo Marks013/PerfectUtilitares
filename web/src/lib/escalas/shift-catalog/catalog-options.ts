@@ -1,8 +1,8 @@
 import { getEscala } from "../service";
-import { requireEscalaCapability, type EscalaActor } from "../access";
+import { requireEscalaCapability, type EscalaActor } from "../access/access";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { EscalaError } from "../errors";
-import { checkWorkforceReady } from "../global-workforce-binding";
+import { checkWorkforceReady } from "../workforce/global-workforce-binding";
 import { operationalDates } from "../dates";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 import { listTurnoCatalog } from "./catalog";

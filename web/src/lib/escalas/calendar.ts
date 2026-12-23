@@ -1,6 +1,6 @@
 import { branchProfileOf } from "./branch-profile";
 import { addDays, dayOfWeek } from "./dates";
-import type { MunicipalHolidaySettings } from "./municipal-holiday-settings";
+import type { MunicipalHolidaySettings } from "./holidays/municipal-holiday-settings";
 import type { EscalaAssignment, EscalaInput } from "./types";
 
 const HOLIDAY_CALENDAR_VERSION = "local-2026-11-v1";

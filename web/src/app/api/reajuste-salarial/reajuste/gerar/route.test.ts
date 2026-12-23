@@ -51,6 +51,8 @@ vi.mock("@/lib/system/resource-capacity", () => ({
 
 import { GET, POST } from "./route";
 
+beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
+
 const fileBytes = Buffer.from("xlsx");
 const fileHash = createHash("sha256").update(fileBytes).digest("hex");
 

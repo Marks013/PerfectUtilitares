@@ -28,6 +28,14 @@ function validateUserId(id: string) {
   return id.length >= 8 && id.length <= 64;
 }
 
+function approverResponse() {
+  return jsonError(
+    409,
+    "ESCALA_POLICY_APPROVER",
+    "Este usuário aprovou políticas de Escalas, que precisam manter o registro de quem aprovou. Ele não pode ser excluído nem mudar de empresa. Bloqueie a conta para encerrar o acesso.",
+  );
+}
+
 function prismaErrorResponse(error: unknown) {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2025") {
@@ -162,6 +170,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     });
 
     if (!result.ok) {
+      if (result.reason === "ESCALA_POLICY_APPROVER") return approverResponse();
       return result.reason === "USER_NOT_FOUND"
         ? jsonError(404, "USER_NOT_FOUND", "Usuário não encontrado")
         : jsonError(
@@ -222,6 +231,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     });
 
     if (!result.ok) {
+      if (result.reason === "ESCALA_POLICY_APPROVER") return approverResponse();
       return result.reason === "USER_NOT_FOUND"
         ? jsonError(404, "USER_NOT_FOUND", "Usuário não encontrado")
         : jsonError(

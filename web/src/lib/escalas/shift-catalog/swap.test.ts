@@ -6,13 +6,13 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "../types";
 import { assertEscalaOperationalInput } from "../operational-input-policy";
 import { escalaInputSchema } from "../schema";
 import { buildEscalaSchedule } from "../presentation";
-import { exportEscalaPdf, exportEscalaXlsx } from "../export";
-vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(), requireEscalaCapability: async () => undefined }));
+import { exportEscalaPdf, exportEscalaXlsx } from "../export/export";
+vi.mock("../access/access", async original => ({ ...await original<typeof import("../access/access")>(), requireEscalaCapability: async () => undefined }));
 
 const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), approval: vi.fn(), entry: vi.fn(), oldCode: vi.fn(), validate: vi.fn(), validator: vi.fn() }));
 vi.mock("../service", () => ({ getEscala: state.get, parseEscalaInput: state.parse, saveEscala: state.save }));
 vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
-vi.mock("../validation", () => ({ validateEscala: state.validate }));
+vi.mock("../validation/validation", () => ({ validateEscala: state.validate }));
 vi.mock("./catalog", () => ({ getActiveTurnoCatalogEntry: state.entry, findTurnoCatalogCode: state.oldCode }));
 vi.mock("./validator-registered-clocks", () => ({ getValidatorTurnoClock: state.validator }));
 
@@ -294,7 +294,7 @@ it("applies a start-only shift through the current plan without changing attenda
 
 describe("dated swap compatibility", () => {
   it.each(["materialized", "canonical", "alias"] as const)("maps a clock with a segmented local alias to the correct geometry (%s)", async mode => {
-    const { validateEscala } = await vi.importActual<typeof import("../validation")>("../validation");
+    const { validateEscala } = await vi.importActual<typeof import("../validation/validation")>("../validation/validation");
     state.validate.mockImplementation(validateEscala);
     const previous = { employeeId: "e1", date: "2026-12-13", kind: "WORK" as const, shiftId: "segmented", locked: false };
     const changed = { ...previous, date: "2026-12-14", shiftId: "old" };
@@ -472,7 +472,7 @@ describe("employee turn swap", () => {
     const plan = current(source, days);
     const input = escalaInputSchema.parse({ ...plan.input, branchName: "MATRIZ", defaultWeeklyHours: 42,
       employees: [{ ...plan.input.employees[0], weeklyHours: 42, weeklyHoursMode: "BRANCH", scheduleMode: "TIMED" }] });
-    const { validateEscala } = await vi.importActual<typeof import("../validation")>("../validation");
+    const { validateEscala } = await vi.importActual<typeof import("../validation/validation")>("../validation/validation");
     state.validate.mockImplementation(validateEscala);
     state.parse.mockImplementation(value => escalaInputSchema.parse(value));
     state.get.mockResolvedValue({ ...plan, input });
@@ -518,7 +518,7 @@ describe("employee turn swap", () => {
     expect(escalaInputSchema.safeParse(tampered).success).toBe(false);
   });
   it("uses the independent real validator to block short inter-shift rest", async () => {
-    const actual = await vi.importActual<typeof import("../validation")>("../validation");
+    const actual = await vi.importActual<typeof import("../validation/validation")>("../validation/validation");
     state.validate.mockImplementation(actual.validateEscala);
     const value = current(undefined, [
       { employeeId: "e1", date: "2026-12-07", kind: "WORK", shiftId: "old", locked: false },
@@ -537,7 +537,7 @@ describe("employee turn swap", () => {
   });
 
   it("saves an 8h24 clock change in Matriz while another person's existing 42h/40h conflict stays in the plan", async () => {
-    const actual = await vi.importActual<typeof import("../validation")>("../validation");
+    const actual = await vi.importActual<typeof import("../validation/validation")>("../validation/validation");
     state.validate.mockImplementation(actual.validateEscala);
     const dates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
     const value = current(undefined, ["e1", "e2"].flatMap(employeeId => [
@@ -574,7 +574,7 @@ describe("employee turn swap", () => {
   });
 
   it("blocks lost mandatory coverage even when the earlier deficit in the same demand is unchanged", async () => {
-    const actual = await vi.importActual<typeof import("../validation")>("../validation");
+    const actual = await vi.importActual<typeof import("../validation/validation")>("../validation/validation");
     state.validate.mockImplementation(actual.validateEscala);
     const date = "2026-12-07";
     const value = current(undefined, ["e1", "e2"].map(employeeId => ({ employeeId, date, kind: "WORK", shiftId: "old", locked: false })));

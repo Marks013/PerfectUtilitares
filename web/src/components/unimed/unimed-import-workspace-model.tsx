@@ -134,14 +134,14 @@ export function FileGroup({
   icon: typeof FileText;
 }) {
   return (
-    <section className="rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 sm:p-5">
+    <section className="rounded-2xl border border-app-border bg-app-surface p-4 sm:p-5">
       <div className="flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-teal)]">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-surface-strong text-app-teal">
           <Icon className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="font-black text-[color:var(--app-fg)]">{title}</h3>
-          <p className="mt-1 text-xs leading-5 text-[color:var(--app-muted)]">
+          <h3 className="font-black text-app-fg">{title}</h3>
+          <p className="mt-1 text-xs leading-5 text-app-muted">
             {description}
           </p>
         </div>
@@ -161,22 +161,22 @@ export function FileGroup({
       />
       <label
         htmlFor={id}
-        className="mt-4 flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[color:var(--app-border-strong)] bg-[color:var(--app-input)] px-4 py-4 text-center transition hover:border-[color:var(--app-teal)]"
+        className="mt-4 flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-app-border-strong bg-app-input px-4 py-4 text-center transition hover:border-app-teal"
       >
         <UploadCloud
-          className="size-6 text-[color:var(--app-teal)]"
+          className="size-6 text-app-teal"
           aria-hidden="true"
         />
-        <span className="mt-2 text-sm font-black text-[color:var(--app-fg)]">
+        <span className="mt-2 text-sm font-black text-app-fg">
           Selecionar {multiple ? "arquivos" : "arquivo"}
         </span>
-        <span className="mt-1 text-xs text-[color:var(--app-subtle)]">
+        <span className="mt-1 text-xs text-app-subtle">
           {accept.replaceAll(",", " ou ")}
         </span>
       </label>
 
       {files.length === 0 ? (
-        <p className="mt-3 text-center text-xs text-[color:var(--app-subtle)]">
+        <p className="mt-3 text-center text-xs text-app-subtle">
           Nenhum arquivo selecionado.
         </p>
       ) : (
@@ -184,19 +184,19 @@ export function FileGroup({
           {files.map((file) => (
             <li
               key={fileKey(file)}
-              className="flex items-center gap-3 app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-card)] px-3 py-2"
+              className="flex items-center gap-3 app-radius-lg border border-app-border bg-app-card px-3 py-2"
             >
-              <Check className="size-4 shrink-0 text-[color:var(--app-lime)]" />
-              <span className="min-w-0 flex-1 truncate text-xs font-bold text-[color:var(--app-fg)]">
+              <Check className="size-4 shrink-0 text-app-lime" />
+              <span className="min-w-0 flex-1 truncate text-xs font-bold text-app-fg">
                 {file.name}
               </span>
-              <span className="shrink-0 text-xs tabular-nums text-[color:var(--app-subtle)]">
+              <span className="shrink-0 text-xs tabular-nums text-app-subtle">
                 {bytesLabel(file.size)}
               </span>
               <button
                 type="button"
                 onClick={() => onRemove(fileKey(file))}
-                className="grid size-8 shrink-0 place-items-center app-radius-lg text-[color:var(--app-danger-text)] transition hover:bg-[color:var(--app-danger-soft)]"
+                className="grid size-8 shrink-0 place-items-center app-radius-lg text-app-danger-text transition hover:bg-app-danger-soft"
                 aria-label={`Remover ${file.name}`}
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -211,11 +211,11 @@ export function FileGroup({
 
 export function SummaryMetric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3">
-      <span className="block text-2xl font-black tabular-nums text-[color:var(--app-fg)]">
+    <div className="rounded-xl border border-app-border bg-app-surface p-3">
+      <span className="block text-2xl font-black tabular-nums text-app-fg">
         {value.toLocaleString("pt-BR")}
       </span>
-      <span className="mt-1 block text-xs text-[color:var(--app-muted)]">
+      <span className="mt-1 block text-xs text-app-muted">
         {label}
       </span>
     </div>

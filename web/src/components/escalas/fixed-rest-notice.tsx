@@ -1,4 +1,4 @@
-import type { FixedRestChanges, FixedRestSummary } from "@/lib/escalas/fixed-rest-summary";
+import type { FixedRestChanges, FixedRestSummary } from "@/lib/escalas/rest/fixed-rest-summary";
 import styles from "./escalas.module.css";
 
 const groups = (items: FixedRestSummary["byRole"]) => items.map(item => `${item.name}: ${item.people}${item.holiday ? ` (${item.holiday} em feriado)` : ""}`).join(" · ");

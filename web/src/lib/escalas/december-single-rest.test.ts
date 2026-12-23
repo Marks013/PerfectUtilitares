@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays, dateRange } from "./dates";
-import { findGenerationConflicts } from "./generation-conflicts";
-import { prepareGeneration } from "./generation";
-import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek } from "./labor-rules";
+import { findGenerationConflicts } from "./generation/generation-conflicts";
+import { prepareGeneration } from "./generation/generation";
+import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek } from "./validation/labor-rules";
 import { manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import type { EscalaEmployee, EscalaInput, EscalaManualShiftOverride, EscalaShift } from "./types";
-import { validateEscala, validateSavedEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation/validation";
 
 const dates = dateRange("2026-12-13", "2026-12-19");
 const short: EscalaShift = { id: "sete-horas", name: "07:00 de trabalho", segments: [

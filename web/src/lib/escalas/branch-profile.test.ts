@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchProfileOf, keepBranchProfile, legacyBranchProfile } from "./branch-profile";
 import { applyLocalHolidayCalendar, holidayCalendarFor } from "./calendar";
-import { branchClosesOnSunday } from "./rest-configuration";
+import { branchClosesOnSunday } from "./rest/rest-configuration";
 
 const prismaMock = vi.hoisted(() => ({ escalaBranchProfile: { findUnique: vi.fn() } }));
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));

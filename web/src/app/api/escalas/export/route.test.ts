@@ -5,20 +5,20 @@ import { unzipSync, strFromU8 } from "fflate";
 import { readSheet } from "read-excel-file/node";
 import type { AppSession } from "@/auth";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { EscalaError } from "@/lib/escalas/access";
-import { createEscalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/escalas/export-cache";
+import { EscalaError } from "@/lib/escalas/access/access";
+import { createEscalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/escalas/export/export-cache";
 import { ResourceCapacityError } from "@/lib/system/resource-capacity";
 import { generationScenarioBasis } from "@/lib/escalas/hours-reference";
 import { escalaInputSchema } from "@/lib/escalas/schema";
-import { validateEscala, validateSavedEscala } from "@/lib/escalas/validation";
-import { exportedDurationMinutes } from "@/lib/escalas/export-test-utils";
+import { validateEscala, validateSavedEscala } from "@/lib/escalas/validation/validation";
+import { exportedDurationMinutes } from "@/lib/escalas/export/export-test-utils";
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, get: vi.fn(), limit: vi.fn(), capacity: vi.fn(),
   user: vi.fn(), policy: vi.fn(), grants: vi.fn(), jornada: vi.fn(), cache: null as unknown as ReturnType<typeof createEscalaExportCache> }));
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
   escalaBranchAccess: { findMany: mocks.grants }, escalaPayrollShiftReference: { findMany: mocks.jornada } } }));
-vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
+vi.mock("@/lib/escalas/access/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => mocks.session) }));
 vi.mock("next/headers", async (original) => ({
   ...await original<typeof import("next/headers")>(),
@@ -27,7 +27,7 @@ vi.mock("next/headers", async (original) => ({
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));
-vi.mock("@/lib/escalas/export-cache", async original => ({ ...await original<typeof import("@/lib/escalas/export-cache")>(), escalaExportCache: { get: (key: string, generate: () => Promise<Uint8Array>) => mocks.cache.get(key, generate) } }));
+vi.mock("@/lib/escalas/export/export-cache", async original => ({ ...await original<typeof import("@/lib/escalas/export/export-cache")>(), escalaExportCache: { get: (key: string, generate: () => Promise<Uint8Array>) => mocks.cache.get(key, generate) } }));
 function workspace(): EscalaWorkspace {
   const employee = { id: "e1", registration: "0001", name: "Ána Silva", sector: "Reposição", role: "Repositor", weeklyHours: 42 as const, shiftIds: ["day"], activeFrom: "2020-01-01", offMode: "VARIABLE" as const, fixedOffDays: [], offPattern: "ANY" as const, maxConsecutiveSundays: 1 as const, preferredOffDays: [], historyKnown: false, history: [] };
   return { id: "w1", revision: 3, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-10-26",

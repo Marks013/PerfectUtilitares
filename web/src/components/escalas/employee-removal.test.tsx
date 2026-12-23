@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { EscalaCapability } from "@/lib/escalas/permissions";
+import type { EscalaCapability } from "@/lib/escalas/access/permissions";
 import { EscalaAccessProvider } from "./access-context";
 import { renderAsAdministrator } from "./access-test-support";
 import * as employeeSearch from "./employee-search";

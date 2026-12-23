@@ -2,7 +2,7 @@
 
 import { Copy } from "lucide-react";
 import { useState } from "react";
-import type { ScheduleWorkbookConflict, ScheduleWorkbookDiagnostics } from "@/lib/escalas/schedule-workbook-contracts";
+import type { ScheduleWorkbookConflict, ScheduleWorkbookDiagnostics } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { buttonClass } from "./controls";
 import styles from "./escalas.module.css";

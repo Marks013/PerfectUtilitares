@@ -1,3 +1,5 @@
+import * as Sentry from "@sentry/nextjs";
+
 import { prisma } from "@/lib/prisma";
 
 const MAX_CONCURRENT_REAJUSTE_JOBS = 2;
@@ -32,7 +34,16 @@ export async function runWithReajusteProcessingSlot<T>(
       },
       { maxWait: LOCK_MAX_WAIT_MS, timeout: LOCK_TIMEOUT_MS },
     );
-  } catch {
+  } catch (error) {
+    // Only the error type and code: the message may quote the processed data.
+    const context = {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+      code: (error as { code?: string } | null)?.code ?? "",
+    };
+    console.error("REAJUSTE_PROCESSING_GATE_FAILED", context);
+    Sentry.captureException(new Error("Reajuste processing gate failed"), {
+      tags: { component: "reajuste-processing-gate", ...context },
+    });
     return { status: "unavailable" };
   }
 }

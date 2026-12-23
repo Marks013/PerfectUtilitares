@@ -1,11 +1,11 @@
-import { lastChangeLine, latestClockOf, saturdayClockAfterChange } from "@/lib/escalas/latest-clock";
+import { lastChangeLine, latestClockOf, saturdayClockAfterChange } from "@/lib/escalas/imports/latest-clock";
 import type { buildEscalaPresentation } from "@/lib/escalas/presentation";
 
 /** Horário no painel da pessoa na grade: quem mudou de horário vê só o atual e o dia da mudança. */
 export function RosterClockSummary({ person }: { person?: ReturnType<typeof buildEscalaPresentation>["people"][number] }) {
   const latest = person && latestClockOf(person);
   const saturday = person && saturdayClockAfterChange(person);
-  if (latest) return <p className="max-w-64 whitespace-normal text-xs">{latest.schedule}{saturday && <span className="block">Sábado: {saturday.schedule}</span>}<span className="block text-[color:var(--app-muted)]">{lastChangeLine(latest.since)}</span></p>;
+  if (latest) return <p className="max-w-64 whitespace-normal text-xs">{latest.schedule}{saturday && <span className="block">Sábado: {saturday.schedule}</span>}<span className="block text-app-muted">{lastChangeLine(latest.since)}</span></p>;
   const variants = person?.proposedVariants ?? [];
   return <>
     <p className="max-w-64 whitespace-normal text-xs">{variants.length > 1 ? "Varia no mês; consulte os horários" : person?.proposedSchedule}</p>

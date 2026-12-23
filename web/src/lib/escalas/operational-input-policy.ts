@@ -1,18 +1,14 @@
-import { isSaturdayClockDay, withoutAddedSaturdayShifts } from "./saturday-clock";
+import { stableEscalaJson } from "./stable-json";
+import { isSaturdayClockDay, withoutAddedSaturdayShifts } from "./rest/saturday-clock";
 import { applyLocalHolidayCalendar, closedHolidayDates } from "./calendar";
 import { EscalaError } from "./errors";
 import { manualRosterKey } from "./manual-roster-edit";
-import type { EscalaCapability } from "./permissions";
-import { planningWeeklyHours } from "./preparation";
+import type { EscalaCapability } from "./access/permissions";
+import { planningWeeklyHours } from "./generation/preparation";
 import type { EscalaInput } from "./types";
 
-export function stableEscalaJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableEscalaJson).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.entries(value).filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-    .map(([k, v]) => `${JSON.stringify(k)}:${stableEscalaJson(v)}`).join(",")}}`;
-  return JSON.stringify(value);
-}
+export { stableEscalaJson };
+
 const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJson(b);
 const brDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split("-").reverse().join("/") : date;
 const KIND_LABEL: Record<string, string> = { ABSENCE: "afastamento", HOLIDAY: "feriado fechado", OFF: "folga bloqueada", WORK: "dia de trabalho bloqueado", DUTY: "plantão" };

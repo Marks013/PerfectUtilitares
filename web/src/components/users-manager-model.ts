@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 
 type Role = "ADMIN" | "OPERATOR";
 export type UserStatus = "ACTIVE" | "BLOCKED" | "BANNED";
@@ -36,10 +37,6 @@ export type Invitation = {
   createdAt: string | Date;
   inviteUrl?: string;
   deliveryStatus?: "SENT" | "MANUAL" | "PENDING" | "REJECTED" | "MANUAL_REVIEW";
-};
-
-type ApiErrorBody = {
-  error?: string | { message?: string };
 };
 
 export type UsersManagerProps = {
@@ -172,18 +169,8 @@ export function makeSlug(value: string) {
     .slice(0, 80);
 }
 
-export async function getErrorMessage(
-  response: Response,
-  fallback = "Falha na operação",
-) {
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return data.error?.message ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
+export const getErrorMessage = (response: Response, fallback = "Falha na operação") =>
+  readResponseErrorMessage(response, fallback);
 
 export function getFormErrorMessages(errors: Record<string, unknown>) {
   return Object.values(errors)

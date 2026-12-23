@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
+import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access/access";
 import { buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
 import { stableEscalaJson } from "./operational-input-policy";
 import { EscalaError } from "./errors";
@@ -9,7 +9,7 @@ import { assertExtendedEscalaSnapshotWritable } from "./extended-snapshot-writes
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 import { canonicalBranchCode } from "./branch-code";
-import { precedesMonthlyPeriod } from "./monthly-creation";
+import { precedesMonthlyPeriod } from "./monthly/monthly-creation";
 import type { EscalaPeriodMode } from "./planning-calendar";
 const approve = z.strictObject({ action: z.literal("APPROVE"), input: z.unknown(),
   origin: z.strictObject({ workspaceId: z.string().min(1).max(100), revision: z.number().int().positive() }).nullable(),

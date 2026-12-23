@@ -178,7 +178,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
       command: JSON.stringify({ ...importCommand, action: "PREVIEW_REPLACE" }), file: importFile,
     } });
     expect(importPreview.status()).toBe(200);
-    const { preview: reviewedImport } = await importPreview.json() as { preview: import("../src/lib/escalas/import-sync-contracts").ImportSyncPreview };
+    const { preview: reviewedImport } = await importPreview.json() as { preview: import("../src/lib/escalas/imports/import-sync-contracts").ImportSyncPreview };
     expect(reviewedImport).toMatchObject({ canApply: true, counts: { addedPeople: 1 } });
     const importApplied = await scope.admin.request.post("/api/escalas/import", { headers, multipart: {
       command: JSON.stringify({ ...importCommand, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: reviewedImport.expectedImpactHash }),

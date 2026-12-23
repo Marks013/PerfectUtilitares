@@ -10,6 +10,8 @@ import {
   type JornadaExceptionFormInput,
   type JornadaExceptionFormValues,
 } from "@/lib/jornada/exception-schema";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
+import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
 type UserOption = {
   id: string;
@@ -31,10 +33,6 @@ type JornadaException = {
   updatedAt: string | Date;
 };
 
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
-
 const defaultValues: JornadaExceptionFormInput = {
   userId: "",
   nome: "",
@@ -43,15 +41,7 @@ const defaultValues: JornadaExceptionFormInput = {
   active: true,
 };
 
-async function getErrorMessage(response: Response) {
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return data.error?.message ?? "Falha ao salvar exceção";
-  } catch {
-    return "Falha ao salvar exceção";
-  }
-}
+const getErrorMessage = (response: Response) => readResponseErrorMessage(response, "Falha ao salvar exceção");
 
 function sortExceptions(items: JornadaException[]) {
   return [...items].sort((a, b) => {
@@ -156,7 +146,7 @@ export function JornadaExceptionsManager({
           <select
             {...form.register("userId")}
             disabled={!activeUsers.length}
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+            className={`${textFieldClass} app-disabled-surface`}
           >
             {activeUsers.map((user) => (
               <option key={user.value} value={user.value}>
@@ -169,7 +159,7 @@ export function JornadaExceptionsManager({
           Nome da exceção
           <input
             {...form.register("nome")}
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+            className={textFieldClass}
             placeholder="Ex.: escala autorizada gerência"
           />
         </label>
@@ -177,7 +167,7 @@ export function JornadaExceptionsManager({
           Segunda a sexta
           <input
             {...form.register("horarios")}
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+            className={textFieldClass}
             placeholder="08:00 11:30 13:30 18:00"
           />
         </label>
@@ -185,7 +175,7 @@ export function JornadaExceptionsManager({
           Sábado opcional
           <input
             {...form.register("sabadoHorarios")}
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+            className={textFieldClass}
             placeholder="08:00 12:00"
           />
         </label>
@@ -208,17 +198,17 @@ export function JornadaExceptionsManager({
       </form>
 
       {Object.values(form.formState.errors).length ? (
-        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className={`mt-3 ${dangerNotice}`}>
           Revise usuário e horários da exceção.
         </p>
       ) : null}
       {createMutation.isError ? (
-        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className={`mt-3 ${dangerNotice}`}>
           {createMutation.error.message}
         </p>
       ) : null}
       {deactivateMutation.isError ? (
-        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className={`mt-3 ${dangerNotice}`}>
           {deactivateMutation.error.message}
         </p>
       ) : null}

@@ -44,9 +44,10 @@ describe("/api/jornada/codigos/import route", () => {
   it("saves one unique clock and reports each conflicting line before replacing a code", async () => {
     const { persistCodigoImport } = await vi.importActual<typeof import("@/lib/codigos/repository")>("@/lib/codigos/repository");
     const upsert = vi.fn().mockResolvedValue({});
+    const audit = vi.fn().mockResolvedValue({});
     mocks.auth.mockResolvedValueOnce(admin);
     mocks.persist.mockImplementationOnce(persistCodigoImport);
-    mocks.transaction.mockImplementationOnce((callback) => callback({ codigoJornada: { upsert } }));
+    mocks.transaction.mockImplementationOnce((callback) => callback({ codigoJornada: { upsert }, auditLog: { create: audit } }));
     const form = new FormData();
     form.append("file", new File([
       "Horario;Descricao\n1038;06:00 10:00 12:00 15:20\n1039;06:00 10:00 12:00 15:20\n1040;08:00 12:00\n1040;08:00 12:00",
@@ -62,6 +63,12 @@ describe("/api/jornada/codigos/import route", () => {
     });
     expect(upsert).toHaveBeenCalledOnce();
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ codigo: "1040" }) }));
+    expect(audit).toHaveBeenCalledExactlyOnceWith({ data: {
+      userId: admin.user.id,
+      action: "IMPORT",
+      entity: "CodigoJornada",
+      metadata: { importados: 1, repetidos: 1, conflitantes: 2, erros: 2, codigos: ["1040"] },
+    } });
   });
 
   it("imports a valid CSV through multipart and persists parsed rows", async () => {
@@ -87,6 +94,7 @@ describe("/api/jornada/codigos/import route", () => {
       expect.objectContaining({
         importaveis: [expect.objectContaining({ codigo: "1038", origem: "CSV" })],
       }),
+      admin.user.id,
     );
   });
 
@@ -101,6 +109,7 @@ describe("/api/jornada/codigos/import route", () => {
       expect.objectContaining({
         importaveis: [expect.objectContaining({ codigo: "1038", origem: "JSON" })],
       }),
+      admin.user.id,
     );
   });
 

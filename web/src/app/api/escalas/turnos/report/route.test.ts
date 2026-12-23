@@ -3,8 +3,8 @@ import { DELETE, GET, HEAD, PATCH, POST, PUT } from "./route";
 
 const state = vi.hoisted(() => ({ guard: vi.fn(), rate: vi.fn(), getEscala: vi.fn(), capability: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: state.guard }));
-vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(), requireEscalaCapability: state.capability }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: state.guard }));
+vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(), requireEscalaCapability: state.capability }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.rate }));
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: vi.fn() }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: state.getEscala }));

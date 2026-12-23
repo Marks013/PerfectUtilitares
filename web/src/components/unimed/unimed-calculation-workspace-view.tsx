@@ -111,60 +111,60 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                       emphasis
                     />
                   </dl>
-                  <div className="mt-4 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4">
-                    <p className="text-xs font-black tracking-wide text-[color:var(--app-muted)] uppercase">
+                  <div className="mt-4 rounded-xl border border-app-border bg-app-surface p-4">
+                    <p className="text-xs font-black tracking-wide text-app-muted uppercase">
                       Memória do cálculo
                     </p>
                     <dl className="mt-3 space-y-2 text-sm">
                       <div className="flex justify-between gap-3">
-                        <dt className="text-[color:var(--app-muted)]">
+                        <dt className="text-app-muted">
                           Proporcional de {formatCompetencyResult(result.currentCompetency)} ({result.refundDays} dias)
                         </dt>
-                        <dd className="font-black text-[color:var(--app-fg)]">
+                        <dd className="font-black text-app-fg">
                           {formatMoneyResult(result.currentCompetencyRefund)}
                         </dd>
                       </div>
                       {result.cutoffApplied && result.nextCompetency ? (
                         <div className="flex justify-between gap-3">
-                          <dt className="text-[color:var(--app-muted)]">
+                          <dt className="text-app-muted">
                             Mensalidade de {formatCompetencyResult(result.nextCompetency)} ({result.nextCompetencyDays} dias)
                           </dt>
-                          <dd className="font-black text-[color:var(--app-fg)]">
+                          <dd className="font-black text-app-fg">
                             {formatMoneyResult(result.nextCompetencyRefund)}
                           </dd>
                         </div>
                       ) : null}
-                      <div className="flex justify-between gap-3 border-t border-[color:var(--app-border)] pt-2">
-                        <dt className="font-black text-[color:var(--app-fg)]">
+                      <div className="flex justify-between gap-3 border-t border-app-border pt-2">
+                        <dt className="font-black text-app-fg">
                           Total estornado em fatura ({result.totalRefundDays} dias)
                         </dt>
-                        <dd className="font-black text-[color:var(--app-fg)]">
+                        <dd className="font-black text-app-fg">
                           {formatMoneyResult(result.invoiceRefund)}
                         </dd>
                       </div>
                     </dl>
                   </div>
                   <div className="mt-4 grid grid-cols-2 gap-3 text-center">
-                    <div className="rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3">
-                      <span className="block text-xl font-black text-[color:var(--app-fg)]">
+                    <div className="rounded-xl border border-app-border bg-app-surface p-3">
+                      <span className="block text-xl font-black text-app-fg">
                         {result.totalRefundDays}
                       </span>
-                      <span className="text-xs text-[color:var(--app-muted)]">
+                      <span className="text-xs text-app-muted">
                         dias devolvidos em fatura
                       </span>
                     </div>
-                    <div className="rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3">
-                      <span className="block text-xl font-black text-[color:var(--app-fg)]">
+                    <div className="rounded-xl border border-app-border bg-app-surface p-3">
+                      <span className="block text-xl font-black text-app-fg">
                         {result.contributionMonths}
                       </span>
-                      <span className="text-xs text-[color:var(--app-muted)]">
+                      <span className="text-xs text-app-muted">
                         meses de contribuição
                       </span>
                     </div>
                   </div>
-                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 py-2.5 text-xs font-bold text-[color:var(--app-muted)]">
+                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-xs font-bold text-app-muted">
                     <FileText
-                      className="size-4 shrink-0 text-[color:var(--app-gold)]"
+                      className="size-4 shrink-0 text-app-gold"
                       aria-hidden="true"
                     />
                     Documento:{" "}
@@ -187,14 +187,14 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
               <h3 id="unimed-documents-title">Documento</h3>
               {result ? (
                 <>
-                  <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-bold text-[color:var(--app-fg)]">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2.5 text-sm font-bold text-app-fg">
                     <input
                       type="checkbox"
                       checked={includePayrollLoans}
                       onChange={(event) =>
                         updatePayrollLoansPrintPreference(event.target.checked)
                       }
-                      className="size-4 shrink-0 accent-[color:var(--app-teal)]"
+                      className="size-4 shrink-0 accent-app-teal"
                     />
                     <span>Incluir Empréstimo Consignado no PDF</span>
                   </label>
@@ -202,7 +202,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                     type="button"
                     onClick={() => window.print()}
                     disabled={!result || isCalculating}
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-5 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-gold)] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-5 py-2.5 text-sm font-black text-app-fg transition hover:border-app-gold disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <Printer className="size-4" aria-hidden="true" />
                     Imprimir duas vias
@@ -224,11 +224,11 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                       isGeneratingDocument
                     }
                     aria-busy={isGeneratingDocument}
-                    className="relative inline-flex min-h-11 w-full overflow-hidden rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-5 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-teal)] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="relative inline-flex min-h-11 w-full overflow-hidden rounded-xl border border-app-border-strong bg-app-surface px-5 py-2.5 text-sm font-black text-app-fg transition hover:border-app-teal disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {isGeneratingDocument ? (
                       <span
-                        className="absolute inset-y-0 left-0 bg-[color:var(--app-teal-soft)] transition-[width] duration-500 ease-out"
+                        className="absolute inset-y-0 left-0 bg-app-teal-soft transition-[width] duration-500 ease-out"
                         style={{ width: `${documentProgress}%` }}
                         role="progressbar"
                         aria-label="Progresso da geração do documento"
@@ -251,7 +251,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                     </span>
                   </button>
                   {documentNotice ? (
-                    <p className="text-xs font-semibold leading-5 text-[color:var(--app-muted)]" role="status">
+                    <p className="text-xs font-semibold leading-5 text-app-muted" role="status">
                       {documentNotice}
                     </p>
                   ) : null}
@@ -262,14 +262,14 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
 
           {result ? <section className={styles.noticePanel}>
             <div className="flex items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-danger-text)]">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-surface-strong text-app-danger-text">
                 <Mail className="size-5" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="font-black text-[color:var(--app-fg)]">
+                <h2 className="font-black text-app-fg">
                   Solicitação de Coparticipação
                 </h2>
-                <p className="mt-1 text-xs leading-5 text-[color:var(--app-muted)]">
+                <p className="mt-1 text-xs leading-5 text-app-muted">
                   Solicite a planilha de coparticipação para a rescisão. Nenhum
                   anexo será incluído automaticamente.
                 </p>
@@ -279,7 +279,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
               type="button"
               disabled={!result || !selectedBeneficiary || isSendingEmail || emailConfirmed}
               onClick={() => setEmailDialogOpen(true)}
-              className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-coral)] disabled:cursor-not-allowed disabled:opacity-45"
+              className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2.5 text-sm font-black text-app-fg transition hover:border-app-coral disabled:cursor-not-allowed disabled:opacity-45"
             >
               {emailConfirmed
                 ? "Envio registrado"
@@ -287,7 +287,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
               <ArrowRight className="size-4" aria-hidden="true" />
             </button>
             {!result || !selectedBeneficiary ? (
-              <p className="mt-2 text-center text-xs text-[color:var(--app-subtle)]">
+              <p className="mt-2 text-center text-xs text-app-subtle">
                 {!result
                   ? "Disponível após cálculo concluído."
                   : "Selecione um beneficiário na pesquisa para liberar o envio."}
@@ -305,48 +305,48 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
           if (!isSendingEmail) setEmailDialogOpen(open);
         }}
       >
-        <AlertDialogContent className="border-[color:var(--app-border)] bg-[color:var(--app-card)] text-[color:var(--app-fg)]">
+        <AlertDialogContent className="border-app-border bg-app-card text-app-fg">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-[color:var(--app-fg)]">
+            <AlertDialogTitle className="text-app-fg">
               Confirmar envio do e-mail?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-[color:var(--app-muted)]">
+            <AlertDialogDescription className="text-app-muted">
               Esta confirmação solicitará a planilha de coparticipação agora. O
               conteúdo terá nome e CPF, sem documento anexado.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <dl className="mt-4 space-y-3 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4">
+          <dl className="mt-4 space-y-3 rounded-xl border border-app-border bg-app-surface p-4">
             <div>
-              <dt className="text-xs font-bold text-[color:var(--app-subtle)] uppercase">
+              <dt className="text-xs font-bold text-app-subtle uppercase">
                 Colaborador
               </dt>
-              <dd className="mt-1 break-words text-sm font-black text-[color:var(--app-fg)]">
+              <dd className="mt-1 break-words text-sm font-black text-app-fg">
                 {form.employeeName || "—"}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-bold text-[color:var(--app-subtle)] uppercase">
+              <dt className="text-xs font-bold text-app-subtle uppercase">
                 CPF
               </dt>
-              <dd className="mt-1 text-sm font-black text-[color:var(--app-fg)]">
+              <dd className="mt-1 text-sm font-black text-app-fg">
                 {form.cpf || "—"}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-bold text-[color:var(--app-subtle)] uppercase">
+              <dt className="text-xs font-bold text-app-subtle uppercase">
                 Motivo
               </dt>
-              <dd className="mt-1 text-sm font-black text-[color:var(--app-fg)]">
+              <dd className="mt-1 text-sm font-black text-app-fg">
                 {selectedReason
                   ? `${selectedReason.code}. ${selectedReason.label}`
                   : "—"}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-bold text-[color:var(--app-subtle)] uppercase">
+              <dt className="text-xs font-bold text-app-subtle uppercase">
                 Matrícula
               </dt>
-              <dd className="mt-1 text-sm font-black text-[color:var(--app-fg)]">
+              <dd className="mt-1 text-sm font-black text-app-fg">
                 {selectedBeneficiary?.registration || "—"}
               </dd>
             </div>
@@ -355,14 +355,14 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
           <AlertDialogFooter>
             <AlertDialogCancel
               disabled={isSendingEmail}
-              className="min-h-10 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2 text-sm font-black text-[color:var(--app-fg)]"
+              className="min-h-10 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
               Voltar
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={sendEmail}
               disabled={isSendingEmail || !selectedBeneficiary || !result}
-              className="min-h-10 rounded-xl bg-[color:var(--app-action-blue)] px-4 py-2 text-sm font-black text-[color:var(--app-action-text)]"
+              className="min-h-10 rounded-xl bg-app-action-blue px-4 py-2 text-sm font-black text-app-action-text"
             >
               {isSendingEmail ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />

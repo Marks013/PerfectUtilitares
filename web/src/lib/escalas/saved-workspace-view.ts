@@ -1,7 +1,7 @@
-import type { EscalaPermission } from "./access";
+import type { EscalaPermission } from "./access/access";
 import { workAfterStoreClosing } from "./store-hours";
 import type { EscalaInput, EscalaWorkspace } from "./types";
-import { validateSavedEscala } from "./validation";
+import { validateSavedEscala } from "./validation/validation";
 
 export function savedWorkspaceView(row: { id: string; revision: number; status: string; updatedAt: Date },
   input: EscalaInput, permission: EscalaPermission): EscalaWorkspace {

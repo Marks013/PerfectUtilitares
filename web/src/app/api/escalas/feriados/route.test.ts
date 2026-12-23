@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace-model";
 import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar";
-import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
+import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { GET, POST, PUT } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   findDenials: vi.fn(), createDenials: vi.fn(), deleteDenials: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/lib/api/security", async original => ({
   ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit,
 }));

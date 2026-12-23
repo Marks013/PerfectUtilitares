@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Sentry from "@sentry/nextjs";
 import { beforeSendScrubber } from "@/sentry.shared";
 import { PDFDocument } from "pdf-lib";
@@ -6,6 +6,8 @@ import { eventRequest, presenceEventRequest } from "@/lib/reajuste-salarial/even
 import { recordUserUsage } from "@/lib/usage/record";
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
 import { GET, POST } from "./route";
+
+beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
 
 vi.mock("@/auth", () => ({ auth: vi.fn().mockResolvedValue({ user: { id: "test" } }) }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));

@@ -83,19 +83,15 @@ export const photoSettingsSchema = z.object({
 export const cropAreaSchema = z.object({
   x: z
     .number()
-    .finite("A posição X do recorte é inválida.")
     .min(0, "A posição X do recorte não pode ser negativa."),
   y: z
     .number()
-    .finite("A posição Y do recorte é inválida.")
     .min(0, "A posição Y do recorte não pode ser negativa."),
   width: z
     .number()
-    .finite("A largura do recorte é inválida.")
     .positive("A largura do recorte deve ser maior que zero."),
   height: z
     .number()
-    .finite("A altura do recorte é inválida.")
     .positive("A altura do recorte deve ser maior que zero."),
 });
 

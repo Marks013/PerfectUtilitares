@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { preparedShiftSignature } from "@/lib/escalas/preparation";
+import { preparedShiftSignature } from "@/lib/escalas/generation/preparation";
 import type { EscalaShift } from "@/lib/escalas/types";
 import { Check } from "./controls";
 import styles from "./escalas.module.css";

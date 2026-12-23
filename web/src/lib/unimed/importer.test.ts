@@ -7,6 +7,7 @@ import {
   parseBrazilianMoney,
   parseInvoiceCsvFiles,
   parsePayrollLoanRows,
+  UNIMED_IMPORT_LIMITS,
 } from "@/lib/unimed/importer";
 
 function csvFile(name: string, rows: string[]) {
@@ -20,6 +21,32 @@ describe("Unimed importer", () => {
     expect(parseBrazilianMoney("-10,075")).toBe(-10.08);
     expect(parseBrazilianMoney("-72,6")).toBe(-72.6);
     expect(parseBrazilianMoney("inválido")).toBeNull();
+  });
+
+  it("reads a dot as the thousands separator only in text cells", () => {
+    expect(parseBrazilianMoney("1.234")).toBe(1234);
+    expect(parseBrazilianMoney("R$ 12.345.678")).toBe(12345678);
+    expect(parseBrazilianMoney("-1.234")).toBe(-1234);
+    // A numeric spreadsheet cell already holds the decimal value.
+    expect(parseBrazilianMoney(1.234)).toBe(1.23);
+    expect(parseBrazilianMoney("0.500")).toBe(0.5);
+    expect(parseBrazilianMoney("1234.56")).toBe(1234.56);
+  });
+
+  it("stops at the record limit instead of parsing the whole CSV", () => {
+    const header = "CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO";
+    const rows = Array.from({ length: UNIMED_IMPORT_LIMITS.maxRecords + 1 }, () => "x");
+    expect(() => parseInvoiceCsvFiles([csvFile("MATRIZ.csv", [header, ...rows])]))
+      .toThrow(/excede o limite de 250\.000 linhas/);
+  });
+
+  it.each([
+    ["beneficiaries", parseBeneficiaryCsvFiles, "CODIGO;NOME;MATRICULA;CATEGORIA;CPF;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSAO;CNPJ"],
+    ["invoices", parseInvoiceCsvFiles, "CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO"],
+  ])("aborts %s after too many invalid lines", (_label, parseFiles, header) => {
+    const bad = Array.from({ length: UNIMED_IMPORT_LIMITS.maxRejectedRows + 1 }, () => "x");
+    expect(() => parseFiles([csvFile("MATRIZ.csv", [header, ...bad])]))
+      .toThrow(/mais de 1\.000 linhas com erro/);
   });
 
   it("validates CPF and CNPJ check digits", () => {

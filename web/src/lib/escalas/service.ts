@@ -1,12 +1,13 @@
+import { assignmentKey } from "./assignment-key";
 import { keepBranchProfile, withBranchProfile } from "./branch-profile.server";
 import type { Prisma } from "@/generated/prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { canonicalBranchCode } from "./branch-code";
-import { branchPermission, EscalaError, requireEscalaPermission, type EscalaActor } from "./access";
+import { branchPermission, EscalaError, requireEscalaPermission, type EscalaActor } from "./access/access";
 import { escalaInputSchema } from "./schema";
-import { validateEscala, validateSavedEscala } from "./validation";
-import { logSolverRejection } from "./solver-diagnostics";
+import { validateEscala, validateSavedEscala } from "./validation/validation";
+import { logSolverRejection } from "./solver/solver-diagnostics";
 import { operationalDates } from "./dates";
 import { preserveCalendarSourceContext, sundayCalendarDraft } from "./calendar-upgrade";
 import { hasSplitMonthlyWeek } from "./planning-calendar";
@@ -14,48 +15,48 @@ import { publishedPlanningContext } from "./continuity";
 import { assertPublishedBoundary, assertTrainingWritable, planningContext, preservePublishedContinuity, readPublishedPlanningPeers } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
 import { assertNoExternalPlanReferences, assertNoOperationalPlanData, assertPublishedPlanCanBeDeleted } from "./deletion-dependencies.server";
-import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, confirmedFpre136EmployeeIds, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./global-workforce-binding";
-import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
-import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
-import { assertCanDeleteTrainingDraft, assertNoTrainingOnCreation, assertTrainingDraftUnchanged } from "./training-draft-guard";
-import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
+import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, confirmedFpre136EmployeeIds, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./workforce/global-workforce-binding";
+import { assertApprovedWorkforceClocks } from "./workforce/global-workforce-clock-protection";
+import { assertTransferredWorkDoesNotOverlap } from "./workforce/global-workforce-publication";
+import { assertCanDeleteTrainingDraft, assertNoTrainingOnCreation, assertTrainingDraftUnchanged } from "./training/training-draft-guard";
+import { projectWorkforceForDraft, readWorkforceForDraft } from "./workforce/global-workforce-draft";
 import { assertEscalaEmployeeRemovalAllowed, inputWithoutEscalaEmployee } from "./employee-removal";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 import { storeClosingLabel, storeClosingMinutes, workAfterStoreClosing } from "./store-hours";
 import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { assertValidatorShiftIntent, verifyValidatorShiftIntent, type ValidatorShiftIntent } from "./shift-catalog/validator-swap";
-import { lockEscalaAccess, requireEscalaCapability } from "./access";
+import { lockEscalaAccess, requireEscalaCapability } from "./access/access";
 import { loadEscalaApproval, inputFromEscalaApproval, hasCarriedApproval } from "./approved-policy-service";
-import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./latest-imported-team";
+import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./imports/latest-imported-team";
 import { addEmployeeFromEscalaApprovedModel, createInputFromEscalaApprovedPolicy } from "./approved-policy";
 import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, escalaGenerationSettingsChanged, onlyIndividualSundayExceptionsChanged, stableEscalaJson } from "./operational-input-policy";
-import { ESCALA_CAPABILITIES, decideEscalaPermission } from "./permissions";
-import { verifyEscalaProposal, type EscalaProposalScope } from "./proposal-proof";
-import type { EscalaAbsenceCommand, EscalaApprovedCreationMetadata, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access-contracts";
-import { assertNoPublishedAbsenceChanges, assignmentKey, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
+import { ESCALA_CAPABILITIES, decideEscalaPermission } from "./access/permissions";
+import { verifyEscalaProposal, type EscalaProposalScope } from "./solver/proposal-proof";
+import type { EscalaAbsenceCommand, EscalaApprovedCreationMetadata, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access/access-contracts";
+import { assertNoPublishedAbsenceChanges, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
 import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLockedAssignments, updateSavedScenario, type AdminImportSaveIntent } from "./draft-save-policy";
 import { draftManualRosterEdits } from "./manual-roster-edit";
 import { scopedMonthDraft } from "./scoped-month-draft";
-import { assertNoNewManualHolidayRest } from "./holiday-rest";
-import { preservesClosedHolidayRestApprovals } from "./holiday-rest-approval";
-import { assertHolidayRestSave, assertHolidayRestTransaction, holidayRestAudit, holidayRestCommands, type HolidayRestSave } from "./holiday-rest-save-guard";
-import { workbookHolidayRestBaseline, type WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-rest";
+import { assertNoNewManualHolidayRest } from "./holidays/holiday-rest";
+import { preservesClosedHolidayRestApprovals } from "./holidays/holiday-rest-approval";
+import { assertHolidayRestSave, assertHolidayRestTransaction, holidayRestAudit, holidayRestCommands, type HolidayRestSave } from "./holidays/holiday-rest-save-guard";
+import { workbookHolidayRestBaseline, type WorkbookHolidayRestRemoval } from "./workbook/schedule-workbook-holiday-rest";
 import { isAutosaveCandidate, replaceGroupedAutosave } from "./draft-revision-grouping";
 import { closedHolidayCompletionBaseline, completeClosedHolidaysForNewEmployees, missingClosedHolidayAssignments } from "./closed-holiday-assignments";
-import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "./municipal-holiday-projection.server";
-import { isLegacyWorkbookDate } from "./labor-rules";
-import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, findMonthlyApproval, auditMonthlyInheritance } from "./monthly-creation.server";
+import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "./holidays/municipal-holiday-projection.server";
+import { isLegacyWorkbookDate } from "./validation/labor-rules";
+import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, findMonthlyApproval, auditMonthlyInheritance } from "./monthly/monthly-creation.server";
 import type { EscalaPeriodMode } from "./planning-calendar";
-import { carryMonthlyConfiguration } from "./monthly-creation";
-import { retainMonthlyCarry } from "./monthly-carry-guard";
-import { generateEscalaWith } from "./service-generation";
-import { preservesWorkbookHistory } from "./generation-references";
-import { applyFixedWeekendProfile, fixedWeekendEditIssue } from "./rest-configuration";
-import { refreshInformationalCoverage } from "./automatic-coverage";
-import { materializeFpre136References } from "./fpre136-schedule";
+import { carryMonthlyConfiguration } from "./monthly/monthly-creation";
+import { retainMonthlyCarry } from "./monthly/monthly-carry-guard";
+import { generateEscalaWith } from "./solver/service-generation";
+import { preservesWorkbookHistory } from "./generation/generation-references";
+import { applyFixedWeekendProfile, fixedWeekendEditIssue } from "./rest/rest-configuration";
+import { refreshInformationalCoverage } from "./generation/automatic-coverage";
+import { materializeFpre136References } from "./imports/fpre136-schedule";
 import { savedWorkspaceView } from "./saved-workspace-view";
 import { assertWorkbookAbsenceProjection, assertWorkbookLocalIdentity, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences,
-  verifyWorkbookWorkforceAbsences, withCurrentIdentity, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook-workforce-absences";
+  verifyWorkbookWorkforceAbsences, withCurrentIdentity, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook/workbook-workforce-absences";
 export { listEscalas } from "./workspace-list.server";
 
 function actorProvenance(actor: EscalaActor) {
@@ -330,6 +331,8 @@ export async function rebaseEscalaApproval(actor: EscalaActor, id: string, expec
   }
   const { carriedApproval: _inherited, ...configuration } = approved.snapshot.configuration;
   const input = parseEscalaInput({ ...configuration, planningCalendarSource: current.input.planningCalendarSource,
+    // An approval never carries training links; dropping them would refuse the whole save.
+    trainingTransfers: current.input.trainingTransfers,
     scheduleWorkbookDates: current.input.scheduleWorkbookDates,
     scheduleWorkbookLegacyPrefixOmitted: current.input.scheduleWorkbookLegacyPrefixOmitted,
     employees: current.input.employees,

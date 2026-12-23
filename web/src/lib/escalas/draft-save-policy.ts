@@ -1,8 +1,8 @@
+import { assignmentKey } from "./assignment-key";
 import type { Prisma } from "@/generated/prisma/client";
-import type { EscalaActor } from "./access";
+import type { EscalaActor } from "./access/access";
 import { EscalaError } from "./errors";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesGenerationScenarioBasis } from "./hours-reference";
-import { assignmentKey } from "./manual-absence";
 import { manualRosterKey } from "./manual-roster-edit";
 import { isValidatorIntegrationCode } from "./shift-catalog/domain";
 import { getValidatorTurnoClock } from "./shift-catalog/validator-registered-clocks";

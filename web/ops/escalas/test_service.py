@@ -8,13 +8,18 @@ import pathlib
 import random
 import secrets
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from control import SolveCancelled, SolveControl, SolveTimedOut
+from model_input import ModelInputError
+import server
 from server import MAX_BODY, SolverHTTPServer
 from service_operations import CONTEXT, OperationError, Operations
 from service_security import load_secret, operation_identity
@@ -51,6 +56,57 @@ def native_search_worker(_payload, cancel_event, deadline, connection):
         connection.send({"state": "CANCELLED"})
     finally:
         connection.close()
+
+
+def delayed_worker(_payload, _cancel_event, _deadline, connection):
+    time.sleep(0.6)
+    connection.send({"state": "COMPLETED", "result": {"ok": True}})
+    connection.close()
+
+
+class Outcome:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, value):
+        self.sent.append(value)
+
+    def close(self):
+        pass
+
+
+class WorkerErrorTests(unittest.TestCase):
+    def outcome(self, error):
+        connection = Outcome()
+        with patch("solver.solve", side_effect=error):
+            run_worker({}, threading.Event(), time.monotonic() + 5, connection)
+        return connection.sent[0]
+
+    def test_only_input_errors_are_reported_as_invalid_input(self):
+        self.assertEqual(self.outcome(ModelInputError("employees", "INVALID_VALUE")),
+                         {"state": "FAILED", "error": "INVALID_MODEL_INPUT"})
+        for internal in (KeyError("p0"), TypeError("x"), ValueError("SOLVER_SEARCH_CONFIG_INVALID"),
+                         OverflowError()):
+            with self.subTest(internal=type(internal).__name__):
+                self.assertEqual(self.outcome(internal), {"state": "FAILED", "error": "SOLVER_FAILED"})
+
+    def test_a_team_nobody_can_be_planned_from_is_still_an_input_error(self):
+        data = fixture()
+        data["employees"][0]["planningEnabled"] = False
+        connection = Outcome()
+        run_worker(data, threading.Event(), time.monotonic() + 5, connection)
+        self.assertEqual(connection.sent[0], {"state": "FAILED", "error": "INVALID_MODEL_INPUT"})
+
+    def test_invalid_search_setting_stops_the_service_at_startup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = pathlib.Path(directory) / "secret"
+            target.write_text(secrets.token_urlsafe(32))
+            target.chmod(0o600)
+            environment = {**os.environ, "ESCALAS_SOLVER_SECRET_FILE": str(target),
+                           "ESCALAS_SOLVER_WORKERS": "3"}
+            result = subprocess.run([sys.executable, "-B", "server.py"], cwd=pathlib.Path(__file__).parent,
+                                    env=environment, capture_output=True, text=True, timeout=5)
+        self.assertEqual((result.returncode != 0, result.stderr.strip()), (True, "SOLVER_CONFIG_INVALID"))
 
 
 class ServiceTests(unittest.TestCase):
@@ -282,6 +338,37 @@ class ServiceTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertEqual(self.server.handlers._value, 16)
         self.assertEqual(self.solve()[0], 200)
+
+    def test_trickled_headers_hit_a_total_deadline_and_free_the_thread(self):
+        with patch.object(server, "HEADER_DEADLINE_SECONDS", 0.6, create=True):
+            connection = socket.create_connection(("127.0.0.1", self.server.server_port), timeout=2)
+            try:
+                connection.sendall(b"GET /health HTTP/1.1\r\n")
+                started = time.monotonic()
+                connection.settimeout(0.1)
+                received = None
+                while received is None and time.monotonic() - started < 3:
+                    try:
+                        connection.sendall(b"X-Slow: 1\r\n")
+                        received = connection.recv(1024)
+                    except TimeoutError:
+                        continue
+                    except OSError:
+                        received = b""
+                # Every line arrives well within the per-read timeout.
+                self.assertEqual(received, b"")
+                self.assertLess(time.monotonic() - started, 2)
+            finally:
+                connection.close()
+        until = time.monotonic() + 2
+        while self.server.handlers._value < 16 and time.monotonic() < until:
+            time.sleep(0.01)
+        self.assertEqual(self.server.handlers._value, 16)
+
+    def test_header_deadline_does_not_interrupt_a_running_solve(self):
+        with patch.object(server, "HEADER_DEADLINE_SECONDS", 0.2, create=True):
+            self.server.worker_target = delayed_worker
+            self.assertEqual(self.solve(), (200, {"ok": True}))
 
     def test_health_returns_only_boolean(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=2)

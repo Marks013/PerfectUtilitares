@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   queryRaw: vi.fn(),
+  captureException: vi.fn(),
 }));
+
+vi.mock("@sentry/nextjs", () => ({ captureException: mocks.captureException }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: { $transaction: mocks.transaction },
@@ -44,11 +47,24 @@ describe("salary adjustment distributed processing gate", () => {
     expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
   });
 
-  it("fails closed when PostgreSQL cannot coordinate capacity", async () => {
-    mocks.transaction.mockRejectedValue(new Error("database unavailable"));
+  it("fails closed when PostgreSQL cannot coordinate capacity, and records why", async () => {
+    mocks.transaction.mockRejectedValue(
+      Object.assign(new Error("payload that must stay out of the logs"), {
+        name: "PrismaClientKnownRequestError",
+        code: "P2028",
+      }),
+    );
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
       runWithReajusteProcessingSlot(async () => "not-run"),
     ).resolves.toEqual({ status: "unavailable" });
+    const context = { errorType: "PrismaClientKnownRequestError", code: "P2028" };
+    expect(log).toHaveBeenCalledExactlyOnceWith("REAJUSTE_PROCESSING_GATE_FAILED", context);
+    expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: "Reajuste processing gate failed" }),
+      { tags: { component: "reajuste-processing-gate", ...context } },
+    );
+    log.mockRestore();
   });
 });

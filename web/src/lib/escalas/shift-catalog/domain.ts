@@ -1,5 +1,5 @@
 import type { EscalaShift } from "../types";
-import { shortMealExemptInSimulation } from "../labor-rules";
+import { shortMealExemptInSimulation } from "../validation/labor-rules";
 import reference from "../../../../ops/escalas/policy-reference.json" with { type: "json" };
 import type { TurnoClockMarks, TurnoCatalogEntryDto } from "./contracts";
 

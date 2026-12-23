@@ -1,9 +1,9 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
-import { holidayRestDates } from "@/lib/escalas/holiday-rest";
+import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
@@ -212,7 +212,7 @@ function ConfirmBulkAbsence({ person, period, days, managed, save, onDone, onBus
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  async function confirm(event: FormEvent<HTMLFormElement>) {
+  async function confirm(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current) return;
     if (managed && !reason) { setError("Escolha o motivo do afastamento."); return; }
@@ -275,7 +275,7 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, wit
     finally { busy.current = false; setPending(false); }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (confirm || removeOnly) return;
     if (!isDate(start) || min && start < min && start !== initial?.startDate || max && start > max

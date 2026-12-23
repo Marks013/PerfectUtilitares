@@ -1,5 +1,6 @@
+import { hashToken } from "@/lib/auth/token-hash";
 import { NextResponse } from "next/server";
-import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -16,10 +17,6 @@ import { prisma } from "@/lib/prisma";
 import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
 
 export const runtime = "nodejs";
-
-function hashToken(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
 
 const SAFE_RETRY_MS = 23 * 60 * 60_000;
 const invitationRetrySelect = {

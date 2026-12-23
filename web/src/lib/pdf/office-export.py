@@ -136,10 +136,16 @@ def run_ocr(source, target, pages, *, redo=False, timeout=OCR_BUDGET_SECONDS):
         raise ExportError("PDF_OFFICE_OCR_FAILED")
 
 
+def has_text(page):
+    return any(c.get("text", "").strip() for c in page.chars)
+
+
 def recognize_mixed_pages(source, target, mixed, timeout):
+    """Redo OCR on text pages with a scan; return the pages whose scan was not read."""
     if timeout <= 0:
         raise ExportError("PDF_OFFICE_OCR_FAILED")
     run_ocr(source, target, mixed, redo=True, timeout=timeout)
+    unread = []
     with pdfplumber.open(target) as pdf:
         for number, original in mixed.items():
             if number > len(pdf.pages):
@@ -150,7 +156,8 @@ def recognize_mixed_pages(source, target, mixed, timeout):
             recognized = text_tokens(page)
             page.close()
             if original - recognized or not any(len(word) >= 2 for word in recognized.keys() - original.keys()):
-                raise ExportError("PDF_OFFICE_OCR_PARTIAL")
+                unread.append(number)
+    return unread
 
 
 def improves_old_ocr(original, candidate):
@@ -213,24 +220,31 @@ def main():
     if extension not in ("docx", "xlsx"):
         raise ExportError("PDF_OFFICE_FORMAT_INVALID")
     emit(progress=5)
-    scans, legacy, mixed = inspect_pdf(source, redo_searchable=extension == "docx",
-                                      detect_mixed=extension == "xlsx")
+    scans, legacy, mixed = inspect_pdf(source, redo_searchable=extension == "docx", detect_mixed=True)
+    unread, kept = [], []
     started_ocr = monotonic()
     if scans:
         target = str(Path(output).parent / "recognized.pdf")
         run_ocr(source, target, scans)
         source = target
-        # An OCR timeout or unreadable scan must never produce a silently empty file.
+        # A blank side or a photo stays as an image; it must never come out silently empty.
         with pdfplumber.open(source) as pdf:
             for number in scans:
                 page = pdf.pages[number-1]
-                if not any(c.get("text", "").strip() for c in page.chars):
-                    raise ExportError("PDF_OFFICE_OCR_NO_TEXT")
+                if not has_text(page):
+                    unread.append(number)
                 page.close()
     if mixed:
+        before = source
         target = str(Path(output).parent / "recognized-mixed.pdf")
-        recognize_mixed_pages(source, target, mixed, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
-        source = target
+        try:
+            kept = recognize_mixed_pages(source, target, mixed, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
+            source = target
+        except ExportError as error:
+            # Forms and signed files refuse recognition and their text is already readable: keep those pages.
+            if str(error) != "PDF_OFFICE_OCR_FAILED":
+                raise
+            kept = list(mixed)
     name = "word" if extension == "docx" else "excel"
     spec = importlib.util.spec_from_file_location("office_export_" + name,
                                                  Path(__file__).with_name("office-export-" + name + ".py"))
@@ -239,12 +253,23 @@ def main():
     with ExitStack() as stack:
         pdf = stack.enter_context(pdfplumber.open(source))
         refreshed = 0
+        pages = pdf.pages
         if legacy:
             pages, refreshed = refresh_word_pages(stack, source, pdf, str(Path(output).parent / "refreshed.pdf"),
                                                   legacy, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
-            pdf = SimpleNamespace(pages=pages)
+        if kept:
+            # Return to the page as it was before the unsuccessful recognition.
+            previous = stack.enter_context(pdfplumber.open(before))
+            pages = list(pages)
+            for number in kept:
+                pages[number - 1] = previous.pages[number - 1]
+            # An already searchable scan keeps its usual layout instead.
+            searchable = invisible_text_pages(before, dict.fromkeys(kept))
+            unread += [number for number in kept if number not in searchable]
+        if unread and not any(map(has_text, pages)):
+            raise ExportError("PDF_OFFICE_OCR_NO_TEXT")
         emit(progress=40, ocrPages=len(scans) + len(mixed) + refreshed)
-        result = getattr(module, "export_" + name)(pdf, output)
+        result = getattr(module, "export_" + name)(SimpleNamespace(pages=pages), output, frozenset(unread))
     if not Path(output).is_file() or Path(output).stat().st_size > 100 * 1024**2:
         raise ExportError("PDF_OFFICE_OUTPUT_TOO_LARGE")
     emit(progress=95, **result)

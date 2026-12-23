@@ -1,10 +1,10 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
+import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access/access";
 import { loadEscalaApproval } from "./approved-policy-service";
-import { workforceDraftInfo } from "./global-workforce-binding";
+import { workforceDraftInfo } from "./workforce/global-workforce-binding";
 import { getEscala } from "./service";
-import { validateEscala } from "./validation";
+import { validateEscala } from "./validation/validation";
 
 const stale = () => new EscalaError(409, "ESCALA_STALE_REVISION", "A versão da proposta mudou. Recarregue a escala antes de reabrir.");
 

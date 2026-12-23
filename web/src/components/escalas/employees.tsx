@@ -2,8 +2,8 @@
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
-import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rules";
+import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
+import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/validation/labor-rules";
 import { sortEmployees } from "@/lib/escalas/order";
 import styles from "./escalas.module.css";
 
@@ -16,7 +16,7 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context"
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { BulkControls } from "./bulk-controls";
 import { FixedRestFields, PreferredRestDays } from "./fixed-rest-fields";
-import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { HistoryEditor } from "./employee-history-editor";
 import { PersonClock } from "./person-clock";
@@ -78,7 +78,7 @@ export function EmployeeEditor({
   useEffect(() => {
     if (attempt) form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
   }, [attempt]);
-  function submit(event: React.FormEvent) {
+  function submit(event: React.SubmitEvent) {
     event.preventDefault();
     setError("");
     setAttempt(previous => previous + 1);
@@ -136,7 +136,7 @@ export function EmployeeEditor({
     );
   }
   return (
-    <form ref={form} noValidate id="escala-employee-editor" tabIndex={-1} aria-labelledby="escala-employee-editor-title" onSubmit={submit} className={`${panelClass} border-[color:var(--app-teal)] focus:outline-2 focus:outline-[color:var(--app-action-blue)]`}>
+    <form ref={form} noValidate id="escala-employee-editor" tabIndex={-1} aria-labelledby="escala-employee-editor-title" onSubmit={submit} className={`${panelClass} border-app-teal focus:outline-2 focus:outline-app-action-blue`}>
       <h3 id="escala-employee-editor-title" className="font-semibold">
         {!input.employees.some((item) => item.id === employee.id) ? "Novo colaborador" : managedTeam ? "Regras nesta escala" : "Editar colaborador"}
       </h3>
@@ -261,7 +261,7 @@ export function EmployeeEditor({
         {fixedWeekend && <FixedRestFields employee={draft} input={input} onChange={setDraft} />}
         {!fixedWeekend && input.generationMode === "HOURS_ONLY" && <details>
           <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Consultar regras dos dias já registrados</summary>
-          <p className="text-sm text-[color:var(--app-muted)]">Neste modo, os dias já registrados são preservados. A organização das folgas não será recalculada.</p>
+          <p className="text-sm text-app-muted">Neste modo, os dias já registrados são preservados. A organização das folgas não será recalculada.</p>
           <p className="text-sm">Organização registrada: {draft.offMode === "VARIABLE" ? "variável" : draft.offMode === "MIXED" ? "uma folga fixa" : "duas folgas fixas"}. Dias fixos: {draft.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") || "nenhum"}.</p>
         </details>}
         {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && <>
@@ -367,11 +367,11 @@ export function EmployeeEditor({
         change={(values) => change("preferredOffDays", values)}
       />}
       <LeadershipFields employee={draft} input={input} onChange={value => change("leadership", value)} />
-      <details className="space-y-3 border-t border-[color:var(--app-border)] pt-3">
+      <details className="space-y-3 border-t border-app-border pt-3">
         <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">
           Histórico anterior e continuidade (avançado, opcional)
         </summary>
-        <p className="text-sm text-[color:var(--app-muted)]">
+        <p className="text-sm text-app-muted">
           Informe os 21 dias anteriores a {displayDate(input.startDate)}, ou os dias desde a admissão real quando ela
           for recente. Não preencha folgas por suposição. Sem histórico, a continuidade anterior fica não verificada;
           isso não impede a proposta interna nem certifica sua conformidade legal completa.
@@ -384,7 +384,7 @@ export function EmployeeEditor({
         />
       </details>
       {(error || (attempt > 0 && !checked.employee)) && (
-        <div role="alert" tabIndex={-1} className="text-sm text-[color:var(--app-danger-text)]">
+        <div role="alert" tabIndex={-1} className="text-sm text-app-danger-text">
           <p>{error || "Confira os campos indicados. O cadastro ainda não foi aplicado."}</p>
           {Object.entries(fieldErrors).filter(([field]) => !["registration", "name", "sector", "role", "activeFrom", "activeUntil", "sex"].includes(field))
             .map(([field, message]) => <p key={field}>{message}</p>)}
@@ -665,7 +665,7 @@ export function Employees({
         </div>
       </div>
       {managedTeam ? <p className={styles.muted}>Cadastro, afastamentos e demissão valem para todos os meses. {usesFixedWeekendProfile(input) || input.generationMode === "HOURS_ONLY" ? "Alterações de horário por vigência são feitas nesta proposta." : "Folgas semanais e mudanças de horário por vigência são ajustadas nesta proposta."}</p> : administrative ? <>
-        <p className="text-sm text-[color:var(--app-muted)]">
+        <p className="text-sm text-app-muted">
           A importação já prepara a equipe. Abra um cadastro somente para ajustar uma exceção. Alterações são salvas automaticamente.
         </p>
         <BulkControls input={input} disabled={!canManage} onChange={onChange} />

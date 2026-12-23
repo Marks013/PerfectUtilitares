@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { escalaInputSchema } from "./schema";
 import { generationScenarioBasis, validateHoursReferences } from "./hours-reference";
-import { matchesRestOnlyReferences } from "./generation-references";
-import { validateJourney, workJourney } from "./validation-time";
-import { validateEscalaProposal } from "./validation";
+import { matchesRestOnlyReferences } from "./generation/generation-references";
+import { validateJourney, workJourney } from "./validation/validation-time";
+import { validateEscalaProposal } from "./validation/validation";
 import { turnoClockMealIssue, turnoMealIssue } from "./shift-catalog/domain";
 
 function fixture(month = "2027-01") {

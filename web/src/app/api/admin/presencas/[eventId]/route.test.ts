@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   findFirst: vi.fn(),
   groupBy: vi.fn(),
+  guestGroupBy: vi.fn(),
   update: vi.fn(),
   updateGuests: vi.fn(),
 }));
@@ -12,7 +13,7 @@ vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     presenceEvent: { findFirst: mocks.findFirst, update: mocks.update },
-    presenceGuest: { updateMany: mocks.updateGuests },
+    presenceGuest: { updateMany: mocks.updateGuests, groupBy: mocks.guestGroupBy },
     $transaction: (steps: Promise<unknown>[]) => Promise.all(steps),
     presenceDelivery: { groupBy: mocks.groupBy },
   },
@@ -94,6 +95,9 @@ describe("/api/admin/presencas/[eventId] route", () => {
     mocks.groupBy.mockResolvedValue([
       { status: "DELIVERED", _count: { _all: 1 } },
     ]);
+    mocks.guestGroupBy.mockResolvedValue([
+      { rsvpStatus: "CONFIRMED", _count: { _all: 1 }, _sum: { adultCount: 2, childCount: 1 } },
+    ]);
   });
 
   it("returns tenant-scoped event analytics and a safe legacy theme", async () => {
@@ -122,6 +126,29 @@ describe("/api/admin/presencas/[eventId] route", () => {
     expect(mocks.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "event-1", tenantId: "tenant-1" } }),
     );
+  });
+
+  it("totals every guest in the database and returns the whole list for editing", async () => {
+    const event = await mocks.findFirst();
+    mocks.findFirst.mockResolvedValue({ ...event, _count: { guests: 1_200, gifts: 1, deliveries: 1 } });
+    mocks.guestGroupBy.mockResolvedValue([
+      { rsvpStatus: "CONFIRMED", _count: { _all: 800 }, _sum: { adultCount: 1_100, childCount: 250 } },
+      { rsvpStatus: "DECLINED", _count: { _all: 100 }, _sum: { adultCount: 0, childCount: 0 } },
+      { rsvpStatus: "PENDING", _count: { _all: 300 }, _sum: { adultCount: 0, childCount: 0 } },
+    ]);
+
+    const response = await GET(new Request("http://localhost/api/admin/presencas/event-1"), context);
+    const body = await response.json();
+
+    expect(body.analytics.rsvp).toEqual({
+      CONFIRMED: 800, DECLINED: 100, PENDING: 300,
+      adultsExpected: 1_100, childrenExpected: 250, expectedAttendance: 1_350,
+    });
+    expect(body.analytics.responseRate).toBe(75);
+    expect(mocks.guestGroupBy).toHaveBeenCalledWith(expect.objectContaining({
+      by: ["rsvpStatus"], where: { eventId: "event-1" },
+    }));
+    expect(mocks.findFirst.mock.calls.at(-1)?.[0].select.guests).not.toHaveProperty("take");
   });
 
   it("moves the guest links with the event date and leaves them alone otherwise", async () => {

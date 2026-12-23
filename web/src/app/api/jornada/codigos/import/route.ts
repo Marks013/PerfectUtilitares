@@ -111,7 +111,7 @@ export async function POST(request: Request) {
       return jsonError(400, "CODIGO_IMPORT_FAILED", "Não foi possível ler os códigos. Confira o formato e o conteúdo e tente novamente.");
     }
 
-    const result = await persistCodigoImport(prisma, parsed);
+    const result = await persistCodigoImport(prisma, parsed, guard.session.user.id);
 
     return NextResponse.json({
       totalLido: result.totalLido,

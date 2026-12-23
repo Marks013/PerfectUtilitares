@@ -26,7 +26,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
     onChange({ ...input, movementPriorities: next, ...(input.assignments.length ? { needsRegeneration: true } : {}) });
     setNotice(message); setError("");
   }
-  function add(event: React.FormEvent) {
+  function add(event: React.SubmitEvent) {
     event.preventDefault(); if (disabled) return;
     const result = addMovementSelection(input, { startDate, endDate, level, ...(sector ? { sector } : {}), ...(repeat ? { weekdays } : {}) });
     if (!result.ok) { setError(result.error); setNotice(""); return; }
@@ -34,7 +34,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
   }
   return <details className="space-y-3">
     <summary className="min-h-11 cursor-pointer py-2 font-semibold">Movimento da loja (opcional){priorityCount ? ` · ${priorityCount} indicação(ões)` : ""}</summary>
-    <p className="text-sm text-[color:var(--app-muted)]">Informe os dias mais ou menos movimentados de cada setor, conforme sua operação. O algoritmo prioriza a presença da equipe e dos responsáveis nos dias informados, sem garantir atendimento nem criar mínimos obrigatórios. Sem informação, não presume movimento maior no fim de semana.</p>
+    <p className="text-sm text-app-muted">Informe os dias mais ou menos movimentados de cada setor, conforme sua operação. O algoritmo prioriza a presença da equipe e dos responsáveis nos dias informados, sem garantir atendimento nem criar mínimos obrigatórios. Sem informação, não presume movimento maior no fim de semana.</p>
     <form onSubmit={add} aria-describedby={feedbackId}>
       <fieldset disabled={disabled} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -48,19 +48,19 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
           <legend className="text-sm font-medium">Quais dias desse período?</legend>
           <div className="flex flex-wrap gap-x-4 gap-y-2">{weekLabels.map((label, day) => <Check key={label} label={label} checked={weekdays.includes(day)}
             onChange={checked => setWeekdays(current => checked ? [...current, day] : current.filter(value => value !== day))} />)}</div>
-          <p className="text-xs text-[color:var(--app-muted)]">Marque somente os dias conhecidos. Nenhum dia é selecionado automaticamente.</p>
+          <p className="text-xs text-app-muted">Marque somente os dias conhecidos. Nenhum dia é selecionado automaticamente.</p>
         </fieldset>}
         <button type="submit" className={buttonClass}>Acrescentar indicação</button>
       </fieldset>
     </form>
-    <div id={feedbackId}>{error && <p role="alert" className="text-sm text-[color:var(--app-danger-text)]">{error}</p>}{notice && <p role="status" className="text-sm">{notice}</p>}</div>
+    <div id={feedbackId}>{error && <p role="alert" className="text-sm text-app-danger-text">{error}</p>}{notice && <p role="status" className="text-sm">{notice}</p>}</div>
     {priorityCount > 0 && <ul className="max-h-64 space-y-2 overflow-y-auto text-sm" aria-label="Movimento informado por setor e data">
-      {movementRows(priorities).filter(({ priority }) => operationalPriority(priority)).map(({ priority, index }) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 border-t border-[color:var(--app-border)] py-2">
+      {movementRows(priorities).filter(({ priority }) => operationalPriority(priority)).map(({ priority, index }) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border py-2">
         <span className="min-w-0 break-words"><strong className="font-medium">{priority.sector || "Toda a filial"}</strong> · {displayDate(priority.startDate)}{priority.endDate !== priority.startDate ? `–${displayDate(priority.endDate)}` : ""} · {labels[priority.level]}</span>
         <button type="button" className={buttonClass} disabled={disabled} aria-label={`Remover indicação de ${priority.sector || "toda a filial"} em ${displayDate(priority.startDate)}`} onClick={() => update(
           priorities.filter((_, position) => position !== index), "Indicação removida do rascunho. Salve e gere novamente para atualizar o planejamento.")}>Remover</button>
       </li>)}
     </ul>}
-    {priorityCount > 0 && <p className="text-xs text-[color:var(--app-muted)]">Nas mesmas datas, o movimento do setor prevalece sobre o da filial. A indicação orienta a distribuição da equipe, não representa demanda de pessoal medida. Alterações exigem nova geração.</p>}
+    {priorityCount > 0 && <p className="text-xs text-app-muted">Nas mesmas datas, o movimento do setor prevalece sobre o da filial. A indicação orienta a distribuição da equipe, não representa demanda de pessoal medida. Alterações exigem nova geração.</p>}
   </details>;
 }

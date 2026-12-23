@@ -1,5 +1,5 @@
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import type { ImportSyncCommand } from "@/lib/escalas/import-sync-contracts";
+import type { ImportSyncCommand } from "@/lib/escalas/imports/import-sync-contracts";
 import { requestImportReplacement, type ImportReplacementResult } from "./import-replacement-client";
 
 type ImportContext = {

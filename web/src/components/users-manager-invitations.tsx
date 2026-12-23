@@ -4,6 +4,7 @@ import { MailPlus, CheckCircle2, Copy } from "lucide-react";
 import { getFormErrorMessages, formatDate } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
+import { dangerNotice } from "@/components/ui/classes";
 
 export function UserInvitationForm({
   model,
@@ -91,7 +92,7 @@ export function UserInvitationForm({
         </button>
       </form>
       {getFormErrorMessages(invitationForm.formState.errors).length ? (
-        <div role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <div role="alert" className={`mt-3 ${dangerNotice}`}>
           <p className="font-medium">Revise os dados do convite:</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {getFormErrorMessages(invitationForm.formState.errors).map(
@@ -141,7 +142,7 @@ export function UserInvitationForm({
                     {copiedInvite ? "Copiado" : "Copiar link"}
                   </button>
                   {copyInviteError ? (
-                    <p className="app-radius-md border border-[color:var(--app-warning-border)] bg-[color:var(--app-warning-soft)] px-3 py-2 text-xs text-[color:var(--app-warning-text)] sm:col-span-2">
+                    <p className="app-radius-md border border-app-warning-border bg-app-warning-soft px-3 py-2 text-xs text-app-warning-text sm:col-span-2">
                       {copyInviteError}
                     </p>
                   ) : null}
@@ -152,7 +153,7 @@ export function UserInvitationForm({
         </div>
       ) : null}
       {inviteMutation.isError ? (
-        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className={`mt-3 ${dangerNotice}`}>
           {inviteMutation.error.message}
         </p>
       ) : null}

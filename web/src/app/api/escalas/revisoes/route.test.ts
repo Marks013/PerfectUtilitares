@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   revision: vi.fn(), revisions: vi.fn(), users: vi.fn(), events: vi.fn(), audit: vi.fn(), updateWorkspace: vi.fn(), createRevision: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/lib/api/security", async original => ({
   ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit,
 }));
@@ -105,6 +105,66 @@ describe("histórico e restauração de revisões", () => {
     ]);
     expect(mocks.audit).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "RESTORE_REVISION", entity: "EscalaWorkspace", entityId: "w",
       metadata: expect.objectContaining({ tenantId, revision: 5, previousRevision: 4, sourceRevision: 2 }) }) });
+  });
+
+  it("não desfaz desligamento, setor nem admissão ao restaurar uma revisão antiga", async () => {
+    const { old, now } = inputs();
+    old.shifts = [{ id: "diurno", name: "Diurno", segments: [{ start: 480, end: 720, kind: "WORK" }] }];
+    old.assignments = [
+      { employeeId: "p1", date: "2027-01-03", kind: "OFF" },
+      { employeeId: "p1", date: "2027-01-04", kind: "WORK", shiftId: "diurno", locked: true },
+      { employeeId: "p1", date: "2027-01-20", kind: "WORK", shiftId: "diurno", locked: true },
+    ];
+    now.shifts = structuredClone(old.shifts);
+    now.assignments = [];
+    now.employees = [{ ...now.employees[0], sector: "Depósito", role: "Repositor", activeFrom: "2027-01-04", activeUntil: "2027-01-10" }];
+    mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
+      .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
+    mocks.revision.mockImplementation(async ({ where }) => ({
+      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old, approvedPolicyVersionId: null,
+    }));
+    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
+    expect(response.status).toBe(200);
+    const { input } = mocks.createRevision.mock.calls[0][0].data;
+    expect(input.employees[0]).toEqual(expect.objectContaining({
+      sector: "Depósito", role: "Repositor", activeFrom: "2027-01-04", activeUntil: "2027-01-10",
+    }));
+    expect(input.assignments.map((day: { date: string }) => day.date)).toEqual(["2027-01-04"]);
+    expect(input.needsRegeneration).toBe(true);
+  });
+
+  it("descarta a prioridade de movimento de um setor que não existe mais na grade restaurada", async () => {
+    const { old, now } = inputs();
+    old.demands = [];
+    old.movementPriorities = [{ startDate: "2027-01-04", endDate: "2027-01-10", sector: "Loja", level: "HIGH" }];
+    now.demands = [];
+    now.employees = [{ ...now.employees[0], sector: "Depósito" }];
+    mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
+      .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
+    mocks.revision.mockImplementation(async ({ where }) => ({
+      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old, approvedPolicyVersionId: null,
+    }));
+    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
+    expect(response.status).toBe(200);
+    expect(mocks.createRevision.mock.calls[0][0].data.input.movementPriorities).toBeUndefined();
+  });
+
+  it("não exige nova proposta quando só o nome cadastral mudou", async () => {
+    const { old, now } = inputs();
+    now.employees = [{ ...now.employees[0], name: "Pessoa renomeada" }];
+    mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
+      .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
+    mocks.revision.mockImplementation(async ({ where }) => ({
+      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old, approvedPolicyVersionId: null,
+    }));
+    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
+    expect(response.status).toBe(200);
+    const { input } = mocks.createRevision.mock.calls[0][0].data;
+    expect(input.employees[0].name).toBe("Pessoa renomeada");
+    expect(input.needsRegeneration).toBeFalsy();
   });
 
   it("recusa operador, publicação sem reabrir, revisão já removida e equipe da Base Global diferente, sem gravar", async () => {

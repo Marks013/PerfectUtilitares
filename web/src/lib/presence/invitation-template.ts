@@ -13,7 +13,7 @@ export const templateWrite = z.object({
   content: templateContent.nullable(),
 }).strict();
 
-export const templateIdentity = z.object({ id: z.string().cuid(), updatedAt: z.iso.datetime() }).strict();
+export const templateIdentity = z.object({ id: z.cuid(), updatedAt: z.iso.datetime() }).strict();
 export const templateUpdate = templateWrite.extend(templateIdentity.shape);
 export type InvitationTemplate = z.infer<typeof templateUpdate>;
 

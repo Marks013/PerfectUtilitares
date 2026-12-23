@@ -56,6 +56,7 @@ vi.mock("@/lib/system/resource-capacity", () => ({
 import { GET, POST } from "@/app/api/jornada/validar-lote/route";
 import { DEFAULT_JORNADA_RULES } from "@/lib/jornada/default-rules";
 import { prisma } from "@/lib/prisma";
+import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 
 const ORIGINAL_EXCEL_API_KEY = process.env.JORNADA_EXCEL_API_KEY;
 const VALID_KEY = "excel-integration-key-1234567890";
@@ -299,6 +300,38 @@ describe("Jornada batch validation upload", () => {
     expect(await response.text()).not.toContain("ECONNREFUSED");
     expect(log).toHaveBeenCalledWith(expect.stringContaining("jornada_batch_failed"));
     log.mockRestore();
+  });
+
+  it("hides the message of an unexpected infrastructure failure", async () => {
+    mocks.enforceSharedRateLimit.mockResolvedValue(null);
+    vi.mocked(requireResourceCapacity).mockRejectedValueOnce(new Error("ENOENT: statfs '/srv/app/storage'"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
+      method: "POST",
+      headers: { origin: "http://localhost" },
+      body: await syntheticForm(),
+    }));
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("statfs");
+    log.mockRestore();
+  });
+
+  it("refuses a sheet whose filled area would exhaust memory", async () => {
+    mocks.enforceSharedRateLimit.mockResolvedValue(null);
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", "<Types/>");
+    zip.file("_rels/.rels", "<Relationships/>");
+    zip.file("xl/workbook.xml", "<workbook/>");
+    zip.file("xl/worksheets/sheet1.xml", '<worksheet><sheetData><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>');
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(await zip.generateAsync({ type: "uint8array" }))]), "grande.xlsx");
+    const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
+      method: "POST",
+      headers: { origin: "http://localhost" },
+      body: form,
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("grande demais");
   });
 
   it("rejects a multipart stream over 8 MiB without relying on Content-Length", async () => {

@@ -1,6 +1,6 @@
 import { dayOfWeek, isDate, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
-import { holidayRestDates } from "./holiday-rest";
+import { holidayRestDates } from "./holidays/holiday-rest";
 import type { EscalaAssignment, EscalaInput } from "./types";
 
 export const manualRosterKey = ({ employeeId, date }: Pick<EscalaAssignment, "employeeId" | "date">) => `${employeeId}\0${date}`;

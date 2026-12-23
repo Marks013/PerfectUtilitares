@@ -2,7 +2,7 @@
 
 import { type ReactNode, useState } from "react";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";

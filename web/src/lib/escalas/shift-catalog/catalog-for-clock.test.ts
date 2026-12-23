@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { EscalaError } from "../access";
+import { EscalaError } from "../access/access";
 import type { EscalaWorkspace } from "../types";
 import { createTurnoCatalogEntryForClock, type TurnoClockCreation } from "./catalog-for-clock";
 
 const state = vi.hoisted(() => ({ get: vi.fn(), capability: vi.fn(), create: vi.fn(), approval: vi.fn() }));
 vi.mock("../service", () => ({ getEscala: state.get }));
-vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(), requireEscalaCapability: state.capability }));
+vi.mock("../access/access", async original => ({ ...await original<typeof import("../access/access")>(), requireEscalaCapability: state.capability }));
 vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
 vi.mock("./catalog", () => ({ createTurnoCatalogEntry: state.create }));
 

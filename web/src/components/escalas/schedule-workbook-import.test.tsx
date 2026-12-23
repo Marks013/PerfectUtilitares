@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
+import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import { ScheduleWorkbookImport, WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
 
 const ui = vi.hoisted(() => {

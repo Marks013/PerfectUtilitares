@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({ getEscala: vi.fn(), catalog: vi.fn(), payroll:
 vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalog },
   escalaPayrollShiftReference: { findMany: state.payroll }, auditLog: { findFirst: state.fpre113, findMany: state.edits }, escalaWorkforce: { findUnique: state.workforce } } }));
 vi.mock("../service", () => ({ getEscala: state.getEscala }));
-vi.mock("../access", () => ({ requireEscalaCapability: state.capability }));
+vi.mock("../access/access", () => ({ requireEscalaCapability: state.capability }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const shift = (id: string, start: number, end: number, second?: [number, number]): EscalaShift => ({ id, name: id, segments: [

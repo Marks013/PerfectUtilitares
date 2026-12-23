@@ -9,6 +9,7 @@ import {
 import { PdfToolError, type PdfCompressionColorMode } from "./compression-types";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
 import { pageUserUnit } from "./page-units";
+import { toolProcessEnvironment } from "./office-process-environment";
 // PERFECT_PDF_FULL32_V2_2
 
 type PdfCompressionContentKind =
@@ -69,6 +70,7 @@ function runCommand(executable: string, args: string[], timeoutMs = 30_000) {
   return new Promise<string>((resolve, reject) => {
     throwIfPdfExecutionAborted();
     const child = spawn(executable, args, {
+      env: toolProcessEnvironment(),
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,

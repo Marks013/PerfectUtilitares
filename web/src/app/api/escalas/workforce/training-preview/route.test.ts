@@ -12,10 +12,10 @@ const mocks = vi.hoisted(() => ({
   catalog: vi.fn(), raw: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.access }));
-vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(),
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
+vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(),
   requireEscalaCapability: mocks.guard, lockEscalaAccess: mocks.lock }));
-vi.mock("@/lib/escalas/global-workforce-draft", () => ({ readWorkforceForDraft: mocks.base }));
+vi.mock("@/lib/escalas/workforce/global-workforce-draft", () => ({ readWorkforceForDraft: mocks.base }));
 vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
 
 const admin = { admin: true, tenantId: "empresa-teste", userId: "admin-teste", accountSessionId: "sessao-teste" };

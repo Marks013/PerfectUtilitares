@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { PdfToolError } from "./compression-types";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
+import { toolProcessEnvironment } from "./office-process-environment";
 
 // Keep optional alternatives short after a preserving candidate is available.
 export const COMPRESSION_REFINEMENT_TIMEOUT_MS = 15_000;
@@ -16,6 +17,14 @@ export function compressionToolTimeoutMs() {
     : 10 * 60 * 1000;
 }
 
+/**
+ * qpdf exits with 3 when it wrote the output but had warnings, as with slightly
+ * damaged PDFs. The candidate validators still decide whether it is usable.
+ */
+export function isToolSuccess(executable: string, code: number | null) {
+  return code === 0 || (executable === "qpdf" && code === 3);
+}
+
 export function runCompressionTool(
   executable: string,
   args: string[],
@@ -24,6 +33,7 @@ export function runCompressionTool(
   return new Promise<void>((resolve, reject) => {
     throwIfPdfExecutionAborted();
     const child = spawn(executable, args, {
+      env: toolProcessEnvironment(),
       shell: false,
       detached: process.platform !== "win32",
       stdio: ["ignore", "ignore", "pipe"],
@@ -78,7 +88,7 @@ export function runCompressionTool(
     );
     child.once("close", (code) =>
       finish(() =>
-        code === 0
+        isToolSuccess(executable, code)
           ? resolve()
           : reject(
               new PdfToolError(

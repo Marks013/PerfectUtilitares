@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { EscalaAccessBoundary } from "./operational-access";
 
 function render(initialAccess: "ACCOUNT" | "MODULE" | null, initialContext?: EscalaClientAccess) {

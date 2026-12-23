@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { fixedRestChanges, summarizeFixedRest } from "@/lib/escalas/fixed-rest-summary";
+import { fixedRestChanges, summarizeFixedRest } from "@/lib/escalas/rest/fixed-rest-summary";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { FixedRestNotice } from "./fixed-rest-notice";
 

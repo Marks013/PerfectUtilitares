@@ -10,6 +10,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import {
+  PRESENCE_GIFT_LIMIT,
   presenceGiftCreateSchema,
   presenceGiftOrderSchema,
   zodPresenceIssues,
@@ -20,6 +21,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ eventId: string }> };
 
+class GiftLimitError extends Error {}
+
 async function ownedEvent(eventId: string, tenantId: string) {
   return prisma.presenceEvent.findFirst({
     where: { id: eventId, tenantId },
@@ -27,12 +30,12 @@ async function ownedEvent(eventId: string, tenantId: string) {
   });
 }
 
-async function mutationInput(request: Request) {
+async function mutationInput(request: Request, maxBytes = 16 * 1024) {
   const originError = requireSameOrigin(request);
   if (originError) return { ok: false as const, response: originError };
   const contentTypeError = requireContentType(request, ["application/json"]);
   if (contentTypeError) return { ok: false as const, response: contentTypeError };
-  const contentLengthError = requireMaxContentLength(request, 16 * 1024);
+  const contentLengthError = requireMaxContentLength(request, maxBytes);
   if (contentLengthError) return { ok: false as const, response: contentLengthError };
   return readJsonBody(request);
 }
@@ -67,10 +70,17 @@ export async function POST(request: Request, context: RouteContext) {
     if (!guest) return jsonError(400, "INVALID_GIFT_GUEST", "Selecione uma pessoa deste evento.");
   }
   const gift = await prisma.$transaction(async (transaction) => {
+    // Updating the event first locks its row, so concurrent creations count in turn.
+    await transaction.presenceEvent.update({
+      where: { id: eventId },
+      data: { publicRevision: { increment: 1 } },
+    });
     const last = await transaction.presenceGift.aggregate({
       where: { eventId },
       _max: { position: true },
+      _count: true,
     });
+    if (last._count >= PRESENCE_GIFT_LIMIT) throw new GiftLimitError();
     const created = await transaction.presenceGift.create({
       data: {
         eventId,
@@ -115,12 +125,14 @@ export async function POST(request: Request, context: RouteContext) {
         entityId: created.id,
       },
     });
-    await transaction.presenceEvent.update({
-      where: { id: eventId },
-      data: { publicRevision: { increment: 1 } },
-    });
     return created;
+  }).catch((error: unknown) => {
+    if (error instanceof GiftLimitError) return null;
+    throw error;
   });
+  if (!gift) {
+    return jsonError(409, "GIFT_LIMIT_REACHED", `Este evento já tem o máximo de ${PRESENCE_GIFT_LIMIT.toLocaleString("pt-BR")} presentes.`);
+  }
   return NextResponse.json(gift, { status: 201, headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -131,7 +143,8 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!tenantId) return jsonError(403, "ADMIN_TENANT_REQUIRED", "Administrador sem empresa vinculada.");
   const limited = await enforcePersistentRateLimit(request, { keyPrefix: "admin-presence-gifts-order", limit: 120, windowMs: 60_000 });
   if (limited) return limited;
-  const input = await mutationInput(request);
+  // The complete ordering of PRESENCE_GIFT_LIMIT ids takes about 28 KB.
+  const input = await mutationInput(request, 64 * 1024);
   if (!input.ok) return input.response;
   const parsed = presenceGiftOrderSchema.safeParse(input.data);
   if (!parsed.success) return jsonError(400, "VALIDATION_ERROR", "Revise a ordem dos presentes.", zodPresenceIssues(parsed.error));

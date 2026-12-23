@@ -6,7 +6,7 @@ import type { EscalaInput } from "@/lib/escalas/types";
 import { compareSectors } from "@/lib/escalas/order";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
 import { MovementPriorities } from "./movement-priorities";
-import { matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, summarizeAutomaticCoverage } from "@/lib/escalas/automatic-coverage";
+import { matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, summarizeAutomaticCoverage } from "@/lib/escalas/generation/automatic-coverage";
 import { isDecember2026Cutover } from "@/lib/escalas/planning-calendar";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import {
@@ -65,7 +65,7 @@ export function Coverage({
   const currentPage = Math.min(page, pages - 1);
   const summary = summarizeAutomaticCoverage(input);
   const explicitCount = demands.filter((demand) => demand.estimated !== true).length;
-  function submit(event: React.FormEvent) {
+  function submit(event: React.SubmitEvent) {
     event.preventDefault();
     setError("");
     try {
@@ -122,7 +122,7 @@ export function Coverage({
   return (
     <section className={panelClass} aria-labelledby="escala-coverage-title">
       <h2 id="escala-coverage-title" className="text-lg font-bold">Cobertura automática por setor</h2>
-      <p className="text-sm text-[color:var(--app-muted)]">
+      <p className="text-sm text-app-muted">
         As metas são definidas ao gerar a proposta, usando equipe, cargos, horários e os dias de trabalho previstos para cada semana.
         Mudanças na equipe ou na carga horária recalculam as estimativas. Você não precisa cadastrar faixas nem aprovar estimativas para simular.
       </p>
@@ -137,7 +137,7 @@ export function Coverage({
             <th scope="col" className="p-2">Meta por faixa</th>
           </tr></thead>
           <tbody>{summary.map((group) => <tr key={JSON.stringify([group.sector, group.role])}>
-            <th scope="row" className="p-2 font-medium">{group.sector || "Sem setor"}<span className="block font-normal text-[color:var(--app-muted)]">{group.role || "Cargo não informado"}</span></th>
+            <th scope="row" className="p-2 font-medium">{group.sector || "Sem setor"}<span className="block font-normal text-app-muted">{group.role || "Cargo não informado"}</span></th>
             <td className="p-2 tabular-nums">{group.timed}</td>
             <td className="p-2 tabular-nums">{group.missing}</td>
             <td className="p-2">{group.minimum === null ? (group.timed ? "Automática ao gerar" : "Apenas presença e folgas") : group.minimum === group.maximum ? `${group.minimum} pessoa(s)` : `${group.minimum}–${group.maximum} pessoa(s)`}</td>
@@ -159,7 +159,7 @@ export function Coverage({
           } catch (cause) { setError(errorMessage(cause)); }
         }}>Recalcular apenas estimativas</button>
       </div>}
-      {explicitCount > 0 && <div className="space-y-3 rounded-md border border-[color:var(--app-border)] p-3">
+      {explicitCount > 0 && <div className="space-y-3 rounded-md border border-app-border p-3">
         {!resetRequested ? <button type="button" disabled={disabled} className={buttonClass} onClick={() => setResetRequested(true)}>Voltar à cobertura automática</button> : <fieldset className="space-y-3" disabled={disabled} aria-label="Confirmar volta à cobertura automática">
           <p className="text-sm">Isso retira os {explicitCount} mínimos obrigatórios deste rascunho. Ao gerar novamente, o algoritmo recalcula estimativas. Equipe, jornada, dias bloqueados e ausências não mudam. A revisão anterior permanece no histórico após salvar.</p>
           <div className="flex flex-wrap gap-3"><button type="button" disabled={disabled} className={primaryClass} onClick={() => {
@@ -172,7 +172,7 @@ export function Coverage({
       <MovementPriorities key={`${input.branchCode}:${input.startDate}:${input.endDate}`} input={input} disabled={disabled} onChange={onChange} />
       <details className="space-y-3">
         <summary className="min-h-11 cursor-pointer py-2 font-semibold">Mínimos obrigatórios (opcional)</summary>
-      <p className="text-sm text-[color:var(--app-muted)]">Use somente quando houver uma necessidade operacional conhecida. O algoritmo respeita esse mínimo como obrigatório; um valor impossível será informado, não reduzido silenciosamente.</p>
+      <p className="text-sm text-app-muted">Use somente quando houver uma necessidade operacional conhecida. O algoritmo respeita esse mínimo como obrigatório; um valor impossível será informado, não reduzido silenciosamente.</p>
       <form onSubmit={submit}>
         <fieldset disabled={disabled} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -305,7 +305,7 @@ export function Coverage({
             </div>
           </fieldset>
           {error && (
-            <p role="alert" className="text-sm text-[color:var(--app-danger-text)]">
+            <p role="alert" className="text-sm text-app-danger-text">
               {error}
             </p>
           )}
@@ -331,7 +331,7 @@ export function Coverage({
           {filtered.slice(currentPage * 15, currentPage * 15 + 15).map((demand) => (
             <div
               key={demand.id}
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--app-border)] py-2 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-app-border py-2 text-sm"
             >
               <p>
                 {displayDate(demand.date)} · {demand.sector} / {demand.role || "Todos os cargos"} ·{" "}

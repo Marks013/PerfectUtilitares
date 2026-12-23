@@ -1,10 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { getEscala } from "../service";
-import { requireEscalaCapability, type EscalaActor } from "../access";
+import { requireEscalaCapability, type EscalaActor } from "../access/access";
 import { EscalaError } from "../errors";
 import { canonicalBranchCode } from "../branch-code";
 import { dayOfWeek } from "../dates";
-import { effectiveScheduleMode } from "../fpre136-schedule";
+import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import type { EscalaEmployee, EscalaShift, EscalaWorkspace } from "../types";
 import type { TurnoClockMarks } from "./contracts";

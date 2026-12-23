@@ -3,10 +3,10 @@
 import { SidePanel } from "@/components/admin/side-panel";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
-import type { EscalaAdministrationView, EscalaOperatorAdminHttpCommand, EscalaOperatorView } from "@/lib/escalas/access-contracts";
+import type { EscalaAdministrationView, EscalaOperatorAdminHttpCommand, EscalaOperatorView } from "@/lib/escalas/access/access-contracts";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
-import { resolveEscalaPermissionScope } from "@/lib/escalas/permission-scope";
-import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/permissions";
+import { resolveEscalaPermissionScope } from "@/lib/escalas/access/permission-scope";
+import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import { isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { accessRequest } from "./operational-client";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";

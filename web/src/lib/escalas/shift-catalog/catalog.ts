@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getEscala, parseEscalaInput } from "../service";
-import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access";
+import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import { EscalaError } from "../errors";
 import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
@@ -107,7 +107,8 @@ export async function listTrainingCatalogClocks(db: Pick<Prisma.TransactionClien
   if (codes && !codes.length) return [];
   const rows = await db.globalShiftCatalogEntry.findMany({
     where: { archivedAt: null, ...(codes ? { code: { in: codes } } : {}) },
-    select: clockColumns, orderBy: { code: "asc" }, take: codes ? codes.length : 500,
+    // Without codes the editor needs every active clock: a fixed cap would hide the newest ones.
+    select: clockColumns, orderBy: { code: "asc" }, ...(codes ? { take: codes.length } : {}),
   });
   return rows.map(toEntry);
 }

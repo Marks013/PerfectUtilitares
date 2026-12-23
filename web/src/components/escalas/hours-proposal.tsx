@@ -1,15 +1,15 @@
 "use client";
 
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
+import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { useState } from "react";
 import styles from "./escalas.module.css";
-import { escalaCatalogActions } from "@/lib/escalas/access-contracts";
+import { escalaCatalogActions } from "@/lib/escalas/access/access-contracts";
 import { useEscalaClientAccess } from "./access-context";
 import { sortEmployees } from "@/lib/escalas/order";
-import { requiresWorkBlockBalance } from "@/lib/escalas/preparation";
+import { requiresWorkBlockBalance } from "@/lib/escalas/generation/preparation";
 import { reducedClockMinutes } from "@/lib/escalas/reduced-clock";
-import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesEntryOnlyClockProfile } from "@/lib/escalas/rest-configuration";
+import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesEntryOnlyClockProfile } from "@/lib/escalas/rest/rest-configuration";
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/schedule-adaptation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
@@ -110,9 +110,9 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
       <button type="button" className={primaryClass} onClick={() => apply(anchor)}>Ajustar horários no rascunho</button>
     </fieldset> : <p className="text-sm">Pessoas sem horário fixo participam normalmente das folgas. A contagem por hora considera somente horários informados.</p>}
     {!mixed && notice && <p role="status" className="text-sm">{notice}</p>}
-    {!mixed && error && <p role="alert" className="text-sm text-[color:var(--app-danger-text)]">{error}</p>}
+    {!mixed && error && <p role="alert" className="text-sm text-app-danger-text">{error}</p>}
     {!mixed && exceptions.length > 0 && <div className="space-y-2 text-sm"><h4 className="font-semibold">Horários que precisam de escolha individual</h4><ul>{exceptions.map(person => <li key={person.employeeId}>{person.registration} · {person.name}: {person.reason}</li>)}</ul><button type="button" className={buttonClass} disabled={disabled || anchor === "departure"} onClick={() => { setAnchor("departure"); apply("departure"); }}>Experimentar manter a saída</button></div>}
     </>}
-    {groups.length > 0 && <details><summary className="min-h-11 cursor-pointer py-2 font-semibold">Comparar horário original e proposto ({groups.length} grupos)</summary><div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Horário original e proposto por setor e cargo</caption><thead><tr><th scope="col" className="p-2">Setor / cargo / equipe</th><th scope="col" className="p-2">Original importado</th><th scope="col" className="p-2">{mixed ? "Horários atuais do rascunho" : "Proposto no cenário"}</th></tr></thead><tbody>{groups.map(group => <tr key={group.key} className="border-t border-[color:var(--app-border)]"><th scope="row" className="p-2 font-normal">{group.sector} / {group.role}<details><summary className="cursor-pointer py-2">{group.people.length} colaborador(es)</summary><ul>{group.people.map(name => <li key={name}>{name}</li>)}</ul></details></th><td className="p-2">{group.original}</td><td className="p-2">{group.proposal.map(value => <p key={value}>{value}</p>)}</td></tr>)}</tbody></table></div></details>}
+    {groups.length > 0 && <details><summary className="min-h-11 cursor-pointer py-2 font-semibold">Comparar horário original e proposto ({groups.length} grupos)</summary><div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Horário original e proposto por setor e cargo</caption><thead><tr><th scope="col" className="p-2">Setor / cargo / equipe</th><th scope="col" className="p-2">Original importado</th><th scope="col" className="p-2">{mixed ? "Horários atuais do rascunho" : "Proposto no cenário"}</th></tr></thead><tbody>{groups.map(group => <tr key={group.key} className="border-t border-app-border"><th scope="row" className="p-2 font-normal">{group.sector} / {group.role}<details><summary className="cursor-pointer py-2">{group.people.length} colaborador(es)</summary><ul>{group.people.map(name => <li key={name}>{name}</li>)}</ul></details></th><td className="p-2">{group.original}</td><td className="p-2">{group.proposal.map(value => <p key={value}>{value}</p>)}</td></tr>)}</tbody></table></div></details>}
   </details>;
 }

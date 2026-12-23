@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import { addDays } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
@@ -22,7 +22,7 @@ export function PersonForm({ person, disabled, mutate, canEditSex = false, onCre
   { person?: WorkforcePerson; disabled: boolean; mutate: Mutate; canEditSex?: boolean; onCreated?: (registration: string) => void }) {
   const current = person?.employee;
   const canSetSex = !current || canEditSex;
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled) return;
     const form = event.currentTarget;
@@ -119,7 +119,7 @@ function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
   const [end, setEnd] = useState(absence?.endDate ?? "");
   const [reason, setReason] = useState<EscalaAbsenceReason | "">(absence?.reason ?? "");
   const wrongEnd = Boolean(!open && end && start && end < start);
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || !start || !reason || !open && (!end || wrongEnd)) return;
     if (await mutate({

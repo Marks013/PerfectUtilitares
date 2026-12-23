@@ -9,7 +9,7 @@ afterEach(() => vi.unstubAllEnvs());
 const state = vi.hoisted(() => ({ guard: vi.fn(), workspace: vi.fn(), revision: vi.fn(), catalog: vi.fn(), validator: vi.fn(), workforce: vi.fn(), approval: vi.fn(), session: vi.fn(), user: vi.fn(), policy: vi.fn(),
   actor: { userId: null as string | null, tenantId: "t", admin: false, moduleSessionId: "session" }, limit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: state.guard }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: state.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.limit }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: { findFirst: state.workspace }, escalaRevision: { findUnique: state.revision },
   escalaWorkforce: { findUnique: state.workforce },

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access";
+import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { EscalaError } from "../errors";
 import { lockGlobalTurnoCatalog } from "./catalog";
 import { minutesClock } from "./domain";

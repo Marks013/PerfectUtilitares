@@ -1,6 +1,6 @@
 import { addDays, operationalDates } from "../dates";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
-import { effectiveScheduleMode } from "../fpre136-schedule";
+import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 
 /** Saved allowed shifts identify a controlled clock for legacy records without a mode. */

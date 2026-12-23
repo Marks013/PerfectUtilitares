@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, CalendarDays, FileText, ImageIcon, TimerReset } from "lucide-react";
 import { useState } from "react";
 import styles from "./portal-admin.module.css";
+import { dangerNotice, secondaryButtonClass } from "@/components/ui/classes";
 
 type UsagePeriod = "day" | "month" | "year";
 type UserStatus = "ACTIVE" | "BLOCKED" | "BANNED";
@@ -95,7 +96,7 @@ export function UserUsagePanel() {
       <div className="flex flex-col gap-4 border-b app-border p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Activity className="size-5 text-[color:var(--app-teal)]" aria-hidden="true" />
+            <Activity className="size-5 text-app-teal" aria-hidden="true" />
             <h2 className="font-semibold app-text">Uso por usuário</h2>
           </div>
           <p className="mt-1 text-sm app-text-muted">
@@ -117,7 +118,7 @@ export function UserUsagePanel() {
               className={`rounded px-3 py-1.5 text-sm font-medium transition ${
                 period === item.value
                   ? "app-action-fill text-white app-shadow"
-                  : "app-text-muted hover:bg-[color:var(--app-surface-strong)] hover:text-[color:var(--app-fg)]"
+                  : "app-text-muted hover:bg-app-surface-strong hover:text-app-fg"
               }`}
             >
               {item.label}
@@ -143,7 +144,7 @@ export function UserUsagePanel() {
             className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3"
           />
         </label>
-        <button type="submit" className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+        <button type="submit" className={secondaryButtonClass}>
           Buscar uso
         </button>
         {search ? (
@@ -178,7 +179,7 @@ export function UserUsagePanel() {
           Atualizando os números...
         </div>
       ) : usage.isError ? (
-        <div role="alert" className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <div role="alert" className={`m-4 ${dangerNotice}`}>
           {usage.error.message}
         </div>
       ) : !usage.data.users.length ? (
@@ -242,17 +243,17 @@ export function UserUsagePanel() {
       {page || nextCursor || previousCursor ? (
         <nav aria-label="Páginas de uso" className="flex flex-wrap gap-2 border-t app-border px-4 py-3">
           {page ? (
-            <button type="button" onClick={() => setPage(null)} className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+            <button type="button" onClick={() => setPage(null)} className={secondaryButtonClass}>
               Primeira página de uso
             </button>
           ) : null}
           {previousCursor ? (
-            <button type="button" onClick={() => setPage({ direction: "before", cursor: previousCursor })} className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+            <button type="button" onClick={() => setPage({ direction: "before", cursor: previousCursor })} className={secondaryButtonClass}>
               Página de uso anterior
             </button>
           ) : null}
           {nextCursor ? (
-            <button type="button" onClick={() => setPage({ direction: "after", cursor: nextCursor })} className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+            <button type="button" onClick={() => setPage({ direction: "after", cursor: nextCursor })} className={secondaryButtonClass}>
               Próxima página de uso
             </button>
           ) : null}

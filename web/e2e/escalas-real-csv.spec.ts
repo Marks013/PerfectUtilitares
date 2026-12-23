@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures";
 import { strFromU8, unzipSync } from "fflate";
 import { readSheet } from "read-excel-file/node";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
-import { effectiveWeeklyMinutes } from "../src/lib/escalas/labor-rules";
+import { effectiveWeeklyMinutes } from "../src/lib/escalas/validation/labor-rules";
 import { loginAsAdmin } from "./admin-session";
 import { fillPlanningCreationMonth, openEscalasArea, revealEscalasControl } from "./escalas-selection";
 import { applyReplacement, previewReplacement } from "./escalas-access-fixtures";

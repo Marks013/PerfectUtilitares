@@ -9,6 +9,9 @@ import type {
   PdfCompressionAnalysis,
 } from "@/lib/pdf/client-compression-analysis";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
+import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
+
+export { readApiError, formatBytes, triggerDownload };
 
 export type CompressionQuality = "AUTOMATIC" | "SCREEN" | "BALANCED" | "PRINT";
 export type CompressionColorPolicy = "KEEP_DETECTED" | CompressionColorMode;
@@ -248,17 +251,8 @@ export const COLOR_OPTIONS: Array<{
   },
 ];
 
-export function readApiError(value: unknown, fallback: string) {
-  return (value as ApiError | null)?.error?.message ?? fallback;
-}
-
 export function getFileKey(file: File) {
   return `${file.name}-${file.size}-${file.lastModified}`;
-}
-
-export function formatBytes(value: number) {
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${(value / 1024 / 1024).toFixed(2)} MB`;
 }
 
 export function getContentKindLabel(analysis: PdfCompressionAnalysis) {
@@ -294,10 +288,3 @@ export function getDetectedDpiLabel(analysis: PdfCompressionAnalysis) {
   return `${analysis.sourceDpi} DPI`;
 }
 
-export function triggerDownload(url: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}

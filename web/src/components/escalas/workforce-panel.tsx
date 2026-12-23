@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { absencePropagationNotice } from "./absence-propagation-notice";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
@@ -205,7 +205,7 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
     resetConfirmations();
   }
 
-  async function preview(event: FormEvent<HTMLFormElement>) {
+  async function preview(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || !file) return;
     resetConfirmations();

@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { previewMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-admin-preview.server";
-import { holidayWorkChangesSchema, municipalHolidaySettingsSchema } from "@/lib/escalas/municipal-holiday-settings";
-import { assertHolidayWorkChanges, municipalHolidaySettingsWritesEnabled, readMunicipalHolidayAdminSettings, requireMunicipalHolidayAdministrator, requireMunicipalHolidaySettingsWrites, saveMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings.server";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { previewMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-admin-preview.server";
+import { holidayWorkChangesSchema, municipalHolidaySettingsSchema } from "@/lib/escalas/holidays/municipal-holiday-settings";
+import { assertHolidayWorkChanges, municipalHolidaySettingsWritesEnabled, readMunicipalHolidayAdminSettings, requireMunicipalHolidayAdministrator, requireMunicipalHolidaySettingsWrites, saveMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings.server";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";

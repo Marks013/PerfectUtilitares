@@ -21,7 +21,7 @@ function parsedRows(count: number): CodigoImportParseResult {
 describe("persistCodigoImport", () => {
   it("persists all rows atomically in bounded batches", async () => {
     const upsert = vi.fn().mockResolvedValue({});
-    const transactionClient = { codigoJornada: { upsert } };
+    const transactionClient = { codigoJornada: { upsert }, auditLog: { create: vi.fn() } };
     const transaction = vi.fn(async (callback, options) => {
       expect(options).toEqual({ maxWait: 10_000, timeout: 120_000 });
       return callback(transactionClient);
@@ -31,6 +31,7 @@ describe("persistCodigoImport", () => {
     const result = await persistCodigoImport(
       { $transaction: transaction } as unknown as PrismaClient,
       parsed,
+      "admin-1",
     );
 
     expect(transaction).toHaveBeenCalledTimes(1);
@@ -47,6 +48,7 @@ describe("persistCodigoImport", () => {
       persistCodigoImport(
         { $transaction: transaction } as unknown as PrismaClient,
         parsed,
+        "admin-1",
       ),
     ).rejects.toThrow("rollback");
   });
@@ -61,6 +63,7 @@ describe("persistCodigoImport", () => {
     const result = await persistCodigoImport(
       { $transaction: transaction } as unknown as PrismaClient,
       parsedRows(0),
+      "admin-1",
     );
 
     expect(upsert).not.toHaveBeenCalled();
@@ -69,13 +72,13 @@ describe("persistCodigoImport", () => {
 
   it("counts exact duplicates and rejects all lines with a conflicting clock", async () => {
     const upsert = vi.fn().mockResolvedValue({});
-    const transaction = vi.fn(async (callback) => callback({ codigoJornada: { upsert } }));
+    const transaction = vi.fn(async (callback) => callback({ codigoJornada: { upsert }, auditLog: { create: vi.fn() } }));
     const parsed = parsedRows(2);
     const [first, other] = parsed.importaveis;
     parsed.importaveis = [first, other, { ...first, codigo: "0073", linha: 3 }, { ...other, linha: 4 }];
     parsed.totalLido = parsed.importaveis.length;
 
-    const result = await persistCodigoImport({ $transaction: transaction } as unknown as PrismaClient, parsed);
+    const result = await persistCodigoImport({ $transaction: transaction } as unknown as PrismaClient, parsed, "admin-1");
 
     expect(result).toMatchObject({ importados: 1, repetidos: 1, conflitantes: 2 });
     expect(result.erros.map(({ linha, mensagem }) => [linha, mensagem])).toEqual([

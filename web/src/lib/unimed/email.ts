@@ -9,6 +9,11 @@ import {
   UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED,
   UNIMED_EMAIL_RECONCILED_NOT_DELIVERED,
 } from "@/lib/unimed/email-reconciliation";
+import {
+  smtpFailureCode,
+  smtpRejectedForSure,
+  type SmtpErrorLike,
+} from "@/lib/unimed/email-smtp-errors";
 
 const DEFAULT_SIGNATURE_URL =
   "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi0wOmIf_vL4iasN_lQEurWxAA2-ssiov-epwgZ2iprtRbPuxTypYvHIYlKkcEKS1QK2pLyENS4YOVFgsvp9E28ZJ5FpbLZORKS92b_ssQhkN5MFMBaQamVeV5aB2TdOgYNE083gvfXVBSDmJSx_aBkcAU5AqaWFraEyAD5vqnEOwUcwZfwdcTyjKXy/s320/45ed08d31e851604dcd0ba65ed259804.jpg";
@@ -125,12 +130,6 @@ type SmtpConfiguration = {
   fromName: string;
 };
 
-type SmtpErrorLike = Error & {
-  code?: string;
-  command?: string;
-  responseCode?: number;
-};
-
 let smtpTransporter: Transporter | null = null;
 let smtpTransporterKey = "";
 
@@ -188,31 +187,6 @@ function transporterFor(configuration: SmtpConfiguration) {
     smtpTransporterKey = key;
   }
   return smtpTransporter;
-}
-
-function smtpFailureCode(error: unknown) {
-  const smtpError = error as SmtpErrorLike;
-  if (
-    smtpError?.code === "EAUTH" ||
-    smtpError?.responseCode === 534 ||
-    smtpError?.responseCode === 535
-  ) {
-    return "SMTP_AUTH_ERROR";
-  }
-  if (
-    ["ECONNECTION", "ECONNREFUSED", "EDNS", "ESOCKET", "ETIMEDOUT"].includes(
-      smtpError?.code ?? "",
-    )
-  ) {
-    return "SMTP_CONNECTION_ERROR";
-  }
-  if (
-    smtpError?.command === "RCPT TO" ||
-    [550, 551, 552, 553, 554].includes(smtpError?.responseCode ?? 0)
-  ) {
-    return "SMTP_RECIPIENT_ERROR";
-  }
-  return "UNIMED_EMAIL_DELIVERY_FAILED";
 }
 
 function publicFailureCode(error: unknown) {
@@ -391,13 +365,9 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
         command: smtpError?.command ?? null,
         responseCode: smtpError?.responseCode ?? null,
       });
-      const command = smtpError?.command ?? "";
-      const responseCode = smtpError?.responseCode ?? 0;
-      const rejected =
-        code === "SMTP_AUTH_ERROR" ||
-        ["CONN", "EHLO", "HELO", "STARTTLS", "MAIL FROM", "RCPT TO"].includes(command) ||
-        (responseCode >= 400 && responseCode < 600);
-      if (!rejected) throw new UnimedEmailDeliveryUncertainError(id);
+      if (code !== "SMTP_AUTH_ERROR" && !smtpRejectedForSure(smtpError)) {
+        throw new UnimedEmailDeliveryUncertainError(id);
+      }
       throw new Error(code);
     }
 

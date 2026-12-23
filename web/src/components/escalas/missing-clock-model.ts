@@ -1,7 +1,7 @@
 import { escalaDuration, operationalDates } from "@/lib/escalas/dates";
-import { holidayRestDates } from "@/lib/escalas/holiday-rest";
+import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { canStartShiftOnClosedSunday } from "@/lib/escalas/manual-roster-edit";
-import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
+import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import { clockMinutes, fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue,
   turnoClockWorkMinutes, type TurnoMealContext } from "@/lib/escalas/shift-catalog/domain";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";

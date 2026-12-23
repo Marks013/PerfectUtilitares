@@ -30,7 +30,7 @@ export function UnimedEmailFeedback({
 
   return (
     <p
-      className="mt-3 rounded-xl border border-[color:var(--app-success-border)] bg-[color:var(--app-success-soft)] px-3 py-2.5 text-center text-sm font-bold text-[color:var(--app-fg)]"
+      className="mt-3 rounded-xl border border-app-success-border bg-app-success-soft px-3 py-2.5 text-center text-sm font-bold text-app-fg"
       role="status"
       aria-live="polite"
     >

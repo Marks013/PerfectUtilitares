@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { validateEscala } from "../../src/lib/escalas/validation.ts";
+import { validateEscala } from "../../src/lib/escalas/validation/validation.ts";
 import { dateRange, dayOfWeek, visibleDates } from "../../src/lib/escalas/dates.ts";
-import { prepareGeneration } from "../../src/lib/escalas/generation.ts";
+import { prepareGeneration } from "../../src/lib/escalas/generation/generation.ts";
 
 const runtime = process.argv[2];
 const image = process.argv[3];

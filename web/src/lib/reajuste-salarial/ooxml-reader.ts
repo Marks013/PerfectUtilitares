@@ -1,8 +1,10 @@
 import { unzipSync } from "fflate";
+import { unwrapCdata, xmlElements } from "@/lib/spreadsheets/xml-elements";
 import { SalaryAdjustmentError } from "./errors";
 import { MAX_ROWS_PER_FILE } from "./limits";
 
 const MAX_WORKSHEET_COLUMNS = 512;
+const MAX_CELL_CHARS = 1_000;
 
 export type PayrollWorkbookSheet = {
   sheet: string;
@@ -20,8 +22,7 @@ function xmlText(bytes: Uint8Array | undefined, path: string) {
 }
 
 function decodeXml(value: string) {
-  return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+  return unwrapCdata(value)
     .replace(/&#x([0-9a-f]+);/gi, (_match, code) =>
       String.fromCodePoint(Number.parseInt(code, 16)),
     )
@@ -37,7 +38,7 @@ function decodeXml(value: string) {
 
 function attributes(source: string) {
   const result = new Map<string, string>();
-  for (const match of source.matchAll(/([\w:.-]+)\s*=\s*"([^"]*)"/g)) {
+  for (const match of source.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*"([^"]*)"/g)) {
     result.set(match[1], decodeXml(match[2]));
   }
   return result;
@@ -61,26 +62,33 @@ function columnIndex(reference: string) {
 }
 
 function richText(source: string) {
-  return [...source.matchAll(/<(?:\w+:)?t\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?t>)/g)]
-    .map((match) => decodeXml(match[1] ?? ""))
-    .join("");
+  return Array.from(xmlElements(source, "t"), (node) => decodeXml(node.inner)).join("");
 }
 
 function sharedStrings(entries: Record<string, Uint8Array>) {
   const bytes = entries["xl/sharedStrings.xml"];
   if (!bytes) return [];
   const xml = xmlText(bytes, "xl/sharedStrings.xml");
-  return [...xml.matchAll(/<(?:\w+:)?si\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?si>)/g)].map(
-    (match) => richText(match[1] ?? ""),
-  );
+  return Array.from(xmlElements(xml, "si"), (item) => richText(item.inner));
+}
+
+// Texto gigante trava a normalização por linha e a medição de altura no PDF.
+function limitedText(value: string) {
+  if (value.length > MAX_CELL_CHARS) {
+    throw new SalaryAdjustmentError(
+      "REAJUSTE_STRUCTURE_INVALID",
+      `A planilha possui uma célula com mais de ${MAX_CELL_CHARS.toLocaleString("pt-BR")} caracteres.`,
+    );
+  }
+  return value;
 }
 
 function cellValue(source: string, type: string | undefined, shared: string[]) {
-  if (type === "inlineStr") return richText(source);
-  const raw = /<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v>/.exec(source)?.[1];
-  if (raw === undefined) return null;
-  const value = decodeXml(raw);
-  if (type === "s") return shared[Number(value)] ?? "";
+  if (type === "inlineStr") return limitedText(richText(source));
+  const raw = xmlElements(source, "v").next().value?.inner;
+  if (!raw) return null;
+  const value = limitedText(decodeXml(raw));
+  if (type === "s") return limitedText(shared[Number(value)] ?? "");
   if (type === "str" || type === "e") return value;
   if (type === "b") return value === "1";
   if (/^0\d+$/.test(value)) return value;
@@ -90,10 +98,8 @@ function cellValue(source: string, type: string | undefined, shared: string[]) {
 
 function parseSheet(xml: string, shared: string[]) {
   const rows: unknown[][] = [];
-  for (const rowMatch of xml.matchAll(
-    /<(?:\w+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?row>)/g,
-  )) {
-    const rowAttributes = attributes(rowMatch[1]);
+  for (const element of xmlElements(xml, "row")) {
+    const rowAttributes = attributes(element.attributes);
     const rowNumber = Number(rowAttributes.get("r"));
     if (!Number.isSafeInteger(rowNumber) || rowNumber < 1) continue;
     if (rowNumber > MAX_ROWS_PER_FILE) {
@@ -105,17 +111,11 @@ function parseSheet(xml: string, shared: string[]) {
       );
     }
     const row: unknown[] = [];
-    for (const cellMatch of (rowMatch[2] ?? "").matchAll(
-      /<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g,
-    )) {
-      const cellAttributes = attributes(cellMatch[1]);
+    for (const cell of xmlElements(element.inner, "c")) {
+      const cellAttributes = attributes(cell.attributes);
       const index = columnIndex(cellAttributes.get("r") ?? "");
       if (index < 0) continue;
-      row[index] = cellValue(
-        cellMatch[2] ?? "",
-        cellAttributes.get("t"),
-        shared,
-      );
+      row[index] = cellValue(cell.inner, cellAttributes.get("t"), shared);
     }
     rows[rowNumber - 1] = row;
   }
@@ -154,16 +154,16 @@ export function readPayrollWorkbookSheets(bytes: Buffer): PayrollWorkbookSheet[]
     "xl/_rels/workbook.xml.rels",
   );
   const relations = new Map<string, string>();
-  for (const match of relationsXml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/g)) {
-    const relation = attributes(match[1]);
+  for (const element of xmlElements(relationsXml, "Relationship")) {
+    const relation = attributes(element.attributes);
     const id = relation.get("Id");
     const target = relation.get("Target");
     if (id && target) relations.set(id, sheetPath(target));
   }
   const shared = sharedStrings(entries);
   const sheets: PayrollWorkbookSheet[] = [];
-  for (const match of workbookXml.matchAll(/<(?:\w+:)?sheet\b([^>]*)>/g)) {
-    const sheet = attributes(match[1]);
+  for (const element of xmlElements(workbookXml, "sheet")) {
+    const sheet = attributes(element.attributes);
     const name = sheet.get("name");
     const relationId = sheet.get("r:id");
     const path = relationId ? relations.get(relationId) : undefined;

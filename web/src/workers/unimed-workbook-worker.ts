@@ -1,7 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { serialize } from "node:v8";
 import readXlsxFile, { readSheet, type Row } from "read-excel-file/node";
-import { validateUnimedXlsxArchive } from "@/lib/unimed/xlsx-security";
+import { prepareUnimedXlsxArchive } from "@/lib/unimed/xlsx-security";
 
 const PAYROLL_SHEETS = ["PLANILHA1", "GERAL"];
 
@@ -18,8 +18,9 @@ async function main() {
     if (!(workerData?.buffer instanceof Uint8Array) || workerData.buffer.byteLength > 10 * 1024 * 1024) {
       throw new Error("Invalid workbook input.");
     }
-    const bytes = Buffer.from(workerData.buffer.buffer, workerData.buffer.byteOffset, workerData.buffer.byteLength);
-    validateUnimedXlsxArchive(bytes);
+    const bytes = prepareUnimedXlsxArchive(
+      Buffer.from(workerData.buffer.buffer, workerData.buffer.byteOffset, workerData.buffer.byteLength),
+    );
     let rows: Row[];
     let sheet: string | undefined;
     if (workerData.source === "PAYROLL_LOANS") {

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { prepareRoster } from "@/lib/escalas/preparation";
-import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { prepareRoster } from "@/lib/escalas/generation/preparation";
+import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field } from "./controls";
 import { errorMessage, weeklyHoursOptions } from "./workspace-model";
@@ -18,9 +18,9 @@ export function BulkControls({ input, disabled, onChange }: {
   const fixedWeekend = usesFixedWeekendProfile(input);
   const entryOnly = usesEntryOnlyClockProfile(input);
   return (
-    <details className="space-y-3 border-b border-[color:var(--app-border)] pb-3">
+    <details className="space-y-3 border-b border-app-border pb-3">
       <summary className="min-h-11 cursor-pointer py-2 font-semibold">Configurar equipe em lote</summary>
-      <p className="text-sm text-[color:var(--app-muted)]">
+      <p className="text-sm text-app-muted">
         {entryOnly ? <>Aplique a carga de referência à equipe. {fixedWeekend
           ? "As folgas são fixas aos sábados e domingos."
           : "As folgas fixas seguem o cadastro de cada colaborador."} A proposta de horários ajusta só a entrada.</> : <>
@@ -48,7 +48,7 @@ export function BulkControls({ input, disabled, onChange }: {
           try { onChange(prepareRoster(input, hours, !entryOnly && useDefault ? "BRANCH_DEFAULT" : "EXCLUDE")); }
           catch (cause) { setError(errorMessage(cause)); }
         }}>Aplicar configuração à equipe</button>
-      {error && <p role="alert" className="text-sm text-[color:var(--app-danger-text)]">{error}</p>}
+      {error && <p role="alert" className="text-sm text-app-danger-text">{error}</p>}
     </details>
   );
 }

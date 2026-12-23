@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaBranchPolicyVersion } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { scopedMonthDraft } from "./scoped-month-draft";
-import { authorizeMonthlyConfiguration } from "./monthly-creation.server";
+import { authorizeMonthlyConfiguration } from "./monthly/monthly-creation.server";
 import type { EscalaInput } from "./types";
 const mocks = vi.hoisted(() => ({ actor: { userId: "admin", tenantId: "t", admin: true }, rows: [] as EscalaBranchPolicyVersion[],
   user: vi.fn(), accessPolicy: vi.fn(), grants: vi.fn(), find: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn(),
   source: vi.fn(), sourceRevision: vi.fn(), audit: vi.fn(), lock: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
 vi.mock("@/lib/prisma", () => {
   const db = { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.accessPolicy },
     escalaBranchAccess: { findMany: mocks.grants }, escalaBranchPolicyVersion: { findFirst: mocks.find, findMany: mocks.list, create: mocks.create, update: mocks.update },

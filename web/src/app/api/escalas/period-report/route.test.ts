@@ -10,10 +10,10 @@ import { GET, HEAD, POST } from "./route";
 const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), authorize: vi.fn(), limit: vi.fn(), capacity: vi.fn(), holidayHours: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.access }));
-vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(), requireEscalaCapability: mocks.authorize }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
+vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(), requireEscalaCapability: mocks.authorize }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
-vi.mock("@/lib/escalas/holiday-work-hours.server", () => ({ readHolidayWorkReportHours: mocks.holidayHours }));
+vi.mock("@/lib/escalas/holidays/holiday-work-hours.server", () => ({ readHolidayWorkReportHours: mocks.holidayHours }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));
 
@@ -297,5 +297,17 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
   it("exposes only GET for file generation", () => {
     expect(POST().status).toBe(405);
     expect(HEAD().headers.get("allow")).toBe("GET");
+  });
+});
+
+describe("period report unexpected failures", () => {
+  it("records only the error class and code, never the message", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "P2024" }));
+    try {
+      const response = await GET(request("&mode=rest"));
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_period_report_failure", name: "TypeError", code: "P2024" }));
+    } finally { log.mockRestore(); }
   });
 });

@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { effectiveScheduleMode } from "@/lib/escalas/fpre136-schedule";
-import { workforceShiftLoadCheck } from "@/lib/escalas/global-workforce-shift-load";
-import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "@/lib/escalas/labor-rules";
+import { effectiveScheduleMode } from "@/lib/escalas/imports/fpre136-schedule";
+import { workforceShiftLoadCheck } from "@/lib/escalas/workforce/global-workforce-shift-load";
+import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "@/lib/escalas/validation/labor-rules";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { clockMinutes, fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";

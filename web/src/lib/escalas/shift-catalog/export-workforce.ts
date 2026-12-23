@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import type { EscalaActor } from "../access";
+import type { EscalaActor } from "../access/access";
 import { EscalaError } from "../errors";
-import { escalaWorkforceSnapshotSchema, type EscalaWorkforceSnapshot } from "../global-workforce-domain";
+import { escalaWorkforceSnapshotSchema, type EscalaWorkforceSnapshot } from "../workforce/global-workforce-domain";
 
 /** The latest imported registry, which holds the clock payroll currently has. */
 export async function currentTurnoWorkforce(actor: EscalaActor) {

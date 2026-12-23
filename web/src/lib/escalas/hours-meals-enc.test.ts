@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
-import { exportEscalaXlsx } from "./export";
+import { exportEscalaXlsx } from "./export/export";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
-import { effectiveScheduleMode } from "./fpre136-schedule";
+import { effectiveScheduleMode } from "./imports/fpre136-schedule";
 import { dateRange } from "./dates";
-import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
+import { matchesRestOnlyReferences, prepareGeneration } from "./generation/generation";
 import { generationScenarioBasis, validateHoursReferences } from "./hours-reference";
-import { automaticShiftAlternatives, prepareRoster, preparedShiftSignature, refreshProposedWorkBlocks } from "./preparation";
+import { automaticShiftAlternatives, prepareRoster, preparedShiftSignature, refreshProposedWorkBlocks } from "./generation/preparation";
 import { assignmentPresentation, buildEscalaSchedule } from "./presentation";
 import { adaptCompatibleSchedules } from "./schedule-adaptation";
 import type { EscalaEmployee, EscalaShift } from "./types";

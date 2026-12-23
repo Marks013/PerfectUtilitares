@@ -8,6 +8,7 @@ import type {
   UnimedExclusionReasonOption,
 } from "./unimed-calculation-types";
 import styles from "./unimed.module.css";
+import { panelFieldClass } from "@/components/ui/classes";
 
 type MovementSectionProps = {
   form: FormValues;
@@ -46,7 +47,7 @@ export function UnimedCalculationMovementSection({
             aria-describedby={
               errors.reasonCode ? "unimed-reason-error" : undefined
             }
-            className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+            className={panelFieldClass}
           >
             <option value="">Selecione o motivo</option>
             {reasons.map((reason) => (
@@ -79,7 +80,7 @@ export function UnimedCalculationMovementSection({
                 ? "unimed-enrollment-error"
                 : undefined
             }
-            className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+            className={panelFieldClass}
           />
           <FieldError
             id="unimed-enrollment-error"
@@ -103,7 +104,7 @@ export function UnimedCalculationMovementSection({
             aria-describedby={
               errors.exclusionDate ? "unimed-exclusion-error" : undefined
             }
-            className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+            className={panelFieldClass}
           />
           <FieldError
             id="unimed-exclusion-error"
@@ -112,7 +113,7 @@ export function UnimedCalculationMovementSection({
         </div>
 
         <fieldset className="min-w-0 lg:col-span-2">
-          <legend className="mb-2 text-sm font-bold text-[color:var(--app-fg)]">
+          <legend className="mb-2 text-sm font-bold text-app-fg">
             Fechamento da fatura
           </legend>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -128,7 +129,7 @@ export function UnimedCalculationMovementSection({
             ).map(([value, title, description]) => (
               <label
                 key={value}
-                className="flex cursor-pointer gap-2 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-2.5 transition has-[:checked]:border-[color:var(--app-teal)]"
+                className="flex cursor-pointer gap-2 rounded-lg border border-app-border bg-app-surface p-2.5 transition has-[:checked]:border-app-teal"
               >
                 <input
                   type="radio"
@@ -139,10 +140,10 @@ export function UnimedCalculationMovementSection({
                   className="mt-1 size-4 shrink-0"
                 />
                 <span>
-                  <span className="block text-sm font-black text-[color:var(--app-fg)]">
+                  <span className="block text-sm font-black text-app-fg">
                     {title}
                   </span>
-                  <span className="mt-1 block text-xs text-[color:var(--app-muted)]">
+                  <span className="mt-1 block text-xs text-app-muted">
                     {description}
                   </span>
                 </span>

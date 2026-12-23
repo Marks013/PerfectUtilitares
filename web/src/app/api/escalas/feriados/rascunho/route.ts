@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { applyMunicipalHolidayDraft, previewMunicipalHolidayDraft } from "@/lib/escalas/municipal-holiday-draft.server";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { applyMunicipalHolidayDraft, previewMunicipalHolidayDraft } from "@/lib/escalas/holidays/municipal-holiday-draft.server";
 import { escalaFailure, escalaJson } from "../../http";
 
 export const runtime = "nodejs";

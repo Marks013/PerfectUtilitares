@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { firstXlsxWorksheet, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
+import { unwrapCdata, xmlElements } from "@/lib/spreadsheets/xml-elements";
 import {
   calcularDuracaoMinutos,
   parseHorario,
@@ -24,8 +25,7 @@ const MAX_PARSED_ROWS = 25_000;
 const MAX_PARSED_CELLS = 250_000;
 
 function decodeXml(value: string) {
-  return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+  return unwrapCdata(value)
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&")
@@ -54,27 +54,11 @@ function findZipEntry(zip: JSZip, candidates: string[]) {
 }
 
 function extractTextNodes(xml: string) {
-  const values: string[] = [];
-  const textPattern = /<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g;
-
-  for (const match of xml.matchAll(textPattern)) {
-    values.push(decodeXml(match[1] ?? ""));
-  }
-
-  return values.join("");
+  return Array.from(xmlElements(xml, "t"), (node) => decodeXml(node.inner)).join("");
 }
 
 function parseSharedStrings(xml: string | null) {
-  if (!xml) return [];
-
-  const strings: string[] = [];
-  const itemPattern = /<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g;
-
-  for (const match of xml.matchAll(itemPattern)) {
-    strings.push(extractTextNodes(match[1] ?? ""));
-  }
-
-  return strings;
+  return xml ? Array.from(xmlElements(xml, "si"), (item) => extractTextNodes(item.inner)) : [];
 }
 
 function parseCellValue(
@@ -88,8 +72,8 @@ function parseCellValue(
     return extractTextNodes(innerXml).trim();
   }
 
-  const value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(innerXml)?.[1];
-  if (value == null) return "";
+  const value = xmlElements(innerXml, "v").next().value?.inner;
+  if (!value) return "";
 
   const decoded = decodeXml(value).trim();
   if (type === "s") {
@@ -102,37 +86,30 @@ function parseCellValue(
 
 function parseSheetXml(xml: string, sharedStrings: string[]): unknown[][] {
   const rows: unknown[][] = [];
-  // O Excel grava célula ou linha vazia com formato como `<c .../>`: ela não pode engolir a seguinte.
-  const rowPattern = /<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g;
   let rowCount = 0;
   let cellCount = 0;
 
-  for (const rowMatch of xml.matchAll(rowPattern)) {
+  for (const element of xmlElements(xml, "row")) {
     if (++rowCount > MAX_PARSED_ROWS) {
       throw new Error("A planilha ultrapassa o limite de 25 mil linhas.");
     }
-    const reference = getAttribute(rowMatch[1] ?? "", "r");
+    const reference = getAttribute(element.attributes, "r");
     const rowNumber = reference === null ? rows.length + 1 : Number(reference);
     if (!Number.isSafeInteger(rowNumber) || rowNumber < 1 || rowNumber > MAX_XLSX_ROW_INDEX) {
       throw new Error("A planilha contém um índice de linha fora do limite do Excel.");
     }
     const row: unknown[] = [];
-    const cellPattern = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
 
-    for (const cellMatch of (rowMatch[2] ?? "").matchAll(cellPattern)) {
+    for (const cell of xmlElements(element.inner, "c")) {
       if (++cellCount > MAX_PARSED_CELLS) {
         throw new Error("A planilha ultrapassa o limite de 250 mil células.");
       }
-      const reference = getAttribute(cellMatch[1] ?? "", "r");
+      const reference = getAttribute(cell.attributes, "r");
       const columnIndex = reference ? columnIndexFromReference(reference) : row.length;
       if (columnIndex >= MAX_XLSX_COLUMN_INDEX) {
         throw new Error("A planilha contém um índice de coluna fora do limite do Excel.");
       }
-      row[columnIndex] = parseCellValue(
-        cellMatch[1] ?? "",
-        cellMatch[2] ?? "",
-        sharedStrings,
-      );
+      row[columnIndex] = parseCellValue(cell.attributes, cell.inner, sharedStrings);
     }
 
     rows[rowNumber - 1] = row;
@@ -252,21 +229,11 @@ function extrairHorariosDoTexto(value: string) {
   );
 }
 
+// Palavra inteira: "JOSE DE QUADROS" é uma pessoa, não o cabeçalho "Quadro de Horários".
 function isHeaderText(value: string) {
-  const upper = value.toUpperCase();
-  return (
-    upper.includes("NOME") ||
-    upper.includes("FUNCIONARIO") ||
-    upper.includes("FUNCIONÁRIO") ||
-    upper.includes("CARGO") ||
-    upper.includes("HORARIO") ||
-    upper.includes("HORÁRIO") ||
-    upper.includes("MATRICULA") ||
-    upper.includes("MATRÍCULA") ||
-    upper.includes("CODIGO") ||
-    upper.includes("CÓDIGO") ||
-    upper.includes("QUADRO")
-  );
+  const upper = value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().trim();
+  return /\b(?:NOME|FUNCIONARIOS?|CARGOS?|HORARIOS?|MATRICULAS?|CODIGOS?)\b/.test(upper)
+    || /^QUADRO\b|\bQUADRO DE (?:PESSOAL|COLABORADORES)\b/.test(upper);
 }
 
 function isTitleRow(nome: string, cargo: string) {
@@ -299,15 +266,20 @@ function readIndividualHours(row: unknown[]) {
     return normalizarHorarioLote(raw) || getCellText(row, column);
   });
   const [firstIn, firstOut, secondIn, secondOut] = horarios;
+  const marked = (values: string[]) => {
+    // Entrada sem saída (ou o contrário) não pode virar uma jornada válida.
+    const incomplete = [[0, 1], [2, 3]].some(([start, end]) => Boolean(values[start]) !== Boolean(values[end]));
+    return { horarios: values.filter(Boolean), incomplete };
+  };
   // The report can encode an unused period with two zero cells. A single
   // midnight marking remains part of its period.
   if (secondIn === "00:00" && secondOut === "00:00" && firstOut && firstOut !== "00:00") {
-    return [firstIn, firstOut].filter(Boolean);
+    return marked([firstIn, firstOut, "", ""]);
   }
   if (firstIn === "00:00" && firstOut === "00:00" && secondOut && secondOut !== "00:00") {
-    return [secondIn, secondOut].filter(Boolean);
+    return marked(["", "", secondIn, secondOut]);
   }
-  return horarios.filter(Boolean);
+  return marked(horarios);
 }
 
 function readGroupedHours(row: unknown[], config: JornadaBatchConfig) {
@@ -373,7 +345,8 @@ export function lerLinhasParaValidacao(
     const grouped = config.usarHorariosAgrupados
       ? readGroupedHours(row, config)
       : null;
-    const horarios = grouped ? grouped.horarios : readIndividualHours(row);
+    const individual = grouped ? null : readIndividualHours(row);
+    const horarios = grouped ? grouped.horarios : individual?.horarios ?? [];
     const linha: JornadaBatchLine = {
       numeroLinha,
       matricula: getCellText(row, 0),
@@ -387,6 +360,8 @@ export function lerLinhasParaValidacao(
       linha.erroEntrada = "Horário inválido. Informe as marcações completas ou identifique o colaborador como ENC.";
     } else if (horarios.length === 0) {
       linha.erroEntrada = "Horário não preenchido para este colaborador.";
+    } else if (individual?.incomplete) {
+      linha.erroEntrada = "Marcação incompleta. Informe a entrada e a saída de cada período.";
     }
 
     if (!config.usarHorariosAgrupados) {
@@ -399,7 +374,7 @@ export function lerLinhasParaValidacao(
         lastMatricula = linha.matricula;
         lastNome = linha.nome;
         lastCargo = linha.cargo;
-        lastDuration = calculateScheduleDuration(linha.horarios);
+        lastDuration = linha.erroEntrada ? null : calculateScheduleDuration(linha.horarios);
       }
 
       if (!linha.nome && isSaturdayRow(row)) {

@@ -59,6 +59,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async (original) => ({ ...await original<typeof import("react")>(), ...hooks }));
 
 const endpoint = "/api/admin/presencas";
+const firstPage = `${endpoint}?limit=51`;
 const read = vi.fn<typeof fetch>();
 const summary = (id: string) => ({
   id, title: `Evento ${id}`, eventSlug: id, startsAt: "2026-12-15T10:00:00Z",
@@ -127,7 +128,7 @@ beforeEach(() => {
     removeEventListener: visibilityEvents.removeEventListener.bind(visibilityEvents),
   });
   read.mockReset().mockImplementation((url, init) => {
-    if (url === endpoint) return Promise.resolve(Response.json([summary("A"), summary("B")]));
+    if (url === firstPage) return Promise.resolve(Response.json([summary("A"), summary("B")]));
     const signal = init?.signal;
     if (!signal) throw new Error("Leitura de detalhe sem AbortSignal");
     const response = deferredResponse();
@@ -273,5 +274,20 @@ describe("PresenceAdmin event detail polling", () => {
     expect((await settle()).some((node) => node.props.message === "Falha ao atualizar")).toBe(true);
     expect(hasNotice()).toBe(false);
     expect(control("Atualizar").disabled).toBe(false);
+  });
+
+  it("pages the event list and loads older events on request", async () => {
+    const many = (count: number) => Response.json(Array.from({ length: count }, (_, index) => summary(`E${index}`)));
+    read.mockResolvedValueOnce(many(51));
+    await start();
+    expect(() => control("Evento E49")).not.toThrow();
+    expect(() => control("Evento E50")).toThrow();
+
+    read.mockResolvedValueOnce(many(51));
+    click("Carregar eventos anteriores");
+    await settle();
+    expect(read).toHaveBeenLastCalledWith(`${endpoint}?limit=101`, expect.anything());
+    expect(() => control("Evento E50")).not.toThrow();
+    expect(() => control("Carregar eventos anteriores")).toThrow();
   });
 });

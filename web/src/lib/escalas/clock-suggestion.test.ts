@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { changeBranchWeeklyHours, newInput, weeklyHoursOptions } from "@/components/escalas/workspace-model";
 import { clockSuggestionDisabled, defaultEscalaExportMode } from "./clock-suggestion";
-import { assertGenerationRosterReady } from "./generation-readiness";
-import { carryMonthlyConfiguration } from "./monthly-creation";
+import { assertGenerationRosterReady } from "./generation/generation-readiness";
+import { carryMonthlyConfiguration } from "./monthly/monthly-creation";
 import type { EscalaInput } from "./types";
 
 const draft = (hours: 40 | 42 | 44, generationMode?: EscalaInput["generationMode"]): EscalaInput =>
@@ -14,7 +14,7 @@ describe("jornada de 42 horas sem sugestão de horários", () => {
   it("recusa antes do cálculo os modos que sugerem horários e mantém a geração de folgas", () => {
     for (const mode of [undefined, "DAYS_AND_HOURS", "HOURS_ONLY"] as const) {
       expect(() => assertGenerationRosterReady(draft(42, mode)))
-        .toThrowError(expect.objectContaining({ status: 422, code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
+        .toThrow(expect.objectContaining({ status: 422, code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
     }
     expect(() => assertGenerationRosterReady(draft(42, "REST_ONLY"))).not.toThrow();
     expect(() => assertGenerationRosterReady(draft(44, "DAYS_AND_HOURS"))).not.toThrow();

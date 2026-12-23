@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type SubmitEvent } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels, type EscalaWorkspace } from "@/lib/escalas/types";
 import { absencePeriods } from "./absence-import";
@@ -58,7 +58,7 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
     }
   }
 
-  async function add(event: FormEvent<HTMLFormElement>) {
+  async function add(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (legacyOnly || disabled || confirmation) return;
     setSubmitted(true);
@@ -127,12 +127,12 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
         </li>)}</ul>}
       </div>
       <dialog ref={dialog} onClose={() => confirmRemoval(null)} onCancel={event => { if (removing) event.preventDefault(); }} aria-labelledby={confirmationTitle} aria-describedby={confirmationDescription}
-        className="m-auto w-[calc(100%_-_2rem)] max-w-lg app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-6 text-[color:var(--app-fg)] backdrop:bg-black/50">
+        className="m-auto w-[calc(100%_-_2rem)] max-w-lg app-radius-lg border border-app-border bg-app-surface p-6 text-app-fg backdrop:bg-black/50">
         <h3 id={confirmationTitle} className="text-lg font-bold">Excluir afastamento?</h3>
         <p id={confirmationDescription} className="my-4 text-sm">{confirmation && <><strong>{people.find(entry => entry.id === confirmation.employeeId)?.name}</strong><br />{displayDate(confirmation.startDate)} a {displayDate(confirmation.endDate)}.<br />Para preencher os dias liberados, gere uma proposta em Só folgas ou Folgas e horários.</>}</p>
         <div className={styles.actions}>
           <button type="button" className={buttonClass} disabled={removing} onClick={() => dialog.current?.close()}>Manter afastamento</button>
-          <button type="button" className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-danger-text)]`} disabled={disabled || removing || !confirmation} onClick={() => void remove()}>Confirmar exclusão</button>
+          <button type="button" className={`${buttonClass} border-app-coral text-app-danger-text`} disabled={disabled || removing || !confirmation} onClick={() => void remove()}>Confirmar exclusão</button>
         </div>
       </dialog>
     </div>

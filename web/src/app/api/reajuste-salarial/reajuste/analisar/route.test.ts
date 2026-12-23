@@ -46,6 +46,8 @@ vi.mock("@/lib/system/resource-capacity", () => ({
 
 import { GET, POST } from "./route";
 
+beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
+
 function request() {
   const form = new FormData();
   form.set(

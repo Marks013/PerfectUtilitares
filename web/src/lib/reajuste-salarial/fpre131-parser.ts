@@ -193,7 +193,8 @@ export async function parseFpre131Workbook(
   let workbook: ReturnType<typeof readPayrollWorkbookSheets>;
   try {
     workbook = readPayrollWorkbookSheets(bytes);
-  } catch {
+  } catch (error) {
+    if (error instanceof SalaryAdjustmentError) throw error;
     throw new SalaryAdjustmentError(
       "REAJUSTE_WORKBOOK_INVALID",
       `${sourceFile} não pôde ser lido como uma planilha XLSX válida.`,

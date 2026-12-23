@@ -1,9 +1,9 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
-import { fpre136ClockPolicy } from "./fpre136-clock-policy";
-import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
-import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./preparation";
+import { fpre136ClockPolicy } from "./imports/fpre136-clock-policy";
+import { hasFpre136FortyHourWeek } from "./imports/fpre136-schedule";
+import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./generation/preparation";
 import { reducedClockMinutes } from "./reduced-clock";
-import { usesEntryOnlyClockProfile } from "./rest-configuration";
+import { usesEntryOnlyClockProfile } from "./rest/rest-configuration";
 import type { EscalaInput } from "./types";
 
 export type ScheduleStrategy = "PRESERVE_START" | "PRESERVE_END" | "BOTH";
@@ -16,19 +16,9 @@ export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleS
   const entryOnly = usesEntryOnlyClockProfile(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const exceptions: ScheduleException[] = [];
-  const preservedShiftIds = new Set<string>();
   const employees = input.employees.map(person => {
     if (!isEscalaPlanningParticipant(person) || matchingEmployeeIds.has(person.id)
-      || hasFpre136FortyHourWeek(person) || reducedClockMinutes(person, shifts) !== undefined) {
-      const references = [
-        ...(person.manualShiftBaseIds ?? []),
-        ...Object.values(person.manualShiftByDate ?? {}),
-        ...(person.manualShiftOverrides ?? []).map(selection => selection.shiftId),
-        person.fixedImportedShiftId,
-      ];
-      for (const id of references) if (id) preservedShiftIds.add(id);
-      return person;
-    }
+      || hasFpre136FortyHourWeek(person) || reducedClockMinutes(person, shifts) !== undefined) return person;
     if (person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED") return person;
     const prepared = prepareRoster({ ...input, employees: [person], assignments: [] }, input.defaultWeeklyHours, "EXCLUDE", strategy);
     const candidate = prepared.employees[0];
@@ -57,7 +47,10 @@ export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleS
     }
     return { ...person, ...candidate, shiftIds: allowed };
   });
-  const referenced = new Set([...preservedShiftIds, ...employees.flatMap(person => [...person.shiftIds, ...(person.originalShiftIds ?? [])]), ...input.assignments.flatMap(day => day.shiftId ? [day.shiftId] : []),
+  // Manual choices survive the adaptation, including those of adjusted people and days without a grid yet.
+  const chosen = employees.flatMap(person => [...(person.manualShiftBaseIds ?? []), ...Object.values(person.manualShiftByDate ?? {}),
+    ...(person.manualShiftOverrides ?? []).map(selection => selection.shiftId), ...(person.fixedImportedShiftId ? [person.fixedImportedShiftId] : [])]);
+  const referenced = new Set([...chosen, ...employees.flatMap(person => [...person.shiftIds, ...(person.originalShiftIds ?? [])]), ...input.assignments.flatMap(day => day.shiftId ? [day.shiftId] : []),
     ...employees.flatMap(person => [...person.history, ...(person.planningHistory ?? []), ...(person.planningFuture ?? [])].flatMap(day => day.shiftId ? [day.shiftId] : []))]);
   const retained = [...shifts.values()].filter(shift => referenced.has(shift.id));
   if (retained.length > 120) throw new Error("As alternativas ultrapassam 120 horários. Reduza opções individuais antes de aplicar.");

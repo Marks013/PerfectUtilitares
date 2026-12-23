@@ -41,7 +41,7 @@ const messages: Readonly<Record<string, string>> = {
   PDF_OFFICE_BATCH_LIMIT: "Converta até cinco PDFs por vez.",
   PDF_OFFICE_CONVERSION_FAILED: "Não foi possível reconstruir o PDF. Confira se ele abre normalmente e tente converter menos páginas.",
   PDF_OFFICE_OCR_FAILED: "Não foi possível reconhecer o texto. Envie uma digitalização mais nítida ou menos páginas.",
-  PDF_OFFICE_OCR_NO_TEXT: "Não foi possível identificar texto em uma página digitalizada. Confira a nitidez do PDF.",
+  PDF_OFFICE_OCR_NO_TEXT: "Não foi possível identificar texto em nenhuma página digitalizada. Confira a nitidez do PDF.",
   PDF_OFFICE_OCR_PARTIAL: "Não foi possível confirmar a leitura de parte do conteúdo. Envie uma digitalização mais nítida.",
   PDF_OFFICE_OUTPUT_TOO_LARGE: "O documento convertido ultrapassou 100 MB. Divida o PDF e tente novamente.",
   PDF_OFFICE_PAGE_LIMIT: "Converta PDFs com até 100 páginas. Divida o documento e tente novamente.",

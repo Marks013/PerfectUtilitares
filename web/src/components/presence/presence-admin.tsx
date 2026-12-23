@@ -36,6 +36,10 @@ const availableStatuses: Record<PresenceStatus, PresenceStatus[]> = {
   ARCHIVED: ["ARCHIVED", "DRAFT"],
 };
 
+const EVENT_PAGE = 50;
+// The list route accepts 1 000; one row is the "there is more" probe.
+const MAX_LISTED_EVENTS = 999;
+
 function ErrorNote({ message }: { message: string | null }) {
   return message ? (
     <p role="alert" className="rounded-xl border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
@@ -51,6 +55,8 @@ function formatDate(value: string) {
 export function PresenceAdmin() {
   const { confirm, dialog } = useConfirm();
   const [events, setEvents] = useState<PresenceEventSummary[]>([]);
+  const [moreEvents, setMoreEvents] = useState(false);
+  const listed = useRef(EVENT_PAGE);
   const [selection, setSelection] = useState<{ id: string } | null>(null);
   const selectionRef = useRef(selection);
   const selectedId = selection?.id;
@@ -89,9 +95,11 @@ export function PresenceAdmin() {
   }, [cancelDetail]);
 
   const loadEvents = useCallback(async (signal?: AbortSignal) => {
-    const data = await presenceApi<PresenceEventSummary[]>("/api/admin/presencas", { signal });
+    const limit = listed.current;
+    const data = await presenceApi<PresenceEventSummary[]>(`/api/admin/presencas?limit=${limit + 1}`, { signal });
     if (signal?.aborted) return;
-    setEvents(data);
+    setEvents(data.slice(0, limit));
+    setMoreEvents(data.length > limit && limit < MAX_LISTED_EVENTS);
     if (!selectionRef.current) {
       if (data.length) selectEvent(data[0].id);
       else setMode("new");
@@ -156,6 +164,16 @@ export function PresenceAdmin() {
       if (selectionRef.current === selection) cancelDetail();
     };
   }, [cancelDetail, loadDetail, selection]);
+
+  async function loadOlderEvents() {
+    listed.current = Math.min(listed.current + EVENT_PAGE, MAX_LISTED_EVENTS);
+    setError(null);
+    try {
+      await loadEvents();
+    } catch (cause) {
+      setError(clientErrorMessage(cause, "Não foi possível carregar os eventos anteriores."));
+    }
+  }
 
   async function refreshAfterMutation(eventId: string) {
     setError(null);
@@ -403,6 +421,11 @@ export function PresenceAdmin() {
                     <small>{formatDate(item.startsAt)} · {statusLabel[item.status]}</small>
                   </button>
                 ))}
+                {moreEvents && (
+                  <button type="button" disabled={locked} onClick={() => void loadOlderEvents()}>
+                    <span>Carregar eventos anteriores</span>
+                  </button>
+                )}
               </div>
             </details>
           )}

@@ -6,7 +6,7 @@ import { groupValidationIssues } from "./validation-guidance";
 
 const lib = join(process.cwd(), "src/lib/escalas");
 const sources = [
-  ...readdirSync(lib).filter(file => /^validation[\w-]*\.ts$/.test(file) && !file.endsWith(".test.ts")).map(file => join(lib, file)),
+  ...readdirSync(join(lib, "validation")).filter(file => /^validation[\w-]*\.ts$/.test(file) && !file.endsWith(".test.ts")).map(file => join(lib, "validation", file)),
   join(lib, "hours-reference.ts"), join(lib, "shift-catalog/manual-override.ts"),
 ];
 

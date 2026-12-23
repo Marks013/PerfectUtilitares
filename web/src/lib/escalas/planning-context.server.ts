@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { type EscalaActor, EscalaError } from "./access";
+import { type EscalaActor, EscalaError } from "./access/access";
 import { preserveCalendarSourceContext } from "./calendar-upgrade";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { addDays } from "./dates";
@@ -8,10 +8,10 @@ import type { ZodError } from "zod";
 import { publishedDayIndex } from "./publication-day-index";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
-import { validateEscala } from "./validation";
-import { trainingJourneyIssues } from "./training-journey-guard";
-import { trainingWeeklyIssues } from "./training-weekly-continuity";
-import { assertTrainingDraftUnchanged } from "./training-draft-guard";
+import { validateEscala } from "./validation/validation";
+import { trainingJourneyIssues } from "./training/training-journey-guard";
+import { trainingWeeklyIssues } from "./training/training-weekly-continuity";
+import { assertTrainingDraftUnchanged } from "./training/training-draft-guard";
 
 export async function assertTrainingWritable(db: Prisma.TransactionClient, tenantId: string, id: string, previous: EscalaInput,
   next: EscalaInput, publish: boolean) {

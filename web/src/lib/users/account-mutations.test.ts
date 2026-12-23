@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   delete: vi.fn(),
   createAuditLog: vi.fn(),
+  countApprovals: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -32,6 +33,9 @@ const transactionClient = {
   auditLog: {
     create: mocks.createAuditLog,
   },
+  escalaBranchPolicyVersion: {
+    count: mocks.countApprovals,
+  },
 };
 
 beforeEach(() => {
@@ -42,6 +46,7 @@ beforeEach(() => {
   );
   mocks.queryRaw.mockResolvedValue([]);
   mocks.createAuditLog.mockResolvedValue({ id: "audit-1" });
+  mocks.countApprovals.mockResolvedValue(0);
 });
 
 describe("active administrator invariant", () => {
@@ -139,5 +144,59 @@ describe("active administrator invariant", () => {
     expect(mocks.findUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where }));
     expect(mocks.createAuditLog).toHaveBeenCalledOnce();
     expect(mocks.delete).toHaveBeenCalledExactlyOnceWith({ where });
+  });
+});
+
+describe("Escalas policy approver", () => {
+  const approver = {
+    id: "user-1",
+    email: "user@example.com",
+    tenantId: "tenant-1",
+    role: "OPERATOR",
+    status: "ACTIVE",
+  };
+
+  beforeEach(() => {
+    mocks.findUnique.mockResolvedValue(approver);
+    mocks.countApprovals.mockResolvedValue(1);
+    mocks.update.mockResolvedValue(approver);
+  });
+
+  it("keeps the account that approved a policy instead of hitting the foreign key", async () => {
+    const result = await deleteAccountWithAdminInvariant({
+      targetUserId: "user-1",
+      actorUserId: "admin-1",
+      action: "DELETE",
+    });
+
+    expect(result).toEqual({ ok: false, reason: "ESCALA_POLICY_APPROVER" });
+    expect(mocks.countApprovals).toHaveBeenCalledExactlyOnceWith({ where: { approvedById: "user-1" } });
+    expect(mocks.delete).not.toHaveBeenCalled();
+    expect(mocks.createAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("keeps the approver in the same company", async () => {
+    const result = await updateUserWithAdminInvariant({
+      targetUserId: "user-1",
+      actorUserId: "admin-1",
+      data: { tenantId: "tenant-2" },
+    });
+
+    expect(result).toEqual({ ok: false, reason: "ESCALA_POLICY_APPROVER" });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: "BLOCKED" as const },
+    { tenantId: "tenant-1", name: "Novo nome" },
+  ])("still allows blocking or editing the approver: %j", async (data) => {
+    const result = await updateUserWithAdminInvariant({
+      targetUserId: "user-1",
+      actorUserId: "admin-1",
+      data,
+    });
+
+    expect(result).toEqual({ ok: true, user: approver });
+    expect(mocks.update).toHaveBeenCalledOnce();
   });
 });

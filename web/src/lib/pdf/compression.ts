@@ -32,6 +32,8 @@ import {
   resolvePdfStorageKey,
 } from "./storage";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
+import { isToolSuccess } from "./compression-process";
+import { toolProcessEnvironment } from "./office-process-environment";
 
 export { PdfToolError } from "./compression-types";
 export type {
@@ -58,6 +60,7 @@ function runQpdf(args: string[], timeoutMs = toolTimeoutMs()) {
   return new Promise<void>((resolve, reject) => {
     throwIfPdfExecutionAborted();
     const child = spawn("qpdf", args, {
+      env: toolProcessEnvironment(),
       shell: false,
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
@@ -102,7 +105,7 @@ function runQpdf(args: string[], timeoutMs = toolTimeoutMs()) {
     );
     child.once("close", (code) =>
       finish(() =>
-        code === 0
+        isToolSuccess("qpdf", code)
           ? resolve()
           : reject(
               new PdfToolError(

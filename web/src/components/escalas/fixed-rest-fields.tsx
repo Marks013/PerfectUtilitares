@@ -1,8 +1,8 @@
 "use client";
 
 import { useId } from "react";
-import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
-import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-rest";
+import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { Check, controlClass, Field } from "./controls";
 import styles from "./escalas.module.css";
@@ -54,7 +54,7 @@ export function FixedRestFields({ employee, input, onChange }: {
   const sundayClosed = branchClosesOnSunday(input);
   return <fieldset className="space-y-3 col-span-full" aria-describedby={`${id}-help`}>
     <legend className="text-sm font-semibold">Folgas semanais deste colaborador</legend>
-    <p id={`${id}-help`} className="text-sm text-[color:var(--app-muted)]">
+    <p id={`${id}-help`} className="text-sm text-app-muted">
       Escolha um dia fixo ou deixe a folga no rodízio.
     </p>
     {sundayClosed && <p className="text-sm">A filial 02 fecha aos domingos. O domingo já conta como uma das duas folgas da semana.</p>}

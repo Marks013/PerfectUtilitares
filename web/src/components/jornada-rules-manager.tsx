@@ -3,22 +3,20 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Check, Pencil, Plus, Power, Save, X } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import {
   jornadaRuleSchema,
   type JornadaRuleFormInput,
   type JornadaRuleFormValues,
 } from "@/lib/jornada/rule-schema";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
+import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
 type JornadaRule = JornadaRuleFormValues & {
   id: string;
   createdAt: string | Date;
   updatedAt: string | Date;
-};
-
-type ApiErrorBody = {
-  error?: string | { message?: string };
 };
 
 const defaultValues: JornadaRuleFormInput = {
@@ -50,18 +48,7 @@ function sortRules(rules: JornadaRule[]) {
   });
 }
 
-async function getErrorMessage(response: Response) {
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") {
-      return data.error;
-    }
-
-    return data.error?.message ?? "Falha ao salvar regra";
-  } catch {
-    return "Falha ao salvar regra";
-  }
-}
+const getErrorMessage = (response: Response) => readResponseErrorMessage(response, "Falha ao salvar regra");
 
 export function JornadaRulesManager({
   initialRules,
@@ -182,7 +169,7 @@ export function JornadaRulesManager({
     form.reset(defaultValues);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     const version = editorVersion.current;
     const draft = JSON.stringify(form.getValues());
     return form.handleSubmit((values) =>
@@ -222,7 +209,7 @@ export function JornadaRulesManager({
             <input
               {...form.register("nome")}
               disabled={!canManage}
-              className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+              className={`${textFieldClass} app-disabled-surface`}
             />
           </label>
 
@@ -235,7 +222,7 @@ export function JornadaRulesManager({
                 max={720}
                 {...form.register("duracaoMinutos", { valueAsNumber: true })}
                 disabled={!canManage}
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               />
             </label>
             <label className="block text-sm font-medium app-text">
@@ -246,7 +233,7 @@ export function JornadaRulesManager({
                 max={168}
                 {...form.register("horasSemanais", { valueAsNumber: true })}
                 disabled={!canManage}
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               />
             </label>
             <label className="block text-sm font-medium app-text">
@@ -266,7 +253,7 @@ export function JornadaRulesManager({
               <select
                 {...form.register("active")}
                 disabled={!canManage}
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               >
                 <option value="true">Ativa</option>
                 <option value="false">Inativa</option>
@@ -283,7 +270,7 @@ export function JornadaRulesManager({
                 max={720}
                 {...form.register("intervaloMin", { valueAsNumber: true })}
                 disabled={!canManage}
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               />
             </label>
             <label className="block text-sm font-medium app-text">
@@ -294,7 +281,7 @@ export function JornadaRulesManager({
                 max={720}
                 {...form.register("intervaloMax", { valueAsNumber: true })}
                 disabled={!canManage}
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               />
             </label>
             <label className="block text-sm font-medium app-text sm:col-span-2">
@@ -307,7 +294,7 @@ export function JornadaRulesManager({
                   valueAsNumber: true,
                 })}
                 disabled={!canManage}
-                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
+                className={`${textFieldClass} app-disabled-surface`}
               />
               <span className="mt-1 block text-xs font-normal app-text-muted">
                 Ex.: 240 = 04:00; 300 = 05:00. Vale para cada bloco trabalhado.
@@ -337,13 +324,13 @@ export function JornadaRulesManager({
           </fieldset>
 
           {Object.values(form.formState.errors).length ? (
-            <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p role="alert" className={dangerNotice}>
               Revise os campos da regra antes de salvar.
             </p>
           ) : null}
 
           {saveMutation.isError ? (
-            <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p role="alert" className={dangerNotice}>
               {saveMutation.error.message}
             </p>
           ) : null}
@@ -427,7 +414,7 @@ export function JornadaRulesManager({
         </table>
 
         {deactivateMutation.isError ? (
-          <p role="alert" className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+          <p role="alert" className={`m-4 ${dangerNotice}`}>
             {deactivateMutation.error.message}
           </p>
         ) : null}

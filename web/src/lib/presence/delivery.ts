@@ -337,6 +337,27 @@ async function processPresenceDelivery(
   return { deliveryId, guestId: delivery.guestId, status: "SENT" };
 }
 
+/**
+ * Records the missing deliveries in one write and returns the ids in input order.
+ * The unique (event, idempotency key) rule leaves repeated requests untouched.
+ */
+async function ensureDeliveries(
+  eventId: string,
+  rows: Array<{ guestId: string; idempotencyKey: string; kind?: "REMINDER" }>,
+) {
+  if (rows.length === 0) return [];
+  await prisma.presenceDelivery.createMany({
+    data: rows.map((row) => ({ eventId, ...row })),
+    skipDuplicates: true,
+  });
+  const stored = await prisma.presenceDelivery.findMany({
+    where: { eventId, idempotencyKey: { in: rows.map((row) => row.idempotencyKey) } },
+    select: { id: true, idempotencyKey: true },
+  });
+  const ids = new Map(stored.map((row) => [row.idempotencyKey, row.id]));
+  return rows.flatMap((row) => ids.get(row.idempotencyKey) ?? []);
+}
+
 export async function deliverPresenceInvitations(input: {
   eventId: string;
   tenantId: string;
@@ -368,7 +389,7 @@ export async function deliverPresenceInvitations(input: {
 
   const guestsById = new Map(event.guests.map((guest) => [guest.id, guest]));
   const results: DeliveryResult[] = [];
-  const deliveryIds: string[] = [];
+  const pending: Array<{ guestId: string; idempotencyKey: string }> = [];
   for (const guestId of guestIds) {
     const guest = guestsById.get(guestId);
     if (!guest?.email) {
@@ -380,17 +401,9 @@ export async function deliverPresenceInvitations(input: {
       });
       continue;
     }
-    const idempotencyKey = `invite:${input.requestId}:${guestId}`;
-    const delivery = await prisma.presenceDelivery.upsert({
-      where: {
-        eventId_idempotencyKey: { eventId: event.id, idempotencyKey },
-      },
-      create: { eventId: event.id, guestId, idempotencyKey },
-      update: {},
-      select: { id: true },
-    });
-    deliveryIds.push(delivery.id);
+    pending.push({ guestId, idempotencyKey: `invite:${input.requestId}:${guestId}` });
   }
+  const deliveryIds = await ensureDeliveries(event.id, pending);
 
   for (let index = 0; index < deliveryIds.length; index += 5) {
     const chunk = deliveryIds.slice(index, index + 5);
@@ -509,24 +522,14 @@ export async function processDuePresenceReminders(input: {
       });
       if (guests.length === 0) break;
 
-      const deliveryIds: string[] = [];
-      for (const guest of guests) {
-        const idempotencyKey = `reminder:${reminderKey}:${guest.id}`;
-        const delivery = await prisma.presenceDelivery.upsert({
-          where: {
-            eventId_idempotencyKey: { eventId: event.id, idempotencyKey },
-          },
-          create: {
-            eventId: event.id,
-            guestId: guest.id,
-            idempotencyKey,
-            kind: "REMINDER",
-          },
-          update: {},
-          select: { id: true },
-        });
-        deliveryIds.push(delivery.id);
-      }
+      const deliveryIds = await ensureDeliveries(
+        event.id,
+        guests.map((guest) => ({
+          guestId: guest.id,
+          idempotencyKey: `reminder:${reminderKey}:${guest.id}`,
+          kind: "REMINDER" as const,
+        })),
+      );
 
       for (let index = 0; index < deliveryIds.length; index += 5) {
         const results = await Promise.all(
@@ -572,19 +575,30 @@ export async function retryDuePresenceDeliveries(input: {
         recoverableSending(now),
       ],
     },
-    select: { id: true },
+    select: { id: true, guestId: true },
     orderBy: [{ lastAttemptAt: "asc" }, { id: "asc" }],
     take: input.limit ?? 50,
   });
+  // Each send rotates the guest's link, so one guest's deliveries must take turns:
+  // in parallel the loser ends as INVITATION_CHANGED and is never retried.
+  const byGuest = new Map<string, string[]>();
+  for (const { id, guestId } of deliveries) {
+    const key = guestId ?? id;
+    byGuest.set(key, [...(byGuest.get(key) ?? []), id]);
+  }
+  const queues = [...byGuest.values()];
   const results: DeliveryResult[] = [];
-  for (let index = 0; index < deliveries.length; index += 5) {
-    results.push(
-      ...(await Promise.all(
-        deliveries
-          .slice(index, index + 5)
-          .map(({ id }) => processPresenceDelivery(id, input.baseUrl, null, now)),
-      )),
+  for (let index = 0; index < queues.length; index += 5) {
+    const chunk = await Promise.all(
+      queues.slice(index, index + 5).map(async (ids) => {
+        const outcomes: DeliveryResult[] = [];
+        for (const id of ids) {
+          outcomes.push(await processPresenceDelivery(id, input.baseUrl, null, now));
+        }
+        return outcomes;
+      }),
     );
+    results.push(...chunk.flat());
   }
   return {
     processed: results.length,

@@ -20,6 +20,7 @@ import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollP
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
+import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
 
 type OfficeOperation =
   | "PDF_TO_WORD"
@@ -117,10 +118,6 @@ const CONVERTERS: Record<
   },
 };
 
-function readApiError(value: unknown, fallback: string) {
-  return (value as ApiError | null)?.error?.message ?? fallback;
-}
-
 function setOfficeJobReference(jobId: string | null) {
   const url = new URL(window.location.href);
   if (jobId) url.searchParams.set("job", jobId);
@@ -143,20 +140,6 @@ async function queueOfficeJob(jobId: string, signal: AbortSignal) {
 
 function fileKey(file: File) {
   return `${file.name}-${file.size}-${file.lastModified}`;
-}
-
-function formatBytes(value: number | string) {
-  const bytes = Number(value);
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
-}
-
-function triggerDownload(url: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
 }
 
 async function createJob(operation: OfficeOperation, signal: AbortSignal) {

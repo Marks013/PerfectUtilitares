@@ -267,7 +267,7 @@ def positioned_text(document, lines, page, scale):
         write_words(p, line["words"], scale)
 
 
-def artwork_image(page):
+def artwork_image(page, annotations=False):
     """Render graphics without native text, for backgrounds and table images."""
     stream = page.pdf.stream
     offset = stream.tell()
@@ -279,7 +279,7 @@ def artwork_image(page):
             for obj in pdf_page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT]):
                 if not pdfium.raw.FPDFPageObj_SetIsActive(obj, False):
                     raise RuntimeError("Cannot separate artwork from text")
-            bitmap = pdf_page.render(scale=2, draw_annots=False)
+            bitmap = pdf_page.render(scale=2, draw_annots=annotations)
             try:
                 image = bitmap.to_pil().copy()
             finally:
@@ -292,9 +292,9 @@ def artwork_image(page):
     return image
 
 
-def positioned_picture(document, image, box, page, scale):
+def positioned_picture(document, image, box, page, scale, image_format="PNG"):
     data = io.BytesIO()
-    image.save(data, format="PNG")
+    image.save(data, format=image_format)
     data.seek(0)
     paragraph = document.add_paragraph()
     paragraph.paragraph_format.space_after = Pt(0)
@@ -502,7 +502,15 @@ def emit_columns(document, events, page, left, middle, right, scale, page_image,
             first._element.getparent().remove(first._element)
 
 
-def export_word(pdf, output_path):
+def page_as_image(document, page, scale):
+    """Keep a page whose scan was not read, with any native text still editable."""
+    with artwork_image(page, annotations=True) as image, image.convert("RGB") as colored:
+        # Whole photographic pages as PNG would quickly exceed the output limit.
+        positioned_picture(document, colored, page.bbox, page, scale, "JPEG")
+    positioned_text(document, text_lines(page, []), page, scale)
+
+
+def export_word(pdf, output_path, image_pages=frozenset()):
     document = Document()
     document.core_properties.author = "PerfectUtilitares"
     document.core_properties.title = "Documento convertido"
@@ -521,6 +529,14 @@ def export_word(pdf, output_path):
         scale = min(1, 1500 / max(page.width, page.height))
         section.page_width = Pt(page.width * scale)
         section.page_height = Pt(page.height * scale)
+        if index + 1 in image_pages:
+            section.left_margin = section.right_margin = Pt(0)
+            section.top_margin = section.bottom_margin = Pt(0)
+            page_as_image(document, page, scale)
+            if page is not original:
+                page.close()
+            original.close()
+            continue
         scanned = any(is_scanned_background(page, image) for image in page.images)
         tables = find_tables(page, scanned)
         boxes = graphics(page, tables)

@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { newEmployee } from "@/components/escalas/workspace-model";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { admitCandidateReference, issueCandidateReceipt, selectCandidateReference } from "./candidate-reference.server";
-import { validateEscala } from "./validation";
-import { coverageQuality } from "./roster-quality";
+import { validateEscala } from "./validation/validation";
+import { coverageQuality } from "./generation/roster-quality";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaInput } from "./types";
-vi.mock("./solver-transport", () => ({ candidateReferenceSignature: (payload: string) => createHmac("sha256", "synthetic-test-key").update(payload).digest("hex") }));
+vi.mock("./solver/solver-transport", () => ({ candidateReferenceSignature: (payload: string) => createHmac("sha256", "synthetic-test-key").update(payload).digest("hex") }));
 const scope = { tenantId: "tenant", owner: "access", workspaceId: "workspace", revision: 1 };
 const now = 1_800_000_000_000;
 function fixture(): EscalaInput {

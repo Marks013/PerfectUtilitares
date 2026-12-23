@@ -75,6 +75,20 @@ describe("Unimed input schemas", () => {
     const parsed = unimedConfigurationSchema.parse(base);
     expect(parsed.planPrices[0].companyAmount).toBe(116.02);
 
+    const duplicatedAddon = unimedConfigurationSchema.safeParse({
+      ...base,
+      addonPrices: [
+        { code: "AEROMEDICO", label: "Aeromédico", amount: 12.5 },
+        { code: " AEROMEDICO ", label: "Outro valor", amount: 20 },
+      ],
+    });
+    expect(duplicatedAddon.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["addonPrices", 1, "code"],
+        message: "Código de aditivo duplicado.",
+      }),
+    ]);
+
     expect(
       unimedConfigurationSchema.safeParse({
         ...base,

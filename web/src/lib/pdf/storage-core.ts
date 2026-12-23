@@ -1,8 +1,7 @@
-import { createReadStream } from "node:fs";
 import path from "node:path";
-import { Unzip } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
+import { inspectOfficeArchive, OfficeArchiveLimitError } from "./office-archive";
 
 export const PDF_SIGNATURE = Buffer.from("%PDF-", "ascii");
 
@@ -204,32 +203,17 @@ export const OFFICE_FORMATS = {
 export async function validateOfficeArchive(
   filePath: string,
   extension: "docx" | "xlsx",
+  maxExpandedBytes?: number,
 ) {
-  const names = new Set<string>();
-  let declaredBytes = 0;
-  let entries = 0;
-  const unzip = new Unzip((file) => {
-    entries += 1;
-    declaredBytes += file.originalSize ?? 0;
-    names.add(file.name.replaceAll("\\", "/"));
-  });
-
+  let names: Set<string>;
   try {
-    for await (const chunk of createReadStream(filePath)) {
-      unzip.push(new Uint8Array(chunk as Buffer), false);
-      if (entries > 20_000 || declaredBytes > 2 * 1024 * 1024 * 1024) {
-        throw new PdfStorageError(
-          "INVALID_DOCUMENT",
-          "O documento contém uma estrutura interna fora dos limites.",
-        );
-      }
-    }
-    unzip.push(new Uint8Array(), true);
+    names = await inspectOfficeArchive(filePath, maxExpandedBytes);
   } catch (error) {
-    if (error instanceof PdfStorageError) throw error;
     throw new PdfStorageError(
       "INVALID_DOCUMENT",
-      "O documento Office possui uma estrutura interna inválida.",
+      error instanceof OfficeArchiveLimitError
+        ? "O documento contém uma estrutura interna fora dos limites."
+        : "O documento Office possui uma estrutura interna inválida.",
     );
   }
 

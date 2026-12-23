@@ -4,6 +4,9 @@ import {
   formatBatchLineLabel,
   getBatchDetailedScheduleGroups,
 } from "./batch-pdf-data";
+import { clampedTextHeight, drawClampedText } from "./pdf-text";
+
+const CELL_MAX_LINES = 8;
 
 function formatDateTime(date: Date) {
   return new Intl.DateTimeFormat("pt-BR", {
@@ -13,20 +16,41 @@ function formatDateTime(date: Date) {
   }).format(date);
 }
 
-function drawTextCell(
+type TableCell = {
+  text: string;
+  column: { x: number; width: number };
+  align?: "right";
+};
+
+/** Draws one row as tall as its longest cell and returns where the next one starts. */
+function drawTableRow(
   doc: PDFKit.PDFDocument,
-  text: string,
-  x: number,
   y: number,
-  width: number,
-  options: PDFKit.Mixins.TextOptions = {},
+  cells: TableCell[],
+  options: { fontSize: number; advance: number; shaded: boolean },
 ) {
-  doc.text(text || "-", x, y, {
-    width,
-    lineBreak: false,
-    ellipsis: true,
-    ...options,
-  });
+  doc.font("Helvetica").fontSize(options.fontSize);
+  const textHeight = Math.max(...cells.map((cell) =>
+    clampedTextHeight(doc, cell.text, cell.column.width, CELL_MAX_LINES)));
+  const height = Math.max(options.advance, Math.ceil(textHeight) + 12);
+  const rowY = ensureSpace(doc, y, height + 2);
+  const margin = doc.page.margins.left;
+
+  if (options.shaded) {
+    doc
+      .roundedRect(margin, rowY - 4, doc.page.width - margin * 2, height - 2, 5)
+      .fill("#f8fafc");
+  }
+
+  doc.fillColor("#0f172a").font("Helvetica").fontSize(options.fontSize);
+  for (const cell of cells) {
+    drawClampedText(doc, cell.text, cell.column.x, rowY, {
+      width: cell.column.width,
+      align: cell.align,
+    }, CELL_MAX_LINES);
+  }
+
+  return rowY + height;
 }
 
 export function drawHeader(doc: PDFKit.PDFDocument) {
@@ -99,17 +123,13 @@ export function drawSummary(doc: PDFKit.PDFDocument, report: JornadaBatchReport,
   doc
     .fillColor("#475569")
     .font("Helvetica")
-    .fontSize(9)
-    .text(`Arquivo: ${report.arquivoOrigem || "-"}`, margin, y + 18, {
-      width: width / 2 - 8,
-      lineBreak: false,
-      ellipsis: true,
-    })
-    .text(`Planilha: ${report.nomePlanilha || "-"}`, margin + width / 2, y + 18, {
-      width: width / 2,
-      lineBreak: false,
-      ellipsis: true,
-    });
+    .fontSize(9);
+  drawClampedText(doc, `Arquivo: ${report.arquivoOrigem || "-"}`, margin, y + 18, {
+    width: width / 2 - 8,
+  });
+  drawClampedText(doc, `Planilha: ${report.nomePlanilha || "-"}`, margin + width / 2, y + 18, {
+    width: width / 2,
+  });
 
   const cardY = y + 42;
   drawSummaryCard(doc, margin, cardY, cardWidth, "Conferidas", report.totalLinhas);
@@ -165,7 +185,7 @@ function drawTableHeader(
   doc.roundedRect(margin, y - 5, width, 22, 6).fill("#e2e8f0");
   doc.fillColor("#334155").font("Helvetica-Bold").fontSize(8);
   columns.forEach((column) => {
-    drawTextCell(doc, column.label, column.x, y + 1, column.width);
+    drawClampedText(doc, column.label, column.x, y + 1, { width: column.width });
   });
 }
 
@@ -200,30 +220,11 @@ export function drawErrors(doc: PDFKit.PDFDocument, report: JornadaBatchReport, 
   currentY += 24;
 
   errors.forEach((line, index) => {
-    currentY = ensureSpace(doc, currentY, 24);
-    if (index % 2 === 0) {
-      doc
-        .roundedRect(margin, currentY - 4, doc.page.width - margin * 2, 20, 5)
-        .fill("#f8fafc");
-    }
-
-    doc.fillColor("#0f172a").font("Helvetica").fontSize(8);
-    drawTextCell(doc, `Linha ${line.numeroLinha} · ${formatBatchLineLabel(line)}`, columns[0].x, currentY, columns[0].width);
-    drawTextCell(
-      doc,
-      line.jornadaCompleta,
-      columns[1].x,
-      currentY,
-      columns[1].width,
-    );
-    drawTextCell(
-      doc,
-      line.resultado?.mensagem ?? "Erro desconhecido",
-      columns[2].x,
-      currentY,
-      columns[2].width,
-    );
-    currentY += 22;
+    currentY = drawTableRow(doc, currentY, [
+      { text: `Linha ${line.numeroLinha} · ${formatBatchLineLabel(line)}`, column: columns[0] },
+      { text: line.jornadaCompleta, column: columns[1] },
+      { text: line.resultado?.mensagem ?? "Erro desconhecido", column: columns[2] },
+    ], { fontSize: 8, advance: 22, shaded: index % 2 === 0 });
   });
 
   if (report.linhasComErro.length > 50) {
@@ -274,24 +275,10 @@ export function drawFrequentSchedules(
   currentY += 24;
 
   schedules.forEach(([schedule, count], index) => {
-    currentY = ensureSpace(doc, currentY, 22);
-    if (index % 2 === 0) {
-      doc
-        .roundedRect(margin, currentY - 4, doc.page.width - margin * 2, 19, 5)
-        .fill("#f8fafc");
-    }
-
-    doc.fillColor("#0f172a").font("Helvetica").fontSize(8.5);
-    drawTextCell(doc, schedule, columns[0].x, currentY, columns[0].width);
-    drawTextCell(
-      doc,
-      String(count),
-      columns[1].x,
-      currentY,
-      columns[1].width,
-      { align: "right" },
-    );
-    currentY += 21;
+    currentY = drawTableRow(doc, currentY, [
+      { text: schedule, column: columns[0] },
+      { text: String(count), column: columns[1], align: "right" },
+    ], { fontSize: 8.5, advance: 21, shaded: index % 2 === 0 });
   });
 
   return currentY;
@@ -330,52 +317,26 @@ export function drawDetailedSchedules(
   currentY += 24;
 
   groups.forEach((group) => {
-    currentY = ensureSpace(doc, currentY, 62);
+    const title = `${group.horarioPrincipal} - ${group.colaboradores.length}`;
+    const titleWidth = doc.page.width - margin * 2;
+    doc.font("Helvetica-Bold").fontSize(9.5);
+    const titleHeight = Math.max(18, Math.ceil(clampedTextHeight(doc, title, titleWidth, CELL_MAX_LINES)) + 7);
+    currentY = ensureSpace(doc, currentY, titleHeight + 44);
     doc
       .fillColor("#1e3a8a")
       .font("Helvetica-Bold")
-      .fontSize(9.5)
-      .text(
-        `${group.horarioPrincipal} - ${group.colaboradores.length}`,
-        margin,
-        currentY,
-        { width: doc.page.width - margin * 2 },
-      );
-    currentY += 18;
+      .fontSize(9.5);
+    drawClampedText(doc, title, margin, currentY, { width: titleWidth }, CELL_MAX_LINES);
+    currentY += titleHeight;
     drawTableHeader(doc, currentY, columns);
     currentY += 24;
 
     group.colaboradores.forEach((collaborator, index) => {
-      currentY = ensureSpace(doc, currentY, 24);
-      if (index % 2 === 0) {
-        doc
-          .roundedRect(margin, currentY - 4, doc.page.width - margin * 2, 20, 5)
-          .fill("#f8fafc");
-      }
-
-      doc.fillColor("#0f172a").font("Helvetica").fontSize(7.8);
-      drawTextCell(
-        doc,
-        collaborator.identificacao,
-        columns[0].x,
-        currentY,
-        columns[0].width,
-      );
-      drawTextCell(
-        doc,
-        collaborator.horarioPrincipal,
-        columns[1].x,
-        currentY,
-        columns[1].width,
-      );
-      drawTextCell(
-        doc,
-        collaborator.horarioSabado || "-",
-        columns[2].x,
-        currentY,
-        columns[2].width,
-      );
-      currentY += 22;
+      currentY = drawTableRow(doc, currentY, [
+        { text: collaborator.identificacao, column: columns[0] },
+        { text: collaborator.horarioPrincipal, column: columns[1] },
+        { text: collaborator.horarioSabado, column: columns[2] },
+      ], { fontSize: 7.8, advance: 22, shaded: index % 2 === 0 });
     });
 
     currentY += 8;

@@ -199,7 +199,14 @@ export function getGroupPeriodo(group: JornadaPdfGroup) {
   });
 }
 
-export function getGroupHeight(group: JornadaPdfGroup) {
-  return 78 + Math.max(1, group.people.length) * 15;
+const GROUP_HEADER_HEIGHT = 90;
+const PERSON_ROW_HEIGHT = 15;
+
+export function getGroupHeight(rows: number) {
+  return GROUP_HEADER_HEIGHT + Math.max(1, rows) * PERSON_ROW_HEIGHT;
+}
+
+export function getGroupRowCapacity(availableHeight: number) {
+  return Math.max(0, Math.floor((availableHeight - GROUP_HEADER_HEIGHT) / PERSON_ROW_HEIGHT));
 }
 

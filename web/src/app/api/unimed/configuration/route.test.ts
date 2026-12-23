@@ -391,6 +391,27 @@ describe("Unimed configuration API", () => {
     expect(mocks.saveUnimedConfiguration).not.toHaveBeenCalled();
   });
 
+  it("rejects a repeated addon code instead of overwriting one value", async () => {
+    const response = await PUT(
+      putRequest({
+        ...validConfiguration,
+        addonPrices: [
+          validConfiguration.addonPrices[0],
+          { ...validConfiguration.addonPrices[0], amount: 20 },
+        ],
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: {
+        code: "UNIMED_CONFIGURATION_INVALID",
+        details: [{ path: "addonPrices.1.code" }],
+      },
+    });
+    expect(mocks.saveUnimedConfiguration).not.toHaveBeenCalled();
+  });
+
   it("saves normalized configuration inside the session tenant", async () => {
     const response = await PUT(
       putRequest({

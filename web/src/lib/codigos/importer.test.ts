@@ -4,6 +4,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
   parseCodigoCsvBuffer,
+  parseCodigoImportBuffer,
   parseCodigoJson,
   parseCodigoXlsxBuffer,
 } from "./importer";
@@ -76,6 +77,15 @@ describe("codigo import parser", () => {
     expect(canonical.importaveis[0]?.horariosNormalizado).toBe(
       legacy.importaveis[0]?.horariosNormalizado,
     );
+  });
+
+  it("lê arquivo JSON salvo com BOM", async () => {
+    const result = await parseCodigoImportBuffer(
+      Buffer.from('\uFEFF[{"codigo":"1038","horariosOriginal":"06:00 10:00 12:00 15:20"}]'),
+      "codigos.json",
+    );
+
+    expect(result.importaveis).toMatchObject([{ codigo: "1038", origem: "JSON" }]);
   });
 
   it("rejeita linhas com quantidade inválida de horários", () => {

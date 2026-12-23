@@ -271,6 +271,42 @@ describe("Unimed SMTP delivery workflow", () => {
     expect(mocks.sendMail).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a socket timeout", { code: "ETIMEDOUT", command: "CONN", timeoutType: "SOCKET_TIMEOUT" }],
+    ["an unexpected close", { code: "ECONNECTION", command: "CONN" }],
+    ["a connection reset", { code: "ESOCKET", command: "CONN", originalCode: "ECONNRESET", syscall: "read" }],
+  ])("keeps the delivery uncertain after %s", async (_label, details) => {
+    mocks.sendMail.mockRejectedValueOnce(Object.assign(new Error("smtp"), details));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(sendUnimedExclusionEmail(input)).rejects.toMatchObject({
+        message: "UNIMED_EMAIL_DELIVERY_UNCERTAIN",
+      });
+    } finally {
+      log.mockRestore();
+    }
+    expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a connection timeout", { code: "ETIMEDOUT", command: "CONN", timeoutType: "CONNECT_TIMEOUT" }],
+    ["a greeting timeout", { code: "ETIMEDOUT", command: "CONN", timeoutType: "GREETING_TIMEOUT" }],
+    ["a DNS failure", { code: "EDNS", command: "CONN" }],
+    ["a certificate refusal", { code: "ESOCKET", command: "CONN", originalCode: "DEPTH_ZERO_SELF_SIGNED_CERT" }],
+    ["a refused connection", { code: "ESOCKET", command: "CONN", originalCode: "ECONNREFUSED" }],
+  ])("records a certain failure after %s", async (_label, details) => {
+    mocks.sendMail.mockRejectedValueOnce(Object.assign(new Error("smtp"), details));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("SMTP_CONNECTION_ERROR");
+    } finally {
+      log.mockRestore();
+    }
+    expect(mocks.eventUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "FAILED", errorCode: "SMTP_CONNECTION_ERROR" }),
+    }));
+  });
+
   it("classifies SMTP authentication errors without exposing credentials", async () => {
     mocks.sendMail.mockRejectedValueOnce(
       Object.assign(new Error("authentication failed"), { code: "EAUTH" }),

@@ -1,5 +1,5 @@
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
-import type { EscalaApprovedCreationMetadata } from "@/lib/escalas/access-contracts";
+import type { EscalaApprovedCreationMetadata } from "@/lib/escalas/access/access-contracts";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { parseSavedWorkspace } from "./draft-persistence";

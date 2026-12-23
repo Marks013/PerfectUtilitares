@@ -1,6 +1,6 @@
 import { methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { previewEscalaTraining } from "@/lib/escalas/training-preview.server";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { previewEscalaTraining } from "@/lib/escalas/training/training-preview.server";
 import { escalaFailure, escalaJson } from "../../http";
 
 export const runtime = "nodejs";

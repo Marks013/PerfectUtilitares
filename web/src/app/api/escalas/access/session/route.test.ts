@@ -13,11 +13,11 @@ vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findMany: mocks.grants },
   escalaModuleAccessPolicy: { findUnique: mocks.policy }, $transaction: storage.transaction } }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/escalas/operator-session-issuer", async original => ({ ...await original<typeof import("@/lib/escalas/operator-session-issuer")>(),
+vi.mock("@/lib/escalas/access/operator-session-issuer", async original => ({ ...await original<typeof import("@/lib/escalas/access/operator-session-issuer")>(),
   createEscalaScopedModuleSession: mocks.create }));
-vi.mock("@/lib/escalas/operator-session-store", async original => ({ ...await original<typeof import("@/lib/escalas/operator-session-store")>(),
+vi.mock("@/lib/escalas/access/operator-session-store", async original => ({ ...await original<typeof import("@/lib/escalas/access/operator-session-store")>(),
   getEscalaScopedModuleSession: mocks.get, verifyEscalaScopedSessionCookie: mocks.verify }));
-vi.mock("@/lib/escalas/module-session", async original => ({ ...await original<typeof import("@/lib/escalas/module-session")>(),
+vi.mock("@/lib/escalas/access/module-session", async original => ({ ...await original<typeof import("@/lib/escalas/access/module-session")>(),
   revokeEscalaModuleSessionCookie: mocks.revoke, escalaSessionCookieOptions: mocks.cookieOptions }));
 import { DELETE, GET, PATCH, POST } from "./route";
 const scope = () => ({ kind: "resolved", sessionId: "s", permissionVersion: 1, accessPolicyVersion: 1,
@@ -73,9 +73,9 @@ async function realSessionFixture() {
     apiRateLimitBucket: { findUnique: storage.findRejected, upsert: storage.upsertRejected },
     $executeRaw: storage.accessLock, $queryRaw: storage.operatorLock };
   storage.transaction.mockImplementation(async callback => callback(db));
-  const issuer = await vi.importActual<typeof import("@/lib/escalas/operator-session-issuer")>("@/lib/escalas/operator-session-issuer");
-  const reader = await vi.importActual<typeof import("@/lib/escalas/operator-session-store")>("@/lib/escalas/operator-session-store");
-  const cookies = await vi.importActual<typeof import("@/lib/escalas/module-session")>("@/lib/escalas/module-session");
+  const issuer = await vi.importActual<typeof import("@/lib/escalas/access/operator-session-issuer")>("@/lib/escalas/access/operator-session-issuer");
+  const reader = await vi.importActual<typeof import("@/lib/escalas/access/operator-session-store")>("@/lib/escalas/access/operator-session-store");
+  const cookies = await vi.importActual<typeof import("@/lib/escalas/access/module-session")>("@/lib/escalas/access/module-session");
   mocks.create.mockImplementation(issuer.createEscalaScopedModuleSession);
   mocks.verify.mockImplementation(reader.verifyEscalaScopedSessionCookie);
   mocks.get.mockImplementation(reader.getEscalaScopedModuleSession);
@@ -452,5 +452,24 @@ describe("invalidated site account precedence", () => {
     vi.stubEnv("AUTH_URL", "http://localhost");
     mocks.siteCookie = `${name}=invalid-synthetic-value`;
     expect((await POST(request({ username: "Operador sintético" }))).status).toBe(200);
+  });
+});
+
+describe("access session unexpected failures", () => {
+  const failure = () => Object.assign(new TypeError("maria"), { code: "P1001" });
+  const logged = JSON.stringify({ event: "escalas_access_session_failure", name: "TypeError", code: "P1001" });
+  const remove = () => new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: { origin: "http://localhost" } });
+
+  it.each([
+    { method: "GET", arrange: () => mocks.get.mockRejectedValue(failure()), run: () => GET() },
+    { method: "POST", arrange: () => mocks.create.mockRejectedValue(failure()), run: () => POST(request({ username: "maria" })) },
+    { method: "DELETE", arrange: () => mocks.revoke.mockRejectedValue(failure()), run: () => DELETE(remove()) },
+  ])("records $method failures without the message or the username", async ({ arrange, run }) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    arrange();
+    try {
+      expect((await run()).status).toBe(503);
+      expect(log).toHaveBeenCalledExactlyOnceWith(logged);
+    } finally { log.mockRestore(); }
   });
 });

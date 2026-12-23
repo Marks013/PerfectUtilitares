@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
   escalaBranchAccess: { findMany: mocks.branches } } }));
-vi.mock("@/lib/escalas/operational-report-pdf", async original => {
-  const actual = await original<typeof import("@/lib/escalas/operational-report-pdf")>();
+vi.mock("@/lib/escalas/reports/operational-report-pdf", async original => {
+  const actual = await original<typeof import("@/lib/escalas/reports/operational-report-pdf")>();
   return { ...actual, exportOperationalReportPdf: async (...args: Parameters<typeof actual.exportOperationalReportPdf>) => {
     const bytes = await actual.exportOperationalReportPdf(...args);
     await mocks.afterRender();
@@ -12,13 +12,13 @@ vi.mock("@/lib/escalas/operational-report-pdf", async original => {
 import { PDFDocument } from "pdf-lib";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
-import { validateEscala } from "@/lib/escalas/validation";
-import { EscalaError } from "@/lib/escalas/access";
+import { validateEscala } from "@/lib/escalas/validation/validation";
+import { EscalaError } from "@/lib/escalas/access/access";
 import { GET, POST, HEAD } from "./route";
 
 const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), limit: vi.fn(), capacity: vi.fn(), user: vi.fn(), policy: vi.fn(), branches: vi.fn(), afterRender: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.access }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
 vi.mock("@/lib/escalas/service", () => ({ getEscalaForOperationalReport: mocks.get }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));
@@ -402,5 +402,17 @@ describe("GET optional operational PDF", () => {
     const response = await GET(request()); expect(response.status).toBe(422);
     expect(response.headers.get("content-type")).toContain("application/json"); expect(response.headers.get("content-disposition")).toBeNull();
     const body = await response.text(); expect(body).toContain("ESCALA_OPERATIONAL_FONT_UNSUPPORTED"); expect(body).not.toContain("漢");
+  });
+});
+
+describe("operational report unexpected failures", () => {
+  it("records only the error class and code, never the message", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "P2024" }));
+    try {
+      const response = await GET(request());
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_operational_report_failure", name: "TypeError", code: "P2024" }));
+    } finally { log.mockRestore(); }
   });
 });

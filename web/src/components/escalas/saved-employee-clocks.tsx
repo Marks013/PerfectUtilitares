@@ -1,5 +1,5 @@
-import { usesMixed42 } from "@/lib/escalas/labor-rules";
-import { latestClockChange, latestClockLabel } from "@/lib/escalas/latest-clock";
+import { usesMixed42 } from "@/lib/escalas/validation/labor-rules";
+import { latestClockChange, latestClockLabel } from "@/lib/escalas/imports/latest-clock";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "@/lib/escalas/types";
 import { employeeClockLabel } from "./employee-clock-choices";
 import { displayDate } from "./workspace-model";

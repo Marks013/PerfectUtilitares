@@ -49,7 +49,7 @@ export const presenceConfirmationSchema = z
   });
 
 export const presenceGiftRouteSchema = presencePublicRouteSchema.extend({
-  giftId: z.string().cuid(),
+  giftId: z.cuid(),
 });
 
 const optionalText = (max: number) =>
@@ -87,7 +87,7 @@ export const presenceThemeSchema = z
     dressCode: z.string().trim().max(90).optional(),
     directions: z.string().trim().max(300).optional(),
     signature: z.string().trim().max(100).optional(),
-    coverPhotoId: z.string().cuid().max(40).optional(),
+    coverPhotoId: z.cuid().max(40).optional(),
     focusX: z.number().int().min(0).max(100).optional(),
     focusY: z.number().int().min(0).max(100).optional(),
     zoom: z.number().int().min(100).max(250).optional(),
@@ -152,7 +152,7 @@ export const presenceEventCreateSchema = z
 
 export const presenceGuestCreateSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  email: z.string().trim().email().max(254).optional().or(z.literal("")),
+  email: z.string().trim().check(z.email()).max(254).optional().or(z.literal("")),
   guestSlug: presenceSlugSchema,
   accessExpiresAt: z.iso.datetime({ offset: true }).optional(),
 });
@@ -179,7 +179,7 @@ export const presenceEventUpdateSchema = z
 export const presenceGuestUpdateSchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
-    email: z.string().trim().email().max(254).nullable().optional(),
+    email: z.string().trim().check(z.email()).max(254).nullable().optional(),
     guestSlug: presenceSlugSchema.optional(),
     rsvpStatus: z.enum(["PENDING", "CONFIRMED", "DECLINED"]).optional(),
     accessExpiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
@@ -189,7 +189,7 @@ export const presenceGuestUpdateSchema = z
   });
 
 export const presenceGiftCreateSchema = z.object({
-  categoryId: z.string().cuid().nullable().optional(),
+  categoryId: z.cuid().nullable().optional(),
   emoji: z.string().trim().min(1).max(16).default("🎁"),
   title: z.string().trim().min(2).max(160),
   description: optionalText(500),
@@ -197,12 +197,12 @@ export const presenceGiftCreateSchema = z.object({
   active: z.boolean().default(true),
   quantity: z.number().int().min(1).max(9_999).nullable().default(1),
   reservedManually: z.boolean().default(false),
-  reservedByGuestId: z.string().cuid().nullable().optional(),
+  reservedByGuestId: z.cuid().nullable().optional(),
 });
 
 export const presenceGiftUpdateSchema = z
   .object({
-    categoryId: z.string().cuid().nullable().optional(),
+    categoryId: z.cuid().nullable().optional(),
     emoji: z.string().trim().min(1).max(16).optional(),
     title: z.string().trim().min(2).max(160).optional(),
     description: optionalPatchText(500),
@@ -210,15 +210,18 @@ export const presenceGiftUpdateSchema = z
     active: z.boolean().optional(),
     quantity: z.number().int().min(1).max(9_999).nullable().optional(),
     reservedManually: z.boolean().optional(),
-    reservedByGuestId: z.string().cuid().nullable().optional(),
+    reservedByGuestId: z.cuid().nullable().optional(),
     clearReservation: z.boolean().optional(),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: "Informe ao menos uma alteração.",
   });
 
+/** Gifts an event can hold: all of them are listed and reordered at once. */
+export const PRESENCE_GIFT_LIMIT = 1_000;
+
 export const presenceGiftOrderSchema = z.object({
-  orderedIds: z.array(z.string().cuid()).min(1).max(500),
+  orderedIds: z.array(z.cuid()).min(1).max(PRESENCE_GIFT_LIMIT),
 });
 
 export const presenceGiftCategoryCreateSchema = z.object({
@@ -236,12 +239,12 @@ export const presenceGiftCategoryUpdateSchema = z
   });
 
 export const presenceGiftCategoryOrderSchema = z.object({
-  orderedIds: z.array(z.string().cuid()).min(1).max(100),
+  orderedIds: z.array(z.cuid()).min(1).max(100),
 });
 
 export const presenceInvitationDeliverySchema = z.object({
   requestId: z.uuid(),
-  guestIds: z.array(z.string().cuid()).min(1).max(50),
+  guestIds: z.array(z.cuid()).min(1).max(50),
 });
 
 export const presenceAdminExportQuerySchema = z.object({

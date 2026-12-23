@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { logoutAction } from "@/app/login/actions";
-import { requireEscalaAccountSession } from "@/lib/escalas/account-precedence.server";
+import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
 import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
 import { EscalasWorkspace } from "@/components/escalas/escalas-workspace";
-import { getEscalaScopedModuleSession, escalaScopedClientAccess } from "@/lib/escalas/operator-session-store";
-import { getEscalaAccountClientAccess } from "@/lib/escalas/account-access-view.server";
+import { getEscalaScopedModuleSession, escalaScopedClientAccess } from "@/lib/escalas/access/operator-session-store";
+import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, title: "Escalas 5×2" };

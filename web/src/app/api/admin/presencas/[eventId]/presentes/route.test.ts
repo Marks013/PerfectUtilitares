@@ -99,4 +99,25 @@ describe("admin presence gifts route", () => {
     });
     expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it("reorders a list with more than 500 gifts", async () => {
+    const orderedIds = Array.from({ length: 1_000 }, (_, index) => `cm${String(index).padStart(23, "0")}`);
+    mocks.prisma.presenceGift.count.mockResolvedValue(orderedIds.length);
+
+    const response = await PATCH(request("PATCH", { orderedIds }), context);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ reordered: 1_000 });
+    expect(mocks.prisma.presenceGift.update).toHaveBeenCalledTimes(1_000);
+  });
+
+  it("refuses a gift beyond the number that can be listed and reordered", async () => {
+    mocks.transaction.presenceGift.aggregate.mockResolvedValue({ _max: { position: 999 }, _count: 1_000 });
+
+    const response = await POST(request("POST", { title: "Mais um" }), context);
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "GIFT_LIMIT_REACHED" } });
+    expect(mocks.transaction.presenceGift.create).not.toHaveBeenCalled();
+  });
 });

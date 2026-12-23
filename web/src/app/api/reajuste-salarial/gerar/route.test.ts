@@ -56,6 +56,8 @@ vi.mock("@/lib/system/resource-capacity", () => ({
 
 import { GET, POST } from "./route";
 
+beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
+
 function request(files: File[], percentage = "4,42", fields: Record<string, string> = {}) {
   const form = new FormData();
   for (const file of files) form.append("files", file, file.name);
