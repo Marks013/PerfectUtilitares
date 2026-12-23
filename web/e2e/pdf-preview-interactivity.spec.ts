@@ -1,5 +1,6 @@
 import { PDFDocument, rgb } from "pdf-lib";
 import { expect, test, type Page } from "./fixtures";
+import { waitForHydration } from "./hydration";
 
 const PAGE_COUNT = 80;
 
@@ -55,6 +56,7 @@ test("juntar keeps thumbnails near the viewport and allows deleting and undoing 
   ]);
   const downloads = await mockPdfJobs(page, files);
   await page.goto("/pdf/juntar");
+  await waitForHydration(page.getByLabel("Selecionar arquivos PDF"));
   await page.getByLabel("Selecionar arquivos PDF").setInputFiles(files);
 
   const grid = page.getByRole("region", { name: "Páginas do documento" });
@@ -92,6 +94,7 @@ test("editar displays the final page after successive selections", async ({ page
   const downloads = await mockPdfJobs(page, [file]);
   const response = await page.goto("/pdf/editar", { timeout: 45_000 });
   expect(response?.ok(), "A abertura do editor deve responder com sucesso.").toBe(true);
+  await waitForHydration(page.locator('input[type="file"]'));
   await page.locator('input[type="file"]').setInputFiles(file);
 
   const pages = page.locator(".pdf-editor-page");
