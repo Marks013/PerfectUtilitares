@@ -31,16 +31,7 @@ vi.mock("@/lib/jornada/batch-pdf", () => ({
   generateJornadaBatchReportPdf: vi.fn(),
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    jornadaRule: {
-      findMany: vi.fn(),
-    },
-    codigoJornada: {
-      findMany: vi.fn(),
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/usage/record", () => ({
   recordUserUsage: vi.fn(),
@@ -52,9 +43,11 @@ vi.mock("@/lib/system/resource-capacity", () => ({
 
 import { GET, POST } from "@/app/api/jornada/validar-lote/route";
 import { DEFAULT_JORNADA_RULES } from "@/lib/jornada/default-rules";
-import { prisma } from "@/lib/prisma";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
+import { dbFake } from "@/test/db-fake";
 
+const findRules = dbFake.models.JornadaRule.all;
+const findCodes = dbFake.models.CodigoJornada.all;
 const ORIGINAL_EXCEL_API_KEY = process.env.JORNADA_EXCEL_API_KEY;
 const VALID_KEY = "excel-integration-key-1234567890";
 
@@ -102,6 +95,7 @@ async function syntheticForm() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
 
   process.env.JORNADA_EXCEL_API_KEY = VALID_KEY;
 
@@ -240,8 +234,8 @@ describe("Jornada batch validation API authorization", () => {
 describe("Jornada batch validation upload", () => {
   it("validates a real XLSX sent as multipart", async () => {
     mocks.enforceSharedRateLimit.mockResolvedValue(null);
-    vi.mocked(prisma.jornadaRule.findMany).mockResolvedValue(DEFAULT_JORNADA_RULES as Awaited<ReturnType<typeof prisma.jornadaRule.findMany>>);
-    vi.mocked(prisma.codigoJornada.findMany).mockResolvedValue([]);
+    findRules.mockResolvedValue(DEFAULT_JORNADA_RULES);
+    findCodes.mockResolvedValue([]);
     const form = await syntheticForm();
     const response = await POST(
       new Request("http://localhost/api/jornada/validar-lote", {
@@ -267,8 +261,8 @@ describe("Jornada batch validation upload", () => {
 
   it("reports a database failure as a server error, without its message", async () => {
     mocks.enforceSharedRateLimit.mockResolvedValue(null);
-    vi.mocked(prisma.jornadaRule.findMany).mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.1:5432"));
-    vi.mocked(prisma.codigoJornada.findMany).mockResolvedValue([]);
+    findRules.mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.1:5432"));
+    findCodes.mockResolvedValue([]);
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const response = await POST(
       new Request("http://localhost/api/jornada/validar-lote", {
@@ -345,6 +339,6 @@ describe("Jornada batch validation upload", () => {
     const response = await POST(request);
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ error: { code: "PAYLOAD_TOO_LARGE" } });
-    expect(prisma.jornadaRule.findMany).not.toHaveBeenCalled();
+    expect(findRules).not.toHaveBeenCalled();
   });
 });

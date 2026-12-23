@@ -12,8 +12,8 @@ import {
   requireSameOrigin,
   requireSession,
 } from "@/lib/api/security";
+import { all, and, db } from "@/lib/db";
 import { getJornadaHistoryRetentionCutoff } from "@/lib/jornada/history-retention";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 const HISTORY_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
@@ -29,9 +29,7 @@ function scheduleExpiredHistoryCleanup(retentionLimit: Date) {
 
   after(async () => {
     try {
-      await prisma.jornadaValidation.deleteMany({
-        where: { createdAt: { lt: retentionLimit } },
-      });
+      await db.orm.public.JornadaValidation.where(row => row.createdAt.lt(retentionLimit)).deleteAndCount();
     } catch {
       console.warn("[jornada] history retention cleanup failed");
       Sentry.captureMessage("Jornada history retention cleanup failed", {
@@ -72,15 +70,13 @@ export async function GET(request: Request) {
   }
 
   const retentionLimit = getJornadaHistoryRetentionCutoff();
-  const historico = await prisma.jornadaValidation.findMany({
-    where: {
-      createdAt: { gte: retentionLimit },
-      ...(scope === "mine" ? { userId: guard.session.user.id } : {}),
-    },
-    include: { user: { select: { name: true, email: true } } },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+  const retained = db.orm.public.JornadaValidation.where(row => row.createdAt.gte(retentionLimit));
+  const scoped = scope === "mine" ? retained.where({ userId: guard.session.user.id }) : retained;
+  const historico = await scoped
+    .include("user", user => user.select("name", "email"))
+    .orderBy(row => row.createdAt.desc())
+    .limit(100)
+    .all();
 
   scheduleExpiredHistoryCleanup(retentionLimit);
   return NextResponse.json(historico, {
@@ -138,23 +134,19 @@ export async function DELETE(request: Request) {
     }
 
     const ids = [...new Set(parsed.data.ids)];
-    const result = await prisma.$transaction(async tx => {
-      const changed = await tx.jornadaValidation.deleteMany({
-        where: { userId, id: { in: ids } },
-      });
-      await tx.auditLog.create({
-        data: {
-          userId,
-          action: "DELETE_SELECTED",
-          entity: "JornadaValidation",
-          entityId: userId,
-          metadata: { requestedCount: ids.length, deletedCount: changed.count },
-        },
+    const deletedCount = await db.transaction(async tx => {
+      const changed = await tx.orm.public.JornadaValidation.where(row => and(row.userId.eq(userId), row.id.in(ids))).deleteAndCount();
+      await tx.orm.public.AuditLog.create({
+        userId,
+        action: "DELETE_SELECTED",
+        entity: "JornadaValidation",
+        entityId: userId,
+        metadata: { requestedCount: ids.length, deletedCount: changed },
       });
       return changed;
     });
 
-    return NextResponse.json({ ok: true, deletedCount: result.count });
+    return NextResponse.json({ ok: true, deletedCount });
   }
 
   if (scope === "all") {
@@ -163,42 +155,36 @@ export async function DELETE(request: Request) {
       return adminGuard.response;
     }
 
-    const result = await prisma.$transaction(async tx => {
-      const changed = await tx.jornadaValidation.deleteMany({});
-      await tx.auditLog.create({
-        data: {
-          userId,
-          action: "DELETE_ALL",
-          entity: "JornadaValidation",
-          entityId: null,
-          metadata: { deletedCount: changed.count },
-        },
+    const deletedCount = await db.transaction(async tx => {
+      const changed = await tx.orm.public.JornadaValidation.where(all()).deleteAndCount();
+      await tx.orm.public.AuditLog.create({
+        userId,
+        action: "DELETE_ALL",
+        entity: "JornadaValidation",
+        entityId: null,
+        metadata: { deletedCount: changed },
       });
       return changed;
     });
 
-    return NextResponse.json({ ok: true, deletedCount: result.count });
+    return NextResponse.json({ ok: true, deletedCount });
   }
 
   if (scope !== "mine") {
     return jsonError(400, "INVALID_SCOPE", "Escopo permitido: mine, selected ou all");
   }
 
-  const result = await prisma.$transaction(async tx => {
-    const changed = await tx.jornadaValidation.deleteMany({
-      where: { userId },
-    });
-    await tx.auditLog.create({
-      data: {
-        userId,
-        action: "DELETE_OWN",
-        entity: "JornadaValidation",
-        entityId: userId,
-        metadata: { deletedCount: changed.count },
-      },
+  const deletedCount = await db.transaction(async tx => {
+    const changed = await tx.orm.public.JornadaValidation.where({ userId }).deleteAndCount();
+    await tx.orm.public.AuditLog.create({
+      userId,
+      action: "DELETE_OWN",
+      entity: "JornadaValidation",
+      entityId: userId,
+      metadata: { deletedCount: changed },
     });
     return changed;
   });
 
-  return NextResponse.json({ ok: true, deletedCount: result.count });
+  return NextResponse.json({ ok: true, deletedCount });
 }

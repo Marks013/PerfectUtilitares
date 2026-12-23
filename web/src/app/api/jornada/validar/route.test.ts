@@ -1,31 +1,29 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as security from "@/lib/api/security";
 import { expectMethodNotAllowed, expectOriginRequired, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { GET, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({
-  transaction: vi.fn(),
-  auth: vi.fn<() => Promise<unknown>>(async () => null),
-  findRules: vi.fn(),
-  findCodes: vi.fn<() => Promise<{ horariosNormalizado: string; codigo: string }[]>>(async () => []),
-  findExceptions: vi.fn(),
-  saveValidation: vi.fn(async () => ({ id: "validation-1" })),
-}));
+const mocks = vi.hoisted(() => ({ auth: vi.fn<() => Promise<unknown>>(async () => null) }));
 
 vi.mock("@/auth", () => ({
   auth: mocks.auth,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-    jornadaRule: { findMany: mocks.findRules },
-    codigoJornada: { findMany: mocks.findCodes },
-    jornadaException: { findMany: mocks.findExceptions },
-    jornadaValidation: { create: mocks.saveValidation },
-    userUsageDaily: { upsert: vi.fn(async () => undefined) },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+const findRules = dbFake.models.JornadaRule.all;
+const findCodes = dbFake.models.CodigoJornada.all;
+const findExceptions = dbFake.models.JornadaException.all;
+const saveValidation = dbFake.models.JornadaValidation.create;
+const savePair = dbFake.models.JornadaValidation.createAndCount;
+
+beforeEach(() => {
+  dbFake.reset();
+  // Contador compartilhado do limite de tentativas.
+  dbFake.query.mockImplementation(async () => [{ count: 1, resetAt: new Date(Date.now() + 60_000) }]);
+  saveValidation.mockResolvedValue({ id: "validation-1" });
+});
 
 const routePath = "/api/jornada/validar";
 
@@ -33,9 +31,8 @@ describe("/api/jornada/validar route", () => {
   it("validates both days anonymously without opening a transaction", async () => {
     const quota = vi.spyOn(security, "enforceSharedRateLimit").mockResolvedValueOnce(null);
     mocks.auth.mockResolvedValueOnce(null);
-    mocks.findRules.mockResolvedValueOnce([]);
-    mocks.transaction.mockClear();
-    mocks.saveValidation.mockClear();
+    findRules.mockResolvedValueOnce([]);
+    saveValidation.mockClear();
     const origin = "https://app.example.test";
     const response = await POST(
       new Request(`${origin}${routePath}`, {
@@ -47,12 +44,12 @@ describe("/api/jornada/validar route", () => {
     quota.mockRestore();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ids: [], savedToHistory: false });
-    expect(mocks.transaction).not.toHaveBeenCalled();
-    expect(mocks.saveValidation).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
+    expect(saveValidation).not.toHaveBeenCalled();
   });
   it("returns the exact catalog code using only the normalized input", async () => {
     mocks.auth.mockResolvedValueOnce({ user: { id: "operator-1", role: "OPERATOR", status: "ACTIVE" } });
-    mocks.findRules.mockResolvedValueOnce([
+    findRules.mockResolvedValueOnce([
       {
         nome: "4h",
         duracaoMinutos: 240,
@@ -65,8 +62,8 @@ describe("/api/jornada/validar route", () => {
         active: true,
       },
     ]);
-    mocks.findExceptions.mockResolvedValueOnce([]);
-    mocks.findCodes.mockResolvedValueOnce([{ horariosNormalizado: "00:00 04:00", codigo: "7" }]);
+    findExceptions.mockResolvedValueOnce([]);
+    findCodes.mockResolvedValueOnce([{ horariosNormalizado: "00:00 04:00", codigo: "7" }]);
     const origin = "https://app.example.test";
     const response = await POST(
       new Request(`${origin}${routePath}`, {
@@ -78,7 +75,7 @@ describe("/api/jornada/validar route", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ valido: true, codigo: "0007" });
-    expect(mocks.findCodes).toHaveBeenLastCalledWith({
+    expect(findCodes).toHaveBeenLastCalledWith({
       where: { horariosNormalizado: { in: ["00:00 04:00"] } },
       select: { horariosNormalizado: true, codigo: true },
     });
@@ -93,7 +90,7 @@ describe("/api/jornada/validar route", () => {
     mocks.auth.mockResolvedValueOnce({
       user: { id: userId, role: "OPERATOR", status: "ACTIVE" },
     });
-    mocks.findRules.mockResolvedValueOnce([
+    findRules.mockResolvedValueOnce([
       {
         nome: "Jornada de 04:00",
         duracaoMinutos: 240,
@@ -106,8 +103,8 @@ describe("/api/jornada/validar route", () => {
         active: true,
       },
     ]);
-    mocks.findExceptions.mockResolvedValueOnce([]);
-    mocks.saveValidation.mockClear();
+    findExceptions.mockResolvedValueOnce([]);
+    saveValidation.mockClear();
     const origin = "https://app.example.test";
     const response = await POST(
       new Request(`${origin}${routePath}`, {
@@ -125,7 +122,8 @@ describe("/api/jornada/validar route", () => {
       duracaoCalculada: "04:00",
       savedToHistory: true,
     });
-    expect(mocks.saveValidation).toHaveBeenCalledExactlyOnceWith({
+    expect(saveValidation).toHaveBeenCalledExactlyOnceWith({
+      select: { id: true },
       data: expect.objectContaining({
         userId,
         horariosOriginal: horarios,
@@ -148,7 +146,7 @@ describe("/api/jornada/validar route", () => {
     mocks.auth.mockResolvedValueOnce({
       user: { id: userId, role: "OPERATOR", status: "ACTIVE" },
     });
-    mocks.findRules.mockResolvedValueOnce([
+    findRules.mockResolvedValueOnce([
       {
         nome: "Jornada 5x2 de 08:24",
         duracaoMinutos: 504,
@@ -161,8 +159,8 @@ describe("/api/jornada/validar route", () => {
         active: true,
       },
     ]);
-    mocks.findExceptions.mockResolvedValueOnce([{ id: excecaoId, horariosNormalizado: horarios, active: true }]);
-    mocks.saveValidation.mockClear();
+    findExceptions.mockResolvedValueOnce([{ id: excecaoId, horariosNormalizado: horarios, active: true }]);
+    saveValidation.mockClear();
     const origin = "https://app.example.test";
     const response = await POST(
       new Request(`${origin}${routePath}`, {
@@ -186,9 +184,31 @@ describe("/api/jornada/validar route", () => {
     } else {
       expect(result).toMatchObject({ excecaoId, duracaoCalculada: "08:24" });
     }
-    expect(mocks.saveValidation).toHaveBeenCalledExactlyOnceWith({
+    expect(saveValidation).toHaveBeenCalledExactlyOnceWith({
+      select: { id: true },
       data: expect.objectContaining({ userId, horariosOriginal: horarios, valido }),
     });
+  });
+
+  it.each([
+    { saved: 2, status: 200 },
+    { saved: 0, status: 200 },
+    { saved: 1, status: 409 },
+  ])("saves both days together: $saved new rows answer $status", async ({ saved, status }) => {
+    mocks.auth.mockResolvedValueOnce({ user: { id: "operator-1", role: "OPERATOR", status: "ACTIVE" } });
+    savePair.mockResolvedValueOnce(saved);
+    const origin = "https://app.example.test";
+    const response = await POST(
+      new Request(`${origin}${routePath}`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ modo: "interjornada", horarios: "08:00 12:00", horarios2: "09:00 13:00" }),
+      }),
+    );
+
+    expect(response.status).toBe(status);
+    expect(savePair).toHaveBeenCalledExactlyOnceWith({ data: [expect.any(Object), expect.any(Object)], skipDuplicates: true });
+    expect(dbFake.calls.find(call => call.terminal === "createAndCount")?.inTransaction).toBe(true);
   });
 
   it("rejects POST requests without a trusted origin", async () => {

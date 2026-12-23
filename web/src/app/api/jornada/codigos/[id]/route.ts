@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -12,7 +11,8 @@ import {
 } from "@/lib/api/security";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { codigoJornadaSchema, zodIssueDetails } from "@/lib/codigos/schema";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { isRecordNotFound, isUniqueViolation, requireRecord } from "@/lib/db-errors";
 
 export const runtime = "nodejs";
 
@@ -25,14 +25,12 @@ function validateCodigoId(id: string) {
 }
 
 function prismaErrorResponse(error: unknown) {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === "P2025") {
-      return jsonError(404, "CODIGO_NOT_FOUND", "Código não encontrado");
-    }
+  if (isRecordNotFound(error)) {
+    return jsonError(404, "CODIGO_NOT_FOUND", "Código não encontrado");
+  }
 
-    if (error.code === "P2002") {
-      return jsonError(409, "CODIGO_HORARIO_EXISTS", "Já existe código para estes horários");
-    }
+  if (isUniqueViolation(error)) {
+    return jsonError(409, "CODIGO_HORARIO_EXISTS", "Já existe código para estes horários");
   }
 
   throw error;
@@ -49,7 +47,7 @@ export async function GET(_request: Request, context: RouteContext) {
     return jsonError(400, "INVALID_CODIGO_ID", "Identificador inválido");
   }
 
-  const codigo = await prisma.codigoJornada.findUnique({ where: { id } });
+  const codigo = await db.orm.public.CodigoJornada.first({ id });
   if (!codigo) {
     return jsonError(404, "CODIGO_NOT_FOUND", "Código não encontrado");
   }
@@ -107,24 +105,21 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const codigo = await prisma.$transaction(async tx => {
-      const changed = await tx.codigoJornada.update({
-        where: { id },
-        data: {
+    const codigo = await db.transaction(async tx => {
+      const changed = requireRecord(
+        await tx.orm.public.CodigoJornada.where({ id }).updateFirst({
           ...parsed.data,
           origem: "MANUAL",
           linha: null,
-        },
-      });
+        }),
+      );
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "UPDATE",
-          entity: "CodigoJornada",
-          entityId: changed.id,
-          metadata: parsed.data,
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "UPDATE",
+        entity: "CodigoJornada",
+        entityId: changed.id,
+        metadata: parsed.data,
       });
       return changed;
     });
@@ -161,19 +156,17 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const codigo = await prisma.$transaction(async tx => {
-      const changed = await tx.codigoJornada.delete({ where: { id } });
+    const codigo = await db.transaction(async tx => {
+      const changed = requireRecord(await tx.orm.public.CodigoJornada.where({ id }).deleteFirst());
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "DELETE",
-          entity: "CodigoJornada",
-          entityId: changed.id,
-          metadata: {
-            codigo: changed.codigo,
-            horariosNormalizado: changed.horariosNormalizado,
-          },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "DELETE",
+        entity: "CodigoJornada",
+        entityId: changed.id,
+        metadata: {
+          codigo: changed.codigo,
+          horariosNormalizado: changed.horariosNormalizado,
         },
       });
       return changed;

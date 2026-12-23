@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -13,7 +12,8 @@ import {
 import { listCodigoJornadaPage } from "@/lib/codigos/repository";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { codigoJornadaSchema, zodIssueDetails } from "@/lib/codigos/schema";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
 
 export const runtime = "nodejs";
 
@@ -30,13 +30,12 @@ export async function GET(request: Request) {
     if (!/^[1-9]\d{0,8}$/.test(page) || query.length > 80) {
       return jsonError(400, "CODIGO_QUERY_INVALID", "Informe uma página válida e busque com até 80 caracteres.");
     }
-    return NextResponse.json(await listCodigoJornadaPage(prisma, Number(page), query));
+    return NextResponse.json(await listCodigoJornadaPage(db, Number(page), query));
   }
 
-  const codigos = await prisma.codigoJornada.findMany({
-    orderBy: { updatedAt: "desc" },
-    take: 200,
-  });
+  const codigos = await db.orm.public.CodigoJornada.orderBy(row => row.updatedAt.desc())
+    .limit(200)
+    .all();
 
   return NextResponse.json(codigos.map(row => ({ ...row, codigo: formatCodigoJornada(row.codigo) })));
 }
@@ -90,29 +89,25 @@ export async function POST(request: Request) {
   }
 
   try {
-    const codigo = await prisma.$transaction(async tx => {
-      const changed = await tx.codigoJornada.create({
-        data: {
-          ...parsed.data,
-          origem: "MANUAL",
-        },
+    const codigo = await db.transaction(async tx => {
+      const changed = await tx.orm.public.CodigoJornada.create({
+        ...parsed.data,
+        origem: "MANUAL",
       });
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "CREATE",
-          entity: "CodigoJornada",
-          entityId: changed.id,
-          metadata: parsed.data,
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "CREATE",
+        entity: "CodigoJornada",
+        entityId: changed.id,
+        metadata: parsed.data,
       });
       return changed;
     });
 
     return NextResponse.json(codigo, { status: 201 });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (isUniqueViolation(error)) {
       return jsonError(409, "CODIGO_HORARIO_EXISTS", "Já existe código para estes horários");
     }
 

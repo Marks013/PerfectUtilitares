@@ -1,12 +1,11 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn<() => Promise<unknown>>(async () => null),
-  findMany: vi.fn(),
-  audit: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({
@@ -19,12 +18,8 @@ vi.mock("@/lib/db", async () => {
   fake.dbFake.query.mockImplementation(async () => [{ count: 1, resetAt: new Date(Date.now() + 60_000) }]);
   return fake;
 });
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    jornadaValidation: { findMany: mocks.findMany },
-    auditLog: { create: mocks.audit },
-  },
-}));
+const findMany = dbFake.models.JornadaValidation.all;
+const audit = dbFake.models.AuditLog.create;
 
 const routePath = "/api/jornada/historico/exportar";
 
@@ -87,12 +82,12 @@ describe("/api/jornada/historico/exportar route", () => {
       user: { name: "Operador", email: "operador@example.test" },
     };
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-    mocks.audit.mockClear();
-    mocks.findMany.mockClear();
+    audit.mockClear();
+    findMany.mockClear();
     mocks.auth.mockResolvedValueOnce({
       user: { id: userId, role, status: "ACTIVE" },
     });
-    mocks.findMany.mockImplementationOnce(
+    findMany.mockImplementationOnce(
       async ({
         where,
       }: {
@@ -124,7 +119,7 @@ describe("/api/jornada/historico/exportar route", () => {
       );
 
       expect(response.status).toBe(expectedStatus);
-      expect(mocks.findMany).toHaveBeenCalledExactlyOnceWith(
+      expect(findMany).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           where: {
             id: { in: [id] },
@@ -139,9 +134,11 @@ describe("/api/jornada/historico/exportar route", () => {
         expect(response.headers.get("content-type")).toBe("application/pdf");
         const pdf = await PDFDocument.load(await response.arrayBuffer());
         expect(pdf.getPageCount()).toBeGreaterThan(0);
-        expect(mocks.audit).toHaveBeenCalledTimes(1);
+        expect(audit).toHaveBeenCalledExactlyOnceWith({
+          data: expect.objectContaining({ userId, action: "JORNADA_HISTORY_PDF_EXPORTED", metadata: { count: 1, ids: [id], pessoas: 1 } }),
+        });
       } else {
-        expect(mocks.audit).not.toHaveBeenCalled();
+        expect(audit).not.toHaveBeenCalled();
       }
     } finally {
       clock.mockRestore();

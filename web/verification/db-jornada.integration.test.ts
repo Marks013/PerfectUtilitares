@@ -190,6 +190,16 @@ describe("importação de códigos", () => {
     expect(await sql.rows(`SELECT "codigo" FROM "CodigoJornada" WHERE "horariosNormalizado" = $1`, [clock(0)])).toEqual([{ codigo: "2000" }]);
     await sql.rows(`DELETE FROM "CodigoJornada"`);
   });
+
+  it("aceita importações concorrentes dos mesmos horários novos", async () => {
+    state.actor = ADMIN;
+    await limits();
+    const rows = Array.from({ length: 60 }, (_, index) => [String(3000 + index), clock(index)]);
+    const responses = await Promise.all([importRequest(rows), importRequest([...rows].reverse()), importRequest(rows)]);
+    expect(responses.map(response => response.status)).toEqual([200, 200, 200]);
+    expect(await sql.rows(`SELECT count(*)::int AS total FROM "CodigoJornada"`)).toEqual([{ total: 60 }]);
+    await sql.rows(`DELETE FROM "CodigoJornada"`);
+  });
 });
 
 describe("cadastro de códigos", () => {

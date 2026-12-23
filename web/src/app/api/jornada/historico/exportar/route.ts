@@ -10,9 +10,9 @@ import {
   requireSameOrigin,
   requireSession,
 } from "@/lib/api/security";
+import { and, db } from "@/lib/db";
 import { getJornadaHistoryRetentionCutoff } from "@/lib/jornada/history-retention";
 import { generateJornadaHistoryPdf } from "@/lib/jornada/pdf";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -76,16 +76,13 @@ export async function POST(request: Request) {
 
   const entries = parsed.data.entries;
   const ids = [...new Set(entries.flatMap(entry => entry.ids))];
-  const records = await prisma.jornadaValidation.findMany({
-    where: {
-      id: { in: ids },
-      valido: true,
-      createdAt: { gte: getJornadaHistoryRetentionCutoff() },
-      ...(guard.session.user.role === "ADMIN" ? {} : { userId: guard.session.user.id }),
-    },
-    include: { user: { select: { name: true, email: true } } },
-    orderBy: { createdAt: "desc" },
-  });
+  const cutoff = getJornadaHistoryRetentionCutoff();
+  const retained = db.orm.public.JornadaValidation.where(row => and(row.id.in(ids), row.valido.eq(true), row.createdAt.gte(cutoff)));
+  const visible = guard.session.user.role === "ADMIN" ? retained : retained.where({ userId: guard.session.user.id });
+  const records = await visible
+    .include("user", user => user.select("name", "email"))
+    .orderBy(row => row.createdAt.desc())
+    .all();
 
   if (records.length === 0) {
     return jsonError(404, "NOT_FOUND", "Nenhuma jornada selecionada foi encontrada");
@@ -110,16 +107,14 @@ export async function POST(request: Request) {
 
   const pdf = await generateJornadaHistoryPdf(pdfEntries.map(({ requestedCount: _requestedCount, ...entry }) => entry));
 
-  await prisma.auditLog.create({
-    data: {
-      userId: guard.session.user.id,
-      action: "JORNADA_HISTORY_PDF_EXPORTED",
-      entity: "JornadaValidation",
-      metadata: {
-        count: records.length,
-        ids: records.map(record => record.id),
-        pessoas: pdfEntries.length,
-      },
+  await db.orm.public.AuditLog.create({
+    userId: guard.session.user.id,
+    action: "JORNADA_HISTORY_PDF_EXPORTED",
+    entity: "JornadaValidation",
+    metadata: {
+      count: records.length,
+      ids: records.map(record => record.id),
+      pessoas: pdfEntries.length,
     },
   });
 

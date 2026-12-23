@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { oversizedMultipartRequest } from "@/test/oversized-multipart";
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn<() => Promise<unknown>>().mockResolvedValue(null),
   persist: vi.fn(),
-  transaction: vi.fn(),
 }));
 vi.mock("@/auth", () => ({
   auth: mocks.auth,
@@ -22,7 +22,7 @@ vi.mock("@/lib/api/resource-capacity", () => ({
 vi.mock("@/lib/codigos/repository", () => ({
   persistCodigoImport: mocks.persist,
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const admin = { user: { id: "admin-test", status: "ACTIVE", role: "ADMIN" } };
 
@@ -39,11 +39,11 @@ function jsonFileAtSize(bytes: number) {
 describe("/api/jornada/codigos/import route", () => {
   it("saves one unique clock and reports each conflicting line before replacing a code", async () => {
     const { persistCodigoImport } = await vi.importActual<typeof import("@/lib/codigos/repository")>("@/lib/codigos/repository");
-    const upsert = vi.fn().mockResolvedValue({});
-    const audit = vi.fn().mockResolvedValue({});
+    dbFake.reset();
+    const { upsert } = dbFake.models.CodigoJornada;
+    const audit = dbFake.models.AuditLog.create;
     mocks.auth.mockResolvedValueOnce(admin);
     mocks.persist.mockImplementationOnce(persistCodigoImport);
-    mocks.transaction.mockImplementationOnce(callback => callback({ codigoJornada: { upsert }, auditLog: { create: audit } }));
     const form = new FormData();
     form.append(
       "file",
@@ -63,7 +63,7 @@ describe("/api/jornada/codigos/import route", () => {
       ],
     });
     expect(upsert).toHaveBeenCalledOnce();
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ codigo: "1040" }) }));
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ codigo: "1040" }), conflictOn: ["horariosNormalizado"] }));
     expect(audit).toHaveBeenCalledExactlyOnceWith({
       data: {
         userId: admin.user.id,

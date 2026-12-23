@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import type { JornadaValidationResult } from "./types";
 
 export function toJornadaHistoryData(result: JornadaValidationResult, horariosOriginal: string, userId: string) {
@@ -32,13 +32,13 @@ export async function saveJornadaHistoryPair(
   const ids = [`c${group}1`, `c${group}2`];
   const incomplete = new Error("Incomplete history pair");
   try {
-    await prisma.$transaction(async tx => {
-      const saved = await tx.jornadaValidation.createMany({
-        data: pair.map((entry, index) => ({ ...entry, id: ids[index] })),
-        skipDuplicates: true,
-      });
+    await db.transaction(async tx => {
+      const saved = await tx.orm.public.JornadaValidation.createAndCount(
+        pair.map((entry, index) => ({ ...entry, id: ids[index] })),
+        { onConflict: "skip" },
+      );
       // Two = new pair, zero = replay. Never recreate one deleted record.
-      if (saved.count === 1) throw incomplete;
+      if (saved === 1) throw incomplete;
     });
   } catch (error) {
     if (error !== incomplete) throw error;

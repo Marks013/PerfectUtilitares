@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { CodigoJornadaManager } from "@/components/codigo-jornada-manager";
 import { listCodigoJornadaPage } from "@/lib/codigos/repository";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -16,7 +16,7 @@ export default async function CodigosPage() {
     redirect("/dashboard");
   }
 
-  const initialPage = await listCodigoJornadaPage(prisma);
+  const initialPage = await listCodigoJornadaPage(db);
 
   return (
     <div className="space-y-4">

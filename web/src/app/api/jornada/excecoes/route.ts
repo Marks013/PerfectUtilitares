@@ -10,31 +10,25 @@ import {
   requireSameOrigin,
   requireSession,
 } from "@/lib/api/security";
+import { db, type DatabaseExecutor } from "@/lib/db";
 import { jornadaExceptionSchema, zodIssueDetails } from "@/lib/jornada/exception-schema";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-const exceptionSelect = {
-  id: true,
-  userId: true,
-  user: { select: { name: true, email: true } },
-  nome: true,
-  horariosOriginal: true,
-  horariosNormalizado: true,
-  sabadoOriginal: true,
-  sabadoNormalizado: true,
-  active: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
-
-const ownExceptionSelect = {
-  id: true,
-  horariosNormalizado: true,
-  sabadoNormalizado: true,
-  active: true,
-} as const;
+function exceptionsWithUser(executor: DatabaseExecutor) {
+  return executor.orm.public.JornadaException.select(
+    "id",
+    "userId",
+    "nome",
+    "horariosOriginal",
+    "horariosNormalizado",
+    "sabadoOriginal",
+    "sabadoNormalizado",
+    "active",
+    "createdAt",
+    "updatedAt",
+  ).include("user", user => user.select("name", "email"));
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -46,12 +40,11 @@ export async function GET(request: Request) {
       return guard.response;
     }
 
-    const exceptions = await prisma.jornadaException.findMany({
-      where: { userId: guard.session.user.id, active: true },
-      select: ownExceptionSelect,
-      orderBy: { updatedAt: "desc" },
-      take: 100,
-    });
+    const exceptions = await db.orm.public.JornadaException.where({ userId: guard.session.user.id, active: true })
+      .select("id", "horariosNormalizado", "sabadoNormalizado", "active")
+      .orderBy(row => row.updatedAt.desc())
+      .limit(100)
+      .all();
 
     return NextResponse.json(exceptions);
   }
@@ -65,11 +58,11 @@ export async function GET(request: Request) {
     return guard.response;
   }
 
-  const exceptions = await prisma.jornadaException.findMany({
-    select: exceptionSelect,
-    orderBy: [{ active: "desc" }, { updatedAt: "desc" }],
-    take: 200,
-  });
+  const exceptions = await exceptionsWithUser(db)
+    // Coluna booleana não tem `desc()` no Prisma 8.
+    .orderBy([(row, { fns }) => fns.raw`${row.active}`.returns("pg/bool@1").desc(), row => row.updatedAt.desc()])
+    .limit(200)
+    .all();
 
   return NextResponse.json(exceptions);
 }
@@ -122,53 +115,42 @@ export async function POST(request: Request) {
     return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: parsed.data.userId },
-    select: { id: true, status: true },
-  });
+  const user = await db.orm.public.User.select("id", "status").first({ id: parsed.data.userId });
   if (user?.status !== "ACTIVE") {
     return jsonError(404, "USER_NOT_FOUND", "Usuário ativo não encontrado");
   }
 
-  const duplicate = await prisma.jornadaException.findFirst({
-    where: {
-      userId: parsed.data.userId,
-      horariosNormalizado: parsed.data.horariosNormalizado,
-      sabadoNormalizado: parsed.data.sabadoNormalizado,
-      active: true,
-    },
-    select: { id: true },
+  const duplicate = await db.orm.public.JornadaException.select("id").first({
+    userId: parsed.data.userId,
+    horariosNormalizado: parsed.data.horariosNormalizado,
+    sabadoNormalizado: parsed.data.sabadoNormalizado,
+    active: true,
   });
   if (duplicate) {
     return jsonError(409, "EXCEPTION_EXISTS", "Já existe exceção ativa para este usuário e horário");
   }
 
-  const exception = await prisma.$transaction(async tx => {
-    const changed = await tx.jornadaException.create({
-      data: {
-        userId: parsed.data.userId,
-        nome: parsed.data.nome,
-        horariosOriginal: parsed.data.horarios,
-        horariosNormalizado: parsed.data.horariosNormalizado,
-        sabadoOriginal: parsed.data.sabadoHorarios || null,
-        sabadoNormalizado: parsed.data.sabadoNormalizado,
-        active: parsed.data.active,
-        createdById: guard.session.user.id,
-      },
-      select: exceptionSelect,
+  const exception = await db.transaction(async tx => {
+    const changed = await exceptionsWithUser(tx).create({
+      userId: parsed.data.userId,
+      nome: parsed.data.nome,
+      horariosOriginal: parsed.data.horarios,
+      horariosNormalizado: parsed.data.horariosNormalizado,
+      sabadoOriginal: parsed.data.sabadoHorarios || null,
+      sabadoNormalizado: parsed.data.sabadoNormalizado,
+      active: parsed.data.active,
+      createdById: guard.session.user.id,
     });
 
-    await tx.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "CREATE",
-        entity: "JornadaException",
-        entityId: changed.id,
-        metadata: {
-          userId: changed.userId,
-          horariosNormalizado: changed.horariosNormalizado,
-          sabadoNormalizado: changed.sabadoNormalizado,
-        },
+    await tx.orm.public.AuditLog.create({
+      userId: guard.session.user.id,
+      action: "CREATE",
+      entity: "JornadaException",
+      entityId: changed.id,
+      metadata: {
+        userId: changed.userId,
+        horariosNormalizado: changed.horariosNormalizado,
+        sabadoNormalizado: changed.sabadoNormalizado,
       },
     });
     return changed;

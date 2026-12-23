@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -10,8 +9,9 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { db, type DatabaseExecutor } from "@/lib/db";
+import { isRecordNotFound, requireRecord } from "@/lib/db-errors";
 import { jornadaExceptionPatchSchema, zodIssueDetails } from "@/lib/jornada/exception-schema";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -24,26 +24,27 @@ function validateExceptionId(id: string) {
 }
 
 function prismaErrorResponse(error: unknown) {
-  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+  if (isRecordNotFound(error)) {
     return jsonError(404, "EXCEPTION_NOT_FOUND", "Exceção não encontrada");
   }
 
   throw error;
 }
 
-const exceptionSelect = {
-  id: true,
-  userId: true,
-  user: { select: { name: true, email: true } },
-  nome: true,
-  horariosOriginal: true,
-  horariosNormalizado: true,
-  sabadoOriginal: true,
-  sabadoNormalizado: true,
-  active: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
+function exceptions(executor: DatabaseExecutor) {
+  return executor.orm.public.JornadaException.select(
+    "id",
+    "userId",
+    "nome",
+    "horariosOriginal",
+    "horariosNormalizado",
+    "sabadoOriginal",
+    "sabadoNormalizado",
+    "active",
+    "createdAt",
+    "updatedAt",
+  ).include("user", user => user.select("name", "email"));
+}
 
 export function GET() {
   return methodNotAllowed(["PATCH", "DELETE"]);
@@ -99,21 +100,15 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const exception = await prisma.$transaction(async tx => {
-      const changed = await tx.jornadaException.update({
-        where: { id },
-        data: parsed.data,
-        select: exceptionSelect,
-      });
+    const exception = await db.transaction(async tx => {
+      const changed = requireRecord(await exceptions(tx).where({ id }).updateFirst(parsed.data));
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "UPDATE",
-          entity: "JornadaException",
-          entityId: changed.id,
-          metadata: parsed.data,
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "UPDATE",
+        entity: "JornadaException",
+        entityId: changed.id,
+        metadata: parsed.data,
       });
       return changed;
     });
@@ -150,21 +145,15 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const exception = await prisma.$transaction(async tx => {
-      const changed = await tx.jornadaException.update({
-        where: { id },
-        data: { active: false },
-        select: exceptionSelect,
-      });
+    const exception = await db.transaction(async tx => {
+      const changed = requireRecord(await exceptions(tx).where({ id }).updateFirst({ active: false }));
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "DEACTIVATE",
-          entity: "JornadaException",
-          entityId: changed.id,
-          metadata: { id },
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: guard.session.user.id,
+        action: "DEACTIVATE",
+        entity: "JornadaException",
+        entityId: changed.id,
+        metadata: { id },
       });
       return changed;
     });

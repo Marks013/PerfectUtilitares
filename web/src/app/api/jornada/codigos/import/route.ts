@@ -13,7 +13,7 @@ import {
 } from "@/lib/api/security";
 import { type CodigoImportParseResult, parseCodigoImportBuffer, parseCodigoJson } from "@/lib/codigos/importer";
 import { persistCodigoImport } from "@/lib/codigos/repository";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 
 export const runtime = "nodejs";
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
       return jsonError(400, "CODIGO_IMPORT_FAILED", "Não foi possível ler os códigos. Confira o formato e o conteúdo e tente novamente.");
     }
 
-    const result = await persistCodigoImport(prisma, parsed, guard.session.user.id);
+    const result = await persistCodigoImport(db, parsed, guard.session.user.id);
 
     return NextResponse.json({
       totalLido: result.totalLido,

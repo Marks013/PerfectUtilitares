@@ -1,8 +1,7 @@
-import type { Prisma } from "@/generated/prisma/client";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { JornadaHistoryTable } from "@/components/jornada-history-table";
-import { prisma } from "@/lib/prisma";
+import { all, db, or } from "@/lib/db";
 import { textFieldClass } from "@/components/ui/classes";
 
 export const metadata = {
@@ -30,31 +29,28 @@ export default async function HistoricoPage({ searchParams }: HistoricoPageProps
   const status = getParam(params, "status") ?? "todos";
   const busca = (getParam(params, "q") ?? "").trim();
 
-  const where: Prisma.JornadaValidationWhereInput = {};
+  let filtrados = db.orm.public.JornadaValidation.where(all());
 
   if (status === "validas") {
-    where.valido = true;
+    filtrados = filtrados.where({ valido: true });
   } else if (status === "invalidas") {
-    where.valido = false;
+    filtrados = filtrados.where({ valido: false });
   }
 
   if (busca) {
-    where.OR = [
-      { horariosNormalizado: { contains: busca, mode: "insensitive" } },
-      { horariosOriginal: { contains: busca, mode: "insensitive" } },
-      { codigo: { contains: busca, mode: "insensitive" } },
-      { mensagem: { contains: busca, mode: "insensitive" } },
-    ];
+    const trecho = `%${busca}%`;
+    filtrados = filtrados.where(row =>
+      or(row.horariosNormalizado.ilike(trecho), row.horariosOriginal.ilike(trecho), row.codigo.ilike(trecho), row.mensagem.ilike(trecho)),
+    );
   }
 
-  const [historico, totalFiltrado] = await Promise.all([
-    prisma.jornadaValidation.findMany({
-      where,
-      include: { user: { select: { name: true, email: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    }),
-    prisma.jornadaValidation.count({ where }),
+  const [historico, { n: totalFiltrado }] = await Promise.all([
+    filtrados
+      .include("user", user => user.select("name", "email"))
+      .orderBy(row => row.createdAt.desc())
+      .limit(100)
+      .all(),
+    filtrados.aggregate(aggregate => ({ n: aggregate.count() })),
   ]);
 
   return (

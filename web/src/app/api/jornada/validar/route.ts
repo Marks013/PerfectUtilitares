@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { normalizarHorarios } from "@/lib/codigos/horario-normalizer";
+import { db } from "@/lib/db";
+import { fromDbList } from "@/lib/db-values";
 import {
   enforceSharedRateLimit,
   getOptionalSession,
@@ -12,7 +14,6 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
 import { recordUserUsage } from "@/lib/usage/record";
 import { validarJornadaComInterjornada, validarJornadaManual } from "@/lib/jornada/validator";
 import { saveJornadaHistoryPair, toJornadaHistoryData } from "@/lib/jornada/history-save";
@@ -78,25 +79,16 @@ export async function POST(request: Request) {
       ...(parsed.data.modo !== "simples" && parsed.data.horarios2 ? [normalizarHorarios(parsed.data.horarios2)] : []),
     ]),
   ];
-  const [rules, codigos, exceptions] = await Promise.all([
-    prisma.jornadaRule.findMany({ where: { active: true } }),
-    prisma.codigoJornada.findMany({
-      where: { horariosNormalizado: { in: horariosNormalizados } },
-      select: { horariosNormalizado: true, codigo: true },
-    }),
+  const [storedRules, codigos, exceptions] = await Promise.all([
+    db.orm.public.JornadaRule.where({ active: true }).all(),
+    db.orm.public.CodigoJornada.where(row => row.horariosNormalizado.in(horariosNormalizados))
+      .select("horariosNormalizado", "codigo")
+      .all(),
     userId
-      ? prisma.jornadaException.findMany({
-          where: { userId, active: true },
-          select: {
-            id: true,
-            nome: true,
-            horariosNormalizado: true,
-            sabadoNormalizado: true,
-            active: true,
-          },
-        })
+      ? db.orm.public.JornadaException.where({ userId, active: true }).select("id", "nome", "horariosNormalizado", "sabadoNormalizado", "active").all()
       : Promise.resolve([]),
   ]);
+  const rules: JornadaRuleInput[] = storedRules.map(rule => ({ ...rule, diasValidos: fromDbList(rule.diasValidos) }));
 
   const codigoByHorario = new Map(codigos.map(codigo => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]));
   const buscarCodigo = (horariosNormalizado: string) => codigoByHorario.get(horariosNormalizado);
@@ -114,7 +106,7 @@ export async function POST(request: Request) {
         modo: parsed.data.modo,
         validarInterjornada: parsed.data.validarInterjornada,
       },
-      rules as JornadaRuleInput[],
+      rules,
       buscarCodigo,
       authorizedExceptions,
     );
@@ -150,16 +142,12 @@ export async function POST(request: Request) {
       tipoDia: parsed.data.tipoDia,
       exigirSabadoComplementar: true,
     },
-    rules as JornadaRuleInput[],
+    rules,
     buscarCodigo,
     authorizedExceptions,
   );
 
-  const saved = userId
-    ? await prisma.jornadaValidation.create({
-        data: toJornadaHistoryData(result, parsed.data.horarios, userId),
-      })
-    : null;
+  const saved = userId ? await db.orm.public.JornadaValidation.select("id").create(toJornadaHistoryData(result, parsed.data.horarios, userId)) : null;
   await recordUserUsage({
     userId,
     module: "JORNADA",

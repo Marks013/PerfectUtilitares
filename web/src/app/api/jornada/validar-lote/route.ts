@@ -12,10 +12,11 @@ import {
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
+import { db } from "@/lib/db";
+import { fromDbList } from "@/lib/db-values";
 import { DEFAULT_JORNADA_BATCH_CONFIG, validarJornadaBatchXlsx } from "@/lib/jornada/batch-validation";
 import { generateJornadaBatchReportPdf } from "@/lib/jornada/batch-pdf";
 import type { JornadaBatchConfig } from "@/lib/jornada/batch-validation";
-import { prisma } from "@/lib/prisma";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { recordUserUsage } from "@/lib/usage/record";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
@@ -175,17 +176,14 @@ export async function POST(request: Request) {
     });
     const config = getConfig(formData);
     const [rules, codigos] = await serverStep("rules", () =>
-      Promise.all([
-        prisma.jornadaRule.findMany({ where: { active: true } }),
-        prisma.codigoJornada.findMany({ select: { codigo: true, horariosNormalizado: true } }),
-      ]),
+      Promise.all([db.orm.public.JornadaRule.where({ active: true }).all(), db.orm.public.CodigoJornada.select("codigo", "horariosNormalizado").all()]),
     );
     const codigoByHorario = new Map(codigos.map(codigo => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]));
     const report = await validarJornadaBatchXlsx({
       buffer,
       fileName: file.name,
       config,
-      rules,
+      rules: rules.map(rule => ({ ...rule, diasValidos: fromDbList(rule.diasValidos) })),
       codigoByHorario,
     });
 
