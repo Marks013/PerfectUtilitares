@@ -9,15 +9,12 @@ const mocks = vi.hoisted(() => ({
   cleanupInputs: vi.fn(),
   cleanupPresence: vi.fn(),
   cleanupVitals: vi.fn(),
-  findUnique: vi.fn(),
   init: vi.fn(),
   processJob: vi.fn(),
-  queryRaw: vi.fn(),
   reconcile: vi.fn(),
   reminders: vi.fn(),
   rename: vi.fn(),
   retries: vi.fn(),
-  updateMany: vi.fn(),
   work: vi.fn(),
   writeFile: vi.fn(),
 }));
@@ -31,12 +28,9 @@ vi.mock("node:fs/promises", () => ({
   rename: mocks.rename,
   writeFile: mocks.writeFile,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $queryRaw: mocks.queryRaw,
-    pdfJob: { findUnique: mocks.findUnique, updateMany: mocks.updateMany },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+// A recuperação de senha, a presença e outras rotinas ainda podem abrir o cliente do Prisma 7; o worker só o desconecta.
+vi.mock("@/lib/prisma", () => ({ prisma: { $disconnect: vi.fn() } }));
 vi.mock("@/lib/pdf/processor", () => ({ processPdfJob: mocks.processJob }));
 vi.mock("@/lib/auth/password-recovery-worker", () => ({
   registerPasswordRecoveryWorker: vi.fn().mockResolvedValue(undefined),
@@ -74,10 +68,14 @@ vi.mock("@/lib/presence/retention", () => ({
 }));
 
 const privateError = new Error("PRIVATE payload /data/private.pdf token=secret");
+/** O dublê que o worker recarregado a cada teste vai importar. */
+let dbFake: typeof import("@/test/db-fake").dbFake;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
   vi.resetAllMocks();
+  ({ dbFake } = (await import("@/lib/db")) as unknown as typeof import("@/test/db-fake"));
+  dbFake.reset();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-05T12:00:00Z"));
   vi.stubEnv("APP_URL", "https://example.test");
@@ -92,7 +90,6 @@ beforeEach(() => {
     mocks.cleanupPresence,
     mocks.cleanupVitals,
     mocks.processJob,
-    mocks.queryRaw,
     mocks.reconcile,
     mocks.reminders,
     mocks.rename,
@@ -131,7 +128,7 @@ function expectLocalFailure(event: string, count = 1) {
 
 describe("PDF worker local failure reporting", () => {
   it("does not announce readiness after a failed heartbeat and retries normally", async () => {
-    mocks.queryRaw.mockRejectedValueOnce(privateError);
+    dbFake.query.mockRejectedValueOnce(privateError);
 
     await import("@/workers/pdf-worker");
 
@@ -140,13 +137,13 @@ describe("PDF worker local failure reporting", () => {
     expect(mocks.rename).not.toHaveBeenCalled();
     expect(console.info).not.toHaveBeenCalledWith("[pdf-worker] pronto para processar documentos");
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
+    expect(dbFake.query).toHaveBeenCalledTimes(2);
     expect(mocks.rename).toHaveBeenCalledOnce();
     expect(console.error).toHaveBeenCalledOnce();
   });
 
   it("limits repeated heartbeat logs without suppressing retries or Sentry reports", async () => {
-    mocks.queryRaw.mockRejectedValue(privateError);
+    dbFake.query.mockRejectedValue(privateError);
     await import("@/workers/pdf-worker");
 
     await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
@@ -207,8 +204,8 @@ describe("PDF worker local failure reporting", () => {
 
   it("keeps a completed PDF successful when input cleanup fails and reports only the event", async () => {
     await import("@/workers/pdf-worker");
-    mocks.updateMany.mockResolvedValue({ count: 1 });
-    mocks.findUnique.mockResolvedValue({
+    dbFake.models.PdfJob.updateAndCount.mockResolvedValue(1);
+    dbFake.models.PdfJob.first.mockResolvedValue({
       status: "SUCCEEDED",
       artifacts: [{ sha256: "abc", sizeBytes: 10n }],
     });
@@ -231,6 +228,6 @@ describe("PDF worker local failure reporting", () => {
     expectLocalFailure("pdf_worker_input_cleanup_failed");
     expect(mocks.processJob).toHaveBeenCalledWith({ id: "job-12345678", startedAt: expect.any(Date), recoveryAttempt: 0 }, expect.any(AbortSignal));
     expect(mocks.cleanupInputs).toHaveBeenCalledWith("job-12345678");
-    expect(mocks.updateMany).toHaveBeenCalledOnce();
+    expect(dbFake.models.PdfJob.updateAndCount).toHaveBeenCalledOnce();
   });
 });

@@ -5,13 +5,12 @@ const mocks = vi.hoisted(() => ({
   getQueue: vi.fn().mockResolvedValue({ name: "perfect-pdf-processing" }),
   on: vi.fn(),
   send: vi.fn(),
-  fromPrisma: vi.fn().mockReturnValue({ executeSql: vi.fn() }),
   start: vi.fn().mockResolvedValue(undefined),
   stop: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("pg-boss", () => ({
-  fromPrisma: mocks.fromPrisma,
   PgBoss: class {
     createQueue = mocks.createQueue;
     getQueue = mocks.getQueue;
@@ -23,7 +22,13 @@ vi.mock("pg-boss", () => ({
 }));
 
 import { createPdfQueuePublisher, getPdfQueueJobId, PdfQueueUnavailableError, stopPdfQueue } from "@/lib/pdf/queue";
+import { db, dbFake } from "@/test/db-fake";
 import { getPdfOfficeBatchBudget } from "./office-queue-budget";
+import { fromTransaction } from "./queue-transaction";
+
+type Publisher = Awaited<ReturnType<typeof createPdfQueuePublisher>>;
+const transaction = db as unknown as Parameters<Publisher>[0];
+const countInputs = (n: number) => dbFake.models.PdfArtifact.aggregate.mockResolvedValue({ n });
 
 const previousDatabaseUrl = process.env.DATABASE_URL;
 
@@ -40,13 +45,11 @@ afterAll(async () => {
 describe("PDF queue publication", () => {
   it("sends under the admission transaction and requires its deterministic row id", async () => {
     const principal = { key: "principal-1", tier: "authenticated" } as const;
-    const transaction = {} as Parameters<Awaited<ReturnType<typeof createPdfQueuePublisher>>>[0];
     const expectedId = getPdfQueueJobId("job-12345678");
     mocks.send.mockResolvedValueOnce(expectedId).mockResolvedValueOnce(null);
     const publish = await createPdfQueuePublisher("job-12345678", principal);
     await expect(publish(transaction, "COMPRESS")).resolves.toBeUndefined();
     await expect(publish(transaction, "COMPRESS")).rejects.toBeInstanceOf(PdfQueueUnavailableError);
-    expect(mocks.fromPrisma).toHaveBeenCalledWith(transaction);
     expect(expectedId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
     const recoveryId = getPdfQueueJobId("job-12345678", 1);
     expect(recoveryId).not.toBe(expectedId);
@@ -73,8 +76,9 @@ describe("PDF queue publication", () => {
 
   it.each(["WORD_TO_PDF", "EXCEL_TO_PDF"])("sets the deadline for the real admitted %s batch", async operation => {
     const principal = { key: "principal-2", tier: "public" } as const;
-    const count = vi.fn().mockResolvedValue(20);
-    const transaction = { pdfArtifact: { count } } as unknown as Parameters<Awaited<ReturnType<typeof createPdfQueuePublisher>>>[0];
+    const count = dbFake.models.PdfArtifact.aggregate;
+    count.mockClear();
+    countInputs(20);
     const id = getPdfQueueJobId("office-job");
     mocks.send.mockResolvedValueOnce(id);
 
@@ -82,7 +86,7 @@ describe("PDF queue publication", () => {
     expect(count).not.toHaveBeenCalled();
     await publish(transaction, operation);
 
-    expect(count).toHaveBeenCalledExactlyOnceWith({ where: { jobId: "office-job", kind: "INPUT" } });
+    expect(count).toHaveBeenCalledExactlyOnceWith({ where: { jobId: "office-job", kind: "INPUT" }, aggregate: { n: "count" } });
     expect(mocks.send).toHaveBeenLastCalledWith(
       "perfect-pdf-processing",
       { jobId: "office-job" },
@@ -104,11 +108,20 @@ describe("PDF queue publication", () => {
   });
 
   it("does not publish an invalid Office batch if the locked artifact count exceeds the limit", async () => {
-    const count = vi.fn().mockResolvedValue(21);
-    const transaction = { pdfArtifact: { count } } as unknown as Parameters<Awaited<ReturnType<typeof createPdfQueuePublisher>>>[0];
+    countInputs(21);
     const before = mocks.send.mock.calls.length;
     const publish = await createPdfQueuePublisher("invalid-office-job", { key: "owner", tier: "authenticated" });
     await expect(publish(transaction, "WORD_TO_PDF")).rejects.toBeInstanceOf(PdfQueueUnavailableError);
     expect(mocks.send.mock.calls).toHaveLength(before);
+  });
+});
+
+describe("delivery inside the Prisma 8 transaction", () => {
+  it("turns the queue statement's positional parameters into bound values", async () => {
+    dbFake.query.mockResolvedValueOnce([{ id: "delivery-1" }]);
+    const adapter = fromTransaction(transaction);
+
+    await expect(adapter.executeSql("SELECT $2::text AS id WHERE $1 = $2", ["a", "b"])).resolves.toEqual({ rows: [{ id: "delivery-1" }] });
+    expect(dbFake.query).toHaveBeenLastCalledWith({ sql: "SELECT ?::text AS id WHERE ? = ?", values: ["b", "a", "b"] });
   });
 });

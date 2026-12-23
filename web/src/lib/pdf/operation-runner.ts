@@ -3,7 +3,7 @@
 // Opens and converts the files of a job. This module never touches the database
 // or e-mail: in production it runs inside the pdf-processor container, which has
 // no credentials and no network.
-import type { PdfOperation } from "@/generated/prisma/client";
+import type { ModelFields } from "@/lib/db";
 import { applyPdfAnnotations } from "@/lib/pdf/annotations";
 import { compressPdfFile } from "@/lib/pdf/compression";
 import { mapWithConcurrency } from "@/lib/pdf/compression-concurrency";
@@ -26,7 +26,7 @@ import {
   STRUCTURAL_OPERATIONS,
 } from "./processor-support";
 
-export type PdfOperationJob = { id: string; operation: PdfOperation; options: unknown };
+export type PdfOperationJob = { id: string; operation: ModelFields["PdfJob"]["operation"]; options: unknown };
 
 export type PdfOperationInput = { id: string; originalName: string; storageKey: string; sizeBytes: bigint };
 

@@ -3,19 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { DELETE, GET, POST } from "./route";
 
-const { findFirst } = vi.hoisted(() => ({ findFirst: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { pdfArtifact: { findFirst } },
-}));
+const { first: findFirst } = dbFake.models.PdfArtifact;
+
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforceSharedRateLimit: vi.fn(async () => null),
 }));
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: vi.fn(async () => ({ session: true })),
-  pdfJobAccessWhere: vi.fn(() => ({ tenantId: "test-tenant" })),
+  pdfJobAccessWhere: vi.fn(() => () => ({ tenantId: "test-tenant" })),
 }));
 vi.mock("@/lib/pdf/storage", () => ({
   openPdfStorageDownload: async (key: string) => {
@@ -46,6 +46,10 @@ describe("/api/pdf/jobs/test-id/outputs/test-artifactId route", () => {
       const context = { params: Promise.resolve({ id: "test-id", artifactId: "test-artifactId" }) };
       const response = await GET(request, context);
       expect(response.status).toBe(200);
+      // O artefato só é alcançado através de um trabalho que o dono pode ver.
+      expect(findFirst).toHaveBeenCalledWith({
+        where: { id: "test-artifactId", kind: "OUTPUT", job: { some: { id: "test-id", tenantId: "test-tenant" } } },
+      });
       expect(response.headers.get("Content-Length")).toBe(String(bytes.length));
       await rename(key, join(directory, "disappeared.pdf"));
       expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);

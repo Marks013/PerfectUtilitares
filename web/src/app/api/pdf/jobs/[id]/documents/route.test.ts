@@ -20,21 +20,14 @@ vi.mock("@/lib/api/resource-capacity", () => ({
 }));
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: vi.fn(async () => ({ ownerSessionHash: "hash", session: null })),
-  pdfJobAccessWhere: () => ({ ownerSessionHash: "hash" }),
+  pdfJobAccessWhere: () => () => ({ ownerSessionHash: "hash" }),
   refreshPdfGuestAccess: mocks.refreshAccess,
 }));
 vi.mock("@/lib/pdf/capacity", () => ({ acquirePdfJobLock: vi.fn() }));
 vi.mock("@/lib/pdf/serialization", () => ({
   serializePdfJob: ({ id }: { id: string }) => ({ id }),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: (run: (tx: unknown) => unknown) => run(mocks.database),
-    get pdfJob() {
-      return mocks.database?.pdfJob;
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const context = { params: Promise.resolve({ id: "job-12345678" }) };
 
@@ -75,8 +68,8 @@ describe("office upload", () => {
       expect(response.status).toBe(201);
       const { artifactId } = (await response.json()) as { artifactId: string };
       expect(await storedFiles()).toEqual([`${artifactId}.docx`]);
-      expect(mocks.database?.pdfJob.update.mock.calls[0][0].data).toMatchObject({
-        artifacts: { create: { id: artifactId, mimeType: DOCX, originalName: "contrato.docx" } },
+      expect(mocks.database?.jobs.updateFirst.mock.calls[0][0].data).toMatchObject({
+        artifacts: { create: [{ id: artifactId, mimeType: DOCX, originalName: "contrato.docx" }] },
         expiresAt: expect.any(Date),
       });
     });
@@ -96,7 +89,7 @@ describe("office upload", () => {
   });
 
   it("answers a database failure in JSON and removes the stored document", async () => {
-    mocks.database?.pdfJob.update.mockRejectedValueOnce(new Error("offline"));
+    mocks.database?.jobs.updateFirst.mockRejectedValueOnce(new Error("offline"));
     await usePdfStorage(async storedFiles => {
       const response = await POST(pdfInputRequest("documents", DOCX, "contrato.docx", docx()), context);
 

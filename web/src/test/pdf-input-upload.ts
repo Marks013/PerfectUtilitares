@@ -2,24 +2,23 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 
 /** Storage and database doubles shared by the PDF input route tests. */
 export function createPdfInputDatabase(operation: string) {
+  // `artifacts` é a contagem devolvida pelo include da busca do rascunho.
   const job = {
-    _count: { artifacts: 0 },
+    artifacts: 0,
     id: "job-12345678",
     inputBytes: 0n,
     operation,
     status: "DRAFT",
   };
-  const pdfJob = {
-    findFirst: vi.fn(async (): Promise<typeof job | null> => ({ ...job })),
-    update: vi.fn(async (_query: { data: Record<string, unknown> }) => ({
-      ...job,
-      artifacts: [],
-    })),
-  };
-  return { job, pdfJob };
+  dbFake.reset();
+  const jobs = dbFake.models.PdfJob;
+  jobs.first.mockImplementation(async () => ({ ...job }));
+  jobs.updateFirst.mockImplementation(async () => ({ ...job, artifacts: [] }));
+  return { job, jobs };
 }
 
 export async function usePdfStorage(run: (storedFiles: () => Promise<string[]>) => Promise<void>) {

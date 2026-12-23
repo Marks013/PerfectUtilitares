@@ -2,8 +2,6 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  transaction: vi.fn(),
-  query: vi.fn(),
   workers: [] as Array<{
     emit: (event: string, value?: unknown) => void;
     terminate: ReturnType<typeof vi.fn>;
@@ -12,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   finishTermination: undefined as (() => void) | undefined,
   delayTermination: false,
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("node:worker_threads", () => ({
   Worker: class extends EventEmitter {
     stdout = { resume: vi.fn() };
@@ -34,15 +32,18 @@ vi.mock("node:worker_threads", () => ({
   },
 }));
 import { readAddressWorkbook, UnimedWorkbookError } from "./workbook-processing";
+import { db, dbFake } from "@/test/db-fake";
+
+const { query, transaction } = dbFake;
+/** Vagas pedidas ao banco: os parâmetros de cada `pg_try_advisory_xact_lock`. */
+const requestedSlots = () => query.mock.calls.map(([statement]) => statement.values);
 
 beforeEach(() => {
-  mocks.transaction.mockReset();
-  mocks.query.mockReset();
+  dbFake.reset();
   mocks.workers.length = 0;
   mocks.delayTermination = false;
   mocks.finishTermination = undefined;
-  mocks.query.mockResolvedValue([{ acquired: true }]);
-  mocks.transaction.mockImplementation(operation => operation({ $queryRaw: mocks.query }));
+  query.mockResolvedValue([{ acquired: true }]);
 });
 afterEach(() => vi.useRealTimers());
 const signal = () => new AbortController().signal;
@@ -50,9 +51,9 @@ const read = (requestSignal = signal()) => readAddressWorkbook(Buffer.from("fixt
 
 describe("bounded Unimed workbook processing", () => {
   it("shares the two Férias slots and does not start work when both are busy", async () => {
-    mocks.query.mockResolvedValue([{ acquired: false }]);
+    query.mockResolvedValue([{ acquired: false }]);
     await expect(read()).rejects.toMatchObject({ code: "UNIMED_WORKBOOK_BUSY", status: 503 });
-    expect(mocks.query.mock.calls.map(args => args.slice(1))).toEqual([
+    expect(requestedSlots()).toEqual([
       [1_179_796_819, 1],
       [1_179_796_819, 2],
     ]);
@@ -72,9 +73,9 @@ describe("bounded Unimed workbook processing", () => {
     mocks.delayTermination = true;
     const controller = new AbortController();
     let released = false;
-    mocks.transaction.mockImplementation(async operation => {
+    transaction.mockImplementation(async operation => {
       try {
-        return await operation({ $queryRaw: mocks.query });
+        return await operation(db);
       } finally {
         released = true;
       }
@@ -93,11 +94,11 @@ describe("bounded Unimed workbook processing", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(read(controller.signal)).rejects.toMatchObject({ code: "UNIMED_WORKBOOK_CANCELLED" });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
   it("does not start late work when cancelled during slot acquisition", async () => {
     let acquired: ((value: Array<{ acquired: boolean }>) => void) | undefined;
-    mocks.query.mockImplementationOnce(
+    query.mockImplementationOnce(
       () =>
         new Promise(resolve => {
           acquired = resolve;
@@ -121,7 +122,7 @@ describe("bounded Unimed workbook processing", () => {
   });
   it("rejects oversized input before copying bytes into a worker", async () => {
     await expect(readAddressWorkbook(Buffer.alloc(10 * 1024 * 1024 + 1), signal())).rejects.toMatchObject({ status: 413 });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
   it("terminates a timed out parser", async () => {
     vi.useFakeTimers();
@@ -154,7 +155,7 @@ describe("bounded Unimed workbook processing", () => {
     await rejected;
   });
   it("keeps actionable workbook errors and sanitizes database failures", async () => {
-    mocks.transaction.mockRejectedValueOnce(new Error("private connection"));
+    transaction.mockRejectedValueOnce(new Error("private connection"));
     await expect(read()).rejects.toMatchObject({ code: "UNIMED_WORKBOOK_CAPACITY_UNAVAILABLE", status: 503 });
     const pending = read();
     const rejected = expect(pending).rejects.toMatchObject({ code: "UNIMED_ADDRESS_FILE_INVALID", status: 400 });

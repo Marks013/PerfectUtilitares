@@ -1,8 +1,8 @@
-import type { PdfArtifact, PdfJob } from "@/generated/prisma/client";
+import type { ModelFields } from "@/lib/db";
 import { publicPdfFailure } from "./public-failure";
 import { orderedPageArtifacts } from "./numbered-output";
 
-type JobWithArtifacts = PdfJob & { artifacts?: PdfArtifact[] };
+type JobWithArtifacts = ModelFields["PdfJob"] & { artifacts?: ModelFields["PdfArtifact"][] };
 
 export function serializePdfJob(job: JobWithArtifacts) {
   const isPartial = job.status === "SUCCEEDED" && job.errorCode === "PDF_COMPRESSION_PARTIAL";

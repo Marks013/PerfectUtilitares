@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  calls: [] as string[],
-  overrides: new Map<string, unknown>(),
   recordUserUsage: vi.fn(),
 }));
 
@@ -89,7 +87,7 @@ vi.mock("@/lib/pdf/access", () => ({
     key: "authenticated:test-admin-id",
     tier: "authenticated",
   }),
-  pdfJobAccessWhere: () => ({}),
+  pdfJobAccessWhere: () => () => ({}),
 }));
 vi.mock("@/lib/pdf/capacity", () => {
   class PdfPublicCapacityError extends Error {
@@ -186,66 +184,7 @@ vi.mock("archiver", async () => {
   return { default: () => new ZipArchive(), ZipArchive };
 });
 
-vi.mock("@/lib/prisma", () => {
-  const now = new Date("2026-08-08T12:00:00.000Z");
-  const base = {
-    id: "pdf-job-id",
-    tenantId: "test-tenant-id",
-    userId: "test-admin-id",
-    ownerSessionHash: null,
-    operation: "WORD_TO_PDF",
-    options: null,
-    status: "DRAFT",
-    inputBytes: 0n,
-    outputBytes: 0n,
-    errorCode: null,
-    errorMessage: null,
-    attempts: 0,
-    artifacts: [],
-    _count: { artifacts: 0 },
-    kind: "INPUT",
-    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    originalName: "document.docx",
-    sizeBytes: 5n,
-    storageKey: "jobs/pdf-job-id/input/document.docx",
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: new Date("2099-01-01T00:00:00.000Z"),
-  };
-  let prisma: Record<string, unknown>;
-  const model = (name: string) =>
-    new Proxy(
-      {},
-      {
-        get:
-          (_target, method) =>
-          async (...args: unknown[]) => {
-            const key = `${name}.${String(method)}`;
-            mocks.calls.push(key);
-            if (mocks.overrides.has(key)) {
-              const value = mocks.overrides.get(key);
-              return typeof value === "function" ? (value as (...input: unknown[]) => unknown)(...args) : value;
-            }
-            if (method === "findMany" || method === "groupBy") return [];
-            if (method === "count") return 0;
-            return { ...base };
-          },
-      },
-    );
-  prisma = new Proxy(
-    {},
-    {
-      get: (_target, property) => {
-        if (property === "$transaction") {
-          return async (work: unknown) =>
-            typeof work === "function" ? (work as (client: unknown) => unknown)(prisma) : Promise.all(work as Promise<unknown>[]);
-        }
-        return model(String(property));
-      },
-    },
-  );
-  return { prisma };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { POST as processPhotoBatch } from "@/app/api/fotos/lote/route";
 import { POST as processPhoto } from "@/app/api/fotos/processar/route";
@@ -255,6 +194,9 @@ import { GET as getInput } from "@/app/api/pdf/jobs/[id]/inputs/[artifactId]/rou
 import { GET as getOutput } from "@/app/api/pdf/jobs/[id]/outputs/[artifactId]/route";
 import { GET as getOutputZip } from "@/app/api/pdf/jobs/[id]/outputs/zip/route";
 import { POST as createPdfJob } from "@/app/api/pdf/jobs/route";
+import { dbFake } from "@/test/db-fake";
+
+const { PdfArtifact: artifactModel, PdfJob: jobModel } = dbFake.models;
 
 const origin = "http://localhost:3000";
 const routeContext = { params: Promise.resolve({ id: "pdf-job-id" }) };
@@ -270,7 +212,8 @@ type FunctionalRouteCase = {
   route: string;
   expectedStatus: 200 | 201;
   run: () => Promise<Response> | Response;
-  persistence?: string;
+  /** Terminal de `PdfJob` que grava o resultado da rota. */
+  persistence?: "updateFirst";
 };
 
 const cases: FunctionalRouteCase[] = [
@@ -313,14 +256,14 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/pdf/jobs/[id]/documents/route.ts",
     expectedStatus: 201,
-    persistence: "pdfJob.update",
+    persistence: "updateFirst",
     run: () => {
-      mocks.overrides.set("pdfJob.findFirst", {
+      jobModel.first.mockResolvedValue({
         id: "pdf-job-id",
         operation: "WORD_TO_PDF",
         status: "DRAFT",
         inputBytes: 0n,
-        _count: { artifacts: 0 },
+        artifacts: 0,
       });
       return uploadDocument(
         new Request(`${origin}/api/pdf/jobs/pdf-job-id/documents`, {
@@ -339,14 +282,14 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/pdf/jobs/[id]/images/route.ts",
     expectedStatus: 201,
-    persistence: "pdfJob.update",
+    persistence: "updateFirst",
     run: () => {
-      mocks.overrides.set("pdfJob.findFirst", {
+      jobModel.first.mockResolvedValue({
         id: "pdf-job-id",
         operation: "JPG_TO_PDF",
         status: "DRAFT",
         inputBytes: 0n,
-        _count: { artifacts: 0 },
+        artifacts: 0,
       });
       return uploadImage(
         new Request(`${origin}/api/pdf/jobs/pdf-job-id/images`, {
@@ -366,7 +309,7 @@ const cases: FunctionalRouteCase[] = [
     route: "src/app/api/pdf/jobs/[id]/inputs/[artifactId]/route.ts",
     expectedStatus: 200,
     run: () => {
-      mocks.overrides.set("pdfArtifact.findFirst", {
+      artifactModel.first.mockResolvedValue({
         id: "pdf-artifact-id",
         kind: "INPUT",
         mimeType: "application/pdf",
@@ -381,7 +324,7 @@ const cases: FunctionalRouteCase[] = [
     route: "src/app/api/pdf/jobs/[id]/outputs/[artifactId]/route.ts",
     expectedStatus: 200,
     run: () => {
-      mocks.overrides.set("pdfArtifact.findFirst", {
+      artifactModel.first.mockResolvedValue({
         id: "pdf-artifact-id",
         kind: "OUTPUT",
         mimeType: "application/pdf",
@@ -396,7 +339,7 @@ const cases: FunctionalRouteCase[] = [
     route: "src/app/api/pdf/jobs/[id]/outputs/zip/route.ts",
     expectedStatus: 200,
     run: () => {
-      mocks.overrides.set("pdfJob.findFirst", {
+      jobModel.first.mockResolvedValue({
         id: "pdf-job-id",
         status: "SUCCEEDED",
         artifacts: [
@@ -415,8 +358,8 @@ const cases: FunctionalRouteCase[] = [
 
 describe("functional success paths for photo and PDF routes", () => {
   beforeEach(() => {
-    mocks.calls.length = 0;
-    mocks.overrides.clear();
+    dbFake.reset();
+    jobModel.updateFirst.mockResolvedValue({ id: "pdf-job-id", artifacts: [] });
     mocks.recordUserUsage.mockClear();
   });
   for (const routeCase of cases) {
@@ -424,8 +367,7 @@ describe("functional success paths for photo and PDF routes", () => {
       const response = await routeCase.run();
       expect(response.status).toBe(routeCase.expectedStatus);
       if (routeCase.persistence) {
-        const persistence = routeCase.persistence;
-        expect(mocks.calls.some(call => call.startsWith(persistence))).toBe(true);
+        expect(jobModel[routeCase.persistence]).toHaveBeenCalledOnce();
       }
     });
   }

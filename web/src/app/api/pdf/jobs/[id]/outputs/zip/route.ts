@@ -1,11 +1,11 @@
 import { ZipArchive } from "archiver";
 import { PassThrough, Readable } from "node:stream";
 import { enforceSharedRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
+import { db } from "@/lib/db";
 import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
 import { createAttachmentHeader, uniqueDownloadName } from "@/lib/pdf/downloads";
 import { openPdfStorageDownload } from "@/lib/pdf/storage";
 import { orderedPageArtifacts } from "@/lib/pdf/numbered-output";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -30,19 +30,16 @@ export async function GET(request: Request, context: RouteContext) {
   if (rateLimitError) return rateLimitError;
 
   const { id } = await context.params;
-  const job = await prisma.pdfJob.findFirst({
-    where: { id, ...pdfJobAccessWhere(owner) },
-    select: {
-      id: true,
-      operation: true,
-      status: true,
-      artifacts: {
-        where: { kind: "OUTPUT" },
-        orderBy: { createdAt: "asc" },
-        select: { originalName: true, storageKey: true },
-      },
-    },
-  });
+  const job = await db.orm.public.PdfJob.where({ id })
+    .where(pdfJobAccessWhere(owner))
+    .select("id", "operation", "status")
+    .include("artifacts", artifacts =>
+      artifacts
+        .where({ kind: "OUTPUT" })
+        .orderBy(artifact => artifact.createdAt.asc())
+        .select("originalName", "storageKey"),
+    )
+    .first();
 
   if (!job) {
     return jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");

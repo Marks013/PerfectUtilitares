@@ -424,6 +424,13 @@ describe("processamento", () => {
     expect(Math.abs((await secondsFromNow("pdfdb-run", "completedAt")) ?? 999)).toBeLessThan(60);
   });
 
+  it("conclui mesmo sem saída, para o worker recusar o resultado", async () => {
+    const attempt = await running("COMPRESS", {});
+    mocks.runOperation.mockResolvedValueOnce({ outputs: [], failedInputs: 0 });
+    await processPdfJob(attempt);
+    expect(await jobRow("pdfdb-run", `"status","errorCode","outputBytes"::text AS bytes`)).toEqual({ status: "SUCCEEDED", errorCode: null, bytes: "0" });
+  });
+
   it("desfaz as saídas quando a execução deixou de ser a atual", async () => {
     const attempt = await running("JPG_TO_PDF", {});
     mocks.runOperation.mockImplementationOnce(async () => {
@@ -599,6 +606,15 @@ describe("worker", () => {
     expect(mocks.processJob).toHaveBeenCalledTimes(calls);
     expect(await jobRow("pdfdb-w3")).toEqual({ status: "QUEUED" });
     expect(await jobRow("pdfdb-w4")).toEqual({ status: "QUEUED" });
+  });
+
+  it("dá ao Office o prazo do lote ao assumir", async () => {
+    await seedJob("pdfdb-w5", { status: "QUEUED", operation: "WORD_TO_PDF" });
+    mocks.processJob.mockImplementationOnce(async () => {
+      expect(Math.abs((await secondsFromNow("pdfdb-w5", "expiresAt")) - 4_200)).toBeLessThan(60);
+    });
+    await handle([delivery("pdfdb-w5", 0, { priority: 1, expireInSeconds: 2_400 })]);
+    expect(await jobRow("pdfdb-w5")).toEqual({ status: "RUNNING" });
   });
 });
 

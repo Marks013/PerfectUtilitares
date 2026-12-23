@@ -15,6 +15,7 @@ vi.mock("node:worker_threads", async importOriginal => {
   };
 });
 beforeAll(async () => {
+  dbFake.query.mockResolvedValue([{ acquired: true }]);
   // Exercise the production worker in a real thread without relying on stale dist files.
   const output = await build({
     entryPoints: ["src/workers/unimed-workbook-worker.ts"],
@@ -27,11 +28,10 @@ beforeAll(async () => {
   });
   compiled.worker = output.outputFiles[0].text;
 });
-vi.mock("@/lib/prisma", () => ({
-  prisma: { $transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({ $queryRaw: async () => [{ acquired: true }] }) },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 import { readAddressWorkbook, readPayrollLoanWorkbook } from "./workbook-processing";
 import { parseAddressRows } from "./importer-workbook";
+import { dbFake } from "@/test/db-fake";
 
 const SHEET = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/package/2006/relationships";

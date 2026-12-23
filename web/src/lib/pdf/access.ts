@@ -1,8 +1,10 @@
 import { createHmac, randomBytes } from "node:crypto";
+import type { ModelAccessor } from "@prisma/orm-postgres/orm-client";
 import { cookies } from "next/headers";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Contract } from "@/generated/contract/contract.d.ts";
 import { auth, type AppSession } from "@/auth";
 import { getRateLimitKey } from "@/lib/api/rate-limit";
+import { all, and, or } from "@/lib/db";
 import { PDF_RESULT_RETENTION_MINUTES } from "./constants";
 import { getPdfGuestQueueAccessSeconds } from "./office-queue-budget";
 
@@ -68,32 +70,34 @@ export async function refreshPdfGuestAccess(owner: PdfOwnerContext, state: "DRAF
   writeOwnerCookie(store, token, Math.max(configured, minimum));
 }
 
-export function pdfJobAccessWhere(owner: PdfOwnerContext, options: { allowExpiredCleanup?: true } = {}): Prisma.PdfJobWhereInput {
-  // Expiration is enforced on access, independently of periodic file cleanup.
-  // In-flight work remains observable until the worker/retention policy ends it.
-  const validity: Prisma.PdfJobWhereInput = {
-    status: { not: "EXPIRED" },
-    OR: [{ expiresAt: { gt: new Date() } }, { status: { in: ["QUEUED", "RUNNING"] } }],
-  };
+type PdfJobRow = ModelAccessor<Contract, "PdfJob", "public">;
 
-  if (owner.session?.user.role === "ADMIN") {
-    return options.allowExpiredCleanup ? {} : { AND: [validity] };
-  }
+/** Filtro para `.where()` em `PdfJob`, ou dentro de `artifact.job.some()`. */
+export function pdfJobAccessWhere(owner: PdfOwnerContext, options: { allowExpiredCleanup?: true } = {}) {
+  const now = new Date();
 
-  const ownership: Prisma.PdfJobWhereInput[] = [];
-  if (owner.session) {
-    ownership.push({ userId: owner.session.user.id });
-  }
-  if (owner.ownerSessionHash) {
-    ownership.push({ ownerSessionHash: owner.ownerSessionHash });
-  }
+  return (job: PdfJobRow) => {
+    // Expiration is enforced on access, independently of periodic file cleanup.
+    // In-flight work remains observable until the worker/retention policy ends it.
+    const validity = and(job.status.neq("EXPIRED"), or(job.expiresAt.gt(now), job.status.in(["QUEUED", "RUNNING"])));
 
-  return {
-    AND: [
-      ownership.length > 0 ? { OR: ownership } : { ownerSessionHash: "__missing_owner__" },
+    if (owner.session?.user.role === "ADMIN") {
+      return options.allowExpiredCleanup ? all() : validity;
+    }
+
+    const ownership = [];
+    if (owner.session) {
+      ownership.push(job.userId.eq(owner.session.user.id));
+    }
+    if (owner.ownerSessionHash) {
+      ownership.push(job.ownerSessionHash.eq(owner.ownerSessionHash));
+    }
+
+    return and(
+      ownership.length > 0 ? or(...ownership) : job.ownerSessionHash.eq("__missing_owner__"),
       // Cleanup must remain retryable after a failed removal marks EXPIRED.
       ...(options.allowExpiredCleanup ? [] : [validity]),
-    ],
+    );
   };
 }
 

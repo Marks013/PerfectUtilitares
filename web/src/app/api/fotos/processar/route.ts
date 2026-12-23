@@ -11,7 +11,7 @@ import {
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { readMultipartBody } from "@/lib/api/multipart";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { reservePhotoProcessing } from "@/lib/photos/processing-slots";
 import { MAX_IMAGE_BYTES, PhotoProcessingError, processPhoto } from "@/lib/photos/processor";
 import { isUploadedFile, parseCropArea, parsePhotoSettings, readPhotoInput, zodIssues } from "@/lib/photos/request";
@@ -90,16 +90,14 @@ export async function POST(request: Request) {
     const photo = await processPhoto(await readPhotoInput(file), settings, crop);
 
     if (session) {
-      await prisma.auditLog.create({
-        data: {
-          userId: session.user.id,
-          action: "PHOTO_3X4_PROCESSED",
-          entity: "Foto3x4",
-          metadata: {
-            format: settings.format,
-            total: 1,
-            processed: 1,
-          },
+      await db.orm.public.AuditLog.create({
+        userId: session.user.id,
+        action: "PHOTO_3X4_PROCESSED",
+        entity: "Foto3x4",
+        metadata: {
+          format: settings.format,
+          total: 1,
+          processed: 1,
         },
       });
     }

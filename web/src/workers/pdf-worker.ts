@@ -80,28 +80,20 @@ const processDelivery = async ([job]: JobWithMetadata<PdfDelivery>[]) => {
   // Queue delivery is at-least-once. Claim the database row before touching
   // inputs so a delayed or duplicated message cannot reprocess a finished job.
   const startedAt = new Date();
-  const claimed = await prisma.pdfJob.updateMany({
-    where: {
-      ...delivery,
-      status: "QUEUED",
-      ...(officeBudget === undefined ? {} : { operation: { in: [...PDF_OFFICE_OPERATIONS] } }),
-      ...(recoveryAttempt > 0 ? { expiresAt: { gt: startedAt } } : {}),
-    },
-    data: {
-      completedAt: null,
-      errorCode: null,
-      errorMessage: null,
-      progress: 1,
-      startedAt,
-      status: "RUNNING",
-      expiresAt: getPdfActiveExpiry(startedAt, officeBudget),
-    },
+  let queued = db.orm.public.PdfJob.where({ ...delivery, status: "QUEUED" });
+  if (officeBudget !== undefined) queued = queued.where(row => row.operation.in([...PDF_OFFICE_OPERATIONS]));
+  if (recoveryAttempt > 0) queued = queued.where(row => row.expiresAt.gt(startedAt));
+  const claimed = await queued.updateAndCount({
+    completedAt: null,
+    errorCode: null,
+    errorMessage: null,
+    progress: 1,
+    startedAt,
+    status: "RUNNING",
+    expiresAt: getPdfActiveExpiry(startedAt, officeBudget),
   });
-  if (claimed.count !== 1) {
-    const current = await prisma.pdfJob.findUnique({
-      where: delivery,
-      select: { status: true },
-    });
+  if (claimed !== 1) {
+    const current = await db.orm.public.PdfJob.select("status").first(delivery);
     // Let the original delivery settle before the reconciler can recover it.
     // A message from a previous delivery must not claim the recovered job.
     if (current?.status === "RUNNING") {
@@ -114,10 +106,10 @@ const processDelivery = async ([job]: JobWithMetadata<PdfDelivery>[]) => {
   const guard = guardPdfExecution(
     async () =>
       Boolean(
-        await prisma.pdfJob.findUnique({
-          where: { ...attempt, status: { in: ["RUNNING", "SUCCEEDED"] } },
-          select: { id: true },
-        }),
+        await db.orm.public.PdfJob.where(attempt)
+          .where(row => row.status.in(["RUNNING", "SUCCEEDED"]))
+          .select("id")
+          .first(),
       ),
     job.signal,
   );
@@ -138,16 +130,10 @@ const processDelivery = async ([job]: JobWithMetadata<PdfDelivery>[]) => {
   let completedSuccessfully = false;
   try {
     await runWithPdfAbortSignal(signal, () => processPdfJob(attempt, signal));
-    const completed = await prisma.pdfJob.findUnique({
-      where: attempt,
-      select: {
-        status: true,
-        artifacts: {
-          where: { kind: "OUTPUT" },
-          select: { sha256: true, sizeBytes: true },
-        },
-      },
-    });
+    const completed = await db.orm.public.PdfJob.where(attempt)
+      .select("status")
+      .include("artifacts", artifacts => artifacts.where({ kind: "OUTPUT" }).select("sha256", "sizeBytes"))
+      .first();
     const hasInvalidOutput = completed?.artifacts.some(artifact => artifact.sizeBytes <= 0n || !artifact.sha256);
     if (completed?.status === "SUCCEEDED" && (!completed.artifacts.length || hasInvalidOutput)) {
       invalidCompletedOutput = true;
@@ -171,19 +157,15 @@ const processDelivery = async ([job]: JobWithMetadata<PdfDelivery>[]) => {
     const nonRetryable = isNonRetryablePdfError(failureCode);
     const willRetry = !nonRetryable && job.retryCount < job.retryLimit;
     const completedAt = willRetry ? null : new Date();
-    await prisma.pdfJob.updateMany({
-      where: {
-        ...attempt,
-        status: invalidCompletedOutput ? "SUCCEEDED" : "RUNNING",
-      },
-      data: {
+    await db.orm.public.PdfJob.where(attempt)
+      .where({ status: invalidCompletedOutput ? "SUCCEEDED" : "RUNNING" })
+      .updateAndCount({
         completedAt,
         errorCode: publicFailure.code,
         errorMessage: publicFailure.message,
         status: willRetry ? "QUEUED" : "FAILED",
         ...(completedAt ? { expiresAt: getPdfResultExpiry(completedAt) } : {}),
-      },
-    });
+      });
     Sentry.captureMessage(publicFailure.code, {
       level: "error",
       tags: {
@@ -238,7 +220,7 @@ let heartbeatConfirmed = false;
 function refreshWorkerHeartbeat() {
   if (heartbeatPromise) return heartbeatPromise;
   heartbeatPromise = (async () => {
-    await prisma.$queryRaw`SELECT 1`;
+    await db.query(db.raw.sql`SELECT 1 AS "ok"`.returnsRow({ ok: "pg/int4@1" }).build());
     await access(process.env.PDF_STORAGE_DIR ?? "/data/pdf-jobs", fsConstants.R_OK | fsConstants.W_OK);
     if (processorSocket) await assertPdfProcessorReady(processorSocket);
     const temporaryPath = `${heartbeatPath}.${process.pid}.tmp`;
@@ -378,6 +360,7 @@ async function shutdown(signal: string) {
   await presenceMaintenancePromise;
   await stopPdfQueue();
   await db.close();
+  // Presence, retention and password recovery may still use the Prisma 7 client.
   await prisma.$disconnect();
   await Sentry.close(2_000);
   process.exit(0);

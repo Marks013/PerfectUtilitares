@@ -1,10 +1,10 @@
-import type { PdfOperation, Prisma } from "@/generated/prisma/client";
+import { and, db, or, type ModelFields, type Transaction } from "@/lib/db";
 import { getPdfQueuedExpiry } from "@/lib/pdf/office-queue-budget";
-import { prisma } from "@/lib/prisma";
 import { assertResourceCapacity, ResourceCapacityError } from "@/lib/system/resource-capacity";
 
 const GIB = 1024 ** 3;
 const ACTIVE_STATUSES = ["QUEUED", "RUNNING"] as const;
+type PdfOperation = ModelFields["PdfJob"]["operation"];
 
 function readPositiveInteger(value: string | undefined, fallback: number) {
   const parsed = Number(value);
@@ -30,13 +30,11 @@ export class PdfPublicCapacityError extends Error {
   }
 }
 
-async function acquireAdmissionLock(tx: Prisma.TransactionClient, key: string) {
-  await tx.$queryRaw`
-    SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lock"
-  `;
+async function acquireAdmissionLock(tx: Transaction, key: string) {
+  await tx.query(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lock"`.returnsRow({ lock: "pg/text@1" }).build());
 }
 
-export async function acquirePdfJobLock(tx: Prisma.TransactionClient, jobId: string) {
+export async function acquirePdfJobLock(tx: Transaction, jobId: string) {
   await acquireAdmissionLock(tx, `pdf:job:${jobId}`);
 }
 
@@ -53,7 +51,7 @@ type CreatePdfDraftRequest = {
   expiresAt: Date;
   isAuthenticated: boolean;
   operation: PdfOperation;
-  options?: Prisma.InputJsonValue;
+  options?: ModelFields["PdfJob"]["options"];
   ownerSessionHash: string | null;
   principalKey: string;
   tenantId: string | null;
@@ -63,35 +61,30 @@ type CreatePdfDraftRequest = {
 export async function createPdfDraftWithCapacity(request: CreatePdfDraftRequest) {
   const limits = getQueueLimits();
 
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await acquireAdmissionLock(tx, `pdf:principal:${request.principalKey}`);
 
       if (!request.isAuthenticated) {
-        const openJobs = await tx.pdfJob.count({
-          where: {
-            principalKey: request.principalKey,
-            OR: [{ status: "DRAFT", expiresAt: { gt: new Date() } }, { status: { in: [...ACTIVE_STATUSES] } }],
-          },
-        });
+        const { n: openJobs } = await tx.orm.public.PdfJob.where(job =>
+          and(job.principalKey.eq(request.principalKey), or(and(job.status.eq("DRAFT"), job.expiresAt.gt(new Date())), job.status.in([...ACTIVE_STATUSES]))),
+        ).aggregate(rows => ({ n: rows.count() }));
         if (openJobs >= limits.maxPublicActiveJobs) {
           throw new PdfPublicCapacityError(limits.maxPublicActiveJobs);
         }
       }
 
-      return tx.pdfJob.create({
-        data: {
-          expiresAt: request.expiresAt,
-          operation: request.operation,
-          options: request.options,
-          ownerSessionHash: request.ownerSessionHash,
-          principalKey: request.principalKey,
-          tenantId: request.tenantId,
-          userId: request.userId,
-        },
+      return tx.orm.public.PdfJob.create({
+        expiresAt: request.expiresAt,
+        operation: request.operation,
+        options: request.options,
+        ownerSessionHash: request.ownerSessionHash,
+        principalKey: request.principalKey,
+        tenantId: request.tenantId,
+        userId: request.userId,
       });
     },
-    { maxWait: 5_000, timeout: 15_000 },
+    { timeout: 15_000 },
   );
 }
 
@@ -101,12 +94,9 @@ export async function reservePdfJobForQueue(
     jobId: string;
     principalKey: string;
   },
-  publish: (tx: Prisma.TransactionClient, operation: PdfOperation) => Promise<void>,
+  publish: (tx: Transaction, operation: PdfOperation) => Promise<void>,
 ) {
-  const job = await prisma.pdfJob.findUnique({
-    where: { id: request.jobId },
-    select: { inputBytes: true, operation: true },
-  });
+  const job = await db.orm.public.PdfJob.select("inputBytes", "operation").first({ id: request.jobId });
   if (!job) return false;
 
   await assertResourceCapacity({
@@ -115,41 +105,32 @@ export async function reservePdfJobForQueue(
   });
 
   const limits = getQueueLimits();
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await acquireAdmissionLock(tx, "pdf:admission:global");
       await acquireAdmissionLock(tx, `pdf:principal:${request.principalKey}`);
       await acquirePdfJobLock(tx, request.jobId);
 
-      const current = await tx.pdfJob.findUnique({
-        where: { id: request.jobId },
-        select: { inputBytes: true, operation: true, status: true },
-      });
+      const current = await tx.orm.public.PdfJob.select("inputBytes", "operation", "status").first({ id: request.jobId });
       if (current?.status !== "DRAFT") return false;
 
-      const [activeJobs, activeBytes, principalActiveJobs] = await Promise.all([
-        tx.pdfJob.count({
-          where: { status: { in: [...ACTIVE_STATUSES] } },
-        }),
-        tx.pdfJob.aggregate({
-          where: { status: { in: [...ACTIVE_STATUSES] } },
-          _sum: { inputBytes: true },
-        }),
+      const active = tx.orm.public.PdfJob.where(row => row.status.in([...ACTIVE_STATUSES]));
+      const [{ n: activeJobs }, { bytes: activeBytes }, principalActiveJobs] = await Promise.all([
+        active.aggregate(rows => ({ n: rows.count() })),
+        active.aggregate(rows => ({ bytes: rows.sumBigInt("inputBytes") })),
         request.isAuthenticated
           ? Promise.resolve(0)
-          : tx.pdfJob.count({
-              where: {
-                principalKey: request.principalKey,
-                status: { in: [...ACTIVE_STATUSES] },
-              },
-            }),
+          : active
+              .where({ principalKey: request.principalKey })
+              .aggregate(rows => ({ n: rows.count() }))
+              .then(result => result.n),
       ]);
 
       if (!request.isAuthenticated && principalActiveJobs >= limits.maxPublicActiveJobs) {
         throw new PdfPublicCapacityError(limits.maxPublicActiveJobs);
       }
 
-      if (activeJobs >= limits.maxActiveJobs || (activeBytes._sum.inputBytes ?? 0n) + current.inputBytes > limits.maxActiveInputBytes) {
+      if (activeJobs >= limits.maxActiveJobs || (activeBytes ?? 0n) + current.inputBytes > limits.maxActiveInputBytes) {
         throw new ResourceCapacityError(
           "PDF_QUEUE_CAPACITY_REACHED",
           "A fila de documentos está cheia por alguns instantes. Aguarde a conclusão dos trabalhos em andamento e tente novamente.",
@@ -157,23 +138,22 @@ export async function reservePdfJobForQueue(
       }
 
       const queuedAt = new Date();
-      const claimed = await tx.pdfJob.updateMany({
-        // Recheck expiration atomically: the job can expire while waiting for locks.
-        where: { id: request.jobId, status: "DRAFT", expiresAt: { gt: queuedAt } },
-        data: {
+      // Recheck expiration atomically: the job can expire while waiting for locks.
+      const claimed = await tx.orm.public.PdfJob.where({ id: request.jobId, status: "DRAFT" })
+        .where(row => row.expiresAt.gt(queuedAt))
+        .updateAndCount({
           completedAt: null,
           errorCode: null,
           errorMessage: null,
           expiresAt: getPdfQueuedExpiry(queuedAt),
           progress: 0,
           status: "QUEUED",
-        },
-      });
-      if (claimed.count !== 1) return false;
+        });
+      if (claimed !== 1) return false;
       // Roll back admission if the delivery cannot be inserted in this transaction.
       await publish(tx, current.operation);
       return true;
     },
-    { maxWait: 5_000, timeout: 15_000 },
+    { timeout: 15_000 },
   );
 }

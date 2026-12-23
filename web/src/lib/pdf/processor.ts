@@ -2,12 +2,12 @@
 // PERFECT_PDF_ADAPTIVE_V4_2
 // Database side of a PDF job. The files themselves are opened by
 // runPdfOperation, which in production lives in the pdf-processor container.
+import { db, type ModelFields } from "@/lib/db";
+import { RecordNotFoundError } from "@/lib/db-errors";
 import { getPdfWorkingSetMultiplier } from "@/lib/pdf/capacity";
 import { getPdfResultExpiry } from "@/lib/pdf/constants";
 import { runPdfOperation, type PdfOperationInput, type PdfOperationJob, type PdfOperationResult } from "@/lib/pdf/operation-runner";
 import { removePdfStorageKey } from "@/lib/pdf/storage";
-import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@/generated/prisma/client";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
 import { pdfProcessorSocket, runPdfOperationRemotely } from "./processor-client";
 import { checkPdfProcessorResult, ownOutputKeys } from "./processor-output-check";
@@ -18,14 +18,9 @@ type RunningExecution = PdfExecution & { status: "RUNNING" };
 export async function processPdfJob(attempt: PdfExecution, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const execution: RunningExecution = { ...attempt, status: "RUNNING" };
-  const job = await prisma.pdfJob.findUnique({
-    where: execution,
-    include: {
-      artifacts: {
-        orderBy: { createdAt: "asc" },
-      },
-    },
-  });
+  const job = await db.orm.public.PdfJob.where(execution)
+    .include("artifacts", artifacts => artifacts.orderBy(artifact => artifact.createdAt.asc()))
+    .first();
 
   if (job?.status !== "RUNNING") {
     return;
@@ -57,9 +52,7 @@ export async function processPdfJob(attempt: PdfExecution, signal?: AbortSignal)
 
   const priorOutputs = job.artifacts.filter(artifact => artifact.kind === "OUTPUT");
   if (priorOutputs.length) {
-    await prisma.pdfArtifact.deleteMany({
-      where: { id: { in: priorOutputs.map(artifact => artifact.id) } },
-    });
+    await db.orm.public.PdfArtifact.where(row => row.id.in(priorOutputs.map(artifact => artifact.id))).deleteAndCount();
     await Promise.all(priorOutputs.map(artifact => removePdfStorageKey(artifact.storageKey).catch(() => undefined)));
   }
 
@@ -98,10 +91,7 @@ async function executePdfOperation(
 }
 
 async function updateProgress(execution: RunningExecution, progress: number) {
-  await prisma.pdfJob.updateMany({
-    where: execution,
-    data: { progress: Math.max(1, Math.min(99, Math.round(progress))) },
-  });
+  await db.orm.public.PdfJob.where(execution).updateAndCount({ progress: Math.max(1, Math.min(99, Math.round(progress))) });
 }
 
 async function persistPdfResult(job: PdfOperationJob, inputCount: number, execution: RunningExecution, { outputs, failedInputs }: PdfOperationResult) {
@@ -115,17 +105,17 @@ async function persistPdfResult(job: PdfOperationJob, inputCount: number, execut
     sha256: output.sha256,
     sizeBytes: output.sizeBytes,
     storageKey: output.storageKey,
-    metadata: output.metadata as Prisma.InputJsonValue | undefined,
+    metadata: output.metadata as ModelFields["PdfArtifact"]["metadata"] | undefined,
   }));
   const producesOneFile =
     job.operation === "JPG_TO_PDF" || (STRUCTURAL_OPERATIONS.has(job.operation) && job.operation !== "SPLIT" && job.operation !== "PDF_TO_JPG");
   const [first] = data;
 
-  await prisma.$transaction([
-    producesOneFile && first ? prisma.pdfArtifact.create({ data: first }) : prisma.pdfArtifact.createMany({ data }),
-    prisma.pdfJob.update({
-      where: execution,
-      data: {
+  await db.transaction(
+    async tx => {
+      if (producesOneFile && first) await tx.orm.public.PdfArtifact.create(first);
+      else await tx.orm.public.PdfArtifact.createAndCount(data);
+      const published = await tx.orm.public.PdfJob.where(execution).updateAndCount({
         expiresAt: getPdfResultExpiry(),
         completedAt: new Date(),
         errorCode: failedInputs ? "PDF_COMPRESSION_PARTIAL" : null,
@@ -135,7 +125,10 @@ async function persistPdfResult(job: PdfOperationJob, inputCount: number, execut
         outputBytes: outputs.reduce((total, output) => total + output.sizeBytes, BigInt(0)),
         progress: 100,
         status: "SUCCEEDED",
-      },
-    }),
-  ]);
+      });
+      // The execution was replaced meanwhile: discard the outputs with it.
+      if (published !== 1) throw new RecordNotFoundError();
+    },
+    { timeout: 15_000 },
+  );
 }

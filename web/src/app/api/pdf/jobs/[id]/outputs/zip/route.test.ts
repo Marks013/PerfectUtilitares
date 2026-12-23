@@ -5,24 +5,24 @@ import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { DELETE, GET, POST } from "./route";
+
+const { first: findFirst } = dbFake.models.PdfJob;
 
 vi.mock("@/auth", () => ({
   auth: vi.fn(async () => null),
 }));
 
-const { findFirst } = vi.hoisted(() => ({ findFirst: vi.fn() }));
 const opened: FileHandle[] = [];
-vi.mock("@/lib/prisma", () => ({
-  prisma: { pdfJob: { findFirst } },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforceSharedRateLimit: vi.fn(async () => null),
 }));
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: vi.fn(async () => ({ session: true })),
-  pdfJobAccessWhere: vi.fn(() => ({ tenantId: "test-tenant" })),
+  pdfJobAccessWhere: vi.fn(() => () => ({ tenantId: "test-tenant" })),
 }));
 vi.mock("@/lib/pdf/storage", () => ({
   openPdfStorageDownload: async (key: string) => {
@@ -53,6 +53,15 @@ describe("/api/pdf/jobs/test-id/outputs/zip route", () => {
         params: Promise.resolve({ id: "test-id" }),
       });
       expect(response.status).toBe(200);
+      expect(findFirst).toHaveBeenCalledWith({
+        where: { id: "test-id", tenantId: "test-tenant" },
+        select: {
+          id: true,
+          operation: true,
+          status: true,
+          artifacts: { where: { kind: "OUTPUT" }, orderBy: { createdAt: "asc" }, select: { originalName: true, storageKey: true } },
+        },
+      });
       const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
       expect(Object.keys(entries)).toEqual(["original-pagina-001.pdf", "original-pagina-999.pdf", "original-pagina-1000.pdf"]);
       const pages = await Promise.all(Object.values(entries).map(bytes => PDFDocument.load(bytes)));

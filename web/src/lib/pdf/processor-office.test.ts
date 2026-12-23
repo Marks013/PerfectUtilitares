@@ -2,12 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   export: vi.fn(),
-  find: vi.fn(),
-  update: vi.fn(),
-  updateMany: vi.fn(),
-  createMany: vi.fn(),
-  deleteMany: vi.fn(),
-  transaction: vi.fn(),
   write: vi.fn(),
   remove: vi.fn(),
   capacity: vi.fn(),
@@ -28,13 +22,8 @@ vi.mock("@/lib/pdf/storage", () => ({
   writePdfOutput: vi.fn(),
 }));
 vi.mock("@/lib/system/resource-capacity", () => ({ assertResourceCapacity: mocks.capacity }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-    pdfJob: { findUnique: mocks.find, update: mocks.update, updateMany: mocks.updateMany },
-    pdfArtifact: { createMany: mocks.createMany, deleteMany: mocks.deleteMany },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+import { dbFake } from "@/test/db-fake";
 import { PdfOfficeError } from "./office";
 import { processPdfJob } from "./processor";
 import type { PdfManifest } from "./schema";
@@ -42,6 +31,7 @@ import type { PdfManifest } from "./schema";
 const startedAt = new Date("2026-11-05T18:00:00Z");
 const attempt = { id: "job-1", startedAt, recoveryAttempt: 0 };
 const execution = { ...attempt, status: "RUNNING" };
+const { PdfArtifact: artifactRows, PdfJob: jobs } = dbFake.models;
 
 function job(operation: string, count = 1) {
   return {
@@ -63,10 +53,9 @@ function job(operation: string, count = 1) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   mocks.capacity.mockResolvedValue(undefined);
-  mocks.update.mockResolvedValue({});
-  mocks.updateMany.mockResolvedValue({ count: 1 });
-  mocks.transaction.mockResolvedValue([]);
+  jobs.updateAndCount.mockResolvedValue(1);
   mocks.remove.mockResolvedValue(undefined);
   mocks.export.mockImplementation(async ({ onProgress }: { onProgress: (n: number) => Promise<void> }) => {
     await onProgress(50);
@@ -96,7 +85,7 @@ describe("PDF Office export processor integration", () => {
     inputJob.artifacts[0].id = "input-000";
     inputJob.artifacts[0].originalName = `${baseName}.pdf`;
     inputJob.options = { manifest };
-    mocks.find.mockResolvedValue(inputJob);
+    jobs.first.mockResolvedValue(inputJob);
     mocks.writeImage.mockImplementation(async (_jobId: string, name: string) => ({
       artifactId: name,
       originalName: name,
@@ -122,14 +111,16 @@ describe("PDF Office export processor integration", () => {
       expect(name.length).toBeLessThanOrEqual(174);
       expect(Buffer.from(name, "utf8").toString("utf8")).toBe(name);
     }
-    expect(mocks.createMany).toHaveBeenCalledWith({ data: names.map(originalName => expect.objectContaining({ originalName, mimeType: "image/jpeg" })) });
+    expect(artifactRows.createAndCount).toHaveBeenCalledWith({
+      data: names.map(originalName => expect.objectContaining({ originalName, mimeType: "image/jpeg" })),
+    });
   });
 
   it.each([
     ["PDF_TO_WORD", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
     ["PDF_TO_EXCEL", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
   ])("persists %s with correct filename, bytes and MIME", async (operation, extension, mimeType) => {
-    mocks.find.mockResolvedValue(job(operation, 2));
+    jobs.first.mockResolvedValue(job(operation, 2));
     const before = Date.now();
     await processPdfJob(attempt);
     const after = Date.now();
@@ -145,7 +136,7 @@ describe("PDF Office export processor integration", () => {
       }),
     );
     expect(mocks.write).toHaveBeenNthCalledWith(1, "job-1", `Relatório 0.${extension}`, extension, new Uint8Array([80, 75, 1]));
-    expect(mocks.createMany).toHaveBeenCalledWith({
+    expect(artifactRows.createAndCount).toHaveBeenCalledWith({
       data: [0, 1].map(i =>
         expect.objectContaining({
           jobId: "job-1",
@@ -157,7 +148,7 @@ describe("PDF Office export processor integration", () => {
         }),
       ),
     });
-    expect(mocks.update).toHaveBeenLastCalledWith({
+    expect(jobs.updateAndCount).toHaveBeenLastCalledWith({
       where: execution,
       data: expect.objectContaining({
         status: "SUCCEEDED",
@@ -167,31 +158,31 @@ describe("PDF Office export processor integration", () => {
         errorMessage: null,
       }),
     });
-    const expiry = mocks.update.mock.lastCall?.[0].data.expiresAt as Date;
+    const expiry = jobs.updateAndCount.mock.lastCall?.[0].data.expiresAt as Date;
     expect(expiry.getTime()).toBeGreaterThanOrEqual(before + 600_000);
     expect(expiry.getTime()).toBeLessThanOrEqual(after + 600_000);
-    expect(mocks.transaction).toHaveBeenCalledOnce();
+    expect(dbFake.transaction).toHaveBeenCalledOnce();
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
   it("rolls back written output when a later document cannot be recognized", async () => {
-    mocks.find.mockResolvedValue(job("PDF_TO_WORD", 2));
+    jobs.first.mockResolvedValue(job("PDF_TO_WORD", 2));
     const error = new PdfOfficeError("PDF_OFFICE_OCR_NO_TEXT", "Confira a nitidez do PDF.");
     mocks.export.mockResolvedValueOnce(new Uint8Array([80, 75])).mockRejectedValueOnce(error);
     await expect(processPdfJob(attempt)).rejects.toBe(error);
     expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("job-1/Relatório 0.docx.docx");
-    expect(mocks.transaction).not.toHaveBeenCalled();
-    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
+    expect(jobs.updateAndCount).not.toHaveBeenCalled();
   });
 
   it("removes every generated workbook when artifact persistence fails", async () => {
-    mocks.find.mockResolvedValue(job("PDF_TO_EXCEL", 2));
+    jobs.first.mockResolvedValue(job("PDF_TO_EXCEL", 2));
     const error = new Error("Database unavailable");
-    mocks.transaction.mockRejectedValueOnce(error);
+    dbFake.transaction.mockRejectedValueOnce(error);
     await expect(processPdfJob(attempt)).rejects.toBe(error);
     expect(mocks.remove.mock.calls).toEqual([["job-1/Relatório 0.xlsx.xlsx"], ["job-1/Relatório 1.xlsx.xlsx"]]);
-    expect(mocks.updateMany).toHaveBeenCalledTimes(2);
-    for (const [update] of mocks.updateMany.mock.calls) {
+    expect(jobs.updateAndCount).toHaveBeenCalledTimes(2);
+    for (const [update] of jobs.updateAndCount.mock.calls) {
       expect(update).toEqual({ where: execution, data: { progress: expect.any(Number) } });
     }
   });

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  transaction: vi.fn(),
-  query: vi.fn(),
   workers: [] as Array<{
     emit: (event: string, value?: unknown) => void;
     terminate: ReturnType<typeof vi.fn>;
@@ -12,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   delayTermination: false,
 }));
 
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("node:worker_threads", async () => {
   const { EventEmitter } = await import("node:events");
   return {
@@ -39,15 +37,18 @@ vi.mock("node:worker_threads", async () => {
 
 import { FeriasError } from "@/lib/ferias/errors";
 import { runFeriasWorkbook, withFeriasProcessing } from "@/lib/ferias/processing";
+import { db, dbFake } from "@/test/db-fake";
+
+const { query, transaction } = dbFake;
+/** Vagas pedidas ao banco: os parâmetros de cada `pg_try_advisory_xact_lock`. */
+const requestedSlots = () => query.mock.calls.map(([statement]) => statement.values);
 
 beforeEach(() => {
-  mocks.transaction.mockReset();
-  mocks.query.mockReset();
+  dbFake.reset();
   mocks.workers.length = 0;
   mocks.delayTermination = false;
   mocks.finishTermination = undefined;
-  mocks.query.mockResolvedValue([{ acquired: true }]);
-  mocks.transaction.mockImplementation(operation => operation({ $queryRaw: mocks.query }));
+  query.mockResolvedValue([{ acquired: true }]);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -55,17 +56,17 @@ afterEach(() => {
 
 describe("withFeriasProcessing", () => {
   it("uses a dedicated two-slot advisory transaction and accepts the second slot", async () => {
-    mocks.query.mockResolvedValueOnce([{ acquired: false }]).mockResolvedValueOnce([{ acquired: true }]);
+    query.mockResolvedValueOnce([{ acquired: false }]).mockResolvedValueOnce([{ acquired: true }]);
     await expect(withFeriasProcessing(new AbortController().signal, async () => "done")).resolves.toBe("done");
-    expect(mocks.query.mock.calls.map(args => args.slice(1))).toEqual([
+    expect(requestedSlots()).toEqual([
       [1_179_796_819, 1],
       [1_179_796_819, 2],
     ]);
-    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { maxWait: 5_000, timeout: 120_000 });
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 120_000 });
   });
 
   it("rejects a third concurrent operation without starting work", async () => {
-    mocks.query.mockResolvedValue([{ acquired: false }]);
+    query.mockResolvedValue([{ acquired: false }]);
     const operation = vi.fn();
     await expect(withFeriasProcessing(new AbortController().signal, operation)).rejects.toMatchObject({ code: "FERIAS_BUSY", status: 503 });
     expect(operation).not.toHaveBeenCalled();
@@ -78,7 +79,7 @@ describe("withFeriasProcessing", () => {
         throw business;
       }),
     ).rejects.toBe(business);
-    mocks.transaction.mockRejectedValueOnce(new Error("private connection string"));
+    transaction.mockRejectedValueOnce(new Error("private connection string"));
     await expect(withFeriasProcessing(new AbortController().signal, async () => null)).rejects.toMatchObject({
       code: "FERIAS_CAPACITY_UNAVAILABLE",
       status: 503,
@@ -89,7 +90,7 @@ describe("withFeriasProcessing", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(withFeriasProcessing(controller.signal, vi.fn())).rejects.toMatchObject({ code: "FERIAS_CANCELLED" });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
 
   it("bounds the complete operation including stalled uploads", async () => {
@@ -108,8 +109,8 @@ describe("withFeriasProcessing", () => {
 
   it("cancels outstanding CPU work if its capacity transaction is lost", async () => {
     let failTransaction: ((reason: Error) => void) | undefined;
-    mocks.transaction.mockImplementation(operation => {
-      void operation({ $queryRaw: mocks.query }).catch(() => undefined);
+    transaction.mockImplementation(operation => {
+      void Promise.resolve(operation(db)).catch(() => undefined);
       return new Promise((_resolve, reject) => {
         failTransaction = reject;
       });
@@ -140,9 +141,9 @@ describe("runFeriasWorkbook", () => {
     mocks.delayTermination = true;
     const controller = new AbortController();
     let released = false;
-    mocks.transaction.mockImplementation(async operation => {
+    transaction.mockImplementation(async operation => {
       try {
-        return await operation({ $queryRaw: mocks.query });
+        return await operation(db);
       } finally {
         released = true;
       }

@@ -20,21 +20,14 @@ vi.mock("@/lib/api/resource-capacity", () => ({
 }));
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: vi.fn(async () => ({ ownerSessionHash: "hash", session: null })),
-  pdfJobAccessWhere: () => ({ ownerSessionHash: "hash" }),
+  pdfJobAccessWhere: () => () => ({ ownerSessionHash: "hash" }),
   refreshPdfGuestAccess: mocks.refreshAccess,
 }));
 vi.mock("@/lib/pdf/capacity", () => ({ acquirePdfJobLock: vi.fn() }));
 vi.mock("@/lib/pdf/serialization", () => ({
   serializePdfJob: ({ id }: { id: string }) => ({ id }),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: (run: (tx: unknown) => unknown) => run(mocks.database),
-    get pdfJob() {
-      return mocks.database?.pdfJob;
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const context = { params: Promise.resolve({ id: "job-12345678" }) };
 
@@ -72,8 +65,8 @@ describe("image upload for JPG_TO_PDF", () => {
       expect(response.status).toBe(201);
       const { artifactId } = (await response.json()) as { artifactId: string };
       expect(await storedFiles()).toEqual([`${artifactId}.jpg`]);
-      expect(mocks.database?.pdfJob.update.mock.calls[0][0].data).toMatchObject({
-        artifacts: { create: { id: artifactId, mimeType: "image/jpeg", originalName: "foto.jpg" } },
+      expect(mocks.database?.jobs.updateFirst.mock.calls[0][0].data).toMatchObject({
+        artifacts: { create: [{ id: artifactId, mimeType: "image/jpeg", originalName: "foto.jpg" }] },
         expiresAt: expect.any(Date),
         inputBytes: BigInt(body.byteLength),
       });
@@ -89,7 +82,7 @@ describe("image upload for JPG_TO_PDF", () => {
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ error: { code: "INVALID_IMAGE" } });
       expect(await storedFiles()).toEqual([]);
-      expect(mocks.database?.pdfJob.update).not.toHaveBeenCalled();
+      expect(mocks.database?.jobs.updateFirst).not.toHaveBeenCalled();
     });
   });
 
@@ -97,7 +90,7 @@ describe("image upload for JPG_TO_PDF", () => {
     const body = await jpeg();
     const job = mocks.database?.job;
     if (!job) throw new Error("Banco de teste ausente.");
-    mocks.database?.pdfJob.findFirst.mockResolvedValueOnce(job).mockResolvedValueOnce({ ...job, status: "QUEUED" });
+    mocks.database?.jobs.first.mockResolvedValueOnce(job).mockResolvedValueOnce({ ...job, status: "QUEUED" });
     await usePdfStorage(async storedFiles => {
       const response = await POST(pdfInputRequest("images", "image/jpeg", "foto.jpg", body), context);
 

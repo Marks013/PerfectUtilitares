@@ -2,15 +2,17 @@ import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, expectOriginRequired, type TestRouteHandler } from "@/test/api-route-contract";
 import { GET, POST } from "./route";
+import { dbFake } from "@/test/db-fake";
+
+const { create: auditLog } = dbFake.models.AuditLog;
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   record: vi.fn(),
-  auditLog: vi.fn(),
   checkLimit: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { auditLog: { create: mocks.auditLog } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/usage/record", () => ({ recordUserUsage: mocks.record }));
 vi.mock("@/lib/api/rate-limit", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
@@ -33,6 +35,7 @@ async function requestPhoto() {
 describe("/api/fotos/processar route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
     mocks.auth.mockResolvedValue(null);
     mocks.checkLimit.mockResolvedValue({ limited: false, resetAt: Date.now() + 30_000 });
   });
@@ -52,7 +55,7 @@ describe("/api/fotos/processar route", () => {
       }),
     );
     if (authenticated) {
-      expect(mocks.auditLog).toHaveBeenCalledWith({
+      expect(auditLog).toHaveBeenCalledWith({
         data: {
           userId: "operator-1",
           action: "PHOTO_3X4_PROCESSED",
@@ -61,7 +64,7 @@ describe("/api/fotos/processar route", () => {
         },
       });
     } else {
-      expect(mocks.auditLog).not.toHaveBeenCalled();
+      expect(auditLog).not.toHaveBeenCalled();
     }
   });
 
@@ -74,7 +77,7 @@ describe("/api/fotos/processar route", () => {
     expect(error.code).toBe("ACCOUNT_LIMIT_REACHED");
     expect(error.details).not.toHaveProperty("action");
     expect(response.headers.get("retry-after")).toBe("30");
-    expect(mocks.auditLog).not.toHaveBeenCalled();
+    expect(auditLog).not.toHaveBeenCalled();
   });
 
   it("rejects POST requests without a trusted origin", async () => {

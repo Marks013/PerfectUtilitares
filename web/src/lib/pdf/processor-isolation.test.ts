@@ -8,33 +8,10 @@ import path from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const prismaMocks = vi.hoisted(() => ({
-  findUnique: vi.fn(),
-  updateMany: vi.fn(),
-  update: vi.fn(),
-  create: vi.fn(),
-  createMany: vi.fn(),
-  deleteMany: vi.fn(),
-  transaction: vi.fn(),
-}));
-
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: prismaMocks.transaction,
-    pdfArtifact: {
-      create: prismaMocks.create,
-      createMany: prismaMocks.createMany,
-      deleteMany: prismaMocks.deleteMany,
-    },
-    pdfJob: {
-      findUnique: prismaMocks.findUnique,
-      update: prismaMocks.update,
-      updateMany: prismaMocks.updateMany,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/system/resource-capacity", () => ({ assertResourceCapacity: vi.fn() }));
 
+import { dbFake } from "@/test/db-fake";
 import type { PdfOperationResult } from "./operation-runner";
 import { processPdfJob } from "./processor";
 import { readPdfProcessorHealth, runPdfOperationRemotely } from "./processor-client";
@@ -96,8 +73,8 @@ beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-isolation-"));
   socket = path.join(directory, "processor.sock");
   vi.stubEnv("PDF_STORAGE_DIR", path.join(directory, "storage"));
-  prismaMocks.updateMany.mockResolvedValue({ count: 1 });
-  prismaMocks.transaction.mockResolvedValue([]);
+  dbFake.reset();
+  dbFake.models.PdfJob.updateAndCount.mockResolvedValue(1);
 });
 
 afterEach(async () => {
@@ -114,7 +91,7 @@ describe("isolated PDF processor", () => {
     await listen();
     vi.stubEnv("PDF_PROCESSOR_SOCKET", socket);
     const startedAt = new Date();
-    prismaMocks.findUnique.mockResolvedValueOnce({
+    dbFake.models.PdfJob.first.mockResolvedValueOnce({
       ...rotate,
       status: "RUNNING",
       inputBytes: 100n,
@@ -123,13 +100,13 @@ describe("isolated PDF processor", () => {
 
     await processPdfJob({ id: jobId, startedAt, recoveryAttempt: 0 });
 
-    const created = prismaMocks.create.mock.calls[0]?.[0].data;
+    const created = dbFake.models.PdfArtifact.create.mock.calls[0]?.[0].data;
     expect(created).toMatchObject({ jobId, kind: "OUTPUT", mimeType: "application/pdf", pageCount: 1 });
     expect(created.storageKey).toBe(`${jobId}/output/${created.id}.pdf`);
     const output = await readFile(path.join(directory, "storage", created.storageKey));
     expect(created.sha256).toBe(createHash("sha256").update(output).digest("hex"));
     expect((await PDFDocument.load(output)).getPage(0).getRotation().angle).toBe(90);
-    expect(prismaMocks.update).toHaveBeenCalledWith(
+    expect(dbFake.models.PdfJob.updateAndCount).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "SUCCEEDED", outputBytes: BigInt(output.length) }),
       }),

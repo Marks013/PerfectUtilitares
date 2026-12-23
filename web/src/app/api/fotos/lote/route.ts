@@ -11,7 +11,7 @@ import {
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { readMultipartBody } from "@/lib/api/multipart";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { reservePhotoProcessing } from "@/lib/photos/processing-slots";
 import { buildPhotoZip, MAX_BATCH_BYTES, MAX_BATCH_FILES, PhotoProcessingError, processPhoto, type ProcessedPhoto } from "@/lib/photos/processor";
 import { isUploadedFile, parseBatchCropAreas, parseBatchEdits, parsePhotoSettings, readPhotoInput, zodIssues } from "@/lib/photos/request";
@@ -153,17 +153,15 @@ export async function POST(request: Request) {
     const zip = await buildPhotoZip(processed, failureReport);
 
     if (session) {
-      await prisma.auditLog.create({
-        data: {
-          userId: session.user.id,
-          action: "PHOTO_3X4_BATCH_PROCESSED",
-          entity: "Foto3x4",
-          metadata: {
-            total: files.length,
-            imported: processed.length,
-            errors: errors.length,
-            format: settings.format,
-          },
+      await db.orm.public.AuditLog.create({
+        userId: session.user.id,
+        action: "PHOTO_3X4_BATCH_PROCESSED",
+        entity: "Foto3x4",
+        metadata: {
+          total: files.length,
+          imported: processed.length,
+          errors: errors.length,
+          format: settings.format,
         },
       });
     }

@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { enforceSharedRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
+import { db } from "@/lib/db";
 import { getPdfOwnerContext, pdfJobAccessWhere, refreshPdfGuestAccess } from "@/lib/pdf/access";
 import { PdfPublicCapacityError, reservePdfJobForQueue } from "@/lib/pdf/capacity";
 import { readPdfWorkerCompatibility } from "@/lib/pdf/compression-worker-revision";
@@ -9,7 +10,6 @@ import { isPdfOfficeExport, MAX_PDF_OFFICE_EXPORT_FILES, PDF_OFFICE_BATCH_LIMIT_
 import { createPdfQueuePublisher, PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import { jpgToPdfOptionsSchema, pdfCompressionOptionsSchema, pdfManifestSchema } from "@/lib/pdf/schema";
 import { serializePdfJob } from "@/lib/pdf/serialization";
-import { prisma } from "@/lib/prisma";
 import { recordUserUsage } from "@/lib/usage/record";
 
 export const runtime = "nodejs";
@@ -30,11 +30,11 @@ function readManifest(options: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
+const jobWithArtifacts = (jobId: string) =>
+  db.orm.public.PdfJob.where({ id: jobId }).include("artifacts", artifacts => artifacts.orderBy(artifact => artifact.createdAt.asc()));
+
 async function currentJobResponse(jobId: string, owner: Awaited<ReturnType<typeof getPdfOwnerContext>>, status = 202) {
-  const current = await prisma.pdfJob.findUnique({
-    where: { id: jobId },
-    include: { artifacts: { orderBy: { createdAt: "asc" } } },
-  });
+  const current = await jobWithArtifacts(jobId).first();
   if (!current) return jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
   if (current.status === "QUEUED" || current.status === "RUNNING") {
     await refreshPdfGuestAccess(owner, "QUEUED");
@@ -57,15 +57,10 @@ export async function POST(request: Request, context: RouteContext) {
   if (rateLimitError) return rateLimitError;
 
   const { id } = await context.params;
-  const job = await prisma.pdfJob.findFirst({
-    where: { id, ...pdfJobAccessWhere(owner) },
-    include: {
-      artifacts: {
-        where: { kind: "INPUT" },
-        select: { id: true, mimeType: true },
-      },
-    },
-  });
+  const job = await db.orm.public.PdfJob.where({ id })
+    .where(pdfJobAccessWhere(owner))
+    .include("artifacts", artifacts => artifacts.where({ kind: "INPUT" }).select("id", "mimeType"))
+    .first();
 
   if (!job) {
     return jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
@@ -159,10 +154,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   if (!claimed) {
-    const current = await prisma.pdfJob.findUnique({
-      where: { id: job.id },
-      select: { status: true },
-    });
+    const current = await db.orm.public.PdfJob.select("status").first({ id: job.id });
     if (current && ["QUEUED", "RUNNING", "SUCCEEDED"].includes(current.status)) {
       return currentJobResponse(job.id, owner, current.status === "SUCCEEDED" ? 200 : 202);
     }
@@ -170,17 +162,15 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const sideEffects = await Promise.allSettled([
-    prisma.auditLog.create({
-      data: {
-        action: "PDF_JOB_QUEUED",
-        entity: "PdfJob",
-        entityId: job.id,
-        metadata: {
-          operation: job.operation,
-          pages: manifest?.pages.length ?? 0,
-        },
-        userId: owner.session?.user.id ?? null,
+    db.orm.public.AuditLog.create({
+      action: "PDF_JOB_QUEUED",
+      entity: "PdfJob",
+      entityId: job.id,
+      metadata: {
+        operation: job.operation,
+        pages: manifest?.pages.length ?? 0,
       },
+      userId: owner.session?.user.id ?? null,
     }),
     recordUserUsage({
       userId: owner.session?.user.id,
@@ -199,10 +189,7 @@ export async function POST(request: Request, context: RouteContext) {
     });
   });
 
-  const queuedJob = await prisma.pdfJob.findUniqueOrThrow({
-    where: { id: job.id },
-    include: { artifacts: { orderBy: { createdAt: "asc" } } },
-  });
+  const queuedJob = await jobWithArtifacts(job.id).firstOrThrow();
 
   await refreshPdfGuestAccess(owner, "QUEUED");
   return NextResponse.json({ job: serializePdfJob(queuedJob) }, { status: 202 });

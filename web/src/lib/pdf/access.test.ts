@@ -1,10 +1,18 @@
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth, type AppSession } from "@/auth";
+import { db } from "@/lib/db";
 import { getPdfOwnerContext, getPdfPrincipal, pdfJobAccessWhere, refreshPdfGuestAccess, type PdfOwnerContext } from "@/lib/pdf/access";
+import { and, dbFake, or } from "@/test/db-fake";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+async function filterFor(owner: PdfOwnerContext, options?: { allowExpiredCleanup?: true }) {
+  await db.orm.public.PdfJob.where(pdfJobAccessWhere(owner, options)).first();
+  return dbFake.models.PdfJob.first.mock.lastCall?.[0].where;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,10 +52,8 @@ function session(role: "ADMIN" | "OPERATOR" = "OPERATOR"): AppSession {
 
 describe("pdfJobAccessWhere", () => {
   const now = new Date("2026-11-05T16:00:00.000Z");
-  const validity = {
-    status: { not: "EXPIRED" },
-    OR: [{ expiresAt: { gt: now } }, { status: { in: ["QUEUED", "RUNNING"] } }],
-  };
+  const validity = and({ status: { not: "EXPIRED" } }, or({ expiresAt: { gt: now } }, { status: { in: ["QUEUED", "RUNNING"] } }));
+  const guest = { ownerSessionHash: "a".repeat(64) };
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -57,58 +63,30 @@ describe("pdfJobAccessWhere", () => {
   afterEach(() => vi.useRealTimers());
 
   it.each([
-    { session: null, ownerSessionHash: "a".repeat(64) },
-    { session: session(), ownerSessionHash: null },
-    { session: session(), ownerSessionHash: "b".repeat(64) },
-    { session: session("ADMIN"), ownerSessionHash: null },
-    { session: null, ownerSessionHash: null },
-  ])("enforces expiration for every principal without blocking ongoing work: %o", owner => {
-    expect(pdfJobAccessWhere(owner).AND).toContainEqual(validity);
-  });
-
-  it("isolates anonymous jobs by the hashed owner token", () => {
-    const owner: PdfOwnerContext = { session: null, ownerSessionHash: "a".repeat(64) };
-    expect(pdfJobAccessWhere(owner, { allowExpiredCleanup: true })).toEqual({
-      AND: [{ OR: [{ ownerSessionHash: "a".repeat(64) }] }],
-    });
-    expect(pdfJobAccessWhere({ session: null, ownerSessionHash: null }, { allowExpiredCleanup: true })).toEqual({
-      AND: [{ ownerSessionHash: "__missing_owner__" }],
-    });
-  });
-
-  it("continues isolating live anonymous jobs", () => {
-    const owner: PdfOwnerContext = {
-      ownerSessionHash: "a".repeat(64),
-      session: null,
-    };
-
-    expect(pdfJobAccessWhere(owner)).toEqual({
-      AND: [{ OR: [{ ownerSessionHash: "a".repeat(64) }] }, validity],
-    });
-  });
-
-  it("allows a signed-in user to retain guest jobs from the same browser", () => {
-    const owner: PdfOwnerContext = {
-      ownerSessionHash: "b".repeat(64),
+    { session: null, ownerSessionHash: "a".repeat(64), ownership: or({ ownerSessionHash: "a".repeat(64) }) },
+    { session: session(), ownerSessionHash: null, ownership: or({ userId: "user-12345678" }) },
+    {
       session: session(),
-    };
+      ownerSessionHash: "b".repeat(64),
+      ownership: or({ userId: "user-12345678" }, { ownerSessionHash: "b".repeat(64) }),
+    },
+    { session: null, ownerSessionHash: null, ownership: { ownerSessionHash: "__missing_owner__" } },
+  ])("isolates each principal and enforces expiration without blocking ongoing work: %o", async ({ ownership, ...owner }) => {
+    expect(await filterFor(owner)).toEqual(and(ownership, validity));
+  });
 
-    expect(pdfJobAccessWhere(owner)).toEqual({
-      AND: [{ OR: [{ userId: "user-12345678" }, { ownerSessionHash: "b".repeat(64) }] }, validity],
+  it("keeps expired records reachable only for the owner's cleanup", async () => {
+    const owner: PdfOwnerContext = { session: null, ...guest };
+    expect(await filterFor(owner, { allowExpiredCleanup: true })).toEqual(or(guest));
+    expect(await filterFor({ session: null, ownerSessionHash: null }, { allowExpiredCleanup: true })).toEqual({
+      ownerSessionHash: "__missing_owner__",
     });
   });
 
-  it("does not match any owner without a session or cookie", () => {
-    expect(pdfJobAccessWhere({ ownerSessionHash: null, session: null })).toEqual({ AND: [{ ownerSessionHash: "__missing_owner__" }, validity] });
-  });
-
-  it("preserves administrator ownership access but enforces document expiration", () => {
-    expect(
-      pdfJobAccessWhere({
-        ownerSessionHash: null,
-        session: session("ADMIN"),
-      }),
-    ).toEqual({ AND: [validity] });
+  it("preserves administrator ownership access but enforces document expiration", async () => {
+    const admin: PdfOwnerContext = { ownerSessionHash: null, session: session("ADMIN") };
+    expect(await filterFor(admin)).toEqual(validity);
+    expect(await filterFor(admin, { allowExpiredCleanup: true })).toEqual({});
   });
 });
 
@@ -166,7 +144,7 @@ describe("getPdfOwnerContext", () => {
       get.mockReturnValue({ value: "another-browser-token" });
       const other = await getPdfOwnerContext();
       expect(other.ownerSessionHash).not.toBe(owner.ownerSessionHash);
-      expect(pdfJobAccessWhere(other).AND).not.toContainEqual({ OR: [{ ownerSessionHash: owner.ownerSessionHash }] });
+      expect(JSON.stringify(await filterFor(other))).not.toContain(owner.ownerSessionHash);
       await refreshPdfGuestAccess(owner, "QUEUED");
       expect(set).toHaveBeenCalledTimes(2);
     } finally {
