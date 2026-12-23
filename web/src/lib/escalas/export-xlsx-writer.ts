@@ -43,12 +43,11 @@ export function column(index: number) {
 
 const XML_ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 
+// Caracteres que o XML 1.0 não aceita, inclusive metades soltas de um par substituto.
+const XML_INVALID = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/gu;
+
 export function xml(value: unknown) {
-  const text = [...String(value ?? "")].filter((character) => {
-    const point = character.codePointAt(0) ?? 0;
-    return [9, 10, 13].includes(point) || (point >= 32 && point <= 0xd7ff) || (point >= 0xe000 && point <= 0xfffd) || point >= 0x10000;
-  }).join("");
-  return text.replace(/[&<>"']/g, (character) => XML_ENTITIES[character] ?? character);
+  return String(value ?? "").replace(XML_INVALID, "").replace(/[&<>"']/g, (character) => XML_ENTITIES[character] ?? character);
 }
 
 export const dateCell = (date: string): SpreadsheetCell => ({ value: Date.parse(`${date}T00:00:00Z`) / 86400000 + 25569, format: "date" });

@@ -25,15 +25,19 @@ const CODES: [string, "F" | "A" | "T"][] = [["F", "F"], ["FE", "F"], ["FOLGA", "
 const EMPTY_ROW = 65000;
 
 export type VacationGridRow = { sector: string; registration: string; name: string; role: string; codes: string[] };
-type Cell = { ref: string; style?: number; value?: string | number; formula?: string };
+type Cell = { ref: string; style?: number; value?: string | number; formula?: string; shared?: { id: number; ref?: string } };
 type Person = VacationGridRow & { mask: string; next: string };
 /** Uma linha da aba: o título de um setor, uma pessoa (com a posição dela na Escala) ou sobra. */
 type Line = { title?: string; person?: Person; source?: number };
 
-const cellXml = ({ ref, style, value = "", formula }: Cell) => {
+/** Fórmula própria, mestre de um grupo compartilhado (com o intervalo) ou repetição dela (só o número). */
+const formulaXml = ({ formula = "", shared }: Cell) => !shared ? `<f>${xml(formula)}</f>`
+  : shared.ref ? `<f t="shared" ref="${shared.ref}" si="${shared.id}">${xml(formula)}</f>` : `<f t="shared" si="${shared.id}"/>`;
+const cellXml = (cell: Cell) => {
+  const { ref, style, value = "", formula, shared } = cell;
   const attributes = `r="${ref}"${style === undefined ? "" : ` s="${style}"`}`;
-  if (formula) return typeof value === "number" ? `<c ${attributes}><f>${xml(formula)}</f><v>${value}</v></c>`
-    : `<c ${attributes} t="str"><f>${xml(formula)}</f><v>${xml(value)}</v></c>`;
+  if (formula || shared) return typeof value === "number" ? `<c ${attributes}>${formulaXml(cell)}<v>${value}</v></c>`
+    : `<c ${attributes} t="str">${formulaXml(cell)}<v>${xml(value)}</v></c>`;
   if (value === "") return `<c ${attributes}/>`;
   return typeof value === "number" ? `<c ${attributes}><v>${value}</v></c>`
     : `<c ${attributes} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
@@ -44,6 +48,45 @@ const byColumn = (a: Cell, b: Cell) => columnName(a).length - columnName(b).leng
 const rowXml = (number: number, cells: Cell[], height?: number) => cells.length || height
   ? `<row r="${number}"${height ? ` ht="${height}" customHeight="1"` : ""}>${[...cells].sort(byColumn).map(cellXml).join("")}</row>` : "";
 const worksheet = (body: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${body}</worksheet>`;
+
+// Texto entre aspas é pulado; referências com "$" antes do número não mudam de linha.
+const RELATIVE_ROW = /"(?:[^"]|"")*"|(?<![A-Za-z_.])(\$?[A-Z]{1,3})(\d+)(?![\w(])/g;
+/** A fórmula da primeira linha, já separada nos números de linha que andam junto com ela. */
+function rowTemplate(formula: string) {
+  const texts: string[] = [], rows: number[] = [];
+  let end = 0;
+  for (const match of formula.matchAll(RELATIVE_ROW)) {
+    if (!match[1]) continue;
+    texts.push(formula.slice(end, match.index) + match[1]);
+    rows.push(Number(match[2]));
+    end = match.index + match[0].length;
+  }
+  const rest = formula.slice(end);
+  return (offset: number) => texts.reduce((built, text, index) => built + text + (rows[index] + offset), "") + rest;
+}
+
+/**
+ * Compartilha, por coluna, a fórmula que só muda de linha em linha. O arquivo fica várias vezes menor
+ * e o Excel e o LibreOffice calculam o mesmo que com a fórmula repetida em cada célula.
+ */
+function shareFormulas(rows: readonly Cell[][]) {
+  type Group = { master: Cell; at: (offset: number) => string; first: number; last: number; members: Cell[] };
+  const open = new Map<string, Group>(), groups: Group[] = [];
+  for (const cells of rows) for (const cell of cells) {
+    if (!cell.formula) continue;
+    const name = columnName(cell), row = Number(cell.ref.slice(name.length)), group = open.get(name);
+    if (group && row === group.last + 1 && group.at(row - group.first) === cell.formula) {
+      group.last = row; group.members.push(cell);
+      continue;
+    }
+    const next = { master: cell, at: rowTemplate(cell.formula), first: row, last: row, members: [] };
+    open.set(name, next); groups.push(next);
+  }
+  groups.filter(group => group.members.length).forEach(({ master, first, last, members }, id) => {
+    master.shared = { id, ref: `${columnName(master)}${first}:${columnName(master)}${last}` };
+    for (const cell of members) { cell.shared = { id }; delete cell.formula; }
+  });
+}
 
 function periodLabel(dates: readonly string[]) {
   const first = dates[0], last = dates.at(-1) ?? first;
@@ -154,7 +197,7 @@ function dataSheet(dates: readonly string[], people: readonly Person[], order: R
   const last = FIRST_ROW + slots - 1;
   const block = (name: string) => `$${name}$${FIRST_ROW}:$${name}$${last}`;
   const total = Math.max(last, people.length, CODES.length);
-  const rows = Array.from({ length: total }, (_, index) => {
+  const grid = Array.from({ length: total }, (_, index) => {
     const number = index + 1;
     const cells: Cell[] = [];
     if (number === 1) cells.push({ ref: "A1", value: 4, formula: 'IFERROR(MATCH("Matrícula",Escala!$B:$B,0),4)' });
@@ -198,8 +241,10 @@ function dataSheet(dates: readonly string[], people: readonly Person[], order: R
       { ref: `${masksColumn}${number}`, value: stored.mask }, { ref: `${nextsColumn}${number}`, value: stored.next });
     const code = CODES[index];
     if (code) cells.push({ ref: `${codeColumn}${number}`, value: code[0] }, { ref: `${kindColumn}${number}`, value: code[1] });
-    return rowXml(number, cells);
-  }).join("");
+    return cells;
+  });
+  shareFormulas(grid);
+  const rows = grid.map((cells, index) => rowXml(index + 1, cells)).join("");
   return { xml: worksheet(`<sheetData>${rows}</sheetData>`), columns: { matColumn, nameColumn, roleColumn, titleColumn } };
 }
 
@@ -251,7 +296,7 @@ function visibleSheet(dates: readonly string[], branch: string, painted: Readonl
     + rowXml(2, [{ ref: "A2", style: ids.subtitle, value: `${branch}. ${periodLabel(dates)}. Os quadros verdes mostram o dia em que as férias podem começar.` }], 18)
     + rowXml(3, [{ ref: "A3", style: ids.hint, value: "Só aparecem os dias de segunda a sexta." }, ...legendCells], 20)
     + rowXml(4, [], 8) + rowXml(5, weekdayCells, 16) + rowXml(6, [...titles, ...dayCells], 21);
-  const body = Array.from({ length: slots }, (_, slot) => {
+  const grid = Array.from({ length: slots }, (_, slot) => {
     const number = FIRST_ROW + slot, { title, person } = lines[slot] ?? {};
     const source = (name: string) => `${DATA_SHEET}!${name}${number}`;
     const cells: Cell[] = [
@@ -265,8 +310,10 @@ function visibleSheet(dates: readonly string[], branch: string, painted: Readonl
       cells.push({ ref: `${column(index)}${number}`, style: ids.cell, value: person ? startAnswer(person, day, blocked(day), Number(dates[day].slice(8))) : "",
         formula: `IF($B${number}="","",IF(${own}="F","F",IF(${own}="A","AF",${open})))` });
     }
-    return rowXml(number, cells, 21);
-  }).join("");
+    return cells;
+  });
+  shareFormulas(grid);
+  const body = grid.map((cells, slot) => rowXml(FIRST_ROW + slot, cells, 21)).join("");
   const warning = rowXml(end + 1, [{ ref: `A${end + 1}`, style: ids.warning,
     formula: `IF(COUNTA(Escala!$B:$B)-1>COUNTIF($B$${FIRST_ROW}:$B$${end},"?*"),"Atenção: há pessoas na aba Escala que não aparecem aqui. Baixe a planilha de novo.","")` }]);
   const gaps = new Set(layout.gaps);
