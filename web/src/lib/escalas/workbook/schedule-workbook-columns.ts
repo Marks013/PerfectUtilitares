@@ -32,9 +32,9 @@ export function workbookTechnicalReferences(data: { row: unknown[]; line: number
       const display = variants.map(variant => variant.split(" — ")[0].replace(/^T\d+\s+/, "")
         .replace(WORKBOOK_PAID_BREAK_MARKER.trim(), "").split(" / ")
         .filter(segment => !segment.includes("(pausa remunerada)")).join(" / ").trim());
-      // A exportação mostra todos os horários ou, para quem mudou, só o atual com o dia da mudança.
+      // A exportação mostra todos os horários, só o da semana (sem o de sábado) ou o atual com o dia da mudança.
       const [current, changed, ...rest] = value.display.split("\n");
-      const onlyCurrent = !rest.length && /^Última alteração dia \d{2}\/\d{2}$/.test(changed ?? "") && display.includes(current);
+      const onlyCurrent = !rest.length && (!changed || /^Última alteração dia \d{2}\/\d{2}$/.test(changed)) && display.includes(current);
       if ([...new Set(display)].join("\n") !== value.display && !onlyCurrent) continue;
       references.set(value.registration, references.has(value.registration) ? null : { display: value.display, reference: value.reference });
     } catch { /* Missing or malformed technical data never overrides the visible cell. */ }

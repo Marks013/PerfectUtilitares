@@ -11,8 +11,8 @@ import { buildCoverageReport } from "../reports/coverage-report";
 import type { CoverageReport } from "../reports/coverage-report-contracts";
 import { coverageObservation, coverageReportRows } from "../reports/operational-report";
 import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDateLabel, escalaDuration, type EscalaExportMode } from "../presentation";
-import { compareDisplayRank, hourEntries, proposedRows, appliedDays, reportPeriod, type ReportPerson } from "./export-hour-rows";
-import { lastChangeLine, latestClockLabel, latestClockOf, saturdayClockAfterChange } from "../imports/latest-clock";
+import { compareDisplayRank, hourEntries, proposedRows, appliedDates, reportPeriod, type ReportPerson } from "./export-hour-rows";
+import { lastChangeLine, latestClockLabel, latestClockOf, withoutSaturdayClock } from "../imports/latest-clock";
 import { storeClosingLabel } from "../store-hours";
 import { operationalDates, weekStart } from "../dates";
 import { usesMixed42Week } from "../validation/labor-rules";
@@ -143,11 +143,13 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     const { cells = [], proposedVariants = [], hasUndatedWorkbookVariants, workbookProposedSchedule: reference = "" } = person ?? {};
     // Só o horário atual fica à vista; as datas de cada horário seguem nos dados ocultos para a reimportação.
     const latest = person && !hasUndatedWorkbookVariants && (view || reference.startsWith("Varia no mês: ")) ? latestClockOf(person) : undefined;
-    const options = view || hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference)
-      .map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
-    // O sábado próprio só entra na planilha de consulta: a importável não muda de formato.
-    const saturday = view && latest && person ? saturdayClockAfterChange(person) : undefined;
-    const display = latest ? [latest.schedule, saturday && `Sábado: ${saturday.schedule}`, lastChangeLine(latest.since)].filter(Boolean).join("\n") : [...new Set(options)].join("\n") || reference;
+    const editable = view || hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference);
+    const clocksOf = (variants: typeof editable) => [...new Set(variants.map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean))];
+    const options = clocksOf(editable);
+    // O horário de sábado fica fora da célula à vista; os dados ocultos o mantêm para a reimportação.
+    const weekOnly = withoutSaturdayClock(proposedVariants);
+    const period = view && weekOnly.length < proposedVariants.length ? [...new Set(weekOnly.map(variant => variant.schedule))].join("\n") : "";
+    const display = latest ? [latest.schedule, lastChangeLine(latest.since)].join("\n") : clocksOf(withoutSaturdayClock(editable)).join("\n") || period || reference;
     const arrival = incoming?.get(employee.registration);
     const away = outgoing?.get(employee.registration);
     const trainingDates = model.dates.filter(date => arrival?.days.has(date) || away?.has(date));
@@ -179,9 +181,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     const trainingDays = trainingHours.get(employee.registration)?.days;
     const trainingClock = trainingDays ? workbookTrainingClocks(trainingDays.values()) : "";
     trainingHours.delete(employee.registration);
-    // As listas de datas ficam fora do Excel; "Sábados" e afins dizem qual horário é qual.
-    const note = row.changedOn ? lastChangeLine(row.changedOn) : row.dateLabel.startsWith("Datas:") ? "" : row.dateLabel;
-    const shown = [schedule, note].filter(Boolean).join("\n");
+    const shown = row.changedOn ? `${schedule}\n${lastChangeLine(row.changedOn)}` : schedule;
     hoursRows.push({ employee, schedule, cells: [...identity, row.code, trainingClock ? `${shown}\nTreinamento: ${trainingClock}` : shown,
       row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])] });
   }
@@ -270,11 +270,6 @@ type PdfRosterRow = PdfRosterGroup & {
   person?: ReportPerson;
   days?: ReadonlyMap<string, TrainingDay>;
 };
-/** Horários identificados pelo dia vão um por linha; o restante segue na mesma linha. */
-function joinClocks(clocks: string[]): string {
-  return clocks.some(clock => clock.includes(" · ")) ? clocks.join("\n") : `Horários: ${clocks.join(" | ")}`;
-}
-
 type PdfHourRow = Pick<ReturnType<typeof hourEntries>[number], "schedule" | "code" | "interval" | "daily" | "application" | "dateLabel"> & PdfRosterGroup & {
   employee: WorkbookIdentity;
 };
@@ -529,25 +524,24 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     }) : localCells;
     const names = wrapText(`${employee.registration} - ${employee.name}`, labelWidth - 12, bold, 9);
     const roles = wrapText(days ? pdfTrainingRole(employee.role) : employee.role, labelWidth - 12, font, 7.5);
-    const schedules = person ? proposedRows(person, "pdf", draftForReview) : [];
+    const schedules = person ? withoutSaturdayClock(proposedRows(person, "pdf", draftForReview)) : [];
     const first = schedules[0];
     const restCodeByDate = new Map(localCells.map(cell => [cell.date, cell.restCode]));
     const variantCodes = schedules.map(entry => new Set(entry.dates.map(date => restCodeByDate.get(date))));
     const nativeSchedule = schedules.length > 1 ? schedules.some(entry => entry.dates.length)
-      ? joinClocks(schedules.map((entry, index) => {
+      ? `Horários: ${schedules.map((entry, index) => {
         const sharesGridCode = mode === "rest" && [...variantCodes[index]].some(code =>
           variantCodes.some((other, otherIndex) => index !== otherIndex && other.has(code)));
         if (!sharesGridCode) return entry.schedule;
         return [entry.schedule, schedules.some(other => other !== entry && other.schedule === entry.schedule) ? entry.interval : "",
-          appliedDays(entry, schedules)].filter(Boolean).join(" · ");
-      })) : "Mais de um horário sem aplicação na grade"
+          appliedDates(entry.dates)].filter(Boolean).join(" · ");
+      }).join(" | ")}` : "Mais de um horário sem aplicação na grade"
       : first ? (first.dates.length ? "Horário: " : "") + (first.changedOn ? latestClockLabel({ schedule: first.schedule, since: first.changedOn }) : first.schedule) : "";
     const scheduleLabel = !days ? nativeSchedule : [...new Set([
       ...schedules.filter(entry => entry.dates.length).map(entry => entry.schedule),
       ...workbookTrainingClocks(days.values()).split("\n").filter(Boolean),
     ])].join(" | ") || ([...days.values()].some(day => day.kind === "DUTY") ? "ENC — Sem horário fixo" : nativeSchedule);
-    const wrapClocks = (size: number) => scheduleLabel.split("\n").flatMap(part => wrapText(part, size, font, 7));
-    let proposed = wrapClocks(labelWidth - 12);
+    let proposed = wrapText(scheduleLabel, labelWidth - 12, font, 7);
     const identityHeight = names.length * 12 + roles.length * 10 + 4;
     let rowHeight = Math.max(30, identityHeight + proposed.length * 9);
     const sectorLines = wrapText(pdfRosterGroupTitle(row), width - 2 * margin - 8, bold, 9);
@@ -585,7 +579,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       };
       if (y - headingLines.length * 12 < 60) { newPage(true); restGroup = undefined; }
       writeHeading();
-      for (const line of wrapClocks(width - 2 * margin - 3)) {
+      for (const line of wrapText(scheduleLabel, width - 2 * margin - 3, font, 7)) {
         if (y < 50) { newPage(true); restGroup = undefined; writeHeading(); }
         write(line, margin, y, 7); y -= 10;
       }
