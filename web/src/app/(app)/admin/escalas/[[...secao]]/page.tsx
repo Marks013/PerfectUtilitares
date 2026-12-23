@@ -4,6 +4,7 @@ import { EscalasAdmin, type EscalasAdminSection } from "@/components/escalas/adm
 import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
 import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
+import { Providers } from "@/app/providers";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, title: "Administração do Escalas" };
