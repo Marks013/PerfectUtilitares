@@ -3,24 +3,31 @@
 /* Larguras fixas: um motivo comprido em Situação não pode espremer as outras colunas. */
 .table { inline-size: 100%; min-inline-size: 0; table-layout: fixed; border-collapse: collapse; font-size: .875rem; line-height: 1.5; text-align: start; }
 .table th, .table td { padding: .625rem .5rem; border-block-end: 1px solid var(--app-border); text-align: start; vertical-align: middle; font-weight: 400; overflow-wrap: break-word; }
-.table thead th:nth-child(3) { inline-size: 8.5rem; }
-.table thead th:nth-child(4) { inline-size: 14rem; }
-.table thead th:nth-child(5) { inline-size: 28rem; }
+.table thead th:nth-child(3) { inline-size: 13rem; }
+.table thead th:nth-child(4) { inline-size: 11rem; }
+.table thead th:nth-child(5) { inline-size: 24.5rem; }
 .table thead th { font-size: .8125rem; font-weight: 650; color: var(--app-muted); }
 /* A segunda linha de cada coluna tem o mesmo tamanho e cor da primeira. */
 .table tbody span { display: block; font-variant-numeric: tabular-nums; }
 .name { font-weight: 650; }
+/* Lado a lado quando couber; senão, um por linha. O separador de quem começa a linha fica cortado. */
+.inline { display: flex; flex-wrap: wrap; column-gap: 1rem; overflow: hidden; }
+.inline span + span { position: relative; }
+.inline span + span::before { content: "·"; position: absolute; inset-inline-start: -.625rem; }
+.table tbody td[data-label="Horário"] span { white-space: nowrap; }
 .person { display: flex; align-items: center; gap: .25rem; }
 .person > div { min-inline-size: 0; }
 .pick { display: grid; place-items: center; flex: none; inline-size: 2.75rem; block-size: 2.75rem; cursor: pointer; }
 .pick input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--app-action-blue); }
 .batch { display: grid; gap: .75rem; }
 .batch section { border: 1px solid var(--app-action-blue); border-radius: .75rem; padding: .75rem; }
-.table tbody .status { display: inline-block; border: 1px solid var(--app-border-strong); border-radius: 999px; padding: .125rem .625rem; font-size: .8125rem; font-weight: 650; }
+.table tbody .status { display: inline-block; border: 1px solid var(--app-border-strong); border-radius: .75rem; padding: .125rem .625rem; font-size: .8125rem; font-weight: 650; }
 .table tbody .status[data-tone="warn"] { border-color: var(--app-warning-border); }
 .table tbody .status[data-tone="danger"] { border-color: var(--app-danger-border); color: var(--app-danger-text); }
 .actions { display: flex; flex-wrap: wrap; gap: .375rem; }
 .actions button { padding-inline: .75rem; }
+.table .actions { gap: .25rem; }
+.table .actions button { padding-inline: .5rem; }
 .filters { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .filters button[aria-pressed="true"] { border-color: var(--app-action-blue); background: var(--app-input); box-shadow: inset 0 -2px 0 var(--app-action-blue); }
 .toolbar { display: grid; gap: .75rem; }
@@ -28,7 +35,7 @@
 /* Sem largura para uma linha só: os dados ficam numa faixa e os botões na faixa de baixo. */
 @container (max-width: 71.999rem) {
   .table, .table thead, .table tbody { display: block; }
-  .table tr { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 8.5rem minmax(0, 1.5fr); padding-block: .625rem; border-block-end: 1px solid var(--app-border); }
+  .table tr { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 13rem minmax(0, 1.2fr); padding-block: .625rem; border-block-end: 1px solid var(--app-border); }
   /* Dois ".table" para vencer a borda padrão das tabelas do Escalas. */
   .table.table thead > tr > th, .table.table tbody > tr > th, .table.table tbody > tr > td { inline-size: auto; min-inline-size: 0; padding: 0 .5rem; border: 0; }
   .table thead th:last-child { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -39,8 +46,7 @@
 /* Celular: cada pessoa vira um cartão, sem rolagem lateral. */
 @container (max-width: 39.999rem) {
   .table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .table tr { grid-template-columns: minmax(0, 1fr) minmax(0, 8.5rem); gap: .5rem; padding-block: .75rem; }
+  .table tr { grid-template-columns: minmax(0, 1fr); gap: .5rem; padding-block: .75rem; }
   .table.table tbody > tr > th, .table.table tbody > tr > td, .table.table tbody > tr:has(.pick) > td[data-label="Ações"] { padding: 0; }
-  .table tbody th, .table tbody td[data-label="Situação"], .table tbody td[data-label="Ações"] { grid-column: 1 / -1; }
   .table .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
 }

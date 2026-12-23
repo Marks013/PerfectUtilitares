@@ -19,8 +19,8 @@ export function TeamTable({ rows, actions, selection }: { rows: TeamRow[]; actio
           </label>}
           <div><span className={styles.name}>{row.name}</span><span>{row.registration}</span></div>
         </div></th>
-        <td data-label="Setor e cargo"><span>{row.sector || "Setor em branco"}</span><span>{row.role || "Cargo em branco"}</span></td>
-        <td data-label="Horário">{row.clocks.map(line => <span key={line}>{line}</span>)}</td>
+        <td data-label="Setor e cargo"><div className={styles.inline}><span>{row.sector || "Setor em branco"}</span><span>{row.role || "Cargo em branco"}</span></div></td>
+        <td data-label="Horário"><div className={styles.inline}>{row.clocks.map(line => <span key={line}>{line}</span>)}</div></td>
         <td data-label="Situação"><span className={styles.status} data-tone={row.status.tone}>{row.status.label}</span>
           {row.status.detail && <span>{row.status.detail}</span>}</td>
         <td data-label="Ações"><div className={styles.actions}>{actions(row)}</div></td>
