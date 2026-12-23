@@ -29,6 +29,8 @@ test("opens the civil and payroll drafts for one closing month without duplicati
   await page.goto("/escala");
   const periodType = page.getByLabel("Tipo de período", { exact: true });
   const scenario = page.getByRole("region", { name: `Filial ${branch} · Filial sintética do calendário`, exact: true });
+  // The planning bar also holds the closed delete dialog, which repeats the dates.
+  const period = scenario.locator("#escala-scenario-title + p");
   const payrollDates = "21/01/2027 a 20/02/2027", civilDates = "01/02/2027 a 28/02/2027";
 
   async function createMonth(periodMode: "CALENDAR_MONTH" | "PAYROLL_21_20", expectedStatus: 200 | 201) {
@@ -69,14 +71,14 @@ test("opens the civil and payroll drafts for one closing month without duplicati
   try {
     const civil = await createMonth("CALENDAR_MONTH", 201);
     expect(civil.input).toMatchObject({ visibleMonth: month, startDate: "2027-02-01", endDate: "2027-02-28" });
-    await expect(scenario.getByText(new RegExp(civilDates))).toBeVisible();
+    await expect(period).toContainText(civilDates);
     const payroll = await createMonth("PAYROLL_21_20", 201);
     expect(payroll.id).not.toBe(civil.id);
     expect(payroll.input).toMatchObject({ periodMode: "PAYROLL_21_20", startDate: "2027-01-21", endDate: "2027-02-20" });
-    await expect(scenario.getByText(new RegExp(payrollDates))).toBeVisible();
+    await expect(period).toContainText(payrollDates);
 
     await selectEscalasWorkspace(page, civil);
-    await expect(scenario.getByText(new RegExp(civilDates))).toBeVisible();
+    await expect(period).toContainText(civilDates);
     await openPlanningPicker(page);
     const picker = page.getByRole("group", { name: "Selecionar planejamento por filial, ano e mês", exact: true, includeHidden: true });
     await revealEscalasControl(picker);
@@ -90,7 +92,7 @@ test("opens the civil and payroll drafts for one closing month without duplicati
       picker.getByRole("button", { name: "Abrir planejamento", exact: true }).click(),
     ]);
     expect(opened.status()).toBe(200);
-    await expect(scenario.getByText(new RegExp(payrollDates))).toBeVisible();
+    await expect(period).toContainText(payrollDates);
 
     const reopened = await createMonth("PAYROLL_21_20", 200);
     expect(reopened).toMatchObject({ id: payroll.id, revision: payroll.revision, status: "DRAFT", openedExisting: true });

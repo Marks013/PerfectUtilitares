@@ -1,7 +1,9 @@
+import type { EscalaInput } from "@/lib/escalas/types";
+import { adaptCompatibleSchedules } from "@/lib/escalas/schedule-adaptation";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderAsAdministrator } from "./access-test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ContinuousWorkOption, HoursProposal, hoursArePrepared, hoursProposalGroups, prepareHoursProposal } from "./hours-proposal";
+import { ContinuousWorkOption, HoursProposal, hoursProposalGroups } from "./hours-proposal";
 import { BulkControls } from "./bulk-controls";
 import { groupValidationIssues } from "./validation-guidance";
 import { ValidationResults } from "./results";
@@ -21,6 +23,9 @@ function reference() {
   return input;
 }
 
+const prepareHoursProposal = (input: EscalaInput, anchor: "arrival" | "departure" | "both") =>
+  adaptCompatibleSchedules(input, anchor === "arrival" ? "PRESERVE_START" : anchor === "departure" ? "PRESERVE_END" : "BOTH").input;
+
 describe("explicit branch hours selection before mass days off", () => {
   it("keeps reference comparison and suppresses clock replacement shortcuts for the fixed-weekend branch", () => {
     const input = { ...reference(), branchCode: "10", branchName: "Atacado" };
@@ -37,27 +42,13 @@ describe("explicit branch hours selection before mass days off", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("checks prepared hours against the selected week convention across the December transition", () => {
-    const input = newInput("06", "Loja sintética", "2026-12", 44);
-    delete input.visibleMonth;
-    input.startDate = "2026-12-13"; input.endDate = "2026-12-19";
-    input.shifts = [input.shifts[0]];
-    input.employees = [{ ...newEmployee(44, "turno-inicial"), id: "person", registration: "1", name: "Pessoa sintética" }];
-    expect(hoursArePrepared(input)).toBe(false);
-    const legacy = { ...input, planningWeekStartsOn: "MONDAY" as const, startDate: "2026-12-07", endDate: "2026-12-13" };
-    expect(hoursArePrepared(legacy)).toBe(true);
-    expect(input.shifts[0].segments[2].end).toBe(1068);
-  });
-
   it("proposes 42h in five days from the original 44h reference, preserves meal and applies only the selected arrival anchor", () => {
     const input = reference();
-    expect(hoursArePrepared(input)).toBe(false);
     const proposal = prepareHoursProposal(input, "arrival");
     const shifts = proposal.employees[0].shiftIds.map((id) => proposal.shifts.find((shift) => shift.id === id));
     expect(shifts).toHaveLength(1);
     expect(shifts[0]?.segments).toEqual([{ start: 420, end: 660, kind: "WORK" }, { start: 660, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }]);
     expect(proposal.employees[0].weeklyHours).toBe(42);
-    expect(hoursArePrepared(proposal)).toBe(true);
     expect(input.shifts[0].segments[2].end).toBe(980);
     expect(input.employees[0].weeklyHours).toBe(44);
     expect(proposal.policy.reviewed).toBe(false);
@@ -141,15 +132,11 @@ describe("explicit branch hours selection before mass days off", () => {
     input.employees.push({ ...input.employees[0], id: "b", registration: "2", name: "Beatriz", weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" });
     const prepared42 = prepareHoursProposal(input, "both");
     const selected40 = changeBranchWeeklyHours(prepared42, 40);
-    expect(hoursArePrepared(selected40)).toBe(false);
     const prepared40 = prepareHoursProposal(selected40, "both");
-    expect(hoursArePrepared(prepared40)).toBe(true);
     const selected42 = changeBranchWeeklyHours(prepared40, 42);
-    expect(hoursArePrepared(selected42)).toBe(false);
     const restored42 = prepareHoursProposal(selected42, "both");
     expect(restored42.employees[0].weeklyHours).toBe(42);
     expect(restored42.employees[1].weeklyHours).toBe(40);
-    expect(hoursArePrepared(restored42)).toBe(true);
   });
 
   it("resolves a legacy imported branch reference before changing the selected target", () => {
@@ -172,7 +159,7 @@ describe("actionable grouped validation", () => {
     expect(groups[0].guidance.target).toBe("generate");
     review.view = "reviews";
     const html = renderToStaticMarkup(<ValidationResults input={reference()} validation={{ valid: true, readyToPublish: false, issues, summaries: [], minimumCoverageMargin: null }} onResolve={vi.fn()} />);
-    expect(html).toContain("Pendências a conferir (1)");
+    expect(html).toContain("Avisos (1)");
     expect(html).toContain("Abrir Montar escala");
     expect(html).toContain("Escala ainda não gerada");
     expect(html).not.toContain("Ver detalhes (4000)");

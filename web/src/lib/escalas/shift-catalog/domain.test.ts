@@ -3,21 +3,22 @@ import {
   allocateInitialCatalog,
   appendCatalogEntries,
   fitsTurnoWorkBlockLimit,
-  hasTurnoMinimumMealInterval,
   markingsFromShift,
   turnoClockMealIssue,
   turnoClockWorkMinutes,
 } from "./domain";
 
+const hasMinimumMeal = (marks: Parameters<typeof turnoClockMealIssue>[0]) => !turnoClockMealIssue(marks);
+
 describe("turn catalog domain", () => {
   it("validates the reduced 04:00 and 05:50 journeys without inventing a lunch break", () => {
-    expect(hasTurnoMinimumMealInterval(["08:00", "12:00", "00:00", "00:00"])).toBe(true);
-    expect(hasTurnoMinimumMealInterval(["08:00", "12:01", "00:00", "00:00"])).toBe(false);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:05"])).toBe(true);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:14", "14:04"])).toBe(false);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:16", "14:06"])).toBe(false);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:15"])).toBe(true);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:16"])).toBe(false);
+    expect(hasMinimumMeal(["08:00", "12:00", "00:00", "00:00"])).toBe(true);
+    expect(hasMinimumMeal(["08:00", "12:01", "00:00", "00:00"])).toBe(false);
+    expect(hasMinimumMeal(["08:00", "11:00", "11:15", "14:05"])).toBe(true);
+    expect(hasMinimumMeal(["08:00", "11:00", "11:14", "14:04"])).toBe(false);
+    expect(hasMinimumMeal(["08:00", "11:00", "11:16", "14:06"])).toBe(false);
+    expect(hasMinimumMeal(["08:00", "11:00", "11:15", "14:15"])).toBe(true);
+    expect(hasMinimumMeal(["08:00", "11:00", "11:15", "14:16"])).toBe(false);
   });
 
   it("aplica a permissão de intervalo curto só quando o planejamento a repassa", () => {

@@ -1,4 +1,3 @@
-import type PDFKit from "pdfkit";
 import type { buildSalaryAdvanceSummary } from "./advance-events";
 import type { SalaryAdvanceReport } from "./types";
 import type { EventAdjustmentReport, EventAdjustmentResult } from "./event-adjustment-types";

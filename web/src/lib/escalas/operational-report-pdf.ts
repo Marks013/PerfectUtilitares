@@ -12,12 +12,12 @@ import type { OperationalCoverageMap } from "./operational-coverage-map";
 import { HOLIDAY_WORK_CATEGORY_LABELS, holidayWorkDurationLabel, type HolidayWorkReportRow } from "./export";
 import { coverageObservation, coverageReportRows, type OperationalReportModel, type OperationalPresenceRow } from "./operational-report";
 import { OPERATIONAL_REPORT_SECTION_LABELS } from "./operational-report-contracts";
-import { lastChangeLine, latestVariant } from "./latest-clock";
+import { lastChangeLine, latestVariants } from "./latest-clock";
 
 /** Quem mudou de horário entra só com o atual. */
 function currentVariants(person: OperationalReportModel["people"][number]) {
-  const current = latestVariant(person);
-  return current ? [current] : person.proposedVariants.map(variant => ({ ...variant, changedOn: undefined }));
+  const current = latestVariants(person);
+  return current.length ? current : person.proposedVariants.map(variant => ({ ...variant, changedOn: undefined }));
 }
 
 type PeriodPdfHeader = { period: string; sources: string; encOnly: boolean };

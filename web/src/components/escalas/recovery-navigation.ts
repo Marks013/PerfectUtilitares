@@ -28,7 +28,7 @@ export function revealRecoveryTarget(target: ReviewTarget, document: Pick<Docume
   };
   const direct = target === "generate" ? "escala-generate-title"
     : target === "team" && context.employeeId ? "escala-employee-editor"
-    : target === "roster" && context.employeeId && context.date ? "escala-day-editor"
+    : target === "roster" && context.employeeId ? "escala-roster-focus"
     : target === "coverage" && context.coverageView === "minima" ? "escala-coverage-required"
     : target === "coverage" && (context.coverageView === "timeline" || context.start !== undefined) ? "escala-coverage-timeline"
     : target === "intervals" ? "escala-short-meal" : "";

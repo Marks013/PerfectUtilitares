@@ -1,5 +1,4 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -12,24 +11,13 @@ vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
 // Os painéis carregados sob demanda entram de forma síncrona na renderização estática dos testes.
 vi.mock("./lazy-panels", async () => ({
   ...await import("./approval-administration"),
-  ...await import("./delete-plan"),
   ...await import("./operational-reports"),
-  ...await import("./operator-administration"),
   ...await import("./period-report"),
   ...await import("./revision-history"),
   ...await import("./schedule-workbook-import"),
   ...await import("./vacation-report-download"),
-  ...await import("./shift-catalog/catalog-management"),
-  ...await import("./shift-catalog/schedule-reports"),
 }));
-vi.mock("./shift-catalog/catalog-management", () => ({ CatalogManagement: () => <p>Catálogo da empresa</p> }));
-vi.mock("./shift-catalog/use-catalog-task", async original => ({
-  ...await original<typeof import("./shift-catalog/use-catalog-task")>(),
-  CatalogScope: ({ allowed, children }: { allowed: boolean; children: ReactNode }) => allowed ? children : null,
-}));
-vi.mock("./workforce-panel", async original => ({
-  COMPANY_IMPORTS_ID: (await original<typeof import("./workforce-panel")>()).COMPANY_IMPORTS_ID,
-  EscalaCompanyImports: () => null,
+vi.mock("./workforce-panel", () => ({
   EscalaWorkforcePanel({ onChanged }: { onChanged?: () => void }) {
     ui.workforceChanged = onChanged;
     return null;
@@ -56,7 +44,7 @@ const ui = vi.hoisted(() => {
       if (type === "details" && raw && typeof raw === "object") {
         const details = raw as { children?: unknown[]; onToggle?: DisclosureToggle };
         const summary = Array.isArray(details.children) ? details.children[0] as { props?: { children?: unknown } } : undefined;
-        if (summary?.props?.children === "Base de pessoal por filial") this.toggleWorkforce = details.onToggle;
+        if (String(summary?.props?.children).startsWith("Base de pessoal")) this.toggleWorkforce = details.onToggle;
       }
       if (type !== "button" || !raw || typeof raw !== "object") return;
       const props = raw as Button;
@@ -166,13 +154,6 @@ function visit(state: ReturnType<typeof useEscalasWorkspace>, access: EscalaClie
   return markup(state, access);
 }
 
-function expectReports(html: string) {
-  expect(html).toContain('aria-label="Relatórios para a folha"');
-  expect(html.match(/>Relatórios de horários<\/h3>/g)).toHaveLength(1);
-}
-
-const enabledReportButton = /<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Alterações de horário \(PDF\)<\/button>/;
-
 function generationButton(html: string) {
   const match = html.match(/<button\b[^>]*>Gerar escala e horários<\/button>/);
   if (!match) throw new Error("The real screen did not render its generation action");
@@ -233,44 +214,6 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(visit(state, previewAccess, "Grade")).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Horários<\/button>/);
   });
 
-  it("shows the schedule reports in Empresa without any saved plans or an open workspace", () => {
-    const state = { ...model(), workspace: null, input: null, validation: null, workspaces: [], canCreate: true };
-    expect(markup(state, administrator)).not.toContain('aria-label="Relatórios para a folha"');
-    const company = visit(state, administrator, "Empresa");
-    expectReports(company);
-    expect(company).toContain("Nenhum planejamento disponível.");
-    expect(company).toContain("Escolher ou criar planejamento para editar definições");
-  });
-
-  it("offers the saved planning period without opening a workspace", () => {
-    const state = { ...model(), workspace: null, input: null, validation: null, saveState: "pending" as const };
-    const company = visit(state, administrator, "Empresa");
-    expectReports(company);
-    const reports = company.slice(company.indexOf('aria-label="Relatórios para a folha"'));
-    expect(reports).toContain('value="2026-11"');
-    expect(reports).toMatch(enabledReportButton);
-    expect(reports).not.toContain("Abrir definições deste planejamento");
-    expect(state.open).not.toHaveBeenCalled();
-  });
-
-  it("opens the existing definition editor from Empresa without duplicating the reports", () => {
-    const state = model();
-    const company = visit(state, administrator, "Empresa");
-    expectReports(company);
-    expect(company).toContain("O cadastro no catálogo exige confirmação explícita");
-    const branch = visit(state, administrator, "Abrir definições deste planejamento");
-    expect(branch).toMatch(/<section id="escala-area-adjustments"/);
-    expect(branch).toContain("Turnos específicos");
-    expectReports(branch);
-  });
-
-  it("disables the reports while an open workspace has edits awaiting confirmation", () => {
-    const state = { ...model(), dirty: true, saveState: "pending" as const };
-    const company = visit(state, administrator, "Empresa");
-    expectReports(company);
-    expect(company).not.toMatch(enabledReportButton);
-  });
-
   it("opens the team vacation PDF directly under Files with branch PDF permission", () => {
     const state = model();
     if (!state.input || !state.workspace) throw new Error("Planning fixture missing");
@@ -325,55 +268,47 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(scenario(changeBranchWeeklyHours(official, 40))).toContain("Gerar escala e horários");
   });
 
-  it("returns the administrator from company administration to the global team without opening a plan", () => {
-    const state = { ...model(), workspaces: [], workspace: null, input: null, validation: null, canGenerate: false };
-    const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
-    const summary = { focus: vi.fn() };
-    ui.nodes.set("escala-workforce", { querySelector: vi.fn().mockReturnValue(summary) });
-    expect(markup(state, admin)).toMatch(/<details id="escala-workforce" class=/);
-    click("Empresa");
-    markup(state, admin);
-    ui.effects.forEach(effect => { effect(); });
-    expect(markup(state, admin)).toMatch(/<details id="escala-workforce" hidden=""/);
-    click("Voltar para a equipe");
-    expect(markup(state, admin)).toMatch(/<details id="escala-workforce" class=/);
-    ui.effects.forEach(effect => { effect(); });
-    expect(summary.focus).toHaveBeenCalledOnce();
+  it("sends the administrator to the Administração page for company files instead of repeating them here", () => {
+    const state = model();
+    const html = visit(state, administrator, "Equipe");
+    expect(html).toMatch(/<a[^>]*href="\/admin\/escalas"[^>]*>Importar arquivo da empresa<\/a>/);
+    expect(html).not.toContain("Administração de Escalas");
+    expect(html).not.toContain('id="escala-workforce"');
+    const operator = visit(state, previewAccess, "Equipe");
+    expect(operator).not.toContain('href="/admin/escalas');
     expect(state.open).not.toHaveBeenCalled();
-    expect(markup(state)).not.toContain("Voltar para a equipe");
   });
 
-  it("opens and focuses the company import after mounting on the first click", () => {
+  it("opens the planning settings as one tab with its own subjects and keeps them mounted", () => {
     const state = model();
-    const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
-    const select = { focus: vi.fn() };
-    const imports = { open: false, querySelector: vi.fn().mockReturnValue(select) };
-    ui.nodes.set("escala-area-company", { querySelector: vi.fn().mockReturnValue(imports) });
-    expect(markup(state, admin)).not.toContain('id="escala-area-company"');
+    state.canEdit = true;
+    if (!state.workspace) throw new Error("Synthetic workspace missing");
+    state.workspace.canEdit = true;
+    expect(markup(state, administrator)).toContain(">Excluir planejamento</button>");
     ui.effects.forEach(effect => { effect(); });
-    markup(state, admin);
-    click("Equipe");
-    markup(state, admin);
-    expect(markup(state, admin)).toContain("Substituir arquivos apenas deste rascunho");
-    click("Importar arquivo da empresa");
-    expect(markup(state, admin)).not.toContain('id="escala-area-company"');
-    ui.effects.forEach(effect => { effect(); });
-    expect(select.focus).not.toHaveBeenCalled();
-    expect(markup(state, admin)).toContain('id="escala-area-company"');
-    ui.effects.forEach(effect => { effect(); });
-    expect(imports.open).toBe(true);
-    expect(select.focus).toHaveBeenCalledOnce();
-    expect(markup(state)).not.toContain("Importar arquivo da empresa");
+    const rules = visit(state, administrator, "Ajustes desta escala");
+    expect(rules).toMatch(/<section id="escala-area-adjustments"/);
+    for (const subject of ["Regras e calendário", "Cobertura", "Turnos desta escala", "Liberar para a filial"]) {
+      expect(rules).toMatch(new RegExp(`<button[^>]*aria-pressed="(true|false)"[^>]*>${subject}</button>`));
+    }
+    expect(rules).toMatch(/<a[^>]*href="\/admin\/escalas\/feriados"[^>]*>Abrir feriados globais por município<\/a>/);
+    expect(rules).toMatch(/<div id="escala-advanced" hidden="">/);
+    const shifts = visit(state, administrator, "Turnos desta escala");
+    expect(shifts).toMatch(/<div id="escala-advanced">/);
+    expect(shifts).toMatch(/<div id="escala-rules" tabindex="-1" hidden="">/);
+    expect(visit(state, previewAccess, "Equipe")).not.toContain("Ajustes desta escala");
   });
 
   it.each(["dirty", "switched", "unchanged"] as const)("uses current draft state when a delayed workforce mutation finishes (%s)", async stateWhenFinished => {
     const state = model();
-    const administrator: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+    const manager: EscalaClientAccess = { ...previewAccess, branches: previewAccess.branches.map(branch => ({
+      ...branch, capabilities: [...branch.capabilities, "employee.manage", "workspace.save"],
+    })) };
     const source = { ...(state.workspace as EscalaWorkspace), canEdit: true };
-    markup({ ...state, workspace: source, canEdit: true }, administrator);
+    markup({ ...state, workspace: source, canEdit: true }, manager);
     if (!ui.toggleWorkforce) throw new Error("Workforce disclosure unavailable");
     ui.toggleWorkforce({ currentTarget: { open: true } });
-    markup({ ...state, workspace: source, canEdit: true }, administrator);
+    markup({ ...state, workspace: source, canEdit: true }, manager);
     const completed = ui.workforceChanged;
     if (!completed) throw new Error("Workforce completion callback unavailable");
     let finishPost = () => {};
@@ -384,7 +319,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
       dirty: stateWhenFinished === "dirty",
       open: vi.fn(),
     };
-    markup(current, administrator);
+    markup(current, manager);
     finishPost();
     await response;
     expect(state.open).not.toHaveBeenCalled();
@@ -425,7 +360,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(html).not.toContain("O que gerar?");
     expect(html).toContain("Você pode gerar uma proposta para conferir");
     expect(html).not.toContain("Alternar dias de 8h e 9h");
-    expect(html).not.toContain("Turnos específicos");
+    expect(html).not.toContain("Ajustes desta escala");
     expect(html).not.toContain("Salvar agora");
     expect(state.update).not.toHaveBeenCalled();
     expect(state.save).not.toHaveBeenCalled();
@@ -457,7 +392,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(html).toContain("Alternar dias de 8h e 9h");
     expect(html).toContain("05:00");
     expect(html).toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
-    expect(html).toMatch(/<button[^>]*>Filial e planejamento<\/button>/);
+    expect(html).toMatch(/<button[^>]*>Ajustes desta escala<\/button>/);
   });
 
   it("offers confirmed discard in the current plan after SAVE is lost, with only one plan", () => {

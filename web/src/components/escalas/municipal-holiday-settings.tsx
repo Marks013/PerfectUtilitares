@@ -5,12 +5,11 @@ import { isDate } from "@/lib/escalas/dates";
 import { municipalHolidayCalendarEntries, type MunicipalHolidayPreview, municipalHolidayPreviewSchema } from "@/lib/escalas/municipal-holiday-admin-preview";
 import { type HolidayWorkChanges, type HolidayWorkDenials, holidayWorkDenialsSchema, municipalHolidaySettingsSchema, type MunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
+import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import holidayLayout from "./municipal-holiday-layout.module.css";
 import { displayDate } from "./workspace-model";
 
-export const MUNICIPAL_HOLIDAYS_ID = "escala-feriados-municipais";
 const endpoint = "/api/escalas/feriados";
 const municipalities = {
   UMUARAMA: { label: "Umuarama-PR", scope: "Todas as filiais, exceto a filial 02." },
@@ -112,7 +111,12 @@ function MunicipalHolidayEditor() {
   const pending = useRef<AbortController | null>(null);
   const dateInput = useRef<HTMLInputElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  // Carrega ao abrir a tela; a limpeza cancela a consulta se a tela for fechada antes da resposta.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: uma única carga por montagem.
+  useEffect(() => {
+    void request("load");
+    return () => { pending.current?.abort(); pending.current = null; };
+  }, []);
   useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
 
   async function request(action: "load" | "preview" | "save") {
@@ -211,8 +215,8 @@ function MunicipalHolidayEditor() {
     setError("");
   }
 
-  return <details id={MUNICIPAL_HOLIDAYS_ID} className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Feriados globais por município</summary>
+  return <section className={styles.stackSmall} aria-labelledby="escala-holidays-title">
+    <h1 id="escala-holidays-title" className={styles.title}>Feriados e fechamentos</h1>
     <p className={styles.muted}>O município define o calendário das filiais. Salvar o calendário não modifica rascunhos nem grades publicadas.</p>
     {editable && <p className={styles.muted}>Fechar a loja neste calendário não concede horas ou folgas. Tirar um ajuste manual mantém a regra automática, quando existir.</p>}
     {saved && <p className={styles.muted}>Por padrão, é possível registrar trabalho em feriado fechado. Isso não abre a loja, e desativar a opção não apaga lançamentos anteriores.</p>}
@@ -284,7 +288,7 @@ function MunicipalHolidayEditor() {
     {busy === "preview" && <p role="status">Conferindo os planejamentos…</p>}
     {busy === "save" && <p role="status">Salvando calendários…</p>}
     {notice && <p role="status">{notice}</p>}
-  </details>;
+  </section>;
 }
 
 const dayState = { NO_HOLIDAY: "Sem feriado", OPEN_HOLIDAY: "Feriado sem fechamento", CLOSED_HOLIDAY: "Feriado com loja fechada" } as const;

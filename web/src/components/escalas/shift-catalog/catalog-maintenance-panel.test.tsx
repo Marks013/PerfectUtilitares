@@ -36,7 +36,7 @@ const task: Parameters<typeof CatalogMaintenancePanel>[0]["task"] = {
 type Props = { children?: ReactNode; type?: string; disabled?: boolean; onClick?: () => void; onChange?: (event: { target: { checked: boolean } }) => void };
 const panel = () => {
   state.cursor = 0;
-  return CatalogMaintenancePanel({ disabled: false, sealed: state.sealed, task, onSeal: () => { state.sealed = true; }, onChange });
+  return CatalogMaintenancePanel({ sealed: state.sealed, task, onSeal: () => { state.sealed = true; }, onChange });
 };
 function nodes(tree: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(tree)) return tree.flatMap(nodes);
@@ -69,7 +69,7 @@ describe("preparação administrativa de códigos", () => {
     expect(button("Encontrar horários sem uso")).toBeUndefined();
     expect(button("Consultar situação dos códigos")).toBeDefined();
     state.simulated = false;
-    const html = (access: EscalaClientAccess) => renderToStaticMarkup(<EscalaAccessProvider value={access}><CatalogScope allowed={access.channel === "ACCOUNT" && access.administrator}><CatalogManagement disabled={false} onChange={onChange} /></CatalogScope></EscalaAccessProvider>);
+    const html = (access: EscalaClientAccess) => renderToStaticMarkup(<EscalaAccessProvider value={access}><CatalogScope allowed={access.channel === "ACCOUNT" && access.administrator}><CatalogManagement /></CatalogScope></EscalaAccessProvider>);
     expect(html(administrator)).toContain("Preparar códigos e horários");
     expect(html(operator)).not.toContain("Preparar códigos e horários");
   });

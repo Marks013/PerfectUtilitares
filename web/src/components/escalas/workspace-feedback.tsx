@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { buttonClass } from "./controls";
 import { escalaDuration } from "@/lib/escalas/dates";
 import { workforceConflictAction } from "@/lib/escalas/workforce-conflict";
@@ -8,9 +9,22 @@ import { recoveryActionLabel, type EscalaProblem, type EscalaRecoveryAction } fr
 import type { EscalaRecoveryContext } from "./recovery-navigation";
 import styles from "./escalas.module.css";
 
-/** Indeterminate by design: the processor does not publish a reliable percentage. */
+/** Domingo a sábado, no formato 5×2: cinco dias de trabalho entre duas folgas. */
+const WEEK = [["dom", "D", "rest"], ["seg", "S", "work"], ["ter", "T", "work"], ["qua", "Q", "work"], ["qui", "Q", "work"], ["sex", "S", "work"], ["sab", "S", "rest"]] as const;
+
+/** Indeterminate by design: the processor does not publish a reliable percentage. Only the elapsed time is shown. */
 export function ProcessingBar({ label }: { label: string }) {
-  return <div className={styles.progressTrack} role="progressbar" aria-label={label} aria-busy="true"><span className={styles.progressFill} aria-hidden="true" /></div>;
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <div className={styles.loader}>
+    <div className={styles.loaderWeek} aria-hidden="true">{WEEK.map(([id, day, kind]) => <span key={id} data-kind={kind}>{day}</span>)}</div>
+    <div className={styles.progressTrack} role="progressbar" aria-label={label} aria-busy="true"><span className={styles.progressFill} aria-hidden="true" /></div>
+    <p className={styles.loaderTime} aria-hidden="true">{seconds < 3 ? "Aguarde um instante" : `Em andamento há ${seconds} s`}</p>
+  </div>;
 }
 
 function conflictKey(conflict: EscalaGenerationConflict) {

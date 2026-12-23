@@ -205,6 +205,8 @@ test("presence event customization, private invitation and report work together"
 test("disabled Events blocks access and hides the administrator menu", async ({ page }) => {
   test.skip(process.env.EVENTS_ENABLED === "true", "Events is explicitly enabled");
   await login(page);
+  await page.goto("/admin/usuarios");
+  await expect(page.getByRole("navigation", { name: "Administração", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Convites e eventos", exact: true })).toHaveCount(0);
   for (const path of ["/admin/presencas", "/api/admin/presencas", "/presenca/teste/convidado", "/p/teste", "/api/webhooks/resend"]) {
     const response = await page.request.get(path);

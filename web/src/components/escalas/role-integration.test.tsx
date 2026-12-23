@@ -45,7 +45,7 @@ describe("operational roles and contextual controls", () => {
   it("reserves operator administration and free shift definitions to the administrative account", () => {
     expect(as(operator, <OperatorAdministration />)).toBe("");
     expect(as(null, <OperatorAdministration />)).toBe("");
-    expect(as(administrator, <OperatorAdministration />)).toContain("Administrar operadores e filiais");
+    expect(as(administrator, <OperatorAdministration />)).toContain("Operadores e acessos");
     const input = newInput("07", "Centro", "2026-12", 42);
     expect(as(operator, <Shifts input={input} disabled={false} onChange={vi.fn()} />)).not.toContain("Adicionar turno");
     expect(as(administrator, <Shifts input={input} disabled={false} onChange={vi.fn()} />)).toContain("Adicionar turno");

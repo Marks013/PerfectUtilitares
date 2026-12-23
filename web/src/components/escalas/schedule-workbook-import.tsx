@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, FileSpreadsheet } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronDown, FileSpreadsheet, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { parseRetryAfterSeconds, retryAfterInstruction } from "@/lib/api/retry-after";
 import { isDate } from "@/lib/escalas/dates";
 import {
@@ -12,9 +12,11 @@ import {
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
+import { CopyWorkbookErrors, markingLabel, periodLabel } from "./schedule-workbook-copy";
 import { FixedRestNotice } from "./fixed-rest-notice";
 import { WorkbookIdentityReview } from "./schedule-workbook-identity-notice";
 import styles from "./escalas.module.css";
+import flow from "./import-flow.module.css";
 import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
 import { absenceConfirmation, absenceDefaults, absenceKey, focusWorkbookHeading, WorkbookAbsenceReview, type AbsenceDraft } from "./schedule-workbook-absence-review";
@@ -25,7 +27,6 @@ type Props = {
   disabled: boolean;
   onApplied: (saved: EscalaWorkspace) => boolean;
   active?: boolean;
-  catalogVersion?: number;
 };
 
 type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
@@ -47,16 +48,6 @@ const sourceLabel = {
   HISTORY: "Histórico do rascunho",
   DRAFT: "Rascunho",
 };
-const periodLabel = {
-  BEFORE: "Antes do intervalo",
-  AFTER: "Depois do intervalo",
-  CONTINUOUS: "Período contínuo sem intervalo",
-};
-
-function markingLabel([firstIn, firstOut, secondIn, secondOut]: TurnoClockMarks) {
-  return secondOut === "00:00" ? `${firstIn}–${firstOut}` : `${firstIn}–${firstOut} / ${secondIn}–${secondOut}`;
-}
-
 const workbookDateLabel = (date: string) => date.split("-").reverse().join("/");
 
 function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: ScheduleWorkbookConflict[]; actionLabel?: string }) {
@@ -66,7 +57,7 @@ function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: Sc
       <p className={styles.muted}>{sourceLabel[check.source]}{check.column ? ` · Coluna: ${check.column}` : ""}{check.dates?.length && check.dates.length <= 3
         ? ` · ${check.dates.map(workbookDateLabel).join(", ")}` : ""}</p>
       <p>{check.message}</p>
-      {check.action && <p><strong>{actionLabel}</strong> {check.action}</p>}
+      {check.action && <p className={flow.fix}><strong>{actionLabel}</strong> {check.action}</p>}
       {check.dates && check.dates.length > 3 && <details>
         <summary className={styles.disclosureTrigger}>Ver {check.dates.length} datas afetadas</summary>
         <p>{check.dates.map(workbookDateLabel).join(", ")}</p>
@@ -78,7 +69,7 @@ function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: Sc
 function WorkbookIssueDetails({ issue, actionLabel, hideMessage }: { issue: WorkbookIssue; actionLabel?: string; hideMessage?: boolean }) {
   if (issue.checks?.length) return <WorkbookChecks checks={issue.checks} actionLabel={actionLabel} />;
   return <div className={styles.workbookIssueDetails}>
-    <p className={styles.muted}>{sourceLabel[issue.source ?? "FILE"]}</p>
+    {issue.source && issue.source !== "FILE" && <p className={styles.muted}>{sourceLabel[issue.source]}</p>}
     {issue.clock && <p>
       Na coluna <strong>Horário proposto</strong>: <strong>{markingLabel(issue.clock)}</strong>
       {issue.workMinutes !== undefined && <> · Total de trabalho <strong>{clock(issue.workMinutes)}</strong></>}
@@ -90,7 +81,7 @@ function WorkbookIssueDetails({ issue, actionLabel, hideMessage }: { issue: Work
         <strong>{clock(period.minutes)}</strong> de trabalho, limite de <strong>{clock(period.maxMinutes)}</strong>.
         {" "}Mantendo o início, o trecho deve terminar até <strong>{clock(parseClock(period.start) + period.maxMinutes)}</strong>.
       </li>)}
-    </ul><p><strong>{actionLabel ?? "Como corrigir."}</strong> Ajuste a entrada ou a saída do trecho indicado e confira se o total de trabalho e o intervalo continuam corretos.</p></> : null}
+    </ul><p className={flow.fix}><strong>{actionLabel ?? "Como corrigir."}</strong> Ajuste a entrada ou a saída do trecho indicado e confira se o total de trabalho e o intervalo continuam corretos.</p></> : null}
   </div>;
 }
 
@@ -137,11 +128,11 @@ function WorkbookIssueLocations({ byLine, people }: { byLine: IssueGroup["byLine
     item.lines.push(line);
     byDate.set(key, item);
   }
-  return <ul className={styles.workbookList} aria-label="Linhas e datas afetadas">
+  return <ul className={flow.where} aria-label="Linhas e datas afetadas">
     {[...byDate].map(([key, { dates, lines }]) => {
       const single = lines.length === 1 ? people.get(lines[0]) : undefined;
       const named = lines.length > 1 ? [...lines].sort((a, b) => a - b).filter(line => people.has(line)) : [];
-      const list = <ul className={styles.workbookList} aria-label="Colaboradores das linhas">
+      const list = <ul className={flow.people} aria-label="Colaboradores das linhas">
         {named.map(line => <li key={line}>Linha {line} · {people.get(line)}</li>)}
       </ul>;
       return <li key={key}>
@@ -176,10 +167,10 @@ function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagnostics:
     {diagnostics.general?.length ? <WorkbookChecks checks={diagnostics.general} actionLabel={actionLabel} /> : null}
     {repeated.size > 0 && <ul className={styles.workbookIssues} aria-label="Problemas que se repetem">
       {[...repeated].map(([key, group]) => <li key={key}>
-        <WorkbookIssueLocations byLine={group.byLine} people={people} />
         {group.check
           ? <WorkbookChecks checks={[{ ...group.check, dates: undefined }]} actionLabel={actionLabel} />
           : <WorkbookIssueDetails issue={group.issue} actionLabel={actionLabel} />}
+        <WorkbookIssueLocations byLine={group.byLine} people={people} />
       </li>)}
     </ul>}
     {issuesByLine.size > 5 ? <details className={styles.disclosure}>
@@ -208,7 +199,7 @@ function separateWorkbookErrors({ general, issues }: ScheduleWorkbookDiagnostics
   });
 }
 
-export function WorkbookError({ id, message, diagnostics, focusAlert = true }: ImportError & { id?: string }) {
+export function WorkbookError({ id, message, diagnostics, focusAlert = true, children }: ImportError & { id?: string; children?: ReactNode }) {
   const alert = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (focusAlert) alert.current?.focus(); }, [focusAlert]);
   const first = diagnostics?.issues[0];
@@ -218,11 +209,16 @@ export function WorkbookError({ id, message, diagnostics, focusAlert = true }: I
   const checkCount = (diagnostics?.general?.length ?? 0)
     + (diagnostics?.issues.reduce((count, issue) => count + (issue.checks?.length || 1), 0) ?? 0);
   return <div className={`${styles.feedback} ${styles.feedbackError}`}>
-    <p id={id} ref={alert} className={styles.workbookErrorSummary} role="alert" tabIndex={-1}>{message}</p>
+    <div className={flow.errorHead}>
+      <TriangleAlert size={20} aria-hidden="true" />
+      <p id={id} ref={alert} className={styles.workbookErrorSummary} role="alert" tabIndex={-1}>{message}</p>
+    </div>
     {summarized && linePerson(summarized) && <p><strong>Linha {summarized.line} · {linePerson(summarized)}</strong></p>}
     {summarized?.clock && <WorkbookIssueDetails issue={summarized} hideMessage />}
+    {children}
+    {diagnostics && <CopyWorkbookErrors key={message} heading={message} diagnostics={diagnostics} />}
     {categories.length > 0 && <div className={styles.stackSmall}>
-      <p>Confira onde corrigir cada item. Se ajustar o arquivo no Excel ou no LibreOffice, selecione a versão atualizada.</p>
+      <p className={styles.muted}>Corrija no Excel ou no LibreOffice e selecione o arquivo atualizado.</p>
       {categories.map(({ title, diagnostics, lines }, index) => <details key={title} className={styles.workbookErrorCategory} open={!index || checkCount <= 4}>
         <summary className={styles.disclosureTrigger}>{title}{lines > 0 && ` · ${lines} ${lines === 1 ? "linha" : "linhas"}`}</summary>
         <div><WorkbookDiagnosticsDetails diagnostics={diagnostics} /></div>
@@ -274,14 +270,13 @@ function WorkbookRosterNotices({ absences, missingPeople }: { absences?: Schedul
   </>;
 }
 
-export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true, catalogVersion = 0 }: Props) {
+export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true }: Props) {
   const id = useId();
   const request = useRef<{ action: "PREVIEW" | "APPLY"; controller: AbortController } | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const focusNextPreview = useRef(false);
   const inputVersion = useRef(0);
-  const knownCatalogVersion = useRef(catalogVersion);
   const recentReviews = useRef<number[]>([]);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
@@ -336,12 +331,6 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
     setError(undefined);
   }, []);
 
-  useEffect(() => {
-    if (applying || knownCatalogVersion.current === catalogVersion) return;
-    knownCatalogVersion.current = catalogVersion;
-    if (file && !completed) invalidatePreview();
-  }, [applying, catalogVersion, completed, file, invalidatePreview]);
-
   function editAbsence(item: ScheduleWorkbookAbsenceRequest, patch: Partial<AbsenceDraft>) {
     const key = absenceKey(item);
     invalidatePreview();
@@ -350,7 +339,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
 
   const run = useCallback(async (action: "PREVIEW" | "APPLY", automatic = false) => {
     if (!active || disabled || busy || waitingForRetry || request.current || !file || completed || incompleteAbsences
-      || reviewVersion !== inputVersion.current || catalogVersion !== knownCatalogVersion.current
+      || reviewVersion !== inputVersion.current
       || action === "APPLY" && (!preview || reviewPending || preview.newShifts.length && (preview.registersNewShifts === false || !confirmed))) return;
     const target = { workspaceId: workspace.id, expectedRevision: workspace.revision,
       ...(absenceConfirmations.length ? { absenceConfirmations } : {}),
@@ -480,7 +469,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setPending(undefined);
       }
     }
-  }, [absenceConfirmations, active, busy, catalogVersion, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
+  }, [absenceConfirmations, active, busy, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
     partial, removeSavedClocks, replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {
@@ -500,18 +489,35 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const checkButton = <button type="button" className={buttonClass} disabled={disabled || busy || waitingForRetry || !file || completed || incompleteAbsences}
     onClick={() => void run("PREVIEW")}>Conferir mudanças</button>;
 
-  return <details className={styles.workbookImport} aria-busy={busy}>
+  const step = completed || preview && !reviewPending ? 2 : file ? 1 : 0;
+
+  return <details className={styles.workbookImport} aria-busy={busy} open>
     <summary className={styles.workbookToggle}>
       <FileSpreadsheet size={20} aria-hidden="true" />
       <span>Importar escala do Excel</span>
       <ChevronDown size={18} aria-hidden="true" className={styles.workbookChevron} />
     </summary>
     <div className={styles.workbookBody}>
-      <p className={styles.muted} id={helpId}>Use o XLSX de folgas baixado em Escalas. Mantenha a matrícula como texto, inclusive os zeros à esquerda. Preencha “Horário proposto” para indicar trabalho com horário. Os dias e horários informados substituem as escolhas anteriores nas datas editáveis da planilha. FE retira a exceção de folga no feriado; marcar F no feriado exige aprovação.</p>
+      <ol className={flow.steps} aria-label="Etapas da importação">
+        {["1. Escolher", "2. Conferir", "3. Aplicar"].map((label, index) => <li key={label}
+          aria-current={!completed && index === step ? "step" : undefined} data-done={completed || index < step || undefined}>{label}</li>)}
+      </ol>
+      <div>
+        <p className={styles.muted} id={helpId}>Envie o XLSX de folgas baixado aqui. Nada muda antes de você aplicar.</p>
+        <details>
+          <summary className={styles.disclosureTrigger}>Como preencher a planilha</summary>
+          <ul className={styles.workbookList}>
+            <li>Mantenha a matrícula como texto, inclusive os zeros à esquerda.</li>
+            <li>Preencha “Horário proposto” para indicar trabalho com horário.</li>
+            <li>Os dias e horários informados substituem as escolhas anteriores nas datas editáveis da planilha.</li>
+            <li>FE retira a exceção de folga no feriado; marcar F no feriado exige aprovação.</li>
+          </ul>
+        </details>
+      </div>
       <div className={styles.workbookFileRow}>
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={fileId}>Planilha de folgas (.xlsx)</label>
-          <input id={fileId} ref={fileInput} type="file" className={`${controlClass} ${importLayout.nativeFile}`}
+          <input id={fileId} ref={fileInput} type="file" className={`${controlClass} ${importLayout.nativeFile} ${flow.dropZone}`}
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-invalid={error?.fileProblem || undefined} aria-describedby={error?.fileProblem ? `${helpId} ${errorId}` : helpId}
             disabled={disabled || applying} onChange={event => {
@@ -547,10 +553,11 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         {applying ? "Aplicando ao rascunho…" : pending ? "Conferindo a planilha…" : "Aguardando atualização da conferência."}
       </p>}
       {waitingForRetry && !error && <p className={styles.feedbackText} role="status">Aguardando a liberação da próxima conferência.</p>}
-      {error && <WorkbookError id={errorId} {...error} message={error.rateLimited && !waitingForRetry ? "Você já pode tentar novamente." : error.message} />}
-      {error?.diagnostics && !error.fileProblem ? <WorkbookPartialChoice partial={partial} disabled={disabled || busy}
-        problemLines={new Set(error.diagnostics.issues.map(issue => issue.line)).size} onCancel={cancelImport}
-        onPartial={() => { setPartial(true); invalidatePreview(); }} /> : null}
+      {error && <WorkbookError id={errorId} {...error} message={error.rateLimited && !waitingForRetry ? "Você já pode tentar novamente." : error.message}>
+        {error.diagnostics && !error.fileProblem ? <WorkbookPartialChoice partial={partial} disabled={disabled || busy}
+          problemLines={new Set(error.diagnostics.issues.map(issue => issue.line)).size} onCancel={cancelImport}
+          onPartial={() => { setPartial(true); invalidatePreview(); }} /> : null}
+      </WorkbookError>}
       {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
       {completed && leftOut.length > 0 && <div className={styles.stackSmall} role="status">
         <p><strong>{leftOut.length === 1 ? "1 colaborador não veio na planilha." : `${leftOut.length} colaboradores não vieram na planilha.`}</strong>{" "}
@@ -620,6 +627,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           <button type="button" className={primaryClass} disabled={disabled || busy || waitingForRetry || reviewPending || incompleteAbsences || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
         </div>
         {preview.ignoredRows && <WorkbookIgnoredRows lines={new Set(preview.ignoredRows.issues.map(issue => issue.line)).size}>
+          <CopyWorkbookErrors heading="Linhas que não serão importadas" diagnostics={preview.ignoredRows} />
           <WorkbookDiagnosticsDetails diagnostics={preview.ignoredRows} /></WorkbookIgnoredRows>}
         {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
         {preview.missingPeopleWarnings && <WorkbookRosterNotices missingPeople={preview.missingPeopleWarnings} />}

@@ -76,7 +76,7 @@ describe("payroll schedule report", () => {
     state.getEscala.mockResolvedValue(workspace([work("2026-12-14", "regular"), work("2026-12-19", "later")]));
     const result = await report();
     expect(result.changes).toMatchObject([{ date: "2026-12-19", day: "Sábado", code: null, previousClock: "08:00-12:00" }]);
-    expect(result.pending).toMatchObject([{ reason: "Horário sem código. Cadastre em Códigos de turno da empresa." }]);
+    expect(result.pending).toMatchObject([{ reason: "Horário sem código. Cadastre em Administração, Turnos e códigos." }]);
   });
 
   it("uses the payroll code for a clock payroll already has and does not call it new", async () => {

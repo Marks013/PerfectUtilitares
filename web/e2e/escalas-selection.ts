@@ -100,23 +100,13 @@ export async function revealEscalasControl(control: Locator) {
 }
 
 export async function openEscalasArea(page: Page, area: "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments") {
-  if (area === "adjustments") {
-    const admin = page.getByText("Administração de Escalas", { exact: true });
-    await revealEscalasControl(admin);
-    const menu = page.getByRole("navigation", { name: "Áreas do planejamento", exact: true });
-    if (!await menu.isVisible()) await admin.click();
-    await menu.getByRole("button", { name: "Filial e planejamento", exact: true }).click();
-    await expect(page.locator("#escala-area-adjustments")).toBeVisible();
-    return;
-  }
-
   const mainArea = area === "coverage" ? "review" : area === "hours" ? "roster" : area;
   const nav = page.getByRole("navigation", { name: "Etapas do planejamento", exact: true });
+  const steps = { team: "Equipe", generate: "Montar escala", roster: "Grade", review: "Conferência", files: "Arquivos", adjustments: "Ajustes desta escala" } as const;
   if (await nav.isVisible()) {
-    await nav.getByRole("button", { name: mainArea === "roster" ? "Grade" : mainArea === "review" ? "Conferência" : mainArea === "generate" ? "Montar escala" : mainArea === "team" ? "Equipe" : "Arquivos", exact: true }).click();
+    await nav.getByRole("button", { name: steps[mainArea], exact: true }).click();
   } else {
-    const labels = { team: "team", generate: "generate", roster: "roster", files: "files", review: "review" } as const;
-    await page.getByLabel("Área do planejamento", { exact: true }).selectOption(labels[mainArea]);
+    await page.getByLabel("Área do planejamento", { exact: true }).selectOption(mainArea);
   }
 
   const sectionId = area === "coverage" ? "review" : area === "hours" || area === "roster" ? "roster" : area;

@@ -1519,7 +1519,7 @@ describe("round trip do XLSX de planejamento", () => {
     expect(plan.input.shifts).toEqual(target.input.shifts);
     expect([...plan.usedClocks]).toEqual([]);
     expect(plan.missing).toEqual([]);
-  });
+  }, 20_000); // sob cobertura no CI passa de 5 s
 
   it.each(["TIMED", "MISSING"] as const)("mantém T sem horário incompatível com o cadastro %s", async scheduleMode => {
     const target = fixture("07"), date = "2026-12-14";

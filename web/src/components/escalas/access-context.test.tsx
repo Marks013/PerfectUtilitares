@@ -87,7 +87,7 @@ describe("branch-scoped display permissions", () => {
     for (const area of ["Grade", "Conferência", "Arquivos"]) expect(html).toContain(`>${area}</button>`);
     expect(html).toContain("O que gerar?");
     expect(html).not.toContain("Importar ou atualizar arquivos"); expect(html).not.toContain('id="escala-area-reports"');
-    expect(html).toContain("Fechamento da loja e dias de 8h/9h"); expect(html).not.toContain("Filial e planejamento</button>");
+    expect(html).toContain("Fechamento da loja e dias de 8h/9h"); expect(html).not.toContain("Ajustes desta escala</button>");
     expect(html).toContain("Criar planejamento");
     expect(html).toContain("Trocar planejamento");
     expect(html).not.toContain("Código da filial</label>");

@@ -28,15 +28,6 @@ function clocks(shift: EscalaShift): string {
     `${clock(segment.start)}-${clock(segment.end)}${segment.kind === "PAID_BREAK" ? " (pausa remunerada)" : ""}`).join(" / ");
 }
 
-/** Effective clock references only. Dates in labels never create daily attendance. */
-export function employeeReferenceShiftChoices(input: EscalaInput, employee: EscalaEmployee): EmployeeReferenceShiftChoice[] {
-  if (!hasReferenceClocks(employee)) return [];
-  const dates = activeReferenceDates(operationalDates(input), employee);
-  const visible = new Set(dates);
-  const work = input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && visible.has(day.date));
-  return effectiveReferenceChoices(employee, dates, work, new Map(input.shifts.map(shift => [shift.id, shift])));
-}
-
 function activeReferenceDates(dates: readonly string[], employee: EscalaEmployee) {
   return dates.filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
 }

@@ -1,4 +1,3 @@
-import type PDFKit from "pdfkit";
 import { formatCents, formatPercentage } from "./money";
 import type {
   AppliedSalaryRevisionEmployee,

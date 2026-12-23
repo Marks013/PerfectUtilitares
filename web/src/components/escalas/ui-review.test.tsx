@@ -122,12 +122,12 @@ describe("Escalas readable operational review", () => {
       {code:"ABSENCE_AVAILABILITY",severity:"WARNING",employeeId:"b",date,message:"Afastamento registrado nesta semana reduz a disponibilidade."},
     ]};
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} onResolve={vi.fn()} />);
-    expect(html).toContain("Exige correção (1)");
+    expect(html).toContain("Erros (1)");
     expect(html).toContain("Avisos (1)");
     expect(html).not.toContain("Informações");
-    expect(html).toContain("101 · Pessoa incluída"); expect(html).not.toContain("102 · Outra pessoa");
-    expect(html).toContain("Período afetado");
-    expect(html).toContain("Conferir sequência na escala");
+    expect(html).toContain("Pessoa incluída"); expect(html).not.toContain("Outra pessoa");
+    expect(html).toContain("<th scope=\"col\">Datas</th>");
+    expect(html).toContain("Como corrigir:");
     expect(html).not.toContain("Atenção");
     expect(html).not.toContain("exige regra específica");
   });
@@ -141,13 +141,13 @@ describe("Escalas readable operational review", () => {
     expect(groups[1].guidance.target).toBe("team");
   });
 
-  it("groups per-person repeats of the same cause into one collapsed card", () => {
+  it("reúne as repetições da mesma causa num grupo, uma linha por pessoa", () => {
     const { input, date } = sample();
     const issues = ["a", "b"].map(employeeId => ({ code: "WORK_STREAK", severity: "ERROR" as const, employeeId, date, message: `Sequência longa ${employeeId}` }));
     const validation = { valid: false, readyToPublish: false, issues, summaries: [] } as unknown as EscalaValidation;
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
-    expect(html).toContain("2 ocorrências, 2 pessoa(s)");
-    expect(html).toContain("Ver as 2 ocorrências");
-    expect((html.match(/<h4/g) ?? []).length).toBe(3);
+    expect(html).toContain("2 ocorrências, 2 pessoas");
+    expect((html.match(/<h3/g) ?? []).length).toBe(1);
+    expect((html.match(/<tr/g) ?? []).length).toBe(3);
   });
 });

@@ -224,7 +224,7 @@ export async function buildScheduleReport(actor: EscalaActor, month: string, sou
       });
       changes.push(...result.rows);
       if (result.unreadable.length) pending.push({ ...person, reason: `Horário incompleto na grade em ${result.unreadable.join(", ")}.` });
-      if (result.rows.some(row => row.code === null)) pending.push({ ...person, reason: "Horário sem código. Cadastre em Códigos de turno da empresa." });
+      if (result.rows.some(row => row.code === null)) pending.push({ ...person, reason: "Horário sem código. Cadastre em Administração, Turnos e códigos." });
     }
   }
   const byPerson = (a: ScheduleReportPerson, b: ScheduleReportPerson) => a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true })

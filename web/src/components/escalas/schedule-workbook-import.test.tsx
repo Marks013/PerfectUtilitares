@@ -76,7 +76,7 @@ describe("prévia automática antes de aplicar o XLSX", () => {
   const workspace = { id: "draft", revision: 5 };
   function render(
     onApplied: (saved: { id: string; revision: number }) => boolean,
-    context?: Pick<Parameters<typeof ScheduleWorkbookImport>[0], "active" | "catalogVersion">,
+    context?: Pick<Parameters<typeof ScheduleWorkbookImport>[0], "active">,
   ) {
     ui.cursor = 0;
     ui.refCursor = 0;
@@ -675,35 +675,6 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     const requests = fetch.mock.calls.map(([, request]) => request.body as FormData);
     expect(requests.map(body => JSON.parse(String(body.get("command"))).action)).toEqual(["PREVIEW", "PREVIEW"]);
     expect(requests[1].get("file")).toMatchObject({ name: "escala.xlsx" });
-    expect(onApplied).not.toHaveBeenCalled();
-  });
-
-  it("reconfere o XLSX ao reabrir a importação com uma nova versão do catálogo", async () => {
-    const onApplied = vi.fn(() => true);
-    const fetch = vi.fn(async (_endpoint: string, _request: RequestInit) => Response.json({ preview: {
-      previewId: "preview", people: 1, restChanges: 0, clockChanges: 0, preserved: 0, fixed: [], newShifts: [],
-      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
-    } }));
-    vi.stubGlobal("fetch", fetch);
-    render(onApplied, { active: true, catalogVersion: 1 });
-    selectFile("escala.xlsx");
-    render(onApplied, { active: true, catalogVersion: 1 });
-    await advancePreview();
-    render(onApplied, { active: true, catalogVersion: 1 });
-    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
-
-    render(onApplied, { active: false, catalogVersion: 2 });
-    render(onApplied, { active: false, catalogVersion: 2 });
-    await advancePreview();
-    expect(fetch).toHaveBeenCalledTimes(1);
-
-    render(onApplied, { active: true, catalogVersion: 2 });
-    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
-    await advancePreview();
-    render(onApplied, { active: true, catalogVersion: 2 });
-    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
-    expect(fetch.mock.calls.map(([, request]) => JSON.parse(String((request.body as FormData).get("command"))).action))
-      .toEqual(["PREVIEW", "PREVIEW"]);
     expect(onApplied).not.toHaveBeenCalled();
   });
 });

@@ -66,10 +66,6 @@ export function allocateReportColumns(
   return columns;
 }
 
-export function employeeRowHeight(textHeight: number) {
-  return Math.max(18, Math.min(32, Math.ceil(textHeight + 6)));
-}
-
 export function hasVerticalSpace(
   currentY: number,
   requiredHeight: number,

@@ -5,7 +5,6 @@ import { auth } from "@/auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AppNavigation } from "@/components/app-navigation";
 import { AppNavLink } from "@/components/app-nav-link";
-import { isEventsEnabled } from "@/lib/presence/feature";
 import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 import styles from "./app-shell.module.css";
 
@@ -38,16 +37,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     ...(isReajusteSalarialEnabled() ? [{ href: "/reajuste-salarial", label: "Reajuste" }] : []),
     { href: "/escala", label: "Escalas 5×2 · Acesso restrito" },
     ...(activeSession ? [{ href: "/conta", label: "Conta" }] : []),
-    ...(activeSession?.user.role === "ADMIN"
-      ? [
-          ...(isEventsEnabled() && activeSession.user.tenantId ? [{ href: "/admin/presencas", label: "Convites e eventos" }] : []),
-          ...(activeSession.user.tenantId
-            ? [{ href: "/admin/ferias", label: "Férias" }]
-            : []),
-          { href: "/admin/seo", label: "Visibilidade" },
-          { href: "/admin/usuarios", label: "Usuários" },
-        ]
-      : []),
+    ...(activeSession?.user.role === "ADMIN" ? [{ href: "/admin", label: "Administração" }] : []),
   ];
 
   const userLabel =

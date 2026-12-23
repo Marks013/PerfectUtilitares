@@ -92,10 +92,6 @@ export function planningMealContext(input: { simulation?: boolean; policy: { all
   return { simulation: Boolean(input.simulation), allowShortMealSimulation: Boolean(input.policy.allowShortMealSimulation) };
 }
 
-export function hasTurnoMinimumMealInterval(markings: TurnoClockMarks): boolean {
-  return !turnoClockMealIssue(markings);
-}
-
 export function turnoClockWorkMinutes(markings: TurnoClockMarks): readonly [number, number] {
   const [firstIn, firstOut, secondIn, secondOut] = markings.map(value => clockMinutes(value) as number);
   return [firstOut - firstIn, secondOut - secondIn];

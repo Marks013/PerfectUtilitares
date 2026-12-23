@@ -9,7 +9,7 @@ import { PersonSummary } from "./person-summary";
 import { EmployeeClockChoices, employeeClockGroups } from "./employee-clock-choices";
 import { Coverage, ImportEmployees } from "./coverage-import";
 import { LaborPolicyFields } from "./labor-policy-fields";
-import { EscalasStatus } from "./escalas-workspace";
+import { EscalasStatus } from "./escalas-status";
 import { Proposals, Publication, ValidationResults } from "./results";
 import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";
@@ -366,7 +366,7 @@ describe("Escalas practical accessibility and publication states", () => {
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
     expect(html).not.toContain("Informações");
     expect(html).toContain("0 erro(s)");
-    expect(html).toContain("0 pendência(s)");
+    expect(html).toContain("0 aviso(s)");
     expect(html).not.toContain("Histórico anterior não verificado.");
     expect(html).not.toContain("Ana: Histórico anterior não verificado.");
     expect(html).not.toContain("HISTORY_UNKNOWN");

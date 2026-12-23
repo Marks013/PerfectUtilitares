@@ -30,14 +30,14 @@ async function readCatalogPreparationSeal(signal: AbortSignal) {
   throw new Error("Não foi possível conferir se os códigos já foram fixados. Consulte novamente.");
 }
 
-export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChange }: {
-  disabled: boolean; sealed: boolean; task: ReturnType<typeof useCatalogTask>; onSeal: () => void; onChange: () => void;
+export function CatalogMaintenancePanel({ sealed, task, onSeal, onChange }: {
+  sealed: boolean; task: ReturnType<typeof useCatalogTask>; onSeal: () => void; onChange: () => void;
 }) {
   const [ready, setReady] = useState(false);
   const [preview, setPreview] = useState<CatalogMaintenancePreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [notice, setNotice] = useState("");
-  const busy = disabled || Boolean(task.busy);
+  const busy = Boolean(task.busy);
   const removal = preview?.operation === "DELETE_UNUSED";
 
   function reset() {
@@ -103,7 +103,7 @@ export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChan
 
   return <details className={panelClass}>
     <summary className={styles.disclosureTrigger}>Preparar códigos e horários</summary>
-    {sealed ? <p role="status"><strong>Códigos definitivos.</strong> Este catálogo não permite mais renumerar nem excluir horários.
+    {sealed ? <p role="status"><strong>Códigos definitivos.</strong> A renumeração e a limpeza em lote estão encerradas; um horário sem uso ainda pode ser editado ou excluído na lista.
       Você ainda pode cadastrar novos horários, arquivar ou restaurar pelo mesmo código.</p> : <>
       <p className={styles.muted}>A preparação vale apenas para o catálogo global de Escalas, a partir do código 1500. Ela termina quando essa numeração é fixada.
         Códigos da folha e referências de publicações não mudam. Nenhuma exclusão ou renumeração acontece antes da confirmação.</p>

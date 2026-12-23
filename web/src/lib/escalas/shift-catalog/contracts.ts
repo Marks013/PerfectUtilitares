@@ -106,3 +106,17 @@ export type TurnoCatalogEditRequest = {
   expectedMarkings: TurnoClockMarks;
   markings: TurnoClockMarks;
 };
+
+export type TurnoCatalogDeleteRequest = {
+  code: number;
+  /** The clock the administrator was looking at; a concurrent change is rejected. */
+  expectedMarkings: TurnoClockMarks;
+};
+
+export type TurnoRegistryFilter = "ALL" | "PAYROLL" | "CATALOG" | "ARCHIVED";
+
+export type TurnoRegistryPageDto = {
+  entries: TurnoCatalogEditableEntry[];
+  total: number;
+  nextCursor: string | null;
+};

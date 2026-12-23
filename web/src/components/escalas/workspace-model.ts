@@ -1,6 +1,6 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation, WeeklyHours } from "@/lib/escalas/types";
-import { CCT_FROM, CCT_UNTIL, effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, SUPERMARKET_CCT, usesMixed42Week } from "@/lib/escalas/labor-rules";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation, WeeklyHours } from "@/lib/escalas/types";
+import { effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, usesMixed42Week } from "@/lib/escalas/labor-rules";
 import { planningWeeklyHours } from "@/lib/escalas/preparation";
 import { withoutLocalClockChoices } from "@/lib/escalas/hours-reference";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
@@ -9,7 +9,6 @@ import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
 import { monthBounds, planningWeekDates } from "@/lib/escalas/dates";
 import { withoutOrphanMovementPriorities } from "@/lib/escalas/movement";
 import { storeClosingMinutes } from "@/lib/escalas/store-hours";
-import { reconcileImport, type ImportChoices } from "./import-reconciliation";
 import { planningWeekStartsOn, planningWeeks } from "@/lib/escalas/planning-calendar";
 
 export const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -277,42 +276,8 @@ export function coverageDefinitionChanged(previous: EscalaInput, next: EscalaInp
   return confirmedCoverageChanged(previous, next);
 }
 
-export function selectNormativeProfile(
-  input: EscalaInput,
-  normativeProfile: NonNullable<EscalaInput["policy"]["normativeProfile"]>,
-): EscalaInput {
-  const previous = input.policy;
-  return {
-    ...input,
-    policy: {
-      ...previous,
-      normativeProfile,
-      reviewed: false,
-      ...(previous.collectiveAgreement
-        ? { collectiveAgreement: { ...previous.collectiveAgreement, reviewed: false } }
-        : {}),
-      ...(previous.operationalCertificate
-        ? { operationalCertificate: { ...previous.operationalCertificate, reviewed: false } }
-        : {}),
-      ...(normativeProfile === SUPERMARKET_CCT
-        ? {
-            source: "PR003084/2026 — CCT Supermercados Umuarama, cl. 28/29/30/35/46",
-            validFrom: CCT_FROM,
-            validUntil: CCT_UNTIL,
-            holidayRestAllowed: false,
-            maxConsecutiveWorkDays: 5,
-          }
-        : {}),
-    },
-  };
-}
-
 export function replaceAssignment(assignments: EscalaAssignment[], next: EscalaAssignment) {
   return [...assignments.filter((item) => item.employeeId !== next.employeeId || item.date !== next.date), next];
-}
-
-export function mergeImport(input: EscalaInput, employees: EscalaEmployee[], shifts: EscalaShift[], choices?: ImportChoices): EscalaInput {
-  return reconcileImport(input, employees, shifts, choices);
 }
 
 export function errorMessage(error: unknown) {

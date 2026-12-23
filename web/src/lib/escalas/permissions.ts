@@ -14,7 +14,6 @@ export const ESCALA_CAPABILITIES = Object.freeze([
 ] as const);
 
 export type EscalaCapability = typeof ESCALA_CAPABILITIES[number];
-export type EscalaExportProjection = "BASIC_SCHEDULE" | "ADMIN_FULL";
 
 type EscalaAccountBranchGrant = Readonly<{
   tenantId: string; userId: string; branchCode: string; role: string;
@@ -52,14 +51,6 @@ const capabilities = new Set<string>(ESCALA_CAPABILITIES);
 const operatorCapabilities = new Set<string>(ESCALA_OPERATOR_CAPABILITIES);
 const viewerCapabilities = new Set<string>(["workspace.read", "export.schedule.pdf", "export.schedule.xlsx"]);
 const deny = (reason: EscalaPermissionDenial): EscalaPermissionDecision => ({ allowed: false, reason });
-
-/** Account precedence is explicit, including blocked/unknown accounts; cookies never union privileges. */
-export function selectEscalaPrincipal(
-  account: Extract<EscalaPrincipal, { kind: "account" }> | null,
-  operator: Extract<EscalaPrincipal, { kind: "operator" }> | null,
-): EscalaPrincipal | null {
-  return account ?? operator;
-}
 
 /** Pure action policy only. Resource existence, field diffs, session revocation and solver rules remain separate gates. */
 export function decideEscalaPermission(context: EscalaPermissionContext, capability: string): EscalaPermissionDecision {
@@ -103,19 +94,6 @@ export function decideEscalaPermission(context: EscalaPermissionContext, capabil
   // A forged/stale grant cannot delegate administrative capabilities.
   return operatorCapabilities.has(capability) && grant.capabilities.includes(capability)
     ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
-}
-
-/** The renderer/cache must consume this effective projection after authorization, never a client profile alone. */
-export function resolveEscalaExportProjection(
-  context: EscalaPermissionContext,
-  format: string,
-  requestedProjection: string = "BASIC_SCHEDULE",
-): EscalaExportProjection | null {
-  if (format !== "pdf" && format !== "xlsx") return null;
-  if (requestedProjection !== "BASIC_SCHEDULE" && requestedProjection !== "ADMIN_FULL") return null;
-  if (!decideEscalaPermission(context, `export.schedule.${format}`).allowed) return null;
-  if (requestedProjection === "ADMIN_FULL" && !decideEscalaPermission(context, "report.analytics").allowed) return null;
-  return requestedProjection;
 }
 
 /** Plain-language name of each permission, shown when an action is denied so the person knows what to ask for. */

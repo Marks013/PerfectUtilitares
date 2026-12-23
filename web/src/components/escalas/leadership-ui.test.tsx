@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ImportChanges } from "./import-changes";
 import { LeadershipFields } from "./leadership-fields";
 import { LeadershipSummary } from "./leadership-summary";
 import { MovementPriorities } from "./movement-priorities";
@@ -34,15 +33,6 @@ describe("optional operational controls", () => {
     expect(html).not.toContain('checked=""');
     const manual = { ...employee, leadership: { ...employee.leadership, source: "MANUAL" as const } };
     expect(renderToStaticMarkup(<LeadershipFields employee={manual} input={input} onChange={vi.fn()} />)).toContain('value="SECTOR" selected');
-  });
-  it("shows import differences and requires explicit confirmation to change a known employee", () => {
-    const input = newInput("02", "Filial", "2026-11", 42);
-    const employee = { ...newEmployee(42), id: "one", registration: "001", name: "Pessoa", role: "Operador", sector: "Caixa" };
-    input.employees = [employee];
-    const html = renderToStaticMarkup(<ImportChanges input={input} employees={[{ ...employee, role: "Encarregado" }]} shifts={[]} choices={{ updateRegistrations: [] }} disabled={false} onChange={vi.fn()} />);
-    expect(html).toContain("1 com mudanças");
-    expect(html).toContain("só mudam com sua confirmação");
-    expect(html).not.toContain('checked=""');
   });
   it("does not show empty leadership statistics and separates attendance from hourly coverage", () => {
     expect(renderToStaticMarkup(<LeadershipSummary counts={undefined} />)).toBe("");

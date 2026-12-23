@@ -1,16 +1,18 @@
 "use client";
 
+import { SidePanel } from "@/components/admin/side-panel";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
 import type { EscalaAdministrationView, EscalaOperatorAdminHttpCommand, EscalaOperatorView } from "@/lib/escalas/access-contracts";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { resolveEscalaPermissionScope } from "@/lib/escalas/permission-scope";
 import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/permissions";
-import { useEscalaClientAccess } from "./access-context";
+import { isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { accessRequest } from "./operational-client";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
+import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 
+const NEW = "new";
 type OperatorCapability = typeof ESCALA_OPERATOR_CAPABILITIES[number];
 type BranchGrant = EscalaOperatorView["branchGrants"][number];
 type OperatorMode = EscalaAdministrationView["policy"]["mode"];
@@ -93,6 +95,9 @@ function OperatorEditor({ operator, mode, busy, submit, onDirty }: { operator?: 
     if (!operator && grants.some(grant => !grant.branchCode.trim())) { setError("Informe o código de cada filial antes de cadastrar."); return false; }
     setError(""); return true;
   };
+  const branchName = (grant: BranchGrant, index: number) => grant.branchCode.trim() || `nova ${index + 1}`;
+  const change = (at: number, next: (grant: BranchGrant) => Partial<BranchGrant>) =>
+    setGrants(previous => previous.map((grant, index) => index === at ? { ...grant, ...next(grant) } : grant));
   return <div className={styles.stackSmall}>
     <form className={styles.stackSmall} onSubmit={event => {
       event.preventDefault(); if (busy || grantsDirty || !validateProfile()) return;
@@ -107,38 +112,45 @@ function OperatorEditor({ operator, mode, busy, submit, onDirty }: { operator?: 
       {error && <p role="alert" className={styles.errorText}>{error}</p>}
       <button className={primaryClass} disabled={busy || grantsDirty} type="submit">{operator ? "Salvar nome e situação" : "Cadastrar operador e filiais"}</button>
     </form>
-    <fieldset disabled={busy || profileDirty} className={styles.stackSmall}><legend>Permissões por filial</legend>
-      <p className={styles.muted}>Para entrar por nome, o operador ativo precisa poder consultar planejamentos em pelo menos uma filial com vínculo ativo. Nenhuma ação é concedida automaticamente.</p>
-      <p className={styles.muted}>Publicar não inclui reabrir uma publicação nem desbloquear dias. Catálogo da empresa, regras de jornada, importações globais, relatórios gerenciais e relatórios de horários ficam fora deste perfil.</p>
-      {grants.map((grant, index) => <div key={grant.key} className={styles.stackSmall}>
-        <Field label={`Código da filial ${index + 1}`}>{id => <input id={id} className={controlClass} required maxLength={160} value={grant.branchCode} onChange={event => setGrants(previous => previous.map((value, at) => at === index ? { ...value, branchCode: event.target.value } : value))} />}</Field>
-        <Check label="Vínculo ativo nesta filial" checked={grant.active} onChange={value => setGrants(previous => previous.map((item, at) => at === index ? { ...item, active: value } : item))} />
-        <p role="status" className={styles.muted}>Com esta seleção: {accessPreview[index].availability}</p>
-        {operatorCapabilityGroups.map(group => <fieldset className={styles.stackSmall} key={group.label}>
-          <legend>{group.label}</legend>
-          {"hint" in group && <p className={styles.muted}>{group.hint}</p>}
-          <div className={styles.formGrid}>{group.capabilities.map(capability => <Check key={capability} label={capabilityLabels[capability]} checked={grant.capabilities.includes(capability)} onChange={enabled => setGrants(previous => previous.map((item, at) => at === index ? { ...item, capabilities: enabled ? [...item.capabilities, capability] : item.capabilities.filter(value => value !== capability) } : item))} />)}</div>
-        </fieldset>)}
-        {accessPreview[index].requirements.length > 0 && <ul className={styles.muted}>{accessPreview[index].requirements.map(note => <li key={note}>{note}</li>)}</ul>}
-        <button type="button" className={buttonClass} onClick={() => setGrants(previous => previous.filter((_, at) => at !== index))}>Retirar filial desta seleção</button>
+    <fieldset disabled={busy || profileDirty} className={styles.stackSmall}><legend className={styles.sectionTitle}>Permissões por filial</legend>
+      <p className={styles.muted}>Para entrar por nome, o operador ativo precisa poder consultar planejamentos em pelo menos uma filial com vínculo ativo. Nenhuma ação é concedida automaticamente. Publicar não inclui reabrir uma publicação nem desbloquear dias; o que é da empresa toda fica só com o administrador.</p>
+      {grants.length > 0 ? <div className={styles.permissionScroller}><table className={styles.permissionTable}>
+        <thead><tr><th scope="col">Pode fazer</th>{grants.map((grant, index) => <th scope="col" key={grant.key}>
+          <Field label={`Código da filial ${index + 1}`}>{id => <input id={id} className={controlClass} required maxLength={160} value={grant.branchCode} onChange={event => change(index, () => ({ branchCode: event.target.value }))} />}</Field>
+          <Check label="Vínculo ativo" checked={grant.active} onChange={value => change(index, () => ({ active: value }))} />
+          <button type="button" className={buttonClass} aria-label={`Retirar a filial ${branchName(grant, index)} desta seleção`} onClick={() => setGrants(previous => previous.filter((_, at) => at !== index))}>Retirar</button>
+        </th>)}</tr></thead>
+        {operatorCapabilityGroups.map(group => <tbody key={group.label}>
+          <tr><th scope="rowgroup" colSpan={grants.length + 1}>{group.label}{"hint" in group && <p>{group.hint}</p>}</th></tr>
+          {group.capabilities.map(capability => <tr key={capability}>
+            <th scope="row">{capabilityLabels[capability]}</th>
+            {grants.map((grant, index) => <td key={grant.key}><input type="checkbox" className={styles.checkInput}
+              aria-label={`${capabilityLabels[capability]} · filial ${branchName(grant, index)}`} checked={grant.capabilities.includes(capability)}
+              onChange={event => { const enabled = event.target.checked; change(index, item => ({ capabilities: enabled ? [...item.capabilities, capability] : item.capabilities.filter(value => value !== capability) })); }} /></td>)}
+          </tr>)}
+        </tbody>)}
+      </table></div> : <p>Nenhuma filial selecionada. O operador não terá acesso a planejamentos.</p>}
+      {grants.map((grant, index) => <div key={grant.key} role="status">
+        <p><strong>Filial {branchName(grant, index)}:</strong> {accessPreview[index].availability}</p>
+        {accessPreview[index].requirements.length > 0 && <ul>{accessPreview[index].requirements.map(note => <li key={note}>{note}</li>)}</ul>}
       </div>)}
-      {!grants.length && <p>Nenhuma filial selecionada. O operador não terá acesso a planejamentos.</p>}
-      <button type="button" className={buttonClass} disabled={grants.length >= 256} onClick={() => setGrants(previous => [...previous, { key: crypto.randomUUID(), branchCode: "", active: true, capabilities: [] }])}>Adicionar filial à seleção</button>
-      {operator && version && <button type="button" className={primaryClass} onClick={() => {
-        if (grants.some(grant => !grant.branchCode.trim())) { setError("Informe o código de cada filial antes de salvar."); return; }
-        const validated = validatedGrants();
-        if (validated) submit({ action: "REPLACE_BRANCH_GRANTS", ...version, branchGrants: validated });
-      }}>Salvar filiais e ações</button>}
+      <div className={styles.actions}>
+        <button type="button" className={buttonClass} disabled={grants.length >= 256} onClick={() => setGrants(previous => [...previous, { key: crypto.randomUUID(), branchCode: "", active: true, capabilities: [] }])}>Adicionar filial</button>
+        {operator && version && <button type="button" className={primaryClass} onClick={() => {
+          if (grants.some(grant => !grant.branchCode.trim())) { setError("Informe o código de cada filial antes de salvar."); return; }
+          const validated = validatedGrants();
+          if (validated) submit({ action: "REPLACE_BRANCH_GRANTS", ...version, branchGrants: validated });
+        }}>Salvar filiais e ações</button>}
+      </div>
     </fieldset>
     <p className={styles.muted}>Salvar mudanças de acesso encerra as sessões desse operador. Ele precisará entrar novamente com as permissões atualizadas.</p>
-    {(profileDirty || grantsDirty) && <p role="status" className={styles.muted}>Salve primeiro {profileDirty ? "o nome e a situação" : "as filiais e ações"} antes de alterar a outra parte ou encerrar sessões. Assim as edições abertas não são descartadas.</p>}
-    {operator && version && <button type="button" className={buttonClass} disabled={busy || profileDirty || grantsDirty} onClick={() => submit({ action: "REVOKE_SESSIONS", ...version })}>Encerrar sessões deste operador</button>}
+    {(profileDirty || grantsDirty) && <p role="status">Salve primeiro {profileDirty ? "o nome e a situação" : "as filiais e ações"} antes de alterar a outra parte. Assim as edições abertas não são descartadas.</p>}
   </div>;
 }
 
 function Administration() {
   const [view, setView] = useState<EscalaAdministrationView | null>(null);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
   const [editingDirty, setEditingDirty] = useState(false);
   const [editorReset, setEditorReset] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -146,7 +158,6 @@ function Administration() {
   const [notice, setNotice] = useState("");
   const active = useRef<AbortController | null>(null);
   const running = useRef(false);
-  useEffect(() => () => active.current?.abort(), []);
   async function request(command?: EscalaOperatorAdminHttpCommand) {
     if (running.current) return;
     running.current = true; setBusy(true); setError(""); setNotice("");
@@ -164,25 +175,62 @@ function Administration() {
     } catch (cause) { if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível consultar os acessos.")); }
     finally { if (active.current === abort && !abort.signal.aborted) { running.current = false; setBusy(false); } }
   }
+  // Carrega ao abrir a tela; a limpeza cancela a consulta se a tela for fechada antes da resposta.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: uma única carga por montagem.
+  useEffect(() => {
+    void request();
+    return () => { active.current?.abort(); running.current = false; };
+  }, []);
   const operator = view?.operators.find(item => item.id === selected);
-  return <details className={panelClass} onToggle={event => { if (event.currentTarget.open && !view && !busy) void request(); }}>
-    <summary className={styles.disclosureTrigger}>Administrar operadores e filiais</summary>
-    <p className={styles.muted}>A entrada por nome separa a navegação; não comprova identidade pessoal. Use somente nomes e filiais que você deseja liberar.</p>
-    <button type="button" className={buttonClass} disabled={busy || editingDirty} onClick={() => void request()}>Consultar acessos novamente</button>
-    {busy && <p role="status">Processando acessos…</p>}{error && <p role="alert" className={styles.errorText}>{error} As alterações abertas foram mantidas. Em conflito, consulte a lista antes de reenviar.</p>}{notice && <p role="status">{notice}</p>}
+  const open = selected !== null && Boolean(view) && (selected === NEW || Boolean(operator));
+  const close = () => { setSelected(null); setEditingDirty(false); setEditorReset(value => value + 1); };
+  const scoped = view?.policy.mode === "SCOPED";
+  const feedback = <>
+    {busy && <p role="status">Processando acessos…</p>}
+    {error && <p role="alert" className={styles.errorText}>{error} As alterações abertas foram mantidas. Em conflito, consulte a lista antes de reenviar.</p>}
+    {notice && <p role="status">{notice}</p>}
+  </>;
+  return <section className={styles.stack} aria-labelledby="escala-operators-title">
+    <header className={styles.areaHeading}>
+      <div><h1 id="escala-operators-title" className={styles.title}>Operadores e acessos</h1>
+        <p className={styles.muted}>Quem entra no Escalas e o que pode fazer em cada filial. A entrada por nome separa a navegação; não comprova identidade pessoal.</p></div>
+      <button type="button" className={primaryClass} disabled={!view || busy} onClick={() => setSelected(NEW)}>Novo operador</button>
+    </header>
+    {!open && feedback}
+    <div className={styles.actions}><button type="button" className={buttonClass} disabled={busy} onClick={() => void request()}>Consultar acessos novamente</button></div>
     {view && <>
-      <p>Modo atual: <strong>{view.policy.mode === "SCOPED" ? "Operadores por filial" : "Somente administração"}</strong>.</p>
-      <details><summary className={styles.disclosureTrigger}>Alterar modo de entrada</summary><p className={styles.muted}>A alteração encerra as sessões operacionais. O acesso da conta administrativa é preservado. A ativação depende da preparação do ambiente pela administração.</p><div className={styles.actions}>
-        {(["ADMIN_ONLY", "SCOPED"] as const).map(mode => <button key={mode} type="button" className={buttonClass} disabled={busy || view.policy.mode === mode} onClick={() => void request({ action: "SET_ACCESS_MODE", mode, expectedVersion: view.policy.version })}>{mode === "SCOPED" ? "Permitir entrada por nome nas filiais liberadas" : "Restringir entrada à administração"}</button>)}
-      </div></details>
-      <Field label="Operador para consultar ou alterar">{id => <select id={id} className={controlClass} disabled={busy || editingDirty} value={selected} onChange={event => setSelected(event.target.value)}><option value="">Cadastrar novo operador</option>{view.operators.map(item => <option key={item.id} value={item.id}>{item.displayName} · {item.username} · {item.active ? "ativo" : "inativo"}</option>)}</select>}</Field>
-      {editingDirty && <button type="button" className={buttonClass} disabled={busy} onClick={() => { setEditorReset(value => value + 1); setEditingDirty(false); }}>Descartar edição de acesso e manter os dados salvos</button>}
-      <OperatorEditor key={`${operator ? `${operator.id}:${operator.permissionVersion}` : "new"}:${editorReset}`} operator={operator} mode={view.policy.mode} busy={busy} submit={command => void request(command)} onDirty={setEditingDirty} />
+      <div className={styles.feedback}>
+        <p>Entrada por nome: <strong>{scoped ? "liberada nas filiais marcadas" : "desligada, só o administrador entra"}</strong></p>
+        <p className={styles.muted}>Mudar encerra as sessões dos operadores. O acesso da conta administrativa é preservado.</p>
+        <div className={styles.actions}><button type="button" className={buttonClass} disabled={busy}
+          onClick={() => void request({ action: "SET_ACCESS_MODE", mode: scoped ? "ADMIN_ONLY" : "SCOPED", expectedVersion: view.policy.version })}>
+          {scoped ? "Restringir entrada à administração" : "Permitir entrada por nome nas filiais liberadas"}</button></div>
+      </div>
+      {view.operators.length ? <div className={styles.permissionScroller}><table className={styles.permissionTable}>
+        <thead><tr><th scope="col">Operador</th><th scope="col">Entra como</th><th scope="col">Filiais</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
+        <tbody>{view.operators.map(item => <tr key={item.id}>
+          <th scope="row">{item.displayName}</th>
+          <td>{item.username}</td>
+          <td>{item.branchGrants.filter(grant => grant.active).map(grant => grant.branchCode).join(", ") || "Nenhuma"}</td>
+          <td>{item.active ? "Ativo" : "Inativo"}</td>
+          <td><div className={styles.actions}>
+            <button type="button" className={buttonClass} aria-haspopup="dialog" aria-label={`Editar ${item.displayName}`} disabled={busy} onClick={() => setSelected(item.id)}>Editar</button>
+            <button type="button" className={buttonClass} aria-label={`Encerrar sessões de ${item.displayName}`} disabled={busy}
+              onClick={() => void request({ action: "REVOKE_SESSIONS", operatorId: item.id, expectedPermissionVersion: item.permissionVersion })}>Encerrar sessões</button>
+          </div></td>
+        </tr>)}</tbody>
+      </table></div> : <p>Nenhum operador cadastrado.</p>}
     </>}
-  </details>;
+    {open && view && <SidePanel title={operator?.displayName ?? "Novo operador"} subtitle={operator?.username} onClose={close} locked={busy || editingDirty}>
+      {feedback}
+      {editingDirty && <div className={styles.actions}><p>Há alterações não salvas.</p>
+        <button type="button" className={buttonClass} disabled={busy} onClick={close}>Descartar e fechar</button></div>}
+      <OperatorEditor key={`${operator ? `${operator.id}:${operator.permissionVersion}` : NEW}:${editorReset}`} operator={operator} mode={view.policy.mode} busy={busy} submit={command => void request(command)} onDirty={setEditingDirty} />
+    </SidePanel>}
+  </section>;
 }
 
 export function OperatorAdministration() {
   const access = useEscalaClientAccess();
-  return access?.channel === "ACCOUNT" && access.administrator && access.allBranches ? <Administration /> : null;
+  return isEscalaAdministrator(access) ? <Administration /> : null;
 }

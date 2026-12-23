@@ -38,8 +38,11 @@ const cellXml = ({ ref, style, value = "", formula }: Cell) => {
   return typeof value === "number" ? `<c ${attributes}><v>${value}</v></c>`
     : `<c ${attributes} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
 };
+const columnName = ({ ref }: Cell) => ref.replace(/\d+$/, "");
+/** O formato XLSX exige as células de cada linha na ordem das colunas (Z antes de AA). */
+const byColumn = (a: Cell, b: Cell) => columnName(a).length - columnName(b).length || (columnName(a) < columnName(b) ? -1 : 1);
 const rowXml = (number: number, cells: Cell[], height?: number) => cells.length || height
-  ? `<row r="${number}"${height ? ` ht="${height}" customHeight="1"` : ""}>${cells.map(cellXml).join("")}</row>` : "";
+  ? `<row r="${number}"${height ? ` ht="${height}" customHeight="1"` : ""}>${[...cells].sort(byColumn).map(cellXml).join("")}</row>` : "";
 const worksheet = (body: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${body}</worksheet>`;
 
 function periodLabel(dates: readonly string[]) {

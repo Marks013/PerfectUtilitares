@@ -106,8 +106,8 @@ export default async function UsuariosPage({
             createdAt: user.createdAt.toISOString(),
             updatedAt: user.updatedAt.toISOString(),
           }))}
+          usage={<UserUsagePanel />}
         />
-        <UserUsagePanel />
       </Providers>
     </div>
   );

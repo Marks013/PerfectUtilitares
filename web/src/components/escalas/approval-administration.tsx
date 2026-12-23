@@ -58,8 +58,8 @@ export function ApprovalAdministration({ workspace, disabled, prepare, rebase }:
     } catch (cause) { if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível revogar.")); }
     finally { if (active.current === abort && !abort.signal.aborted) { running.current = false; setBusy(false); } }
   }
-  return <details className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Aprovar configuração e modelos para a filial</summary>
+  return <section className={panelClass} aria-labelledby="escala-approval-title">
+    <h2 id="escala-approval-title" className={styles.sectionTitle}>Aprovar configuração e modelos para a filial</h2>
     <p className={styles.muted}>Filial {input.branchCode} · {input.visibleMonth ?? input.startDate} · revisão {workspace.revision}. A filial poderá trabalhar com os parâmetros de jornada desta revisão. O sistema registra a conta administrativa que libera o uso. A conferência formal e o nome de quem a realizou são opcionais para esta liberação.</p>
     <fieldset disabled={disabled || busy} className={styles.stackSmall}>
       <p>Escolha os cadastros que servirão de modelo. Cada novo colaborador herda o regime do exemplar; não herda seu histórico pessoal.</p>
@@ -81,5 +81,5 @@ export function ApprovalAdministration({ workspace, disabled, prepare, rebase }:
     {(error || policies.error) && <p role="alert" className={styles.errorText}>{error || policies.error}</p>}
     {notice && <p role="status">{notice}</p>}
     <button type="button" className={buttonClass} disabled={busy || policies.loading} onClick={policies.refresh}>Consultar versões novamente</button>
-  </details>;
+  </section>;
 }

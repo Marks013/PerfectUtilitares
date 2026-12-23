@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { escalaInputSchema } from "@/lib/escalas/schema";
-import type { EscalaEmployee, EscalaShift } from "@/lib/escalas/types";
+import type { EscalaEmployee, } from "@/lib/escalas/types";
 import {
   addDate,
   changeBranchWeeklyHours,
@@ -11,14 +11,12 @@ import {
   clock,
   datesBetween,
   isCurrentResponse,
-  mergeImport,
   monthPeriod,
   newEmployee,
   newInput,
   parseClock,
   replaceAssignment,
   responseMessage,
-  selectNormativeProfile,
 } from "./workspace-model";
 
 function employee(registration: string): EscalaEmployee {
@@ -261,54 +259,6 @@ describe("Escalas workspace model", () => {
     expect(result.sundayRestRule).toBe("PROTECTIVE");
   });
 
-  it("selects the CCT without changing contracts, shifts or closures and requires fresh evidence review", () => {
-    const input = newInput("2", "Centro", "2026-10", 40);
-    input.employees = [employee("0001")];
-    input.policy.closedDates = ["2026-10-30"];
-    input.policy.reviewed = true;
-    input.policy.collectiveAgreement = {
-      source: "Instrumento anterior",
-      validFrom: "2026-01-01",
-      validUntil: "2027-12-31",
-      reviewedBy: "Responsável",
-      reviewed: true,
-    };
-    input.policy.operationalCertificate = {
-      identifier: "Certidão anterior",
-      validFrom: "2026-01-01",
-      validUntil: "2027-12-31",
-      reviewedBy: "Responsável",
-      reviewed: true,
-      sundays: true,
-      holidays: false,
-      after20: false,
-    };
-    const selected = selectNormativeProfile(input, "SINDECOMU_SUPERMARKETS_2026_2027");
-    expect(selected.policy).toMatchObject({
-      source: expect.stringContaining("PR003084/2026"),
-      validFrom: "2026-06-01",
-      validUntil: "2027-05-31",
-      reviewed: false,
-      holidayRestAllowed: false,
-      maxConsecutiveWorkDays: 5,
-    });
-    expect(selected.policy.collectiveAgreement).toMatchObject({ source: "Instrumento anterior", reviewed: false });
-    expect(selected.policy.operationalCertificate).toMatchObject({
-      identifier: "Certidão anterior",
-      sundays: true,
-      reviewed: false,
-    });
-    expect(selected.employees).toEqual(input.employees);
-    expect(selected.shifts).toEqual(input.shifts);
-    expect(selected.policy.closedDates).toEqual(["2026-10-30"]);
-    expect(input.policy.reviewed).toBe(true);
-    expect(input.policy.collectiveAgreement.reviewed).toBe(true);
-    const custom = selectNormativeProfile(selected, "CUSTOM");
-    expect(custom.policy.source).toBe(selected.policy.source);
-    expect(custom.policy.validFrom).toBe(selected.policy.validFrom);
-    expect(custom.policy.reviewed).toBe(false);
-  });
-
   it("replaces only the selected person and date, preserving locked decisions elsewhere", () => {
     const before = [
       {
@@ -335,47 +285,6 @@ describe("Escalas workspace model", () => {
     expect(after).toContainEqual(before[1]);
     expect(after).toContainEqual(before[2]);
     expect(before[0].kind).toBe("WORK");
-  });
-
-  it("adds an import without replacing existing people or duplicating an identical shift", () => {
-    const input = newInput("1", "Centro", "2026-10", 42);
-    input.employees = [employee("0001")];
-    const added = employee("0002");
-    const result = mergeImport(input, [added], [input.shifts[0]]);
-    expect(result.employees.map((person) => person.registration)).toEqual(["0001", "0002"]);
-    expect(result.shifts).toHaveLength(1);
-    expect(input.employees).toHaveLength(1);
-  });
-
-  it("rejects a colliding registration instead of silently updating a person", () => {
-    const input = newInput("1", "Centro", "2026-10", 42);
-    input.employees = [employee("0001")];
-    expect(() => mergeImport(input, [employee("0001")], [])).toThrow("matrícula já cadastrada");
-    expect(input.employees).toHaveLength(1);
-  });
-
-  it("rejects a shift identifier with different hours without mutating the proposal", () => {
-    const input = newInput("1", "Centro", "2026-10", 42);
-    const conflicting: EscalaShift = {
-      ...input.shifts[0],
-      segments: [{ start: 480, end: 960, kind: "WORK" }],
-    };
-    expect(() => mergeImport(input, [], [conflicting])).toThrow("configuração diferente");
-    expect(input.shifts[0].segments).toHaveLength(3);
-  });
-
-  it("does not allow duplicate registrations within one preview", () => {
-    const input = newInput("1", "Centro", "2026-10", 42);
-    expect(() => mergeImport(input, [employee("0001"), employee("0001")], [])).toThrow("matrícula já cadastrada");
-  });
-
-  it("accepts a 200-person branch in one import and rejects more than 250 without mutation", () => {
-    const input = newInput("1", "Centro", "2026-10", 42);
-    const people = Array.from({ length: 250 }, (_, index) => employee(String(index + 1)));
-    expect(mergeImport(input, people.slice(0, 200), []).employees).toHaveLength(200);
-    expect(mergeImport(input, people, []).employees).toHaveLength(250);
-    expect(() => mergeImport(input, [...people, employee("251")], [])).toThrow("250 colaboradores");
-    expect(input.employees).toHaveLength(0);
   });
 
   it("extracts structured errors without exposing raw server payloads", () => {
@@ -434,5 +343,4 @@ describe("Escalas workspace model", () => {
     }
     expect(newInput("A008", "Filial", "2026-11", 42).branchCode).toBe("A008");
   });
-
 });

@@ -2,7 +2,7 @@
 
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
-import { CalendarDays, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import styles from "./escalas.module.css";
 import { useEffect, useRef, useState } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
@@ -12,6 +12,8 @@ import { isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from 
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { EscalaEmployee, WeeklyHours } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
+import { FilesArea, type FilesTab } from "./files-area";
+import filesStyles from "./files-area.module.css";
 import { AbsencesSyncPanel } from "./absences-sync-panel";
 import { ManualAbsences } from "./manual-absences";
 import { Rules, Shifts } from "./configuration";
@@ -31,28 +33,29 @@ import { StoreClosingOption } from "./store-closing-option";
 import { Proposals, Publication, ValidationResults, type ReviewSection } from "./results";
 import { WorkspacePlanPicker } from "./workspace-plan-picker";
 import { Roster } from "./roster";
+import { RestDistributionSummary } from "./rest-distribution-summary";
 import { TrainingRosterNotice } from "./training-roster-notice";
 import type { WorkforceTrainingStatus } from "./workforce-training-preview";
 import { ShiftSwap } from "./shift-catalog/shift-swap";
-import { CatalogScope } from "./shift-catalog/use-catalog-task";
 import { AreaContent } from "./view-activity";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import type { ReviewTarget } from "./validation-guidance";
-import { WorkspaceFeedback } from "./workspace-feedback";
+import { EscalasStatus } from "./escalas-status";
 import { MissingClockPanel } from "./missing-clock-prompt";
-import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
+import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaRecoveryAction } from "./workspace-feedback-model";
 import { changeBranchWeeklyHours, clock, displayDate, pruneMixed42Sectors, weeklyHoursOptions } from "./workspace-model";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { ApprovedEmployeeForm } from "./approved-forms";
-import { MUNICIPAL_HOLIDAYS_ID, MunicipalHolidaySettingsPanel } from "./municipal-holiday-settings";
-import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
+import { DeletePlan } from "./delete-plan";
+import { EscalaWorkforcePanel } from "./workforce-panel";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import { WorkforceEmploymentChanges } from "./workforce-employment-changes";
 import { WorkforcePendingPeople, WorkforceSkippedPeople } from "./workforce-skipped-people";
-import { ApprovalAdministration, CatalogManagement, DeletePlan, OperationalReports, OperatorAdministration, PeriodReport, RevisionHistory, ScheduleReports, ScheduleWorkbookImport, VacationReportDownload } from "./lazy-panels";
+import { ApprovalAdministration, OperationalReports, PeriodReport, RevisionHistory, ScheduleWorkbookImport, VacationReportDownload } from "./lazy-panels";
 
-type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments" | "company";
+type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments";
+type Adjustment = "rules" | "coverage" | "shifts" | "approval";
 const AREAS: { id: Area; label: string }[] = [
   { id: "team", label: "Equipe" },
   { id: "generate", label: "Montar escala" },
@@ -60,21 +63,8 @@ const AREAS: { id: Area; label: string }[] = [
   { id: "review", label: "Conferência" },
   { id: "files", label: "Arquivos" },
 ];
-
-export function EscalasStatus({ busy, notice, cancellable, onCancel, cancelLabel = "Cancelar análise", failed = false, error = "", problem, onAction, hasWorkspace = false, administrator, canManageRules, context }: {
-  busy: string; notice: string; cancellable: boolean; onCancel: () => void; cancelLabel?: string; failed?: boolean;
-  error?: string; problem?: EscalaProblem | null; hasWorkspace?: boolean; onAction?: (action: EscalaRecoveryAction, context?: EscalaRecoveryContext) => void;
-  administrator?: boolean; canManageRules?: boolean; context?: { branch: string; revision: number };
-}) {
-  if (hasWorkspace && !busy && !notice && !error && !problem && !failed) return null;
-  const stage = busy ? /cancelamento|Cancelando/.test(busy) ? "Cancelando" : "Processando" : notice.startsWith("Cálculo cancelado.") ? "Cancelado" : problem?.outcome === "not-generated" ? "Proposta não gerada" : failed || error || problem?.tone === "error" ? "Falha" : problem?.tone === "warning" || /avisos|alterado|cancelada|pendências/i.test(notice) ? "Concluído com avisos" : notice ? "Concluído" : "Pronto";
-  return <div className={styles.stackSmall}>
-    {!(stage === "Falha" && (error || problem?.message)) && <p className={styles.muted}><strong>{stage}.</strong>{!busy && !notice && !error && !problem && <span> Selecione a filial e o mês para planejar.</span>}</p>}
-    <WorkspaceFeedback busy={busy} notice={notice} error={error} problem={problem} onAction={onAction} administrator={administrator} canManageRules={canManageRules} context={context}
-      noticeTone={stage === "Concluído com avisos" ? "warning" : stage === "Cancelado" ? "info" : "success"} />
-    {busy && cancellable && <div className={styles.actions}><button type="button" className={buttonClass} onClick={onCancel}>{cancelLabel}</button></div>}
-  </div>;
-}
+// Só para quem pode mudar as regras deste planejamento.
+const ADJUSTMENTS_AREA = { id: "adjustments" as const, label: "Ajustes desta escala" };
 
 export function EscalasWorkspace() {
   const model = useEscalasWorkspace();
@@ -118,13 +108,11 @@ export function EscalasWorkspace() {
     ...allowedPlans.map(plan => plan.input.branchCode)])].filter(code => canDisplayEscalaAction(access, "employee.manage", code)).sort();
   const [workforceBranch, setWorkforceBranch] = useState<string | null>(null);
   const [workforceOpen, setWorkforceOpen] = useState(false);
-  const workforceDetails = useRef<HTMLDetailsElement>(null);
-  const [catalogVersion, setCatalogVersion] = useState(0);
   const [clockPromptEpoch, setClockPromptEpoch] = useState(0);
   const [workforceRefresh, setWorkforceRefresh] = useState(0);
   const [teamRefresh, setTeamRefresh] = useState(0);
   const desiredWorkforceBranch = workforceBranch ?? (editTeam ? input?.branchCode : undefined);
-  const effectiveWorkforceBranch = desiredWorkforceBranch !== undefined && (unrestricted || workforceBranches.includes(desiredWorkforceBranch))
+  const effectiveWorkforceBranch = desiredWorkforceBranch !== undefined && workforceBranches.includes(desiredWorkforceBranch)
     ? desiredWorkforceBranch : workforceBranches[0] ?? "";
   const fixedBranch = !unrestricted && access?.branches.filter(branch =>
     canDisplayEscalaAction(access, "workspace.read", branch.code)
@@ -133,6 +121,7 @@ export function EscalasWorkspace() {
   const canCreate = model.canCreate && (unrestricted || access?.branches.some(({ code }) =>
     canDisplayEscalaAction(access, "workspace.read", code) && canDisplayEscalaAction(access, "workspace.create", code)) === true);
   const [area, setArea] = useState<Area>("team");
+  const [filesTab, setFilesTab] = useState<FilesTab>("download");
   const [lastGradeArea, setLastGradeArea] = useState<"roster" | "hours">("roster");
   const [periodPanelOpen, setPeriodPanelOpen] = useState(false);
   const [periodAction, setPeriodAction] = useState<"open" | "create">();
@@ -142,20 +131,16 @@ export function EscalasWorkspace() {
   const rosterActive = area === "roster" || area === "hours";
   const reviewActive = area === "review" || area === "coverage";
   const [visited, setVisited] = useState<Set<Area>>(() => new Set(["team"]));
-  const [focusArea, setFocusArea] = useState<"team" | "company" | "holidays" | null>(null);
+  const [adjustment, setAdjustment] = useState<Adjustment>("rules");
   const [swap, setSwap] = useState<{ id: string; date?: string } | null>(null);
   const [hoursConsultation, setHoursConsultation] = useState<{ workspaceId: string; date: string } | null>(null);
   const planPicker = useRef<HTMLElement>(null);
   const periodTrigger = useRef<HTMLButtonElement>(null);
   const scenarioTitle = useRef<HTMLHeadingElement>(null);
   const requestedPlan = useRef<string | null>(null);
-  const toolsMenu = useRef<HTMLDetailsElement>(null);
-  const companyPanel = useRef<HTMLElement>(null);
-  const definitions = useRef<HTMLDetailsElement>(null);
   const generateAction = useRef<HTMLButtonElement>(null);
   const generateTitle = useRef<HTMLHeadingElement>(null);
   const focusAfterModeSelection = useRef(false);
-  const [definitionTarget, setDefinitionTarget] = useState<string | null>(null);
   const [discardTarget, setDiscardTarget] = useState<{ id: string; revision: number } | null>(null);
   const discardButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { setVisited(previous => previous.has(area) ? previous : new Set([...previous, area])); }, [area]);
@@ -181,9 +166,14 @@ export function EscalasWorkspace() {
   const scopeDates = input?.scheduleWorkbookDates ? new Set(activeDates) : null;
   const visibleAssignments = input?.assignments.filter(day => !scopeDates || scopeDates.has(day.date));
   const referencesOnly = Boolean(input && isHoursReferenceOnly(input));
-  const tools: { id: Area; label: string }[] = [];
-  if (unrestricted) tools.push({ id: "company", label: "Empresa" });
-  if (readable && manageSettings) tools.push({ id: "adjustments", label: "Filial e planejamento" });
+  const steps = readable && manageSettings ? [...AREAS, ADJUSTMENTS_AREA] : AREAS;
+  const adjustments: { id: Adjustment; label: string }[] = [
+    { id: "rules", label: "Regras e calendário" },
+    ...(canReadReports && !referencesOnly ? [{ id: "coverage" as const, label: "Cobertura" }] : []),
+    { id: "shifts", label: "Turnos desta escala" },
+    ...(unrestricted ? [{ id: "approval" as const, label: "Liberar para a filial" }] : []),
+  ];
+  const shownAdjustment = adjustments.some(item => item.id === adjustment) ? adjustment : "rules";
   const selectedArea = area === "hours" ? "roster" : area === "coverage" ? "review" : area;
   const currentPeriodAction = canCreate ? periodAction ?? (allowedPlans.length ? "open" : "create") : "open";
   const confirmingSwitch = readable && Boolean(model.pendingOpen);
@@ -202,8 +192,7 @@ export function EscalasWorkspace() {
       scenarioTitle.current?.focus();
     }
     setSwap(null);
-    setDefinitionTarget(null);
-    setFocusArea(null);
+    setAdjustment("rules");
     setDiscardTarget(null);
     setReviewContext(null);
     setPendingReview(null);
@@ -217,30 +206,6 @@ export function EscalasWorkspace() {
       ? workspace.input.generationMode === "HOURS_ONLY" ? "hours" : "roster"
       : workspace?.input.employees.length ? "generate" : "team");
   }, [readable, workspace?.id, workspace?.input.assignments.length, workspace?.input.employees.length, workspace?.input.generationMode]);
-  useEffect(() => {
-    if ((focusArea === "holidays" ? "company" : focusArea) !== area || !visited.has(area)) return;
-    if (area === "team") workforceDetails.current?.querySelector("summary")?.focus();
-    else {
-      const panel = companyPanel.current?.querySelector<HTMLDetailsElement>(`#${focusArea === "holidays" ? MUNICIPAL_HOLIDAYS_ID : COMPANY_IMPORTS_ID}`);
-      if (panel) {
-        panel.open = true;
-        (panel.querySelector<HTMLSelectElement>("select:not(:disabled)") ?? panel.querySelector("summary"))?.focus();
-      }
-    }
-    setFocusArea(null);
-  }, [area, focusArea, visited]);
-  useEffect(() => {
-    if (!definitionTarget) return;
-    if (!readable || !manageSettings || definitionTarget !== workspace?.id) { setDefinitionTarget(null); return; }
-    if (area !== "adjustments" || !visited.has("adjustments") || !definitions.current) return;
-    const target = definitions.current;
-    const group = target.parentElement?.closest("details");
-    if (group) group.open = true;
-    target.open = true;
-    const summary = target.querySelector<HTMLElement>("summary");
-    if (summary) { summary.scrollIntoView({ block: "center" }); summary.focus({ preventScroll: true }); }
-    setDefinitionTarget(null);
-  }, [definitionTarget, workspace?.id, readable, manageSettings, area, visited]);
   useEffect(() => { if (model.generated && !model.generated.automatic) setArea(hoursOnly ? "hours" : "roster"); }, [model.generated, hoursOnly]);
   useEffect(() => {
     if (!pendingReview || !visited.has(area) || area !== recoveryArea(pendingReview.target, pendingReview)) return;
@@ -250,6 +215,8 @@ export function EscalasWorkspace() {
       if (revealRecoveryTarget(pendingReview.target, document, pendingReview)) {
         setPendingReview(current => current?.request === pendingReview.request ? null : current);
       } else if (++attempts < 8) frame = window.requestAnimationFrame(reveal);
+      // Sem o editor do dia (só consulta, treinamento), a tela ainda vai até a grade filtrada.
+      else if (pendingReview.target === "roster") revealRecoveryTarget("roster", document);
     };
     reveal();
     return () => window.cancelAnimationFrame(frame);
@@ -261,6 +228,7 @@ export function EscalasWorkspace() {
     const review = { ...context, coverageView, target, request: ++reviewSequence.current } satisfies EscalaRecoveryRequest;
     setReviewContext(review);
     setPendingReview(review);
+    setAdjustment(target === "coverage" ? "coverage" : "rules");
     setArea(recoveryArea(target, review));
   }
   function recover(action: EscalaRecoveryAction, context?: EscalaRecoveryContext) {
@@ -293,7 +261,7 @@ export function EscalasWorkspace() {
     });
   }
   function selectArea(next: Area) {
-    closeTools();
+    if (next === "files") setFilesTab("download");
     setArea(next === "roster" ? lastGradeArea : next);
   }
   function openWorkforceUpdate() {
@@ -303,16 +271,6 @@ export function EscalasWorkspace() {
       target?.scrollIntoView({ block: "start" });
       target?.focus({ preventScroll: true });
     });
-  }
-  function closeTools(restoreFocus = false) {
-    const menu = toolsMenu.current;
-    if (!menu) return;
-    menu.open = false;
-    if (restoreFocus) menu.querySelector<HTMLElement>("summary")?.focus();
-  }
-  function openCompanyImport() {
-    setFocusArea("company");
-    setArea("company");
   }
   const includedIds = new Set(input?.employees.filter(isEscalaPlanningParticipant).map(person => person.id));
   const included = includedIds.size;
@@ -362,11 +320,9 @@ export function EscalasWorkspace() {
     return next;
   });
   // Com uma só filial e a equipe dela já editável na lista, a base separada seria a mesma tela duas vezes.
-  const branchTeamAlreadyListed = !unrestricted && readable && globalTeam && editTeam && Boolean(input?.employees.length)
+  const branchTeamAlreadyListed = readable && globalTeam && editTeam && Boolean(input?.employees.length)
     && workforceBranches.length === 1 && workforceBranches[0] === input?.branchCode;
-  const importButton = canImportCompany
-    ? <button type="button" className={buttonClass} aria-controls={visited.has("company") ? COMPANY_IMPORTS_ID : undefined} onClick={openCompanyImport}>Importar arquivo da empresa</button>
-    : undefined;
+  const importButton = canImportCompany ? <a className={buttonClass} href="/admin/escalas">Importar arquivo da empresa</a> : undefined;
   return <div className={styles.workspace}>
     <header className={styles.moduleHeader}>
       <div className={styles.brand}>
@@ -389,62 +345,31 @@ export function EscalasWorkspace() {
       </div>
       <span role="status" className={styles.saveStatus} data-state={model.saveState}>{workspace.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {workspace.revision} · {SAVE_LABEL[model.saveState]}</span>
       <button type="button" ref={periodTrigger} className={buttonClass} aria-expanded={showPeriodPanel} aria-controls="escala-plan-picker" disabled={confirmingSwitch} onClick={() => setPeriodPanelOpen(open => !open)}>Trocar planejamento</button>
+      {unrestricted && can("workspace.delete") && <DeletePlan key={`${workspace.id}:${workspace.revision}`}
+        workspace={workspace} dirty={model.dirty} busy={Boolean(model.busy) || model.saveState === "saving"} onDelete={model.deleteWorkspace} />}
     </section>}
     <WorkspacePlanPicker model={model} plans={allowedPlans} currentId={workspace?.id} picker={planPicker} show={showPeriodPanel}
       canClose={readable} canCreate={canCreate} canSaveDraft={canSaveDraft} unrestricted={unrestricted} showEmptySelection={showEmptySelection}
       action={currentPeriodAction} onAction={setPeriodAction} onRequest={id => { requestedPlan.current = id; }}
       onClose={() => { setPeriodPanelOpen(false); periodTrigger.current?.focus(); }} />
-    {(readable || tools.length > 0) && <div className={styles.navigationFrame}>
-    {readable && <div className={styles.desktopSectionPicker}><nav aria-label="Etapas do planejamento" className={styles.guidedNavigation}>
-      {AREAS.map(item => {
+    {readable && <div className={styles.navigationFrame}>
+    <div className={styles.desktopSectionPicker}><nav aria-label="Etapas do planejamento" className={styles.guidedNavigation}>
+      {steps.map(item => {
         const panel = item.id === "roster"
           ? visited.has("roster") || visited.has("hours") ? "roster" : undefined
           : visited.has(item.id) || item.id === "review" && visited.has("coverage") || item.id === "generate" ? item.id : undefined;
         return <button key={item.id} type="button" aria-current={selectedArea === item.id ? "step" : undefined} aria-controls={panel && `escala-area-${panel}`} className={styles.guidedStep} onClick={() => selectArea(item.id)}>{item.label}</button>;
       })}
-    </nav></div>}
-    {readable && <div className={styles.mobileSectionPicker}><Field label="Área do planejamento">{id =>
-      <select id={id} className={controlClass} value={AREAS.some(item => item.id === selectedArea) ? selectedArea : ""} onChange={event => {
-        const next = AREAS.find(item => item.id === event.target.value);
+    </nav></div>
+    <div className={styles.mobileSectionPicker}><Field label="Área do planejamento">{id =>
+      <select id={id} className={controlClass} value={selectedArea} onChange={event => {
+        const next = steps.find(item => item.id === event.target.value);
         if (next) selectArea(next.id);
       }}>
-        {!AREAS.some(item => item.id === selectedArea) && <option value="" disabled>Administração de Escalas</option>}
-        {AREAS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        {steps.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>}
-    </Field></div>}
-    {tools.length > 0 && <details ref={toolsMenu} className={styles.toolsMenu} onKeyDown={event => {
-      if (event.key === "Escape") { event.preventDefault(); closeTools(true); }
-    }}>
-      <summary className={styles.toolsTrigger}><SlidersHorizontal size={16} aria-hidden="true" />Administração de Escalas<ChevronDown size={14} aria-hidden="true" /></summary>
-      <nav aria-label="Áreas do planejamento" className={styles.toolsOptions}>{tools.map(item => <button key={item.id} type="button" aria-pressed={area === item.id}
-        aria-controls={visited.has(item.id) ? `escala-area-${item.id}` : undefined} className={styles.toolOption} onClick={() => { setArea(item.id); closeTools(true); }}>{item.label}</button>)}</nav>
-    </details>}
+    </Field></div>
     </div>}
-    {unrestricted && visited.has("company") && <section ref={companyPanel} hidden={area !== "company"} inert={area !== "company"} id="escala-area-company" className={styles.stackSmall} aria-labelledby="escala-company-title"><AreaContent active={area === "company"}>
-      <h2 id="escala-company-title" className={styles.sectionTitle}>Administração da empresa</h2>
-      {!readable && <div className={styles.inlineActions}>
-        <button type="button" className={buttonClass} aria-controls="escala-workforce" onClick={() => {
-          setFocusArea("team");
-          setArea("team");
-        }}>Voltar para a equipe</button>
-      </div>}
-      {importTeam && <EscalaCompanyImports onChanged={() => { setWorkforceRefresh(previous => previous + 1); setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} />}
-      {manageSettings && <details className={panelClass}>
-        <summary className={styles.disclosureTrigger}>Códigos de turno da empresa</summary>
-        <p className={styles.muted}>Cadastre e organize os códigos reutilizáveis. Para atribuir horários a uma pessoa, use o botão Horário na lista da equipe.</p>
-        <CatalogScope allowed={unrestricted}><CatalogManagement disabled={catalogDisabled} onChange={() => setCatalogVersion(version => version + 1)} /></CatalogScope>
-      </details>}
-      <MunicipalHolidaySettingsPanel />
-      <OperatorAdministration /></AreaContent>
-    </section>}
-    {unrestricted && can("export.integration") && visited.has("company") && <section hidden={area !== "company"} inert={area !== "company"} className={styles.stackSmall} aria-label="Relatórios para a folha">
-      <ScheduleReports plans={allowedPlans} disabled={catalogDisabled} />
-      <div className={styles.inlineActions}>
-        {readable && manageSettings && workspace ? <button type="button" className={buttonClass} onClick={() => { setDefinitionTarget(workspace.id); setArea("adjustments"); }}>Abrir definições deste planejamento</button>
-          : <button type="button" className={buttonClass} onClick={focusPeriod}>{canCreate ? "Escolher ou criar planejamento para editar definições" : "Escolher planejamento para editar definições"}</button>}
-        <p className={styles.muted}>O cadastro no catálogo exige confirmação explícita.</p>
-      </div>
-    </section>}
     {readable && <>
     {conflict && input && canDisplayEscalaAction(access, "workspace.read", conflict.input.branchCode) && <section className={panelClass} role="alert" aria-label="Comparar conflito de revisão"><h2 className={styles.sectionTitle}>Escolha como continuar sem sobrescrever em silêncio</h2><p>Servidor: revisão {conflict.revision}, {conflict.input.employees.length} colaboradores, {conflict.input.defaultWeeklyHours}h. Sua edição: {input.employees.length} colaboradores, {input.defaultWeeklyHours}h.</p><p>Usar sua edição substituirá o conteúdo do rascunho salvo na próxima revisão. A versão anterior permanece no histórico; bloqueios continuam protegidos pelo servidor.</p><details><summary className={styles.disclosureTrigger}>Conferir equipe e horários da revisão salva</summary><div className={styles.reviewScroller}><ul>{conflict.input.employees.map(person => <li key={person.id}>{person.registration} · {person.name} · {person.sector} / {person.role} · {person.weeklyHours}h · {person.planningEnabled === false ? "não incluído" : "incluído"}<span className="block">Horários: {person.shiftIds.map(id => conflict?.input.shifts.find(shift => shift.id === id)?.segments.map(segment => `${clock(segment.start)}–${clock(segment.end)}${segment.kind === "BREAK" ? " (intervalo)" : ""}`).join(" / ")).join("; ") || "Sem horário fixo"}. Folgas fixas: {person.fixedOffDays.length ? person.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") : "nenhuma"}. {conflict.input.assignments.filter(day => day.employeeId === person.id && day.kind === "ABSENCE").length} dias de ausência; {conflict.input.assignments.filter(day => day.employeeId === person.id && day.locked).length} dias bloqueados.</span></li>)}</ul></div></details><div className={styles.actions}><button type="button" className={buttonClass} onClick={model.closeConflict}>Manter edição aberta sem substituir</button><button type="button" className={buttonClass} onClick={model.useServerRevision}>Usar revisão do servidor e descartar edição local</button><button type="button" className={primaryClass} disabled={!conflict.canEdit} onClick={model.rebaseDraft}>Usar minha edição sobre a revisão {conflict.revision}</button></div></section>}
     {!model.localBackup && model.dirty && <p role="alert" className={styles.errorText}>O navegador não conseguiu guardar uma cópia temporária. Não recarregue nem feche esta aba antes da confirmação do salvamento.</p>}
@@ -532,7 +457,7 @@ export function EscalasWorkspace() {
             </div>
           </fieldset>}
         </div>}
-        {!included && <div className={styles.nextStep}><p>{emptyTeamHelp}</p><button type="button" className={buttonClass} onClick={canImportCompany ? openCompanyImport : () => setArea("team")}>{canImportCompany ? "Abrir Base Global" : "Conferir equipe"}</button></div>}
+        {!included && <div className={styles.nextStep}><p>{emptyTeamHelp}</p>{canImportCompany ? <a className={buttonClass} href="/admin/escalas">Abrir Base Global</a> : <button type="button" className={buttonClass} onClick={() => setArea("team")}>Conferir equipe</button>}</div>}
         {canConfigureGeneration && <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Fechamento da loja e dias de 8h/9h</summary><div className={styles.stackSmall}>
           <StoreClosingOption input={input} disabled={!model.canEdit} onChange={model.update} />
           <Mixed42Option input={input} disabled={!model.canEdit} onChange={model.update} />
@@ -585,7 +510,7 @@ export function EscalasWorkspace() {
             <button type="button" className={buttonClass} aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>Folgas</button>
             <button type="button" className={buttonClass} aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>Horários</button>
           </fieldset>}
-          {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => setArea("files")}>Importar planilha</button>}
+          {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => { setFilesTab("import"); setArea("files"); }}>Importar planilha</button>}
         </header>
         {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta se for usar a aprovação interna, que é opcional.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
@@ -610,45 +535,48 @@ export function EscalasWorkspace() {
             changeClosedHolidayRest={model.changeClosedHolidayRest}
             holidayHoursEditDisabled={Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             absenceEditDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
-            onGlobalAbsenceChanged={() => { setWorkforceRefresh(previous => previous + 1); refreshCurrentDraft(); }} /> : !model.generated && <div className={`${panelClass} ${styles.emptyState}`}><h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2><p className="mt-2 text-sm text-[color:var(--app-muted)]">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>{!included && (canImportTeam || canAddApprovedEmployee) && <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>{canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}</button>}</div>}
+            onGlobalAbsenceChanged={() => { setWorkforceRefresh(previous => previous + 1); setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} /> : !model.generated && <div className={`${panelClass} ${styles.emptyState}`}><h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2><p className="mt-2 text-sm text-[color:var(--app-muted)]">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>{!included && (canImportTeam || canAddApprovedEmployee) && <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>{canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}</button>}</div>}
           {shiftEditor}
           </div>
         </div></AreaContent>
       </section>}
 
-      {visited.has("files") && <section hidden={area !== "files"} inert={area !== "files"} id="escala-area-files" className={styles.stackSmall} aria-labelledby="escala-files-title"><AreaContent active={area === "files"}>
+      {visited.has("files") && <section hidden={area !== "files"} inert={area !== "files"} id="escala-area-files" className={`${styles.stackSmall} ${filesStyles.section}`} aria-labelledby="escala-files-title"><AreaContent active={area === "files"}>
         <h2 id="escala-files-title" className={styles.sectionTitle}>Arquivos da escala</h2>
-        <div className={styles.sectionList}>
+        <FilesArea tab={filesTab} onTab={setFilesTab}
+          downloads={<>
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="files" workforceUpdateInWorkspace key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onRegenerate={generate ? () => setArea("generate") : undefined} onPrepare={model.flushDraft} isCurrent={model.isCurrentRevision} candidatePending={Boolean(model.generated)} canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)} onUseCandidate={model.applyGenerated}
               onExportStateChange={onExportStateChange} />}
           {(can("export.schedule.pdf") || !approvalRevoked && (canReadReports || can("export.schedule.xlsx"))) && <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
             <h3 id="escala-reports-title" className={styles.sectionTitle}>Relatórios</h3>
+            <div className={filesStyles.reports}>
             {area === "files" && can("export.schedule.pdf") && <VacationReportDownload key={workspace.id} workspace={workspace}
               blockedReason={vacationReportBlockedReason} isCurrent={model.isCurrentRevision} />}
             {canReadReports && !approvalRevoked && <OperationalReports key={`operational:${workspace.id}:${workspace.revision}`} workspace={workspace}
               blockedReason={reportBlockedReason} canUpdateTeam={canSaveDraft} workforceUpdateInWorkspace />}
             {area === "files" && !approvalRevoked && <PeriodReport key={`period:${workspace.id}`} workspace={workspace} plans={allowedPlans}
               disabled={Boolean(reportBlockedReason)} onExportStateChange={onExportStateChange} />}
+            </div>
           </section>}
-          {canImportWorkbook && <section className={styles.stackSmall} aria-label="Importar planilha de escala">
+          </>}
+          importer={canImportWorkbook && <section aria-label="Importar planilha de escala">
             <ScheduleWorkbookImport key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
-              active={area === "files"} catalogVersion={catalogVersion}
+              active={area === "files"}
               disabled={!editRoster || model.dirty || Boolean(model.generated || model.conflict)}
               onApplied={saved => latestModel.current.acceptWorkbookImport(workspace, saved)} />
-          </section>}
-        </div></AreaContent>
+          </section>} />
+        </AreaContent>
       </section>}
 
       {(visited.has("review") || visited.has("coverage")) && <section hidden={!reviewActive} inert={!reviewActive} id="escala-area-review" className={styles.stackSmall} aria-labelledby="escala-review-title"><AreaContent active={reviewActive}>
         <h2 id="escala-review-title" className={styles.sectionTitle}>Conferência da escala</h2>
         <div className={styles.sectionList}>
-          <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} />
+          <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} onOpenRoster={hasRoster ? resolve : undefined} />
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="review" key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onReopen={() => model.publish("REOPEN_PUBLICATION")} onRegenerate={generate ? () => setArea("generate") : undefined} candidatePending={Boolean(model.generated)} />}
-          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
-            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
-              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
+          <h3 className={styles.sectionTitle}>Consultas e ferramentas</h3>
+          <details className={panelClass}><summary className={styles.disclosureTrigger}>Distribuição das folgas</summary><RestDistributionSummary input={input} /></details>
           {canReadReports && !referencesOnly && <details className={panelClass} id="escala-coverage" open={area === "coverage" || undefined}
             onToggle={event => { if (event.currentTarget.open) setCoverageVisited(true); }}>
             <summary className={styles.disclosureTrigger}>Pessoas por horário</summary>
@@ -665,42 +593,42 @@ export function EscalasWorkspace() {
               return latest.resetKey === model.resetKey && !latest.conflict && !latest.pendingOpen && latest.isCurrentRevision(before)
                 && latest.acceptHolidayUpdate(before, saved);
             }} />
+          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
+            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
+              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
         </div></AreaContent>
       </section>}
 
-      {manageSettings && visited.has("adjustments") && <section hidden={area !== "adjustments"} inert={area !== "adjustments"} id="escala-area-adjustments" className={styles.stack} aria-label="Configurações administrativas da filial"><AreaContent active={area === "adjustments"}>
-        <h2 className={styles.sectionTitle}>Filial e planejamento</h2>
-        <ApprovalAdministration key={`${workspace.id}:${workspace.revision}`} workspace={workspace} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} prepare={model.flushDraft} rebase={model.rebaseApproved} />
-        {canReadReports && !referencesOnly && <details className={panelClass}>
-          <summary className={styles.disclosureTrigger}>Cobertura obrigatória e prioridades</summary>
+      {manageSettings && visited.has("adjustments") && <section hidden={area !== "adjustments"} inert={area !== "adjustments"} id="escala-area-adjustments" className={styles.stack} aria-labelledby="escala-adjustments-title"><AreaContent active={area === "adjustments"}>
+        <h2 id="escala-adjustments-title" className={styles.sectionTitle}>Ajustes desta escala</h2>
+        <fieldset className={styles.planningChoices}>
+          <legend className="sr-only">Assunto dos ajustes</legend>
+          {adjustments.map(item => <button key={item.id} type="button" className={buttonClass} aria-pressed={shownAdjustment === item.id} onClick={() => setAdjustment(item.id)}>{item.label}</button>)}
+        </fieldset>
+        <div id="escala-rules" tabIndex={-1} hidden={shownAdjustment !== "rules"}><Rules input={input} draft={workspace.status === "DRAFT"} disabled={!model.canEdit} onChange={model.update} holidaysHref={unrestricted ? "/admin/escalas/feriados" : undefined} /></div>
+        {canReadReports && !referencesOnly && <div hidden={shownAdjustment !== "coverage"}>
           <Coverage input={input} disabled={!model.canEdit} onChange={model.update} review={reviewContext?.coverageView === "minima" ? reviewContext : undefined} />
-        </details>}
-        <details className={panelClass}>
-          <summary className={styles.disclosureTrigger}>Calendário da revisão, regras e exceções da filial</summary>
-          <div id="escala-rules" tabIndex={-1}><Rules input={input} draft={workspace.status === "DRAFT"} disabled={!model.canEdit} onChange={model.update} onManageHolidays={unrestricted ? () => { setFocusArea("holidays"); setArea("company"); } : undefined} /></div>
-          <details ref={definitions} id="escala-advanced" tabIndex={-1} className={styles.disclosure}><summary className={styles.disclosureTrigger}>Turnos específicos</summary><Shifts input={input} disabled={!model.canEdit} onChange={model.update} /></details>
-        </details>
-        <div className={styles.actions}><button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>Conferir dados atuais</button><button type="button" className={buttonClass} disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>Descartar alterações locais</button></div>
-        {unrestricted && can("workspace.delete") && <DeletePlan key={`${workspace.id}:${workspace.revision}`}
-          workspace={workspace} dirty={model.dirty} busy={Boolean(model.busy) || model.saveState === "saving"} onDelete={model.deleteWorkspace} />}</AreaContent>
+        </div>}
+        <div id="escala-advanced" hidden={shownAdjustment !== "shifts"}><Shifts input={input} disabled={!model.canEdit} onChange={model.update} /></div>
+        {unrestricted && <div hidden={shownAdjustment !== "approval"}>
+          <ApprovalAdministration key={`${workspace.id}:${workspace.revision}`} workspace={workspace} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} prepare={model.flushDraft} rebase={model.rebaseApproved} />
+        </div>}
+        <div className={styles.actions}><button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>Conferir dados atuais</button><button type="button" className={buttonClass} disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>Descartar alterações locais</button></div></AreaContent>
       </section>}
     </div>}
-    {(unrestricted || workforceBranches.length > 0) && !branchTeamAlreadyListed && <details ref={workforceDetails} id="escala-workforce" hidden={readable ? area !== "team" : area === "company"} className={styles.secondaryPanel} onToggle={event => {
+    {!unrestricted && workforceBranches.length > 0 && !branchTeamAlreadyListed && <details id="escala-workforce" hidden={readable && area !== "team"} className={styles.secondaryPanel} onToggle={event => {
       setWorkforceOpen(event.currentTarget.open);
     }}>
-      <summary className={styles.disclosureTrigger}>{!unrestricted && workforceBranches.length === 1 ? `Base de pessoal da filial ${workforceBranches[0]}` : "Base de pessoal por filial"}</summary>
+      <summary className={styles.disclosureTrigger}>{workforceBranches.length === 1 ? `Base de pessoal da filial ${workforceBranches[0]}` : "Base de pessoal por filial"}</summary>
       {workforceOpen && <div className={styles.stackSmall}>
-        {(unrestricted || workforceBranches.length > 1) && <Field label="Filial para consultar">
-          {id => unrestricted
-            ? <input id={id} className={controlClass} list="escala-workforce-branches" value={effectiveWorkforceBranch} onChange={event => setWorkforceBranch(event.target.value)} />
-            : <select id={id} className={controlClass} value={effectiveWorkforceBranch} onChange={event => setWorkforceBranch(event.target.value)}>
-              {workforceBranches.map(code => <option key={code} value={code}>{code}</option>)}
-            </select>}
+        {workforceBranches.length > 1 && <Field label="Filial para consultar">
+          {id => <select id={id} className={controlClass} value={effectiveWorkforceBranch} onChange={event => setWorkforceBranch(event.target.value)}>
+            {workforceBranches.map(code => <option key={code} value={code}>{code}</option>)}
+          </select>}
         </Field>}
-        {unrestricted && <datalist id="escala-workforce-branches">{workforceBranches.map(code => <option key={code} value={code} />)}</datalist>}
         {Boolean(effectiveWorkforceBranch.trim()) && <EscalaWorkforcePanel key={effectiveWorkforceBranch} branchCode={effectiveWorkforceBranch}
           onTrainingStatus={setTrainingStatus} trainingWritePending={trainingStatus?.phase === "pending"}
-          canAddBranchShifts={unrestricted || canDisplayEscalaAction(access, "shift.manage", effectiveWorkforceBranch)}
+          canAddBranchShifts={canDisplayEscalaAction(access, "shift.manage", effectiveWorkforceBranch)}
           refreshKey={workforceRefresh} onChanged={() => { setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} />}
       </div>}
     </details>}
