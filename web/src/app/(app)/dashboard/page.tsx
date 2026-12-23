@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight, CalendarRange, Clock3, FileText, HeartPulse, ImageIcon, TrendingUp } from "lucide-react";
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 import styles from "./dashboard.module.css";
 
@@ -16,10 +16,7 @@ export default async function DashboardPage() {
   const user = session?.user.status === "ACTIVE" ? session.user : null;
   const unimedGrant =
     user?.tenantId && user.role !== "ADMIN"
-      ? await prisma.unimedUserAccess.findFirst({
-          where: { userId: user.id, tenantId: user.tenantId, active: true },
-          select: { id: true },
-        })
+      ? await db.orm.public.UnimedUserAccess.select("id").first({ userId: user.id, tenantId: user.tenantId, active: true })
       : null;
   const showUnimed = user?.role === "ADMIN" || Boolean(unimedGrant);
   const operationalTools = [

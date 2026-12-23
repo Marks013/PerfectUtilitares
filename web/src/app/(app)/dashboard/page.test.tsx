@@ -1,14 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import DashboardPage from "./page";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), findFirst: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { unimedUserAccess: { findFirst: mocks.findFirst } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+const findFirst = dbFake.models.UnimedUserAccess.first;
 
 beforeEach(() => {
   vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", undefined);
-  mocks.findFirst.mockReset();
+  dbFake.reset();
   mocks.auth.mockResolvedValue({
     user: { id: "admin-id", tenantId: "tenant-id", role: "ADMIN", status: "ACTIVE" },
   });
@@ -44,9 +47,9 @@ describe("dashboard module discovery", () => {
     mocks.auth.mockResolvedValue({
       user: { id: "operator-id", tenantId: "tenant-id", role: "OPERATOR", status: "ACTIVE" },
     });
-    mocks.findFirst.mockResolvedValueOnce({ id: "grant" });
+    findFirst.mockResolvedValueOnce({ id: "grant" });
     expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/unimed"');
-    expect(mocks.findFirst).toHaveBeenCalledWith(
+    expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { userId: "operator-id", tenantId: "tenant-id", active: true },
       }),

@@ -1,4 +1,4 @@
-import { Prisma } from "@/generated/prisma/client";
+import Decimal from "decimal.js";
 import { resolveUnimedPlanPrice } from "@/lib/unimed/pricing";
 import type { FeriasBeneficiary, FeriasInvoice, FeriasPrice } from "./contracts";
 import { appendIndex, normalizedName, type LoanGroup } from "./identity";
@@ -6,7 +6,7 @@ import { buildFamilyIndex, reconcileFamilyInvoices } from "./invoice-family";
 
 type Benefit = { text: string; issues: string[]; warnings?: string[] };
 
-function money(value: Prisma.Decimal) {
+function money(value: Decimal) {
   return value.toFixed(2).replace(".", ",");
 }
 
@@ -69,11 +69,11 @@ export function calculateUnimedBenefit(
   if (resolved.status !== "RESOLVED" || resolved.employeeAmount === null) {
     return { text: "", issues: ["Não foi possível localizar a mensalidade do titular na tabela da competência. Confira nascimento, plano e vigência."] };
   }
-  if (items.some(item => new Prisma.Decimal(item.amount).isNegative())) {
+  if (items.some(item => new Decimal(item.amount).isNegative())) {
     return { text: "", issues: ["Há mensalidade ou acessório com valor negativo. Revise a fatura."] };
   }
-  let monthlyTotal = new Prisma.Decimal(resolved.employeeAmount);
-  let addonTotal = new Prisma.Decimal(0);
+  let monthlyTotal = new Decimal(resolved.employeeAmount);
+  let addonTotal = new Decimal(0);
   for (const item of items) {
     if (normalizedName(item.itemDescription) === "ADITIVO") addonTotal = addonTotal.plus(item.amount);
     else if (item.beneficiaryId !== holder.id) monthlyTotal = monthlyTotal.plus(item.amount);
@@ -90,7 +90,7 @@ export function calculateUnimedBenefit(
 export function calculateLoanBenefit(group: LoanGroup, competency: string): Benefit {
   const contracts = new Set<string>();
   const issues: string[] = [];
-  let total = new Prisma.Decimal(0);
+  let total = new Decimal(0);
   if (new Set(group.loans.map(loan => normalizedName(loan.employeeName))).size > 1) {
     issues.push("O mesmo CPF possui nomes divergentes no Consignado. Revise a base.");
   }
@@ -107,7 +107,7 @@ export function calculateLoanBenefit(group: LoanGroup, competency: string): Bene
     ) {
       issues.push("Há contrato fora da competência das férias. Revise as datas do Consignado.");
     }
-    const amount = new Prisma.Decimal(loan.installmentAmount);
+    const amount = new Decimal(loan.installmentAmount);
     if (amount.isNegative()) issues.push("Há parcela negativa no Consignado. Revise a base.");
     total = total.plus(amount);
   }

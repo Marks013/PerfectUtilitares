@@ -10,7 +10,7 @@ import { config, proxy } from "@/proxy";
 
 // As rotas respondem antes de tocar em sessão ou banco; os módulos reais não carregam neste teste.
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", undefined));
 afterEach(() => vi.unstubAllEnvs());

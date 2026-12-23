@@ -10,6 +10,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn(async () => ({ user: { id: "f-operator", 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import DashboardPage from "@/app/(app)/dashboard/page";
+import { db } from "@/lib/db";
 import { readFeriasSnapshot } from "@/lib/ferias/repository";
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
 
@@ -74,6 +75,14 @@ describe("trava distribuída do reajuste", () => {
       { status: "acquired", value: "ok" },
     ]);
     expect(await runWithReajusteProcessingSlot(async () => 1)).toEqual({ status: "acquired", value: 1 });
+  });
+
+  it("deixa a operação protegida consultar e abrir a própria transação no banco", async () => {
+    const result = await runWithReajusteProcessingSlot(async () => {
+      const tenant = await db.orm.public.Tenant.select("slug").first({ id: TENANT });
+      return db.transaction(async tx => [tenant?.slug, (await tx.orm.public.Tenant.select("slug").first({ id: TENANT }))?.slug]);
+    });
+    expect(result).toEqual({ status: "acquired", value: ["ferias-db", "ferias-db"] });
   });
 });
 
