@@ -79,6 +79,8 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
   /** Busca enviada; `null` enquanto o texto digitado ainda não foi consultado. */
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [review, setReview] = useState(false);
+  /** Falha que continua à vista enquanto o texto da busca é corrigido. */
+  const [keptError, setKeptError] = useState("");
   const errorRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const { employee } = person;
@@ -103,7 +105,7 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
     refetchOnWindowFocus: false,
   });
   const lastPage = catalog.data?.pages.at(-1);
-  const error = catalog.isError && !catalog.isFetching ? catalogError(catalog.error) : "";
+  const error = catalog.isError && !catalog.isFetching ? catalogError(catalog.error) : keptError;
   useLayoutEffect(() => {
     if (error && errorRef.current) revealCatalogError(errorRef.current);
   }, [error]);
@@ -130,6 +132,7 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
     if (!mayEdit || busy) return;
     setValue("code", "");
     setReview(false);
+    setKeptError("");
     const term = values.search.trim();
     if (term !== submitted) { setSubmitted(term); return; }
     // Mesma busca de novo: volta à primeira página.
@@ -168,7 +171,7 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
         <form className={styles.stackSmall} onSubmit={consult}>
           <Field label="Buscar no catálogo global" hint="Busque pelo código ou pelas marcações. Em branco, lista os turnos ativos.">
             {(id, accessibility) => <input id={id} {...accessibility} type="search" className={controlClass} maxLength={48} disabled={busy}
-              {...register("search", { onChange: () => { setSubmitted(null); setValue("code", ""); setReview(false); } })} />}
+              {...register("search", { onChange: () => { setKeptError(error); setSubmitted(null); setValue("code", ""); setReview(false); } })} />}
           </Field>
           <button type="submit" className={buttonClass} disabled={busy}>Buscar horários</button>
         </form>

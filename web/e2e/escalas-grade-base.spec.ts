@@ -194,6 +194,10 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await expect(hours.getByRole("alert")).toContainText("Catálogo indisponível no teste.");
     await expect(hours.getByRole("alert")).toBeFocused();
     await expect(search).toHaveValue(marks.join(" "));
+    // The failure stays readable while the search is corrected.
+    await search.fill(marks.join(" ") + " ");
+    await expect(hours.getByRole("alert")).toContainText("Catálogo indisponível no teste.");
+    await search.fill(marks.join(" "));
     failSearch = false;
     await find.click();
     await expect(hours.getByRole("alert")).toHaveCount(0);
@@ -302,6 +306,18 @@ test("a clock change from a date is searched, previewed and applied once for the
     await expect(swap.getByRole("heading", { name: "Alterar horário", exact: true })).toBeFocused();
     await expect(swap.getByRole("alert")).toContainText("Turnos indisponíveis no teste.");
     failOptions = false;
+    // Cancelling the wait for the list leaves the retry available.
+    let releaseOptions: (() => void) | undefined;
+    const slow = async (route: Route) => {
+      await new Promise<void>(resolve => { releaseOptions = resolve; });
+      await route.fallback().catch(() => undefined);
+    };
+    await page.route(/\/api\/escalas\/turnos\/opcoes/, slow);
+    await swap.getByRole("button", { name: "Consultar turnos permitidos novamente", exact: true }).click();
+    await swap.getByRole("button", { name: "Cancelar espera", exact: true }).click();
+    await expect(swap.getByRole("alert")).toContainText("Espera cancelada.");
+    releaseOptions?.();
+    await page.unroute(/\/api\/escalas\/turnos\/opcoes/, slow);
     await swap.getByRole("button", { name: "Consultar turnos permitidos novamente", exact: true }).click();
     await expect(swap.getByRole("alert")).toHaveCount(0);
     const from = swap.getByLabel("Aplicar a partir de", { exact: true });
