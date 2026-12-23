@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { absencePropagationNotice } from "./absence-propagation-notice";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
@@ -118,47 +120,67 @@ const reportHint: Record<WorkforceImportPurpose, string> = {
 const employeeDetailsKey = ({ branchCode, registration }: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">) =>
   JSON.stringify([branchCode, registration]);
 
+type ImportFields = {
+  file: File | undefined;
+  typedCompanyCode: string;
+  corrections: Record<number, string>;
+  employeeDetails: Record<string, WorkforceEmployeeDetails>;
+  confirmed: boolean;
+  confirmedRemovals: boolean;
+  dismissalDays: Record<string, string>;
+};
+const emptyImport: ImportFields = {
+  file: undefined, typedCompanyCode: "", corrections: {}, employeeDetails: {}, confirmed: false, confirmedRemovals: false, dismissalDays: {},
+};
+type ImportRequest = { label: string; fallback: string; operation: () => Promise<unknown> };
+
 function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
-  const [file, setFile] = useState<File>();
+  const { control, setValue, getValues, handleSubmit } = useForm<ImportFields>({ defaultValues: emptyImport });
+  const [file, typedCompanyCode, corrections, employeeDetails, confirmed, confirmedRemovals, dismissalDays] = useWatch({
+    control, name: ["file", "typedCompanyCode", "corrections", "employeeDetails", "confirmed", "confirmedRemovals", "dismissalDays"],
+  });
   const [review, setReview] = useState<ImportReview>();
-  const [corrections, setCorrections] = useState<Record<number, string>>({});
-  const [employeeDetails, setEmployeeDetails] = useState<Record<string, WorkforceEmployeeDetails>>({});
   const [detailRows, setDetailRows] = useState<NonNullable<WorkforceImportPreview["missingEmployeeDetails"]>>([]);
-  const [confirmed, setConfirmed] = useState(false);
-  const [confirmedRemovals, setConfirmedRemovals] = useState(false);
-  const [dismissalDays, setDismissalDays] = useState<Record<string, string>>({});
-  const [typedCompanyCode, setTypedCompanyCode] = useState("");
   const [needsReview, setNeedsReview] = useState(false);
-  const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState<Error>();
-  const requestRef = useRef<AbortController | null>(null);
+  const request = useMutation<unknown, Error, ImportRequest>({
+    gcTime: 0,
+    mutationFn: async ({ operation, fallback }) => {
+      try {
+        return await operation();
+      } catch (cause) {
+        throw cause instanceof WorkforceRequestFeedbackError ? cause : new Error(fallback);
+      }
+    },
+  });
+  const sending = useRef(false);
+  const lifetime = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const reviewSequence = useRef(0);
+  const busy = request.isPending ? request.variables.label : "";
+  const error = request.error;
   const disabled = Boolean(busy);
-  useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(() => () => { lifetime.current?.abort(); lifetime.current = null; }, []);
   useEffect(() => { onBusyChange?.(disabled); }, [disabled, onBusyChange]);
   useEffect(() => {
     if (error) (errorRef.current?.querySelector<HTMLElement>("[data-import-blockers]") ?? errorRef.current)?.focus();
   }, [error]);
   const run = async <T,>(label: string, fallback: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> => {
-    if (requestRef.current) return undefined;
-    const request = new AbortController();
-    requestRef.current = request;
-    setBusy(label); setNotice(""); setError(undefined);
+    if (sending.current) return undefined;
+    lifetime.current ??= new AbortController();
+    const { signal } = lifetime.current;
+    sending.current = true;
+    setNotice("");
     try {
-      const result = await operation(request.signal);
-      return request.signal.aborted ? undefined : result;
-    } catch (cause) {
-      if (!request.signal.aborted) setError(cause instanceof WorkforceRequestFeedbackError ? cause : new Error(fallback));
+      const result = await request.mutateAsync({ label, fallback, operation: () => operation(signal) });
+      return signal.aborted ? undefined : result as T;
+    } catch {
+      return undefined; // The refusal stays in the mutation, shown above the form.
     } finally {
-      if (requestRef.current === request && !request.signal.aborted) {
-        requestRef.current = null;
-        setBusy("");
-      }
+      sending.current = false;
     }
   };
   const submitted = Object.entries(corrections).flatMap(([line, registration]) => registration.trim() ? [{ line: Number(line), registration: registration.trim() }] : []);
@@ -186,27 +208,27 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
     if (review) (previewRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-import-blockers]") ?? previewRef.current)?.focus();
   }, [review]);
 
-  function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); setDismissalDays({}); }
-  function resetDetails() { setEmployeeDetails({}); setDetailRows([]); }
-  function reset() { setReview(undefined); setCorrections({}); resetDetails(); resetConfirmations(); setNeedsReview(false); setError(undefined); setNotice(""); }
+  function resetConfirmations() { setValue("confirmed", false); setValue("confirmedRemovals", false); setValue("dismissalDays", {}); }
+  function resetDetails() { setValue("employeeDetails", {}); setDetailRows([]); }
+  function reset() { setReview(undefined); setValue("corrections", {}); resetDetails(); resetConfirmations(); setNeedsReview(false); request.reset(); setNotice(""); }
   function cancelPreview() {
     if (fileInput.current) {
       fileInput.current.value = "";
       fileInput.current.focus();
     }
-    setFile(undefined);
+    setValue("file", undefined);
     reset();
   }
   function updateDetails(row: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">,
     change: Pick<WorkforceEmployeeDetails, "activeFrom" | "sex">) {
     const { branchCode, registration } = row;
     const key = employeeDetailsKey(row);
-    setEmployeeDetails(previous => ({ ...previous, [key]: { ...(previous[key] ?? { branchCode, registration }), ...change } }));
+    const previous = getValues("employeeDetails");
+    setValue("employeeDetails", { ...previous, [key]: { ...(previous[key] ?? { branchCode, registration }), ...change } });
     resetConfirmations();
   }
 
-  async function preview(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function preview() {
     if (disabled || !file) return;
     resetConfirmations();
     setNeedsReview(true);
@@ -247,16 +269,16 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
         : <p role="alert" className={styles.errorText}>{error.message}</p>}
     </div>}
     {notice && <p role="status" className={styles.muted}>{notice}</p>}
-    <form className={styles.stackSmall} onSubmit={preview}>
+    <form className={styles.stackSmall} onSubmit={handleSubmit(preview)}>
       <div className={`${styles.formGrid} ${importLayout.companyFields}`}>
         <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <>
           <input ref={fileInput} id={id} {...a11y} type="file" className={`${controlClass} ${importLayout.nativeFile}`} accept=".csv"
-            required disabled={disabled} onChange={event => { setFile(event.target.files?.[0]); reset(); }} />
+            required disabled={disabled} onChange={event => { setValue("file", event.target.files?.[0]); reset(); }} />
           {file && <p className={importLayout.selectedFileName} aria-hidden="true">Selecionado: <bdi>{file.name}</bdi></p>}
         </>}</Field>
         {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint="Informe o código na primeira importação, incluindo os zeros à esquerda. Se a empresa já estiver vinculada, deixe em branco.">{id =>
           <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={typedCompanyCode} disabled={disabled} onChange={event => {
-            setTypedCompanyCode(event.target.value); resetDetails(); resetConfirmations(); setNeedsReview(true); setError(undefined);
+            setValue("typedCompanyCode", event.target.value); resetDetails(); resetConfirmations(); setNeedsReview(true); request.reset();
           }} />}
         </Field>}
       </div>
@@ -294,7 +316,7 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
             error={!row.resolved && !corrections[row.line]?.trim() ? "Informe a matrícula oficial, incluindo os zeros à esquerda." : undefined}>
             {(id, a11y) => <input {...a11y} id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={corrections[row.line] ?? ""} disabled={disabled} onChange={event => {
               const registration = event.target.value;
-              setCorrections(previous => ({ ...previous, [row.line]: registration })); resetDetails(); resetConfirmations();
+              setValue("corrections", { ...getValues("corrections"), [row.line]: registration }); resetDetails(); resetConfirmations();
             }} />}
           </Field>,
         )}</div> : null}
@@ -329,7 +351,7 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
       </button></div>
     </form>
     {canApply && <div className={styles.stackSmall}>
-      <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />
+      <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={value => setValue("confirmed", value)} disabled={disabled} />
       {Boolean(currentReview?.preview.roleSectorChanges?.length) && <div className={styles.stackSmall}>
         <p>Mudaram de cargo ou setor (valem a partir desta importação):</p>
         <ul>{currentReview?.preview.roleSectorChanges?.map(change => <li key={`${change.branchCode}:${change.registration}`}>
@@ -346,10 +368,10 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
           <label>{person.registration} - {person.name} (filial {person.branchCode}) · último dia{" "}
             <input type="date" name="dismissal-last-day" min={person.activeFrom} disabled={disabled}
               value={dismissalDays[person.registration] ?? person.suggestedLastDay}
-              onChange={event => setDismissalDays(days => ({ ...days, [person.registration]: event.target.value }))} /></label>
+              onChange={event => setValue("dismissalDays", { ...getValues("dismissalDays"), [person.registration]: event.target.value })} /></label>
         </li>)}</ul>
       </div>}
-      {requiresRemovals && <Check label="Confirmo também as saídas da equipe indicadas por filial." checked={confirmedRemovals} onChange={setConfirmedRemovals} disabled={disabled} />}
+      {requiresRemovals && <Check label="Confirmo também as saídas da equipe indicadas por filial." checked={confirmedRemovals} onChange={value => setValue("confirmedRemovals", value)} disabled={disabled} />}
       <div className={styles.actions}><button type="button" className={primaryClass} disabled={disabled || !confirmed || requiresRemovals && !confirmedRemovals} onClick={() => void apply()}>{purpose === "EMPLOYEES" ? "Importar todas as filiais do arquivo" : "Confirmar importação"}</button></div>
     </div>}
   </div>;

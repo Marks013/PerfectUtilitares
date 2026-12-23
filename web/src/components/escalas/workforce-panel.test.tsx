@@ -44,6 +44,57 @@ vi.mock("react", async original => {
     },
   };
 });
+// The libraries keep their state in their own copy of React, which the primitives above cannot reach. These stand-ins keep the
+// fields and the request between the manual renders; the browser suite drives the real libraries.
+vi.mock("react-hook-form", async original => {
+  const actual = await original<typeof import("react-hook-form")>();
+  const { useRef } = await import("react");
+  const useStoredForm = (options: { defaultValues: Record<string, unknown> }) => {
+    const values = useRef({ ...options.defaultValues });
+    return { control: values, getValues: (name: string) => values.current[name],
+      setValue: (name: string, value: unknown) => { values.current = { ...values.current, [name]: value }; },
+      handleSubmit: (valid: (input: unknown) => unknown) => (event: { preventDefault: () => void }) => {
+        event.preventDefault();
+        return valid(values.current);
+      } };
+  };
+  return { ...actual,
+    useForm(options: Parameters<typeof useStoredForm>[0]) {
+      const real = actual.useForm(options as never);
+      const stored = useStoredForm(options);
+      return ui.active ? stored : real;
+    },
+    useWatch(options: { control: { current: Record<string, unknown> }; name: string[] }) {
+      // The stored control is not one the library knows, so the real hook only runs outside the interaction renders.
+      const real = ui.active ? undefined : actual.useWatch;
+      return real ? real(options as never) : options.name.map(name => options.control.current[name]);
+    } };
+});
+vi.mock("@tanstack/react-query", async original => {
+  const actual = await original<typeof import("@tanstack/react-query")>();
+  const { useState } = await import("react");
+  type Options = { mutationFn: (variables: unknown) => Promise<unknown> };
+  type State = { isPending: boolean; variables?: unknown; error: unknown };
+  const useStoredMutation = ({ mutationFn }: Options) => {
+    const [state, setState] = useState<State>({ isPending: false, error: null });
+    return { ...state, reset: () => setState({ isPending: false, error: null }), mutateAsync: async (variables: unknown) => {
+      setState({ isPending: true, variables, error: null });
+      try {
+        const result = await mutationFn(variables);
+        setState({ isPending: false, variables, error: null });
+        return result;
+      } catch (error) {
+        setState({ isPending: false, variables, error });
+        throw error;
+      }
+    } };
+  };
+  return { ...actual, useMutation(options: Options) {
+    const real = actual.useMutation(options as never);
+    const stored = useStoredMutation(options);
+    return ui.active ? stored : real;
+  } };
+});
 vi.mock("react/jsx-runtime", async original => {
   const actual = await original<typeof import("react/jsx-runtime")>();
   const capture = (factory: typeof actual.jsx) => (...args: Parameters<typeof actual.jsx>) => {
