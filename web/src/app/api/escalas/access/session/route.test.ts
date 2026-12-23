@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encode } from "next-auth/jwt";
+import { dbFake } from "@/test/db-fake";
 vi.mock("@/lib/auth/site-session-secret", () => ({ siteSessionSecret: "synthetic-f08-site-cookie-test-key-795" }));
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  grants: vi.fn(),
-  policy: vi.fn(),
   rate: vi.fn(),
   create: vi.fn(),
   get: vi.fn(),
@@ -14,28 +13,30 @@ const mocks = vi.hoisted(() => ({
   cookieValue: undefined as string | undefined,
   siteCookie: "",
 }));
-const storage = vi.hoisted(() => ({
-  transaction: vi.fn(),
-  tenant: vi.fn(),
-  operator: vi.fn(),
-  operatorLock: vi.fn(),
-  accessLock: vi.fn(),
-  list: vi.fn(),
-  insert: vi.fn(),
-  update: vi.fn(),
-  read: vi.fn(),
-  audit: vi.fn(),
-  findRejected: vi.fn(),
-  upsertRejected: vi.fn(),
-}));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ cookie: mocks.siteCookie }),
   cookies: async () => ({ get: () => (mocks.cookieValue ? { value: mocks.cookieValue } : undefined) }),
 }));
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { escalaBranchAccess: { findMany: mocks.grants }, escalaModuleAccessPolicy: { findUnique: mocks.policy }, $transaction: storage.transaction },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const models = dbFake.models;
+/** The database spies under short names; the fake keeps the same references across resets. */
+const storage = {
+  transaction: dbFake.transaction,
+  tenant: models.Tenant.first,
+  operator: models.EscalaOperator.first,
+  operatorLock: dbFake.query,
+  accessLock: dbFake.execute,
+  list: models.EscalaModuleSession.all,
+  insert: models.EscalaModuleSession.create,
+  update: models.EscalaModuleSession.updateAndCount,
+  read: models.EscalaModuleSession.first,
+  audit: models.AuditLog.create,
+  findRejected: models.ApiRateLimitBucket.first,
+  upsertRejected: models.ApiRateLimitBucket.upsert,
+};
+const policySpy = models.EscalaModuleAccessPolicy.first;
+const grantsSpy = models.EscalaBranchAccess.all;
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.rate }));
 vi.mock("@/lib/escalas/access/operator-session-issuer", async original => ({
   ...(await original<typeof import("@/lib/escalas/access/operator-session-issuer")>()),
@@ -76,6 +77,7 @@ const request = (body: unknown, origin = "http://localhost") =>
   });
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   mocks.auth.mockResolvedValue(null);
   mocks.get.mockResolvedValue(null);
   vi.stubEnv("AUTH_SECRET", "synthetic-escala-rate-limit-key");
@@ -84,8 +86,8 @@ beforeEach(() => {
   mocks.cookieOptions.mockImplementation((maxAge: number) => ({ httpOnly: true, secure: true, sameSite: "strict", path: "/", maxAge }));
   storage.transaction.mockRejectedValue(new Error("Persistence must be explicitly configured by the real-route fixture"));
   mocks.rate.mockResolvedValue(null);
-  mocks.policy.mockResolvedValue({ mode: "SCOPED" });
-  mocks.grants.mockResolvedValue([]);
+  policySpy.mockResolvedValue({ mode: "SCOPED" });
+  grantsSpy.mockResolvedValue([]);
   mocks.create.mockResolvedValue({ id: "s", value: "opaque.signature", expiresAt: new Date("2030-01-01"), maxAgeSeconds: 28800 });
   mocks.verify.mockResolvedValue(scope());
 });
@@ -121,16 +123,14 @@ async function realSessionFixture() {
   let stored: StoredSession | null = null;
   const rejected = new Map<string, { count: number; resetAt: Date }>();
   storage.findRejected.mockImplementation(async ({ where }) => rejected.get(where.key) ?? null);
-  storage.upsertRejected.mockImplementation(async ({ where, update }) => {
-    rejected.set(where.key, update);
+  storage.upsertRejected.mockImplementation(async ({ create, update }) => {
+    rejected.set(create.key, update);
     return update;
   });
   storage.tenant.mockImplementation(async ({ where }) => (where.slug === "synthetic-access-tenant" ? { id: tenantId } : null));
-  storage.operatorLock.mockImplementation(async (_strings, requestedTenant, username) =>
-    requestedTenant === tenantId && username === "maria" ? [{ id: operatorId }] : [],
-  );
-  storage.operator.mockImplementation(async ({ where }) => (where.tenantId_id.tenantId === tenantId && where.tenantId_id.id === operatorId ? operator : null));
-  mocks.policy.mockImplementation(async ({ where }) => (where.tenantId === tenantId ? policy : null));
+  storage.operatorLock.mockImplementation(async ({ values }) => (values[0] === tenantId && values[1] === "maria" ? [{ id: operatorId }] : []));
+  storage.operator.mockImplementation(async ({ where }) => (where.tenantId === tenantId && where.id === operatorId ? operator : null));
+  policySpy.mockImplementation(async ({ where }) => (where.tenantId === tenantId ? policy : null));
   storage.list.mockResolvedValue([]);
   storage.accessLock.mockResolvedValue(1);
   storage.audit.mockResolvedValue({ id: "synthetic-audit" });
@@ -139,26 +139,15 @@ async function realSessionFixture() {
     return { id: "synthetic-session" };
   });
   storage.read.mockImplementation(async ({ where }) => {
-    if (!stored || where.tokenHash !== stored.tokenHash || (where.tenant && where.tenant.slug !== "synthetic-access-tenant")) return null;
+    if (!stored || where.tokenHash !== stored.tokenHash || (where.tenant && where.tenant.some.slug !== "synthetic-access-tenant")) return null;
     return { ...stored, tenant: { id: tenantId, escalaModuleAccessPolicy: policy }, operator };
   });
   storage.update.mockImplementation(async ({ where, data }) => {
-    if (!stored || where.id !== stored.id || where.tenantId !== tenantId || where.tokenHash !== stored.tokenHash || stored.revokedAt !== null)
-      return { count: 0 };
+    if (!stored || where.id !== stored.id || where.tenantId !== tenantId || where.tokenHash !== stored.tokenHash || stored.revokedAt !== null) return 0;
     Object.assign(stored, data);
-    return { count: 1 };
+    return 1;
   });
-  const db = {
-    tenant: { findUnique: storage.tenant },
-    escalaOperator: { findUnique: storage.operator },
-    escalaModuleAccessPolicy: { findUnique: mocks.policy },
-    escalaModuleSession: { findMany: storage.list, create: storage.insert, findFirst: storage.read, updateMany: storage.update },
-    auditLog: { create: storage.audit },
-    apiRateLimitBucket: { findUnique: storage.findRejected, upsert: storage.upsertRejected },
-    $executeRaw: storage.accessLock,
-    $queryRaw: storage.operatorLock,
-  };
-  storage.transaction.mockImplementation(async callback => callback(db));
+  storage.transaction.mockImplementation(async callback => callback(dbFake.db));
   const issuer = await vi.importActual<typeof import("@/lib/escalas/access/operator-session-issuer")>("@/lib/escalas/access/operator-session-issuer");
   const reader = await vi.importActual<typeof import("@/lib/escalas/access/operator-session-store")>("@/lib/escalas/access/operator-session-store");
   const cookies = await vi.importActual<typeof import("@/lib/escalas/access/module-session")>("@/lib/escalas/access/module-session");
@@ -437,9 +426,9 @@ describe("username navigation session HTTP", () => {
     });
     expect(body.context.branches).toHaveLength(1);
     for (const hidden of ["private-tenant", "private-operator", fixture.session().tokenHash, cookie]) expect(JSON.stringify(body)).not.toContain(hidden);
-    expect(storage.operatorLock.mock.calls[0].slice(1)).toEqual(["private-tenant", "maria"]);
-    expect(storage.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 5000 });
-    expect(storage.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead", maxWait: 5000, timeout: 5000 });
+    expect(storage.operatorLock.mock.calls[0][0].values).toEqual(["private-tenant", "maria"]);
+    expect(storage.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted", timeout: 5000 });
+    expect(storage.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead", timeout: 5000 });
     mocks.cookieValue = cookie;
     expect((await GET()).status).toBe(200);
     const locked = await DELETE(
@@ -559,7 +548,7 @@ describe("username navigation session HTTP", () => {
     expect(await (await GET()).json()).toMatchObject({ context: { channel: "USERNAME", allBranches: false } });
   });
   it("preserves administrator precedence for GET and POST without looking up a username", async () => {
-    mocks.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
+    policySpy.mockResolvedValue({ mode: "ADMIN_ONLY" });
     mocks.auth.mockResolvedValue({ user: { id: "admin", tenantId: "t", role: "ADMIN", status: "ACTIVE" } });
     for (const response of [await GET(), await POST(request({ username: "other" }))]) {
       expect(response.status).toBe(200);
@@ -583,11 +572,11 @@ describe("username navigation session HTTP", () => {
   });
   it("projects an account grant under current policy without unioning a cookie", async () => {
     mocks.auth.mockResolvedValue({ user: { id: "u", tenantId: "t", role: "OPERATOR", status: "ACTIVE" } });
-    mocks.grants.mockResolvedValue([{ tenantId: "t", userId: "u", branchCode: "007", role: "VIEWER" }]);
+    grantsSpy.mockResolvedValue([{ tenantId: "t", userId: "u", branchCode: "007", role: "VIEWER" }]);
     expect(await (await GET()).json()).toMatchObject({
       context: { branches: [{ code: "07", capabilities: ["workspace.read", "export.schedule.pdf", "export.schedule.xlsx"] }] },
     });
-    mocks.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
+    policySpy.mockResolvedValue({ mode: "ADMIN_ONLY" });
     expect(await (await GET()).json()).toMatchObject({ context: { branches: [] } });
     expect(mocks.get).not.toHaveBeenCalled();
   });

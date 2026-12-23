@@ -1,6 +1,6 @@
 import { recoveryScope } from "../recovery-scope.server";
 import type { AppSession } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import type { EscalaClientAccess } from "./access-view";
 import { canonicalBranchCode } from "../branch-code";
 import { decideEscalaPermission, ESCALA_CAPABILITIES, type EscalaPrincipal } from "./permissions";
@@ -21,11 +21,8 @@ export async function getEscalaAccountClientAccess(session: AppSession | null): 
     };
   }
   if (user.role !== "OPERATOR") return null;
-  const accessPolicy = await prisma.escalaModuleAccessPolicy.findUnique({ where: { tenantId }, select: { mode: true } });
-  const rows = await prisma.escalaBranchAccess.findMany({
-    where: { tenantId, userId: user.id },
-    select: { tenantId: true, userId: true, branchCode: true, role: true },
-  });
+  const accessPolicy = await db.orm.public.EscalaModuleAccessPolicy.select("mode").first({ tenantId });
+  const rows = await db.orm.public.EscalaBranchAccess.where({ tenantId, userId: user.id }).select("tenantId", "userId", "branchCode", "role").all();
   // Recheck ownership even after the database filter; duplicate canonical codes deny the whole branch.
   const branchGrants = rows.filter(row => row.tenantId === tenantId && row.userId === user.id);
   const principal: EscalaPrincipal = { kind: "account", id: user.id, tenantId, status: user.status, role: user.role, branchGrants };

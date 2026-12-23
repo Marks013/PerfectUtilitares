@@ -1,41 +1,45 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EscalaBranchPolicyVersion } from "@/generated/prisma/client";
+import { db, type ModelFields } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
+import { dbFake } from "@/test/db-fake";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { authorizeMonthlyConfiguration } from "./monthly/monthly-creation.server";
 import type { EscalaInput } from "./types";
-const mocks = vi.hoisted(() => ({
+const context = vi.hoisted(() => ({
   actor: { userId: "admin", tenantId: "t", admin: true },
-  rows: [] as EscalaBranchPolicyVersion[],
-  user: vi.fn(),
-  accessPolicy: vi.fn(),
-  grants: vi.fn(),
-  find: vi.fn(),
-  list: vi.fn(),
-  create: vi.fn(),
-  update: vi.fn(),
-  source: vi.fn(),
-  sourceRevision: vi.fn(),
-  audit: vi.fn(),
-  lock: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: async () => null }));
-vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
-vi.mock("@/lib/prisma", () => {
-  const db = {
-    user: { findFirst: mocks.user },
-    escalaModuleAccessPolicy: { findUnique: mocks.accessPolicy },
-    escalaBranchAccess: { findMany: mocks.grants },
-    escalaBranchPolicyVersion: { findFirst: mocks.find, findMany: mocks.list, create: mocks.create, update: mocks.update },
-    escalaWorkspace: { findFirst: mocks.source },
-    escalaRevision: { findUnique: mocks.sourceRevision },
-    auditLog: { create: mocks.audit },
-    $executeRaw: mocks.lock,
-    $queryRaw: vi.fn(),
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: context.actor }) }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+// monthly-creation still reads and writes approvals through the previous client; both clients share the spies.
+vi.mock("@/lib/prisma", async () => {
+  const { dbFake } = await import("@/test/db-fake");
+  const approvals = dbFake.models.EscalaBranchPolicyVersion;
+  return {
+    prisma: { escalaBranchPolicyVersion: { findFirst: (args: unknown) => approvals.first(args), create: (args: unknown) => approvals.create(args) } },
   };
-  return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
 });
+/** A transaction as both sides of the coexistence see it. */
+const transaction = { ...prisma, ...db } as never;
+const models = dbFake.models;
+const mocks = {
+  get actor() {
+    return context.actor;
+  },
+  rows: [] as ModelFields["EscalaBranchPolicyVersion"][],
+  user: models.User.first,
+  accessPolicy: models.EscalaModuleAccessPolicy.first,
+  grants: models.EscalaBranchAccess.all,
+  find: models.EscalaBranchPolicyVersion.first,
+  list: models.EscalaBranchPolicyVersion.all,
+  create: models.EscalaBranchPolicyVersion.create,
+  update: models.EscalaBranchPolicyVersion.updateFirst,
+  source: models.EscalaWorkspace.first,
+  sourceRevision: models.EscalaRevision.first,
+  audit: models.AuditLog.create,
+  lock: dbFake.execute,
+};
 import { administerEscalaApproval, loadEscalaApproval } from "./approved-policy-service";
 import { GET, POST } from "../../app/api/escalas/approved-policy/route";
 function requestInput(): EscalaInput {
@@ -111,7 +115,8 @@ const request = (data: unknown) =>
 const listing = (branch = "02") => new Request(`http://localhost/api/escalas/approved-policy?branchCode=${branch}&startDate=2026-11-30&endDate=2027-01-03`);
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.actor = { userId: "admin", tenantId: "t", admin: true };
+  dbFake.reset();
+  context.actor = { userId: "admin", tenantId: "t", admin: true };
   mocks.rows = [];
   mocks.user.mockResolvedValue({ id: "admin", tenantId: "t", status: "ACTIVE", role: "ADMIN" });
   mocks.accessPolicy.mockResolvedValue({ tenantId: "t", mode: "SCOPED", version: 1 });
@@ -138,7 +143,7 @@ beforeEach(() => {
     return row;
   });
   mocks.update.mockImplementation(async ({ where, data }) => {
-    const row = mocks.rows.find(row => row.id === where.tenantId_id.id);
+    const row = mocks.rows.find(row => row.id === where.id && row.tenantId === where.tenantId);
     if (row) Object.assign(row, data);
     return row;
   });
@@ -170,14 +175,14 @@ describe("approved policy persistence and HTTP", () => {
     mocks.sourceRevision.mockResolvedValue({ input: source.input, approvedPolicyVersionId: source.approvedPolicyVersionId });
     const target = scopedMonthDraft("02", "2027-01");
     vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
-    await expect(authorizeMonthlyConfiguration(prisma, mocks.actor, target, source)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
+    await expect(authorizeMonthlyConfiguration(transaction, mocks.actor, target, source)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(mocks.rows).toHaveLength(1);
 
     vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
-    await expect(authorizeMonthlyConfiguration(prisma, mocks.actor, target, source)).resolves.toMatchObject({ id: "approval-2" });
+    await expect(authorizeMonthlyConfiguration(transaction, mocks.actor, target, source)).resolves.toMatchObject({ id: "approval-2" });
     vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
-    const derived = await loadEscalaApproval(mocks.actor, "approval-2", prisma, target);
+    const derived = await loadEscalaApproval(mocks.actor, "approval-2", db, target);
     expect(derived.snapshot.seed.employees[0].allowTwoConsecutiveSundays).toBe(true);
     expect(derived.snapshot.configuration.carriedApproval).toBe(true);
     expect(mocks.create).toHaveBeenCalledTimes(2);
@@ -260,12 +265,12 @@ describe("approved policy persistence and HTTP", () => {
     expect((await POST(request({ ...approve(), tenantId: "foreign", snapshotHash: "browser" }))).status).toBe(400);
     await expect(loadEscalaApproval(mocks.actor, "foreign")).rejects.toMatchObject({ code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
     await administerEscalaApproval(mocks.actor, approve());
-    mocks.rows[0].snapshotHash = "a".repeat(64);
+    Object.assign(mocks.rows[0], { snapshotHash: "a".repeat(64) });
     await expect(loadEscalaApproval(mocks.actor, "approval-1")).rejects.toMatchObject({ code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
   });
   it("allows only a granted exact branch to inspect metadata and reserves approval to administrators", async () => {
     await administerEscalaApproval(mocks.actor, approve());
-    mocks.actor = { userId: "reader", tenantId: "t", admin: false };
+    context.actor = { userId: "reader", tenantId: "t", admin: false };
     mocks.user.mockResolvedValue({ id: "reader", tenantId: "t", status: "ACTIVE", role: "OPERATOR" });
     mocks.grants.mockResolvedValue([{ tenantId: "t", userId: "reader", branchCode: "02", role: "VIEWER" }]);
     expect((await GET(listing())).status).toBe(200);

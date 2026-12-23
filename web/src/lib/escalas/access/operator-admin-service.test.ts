@@ -1,44 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({
-  actor: { userId: "admin", tenantId: "t", admin: true },
-  policy: vi.fn(),
-  user: vi.fn(),
-  operators: vi.fn(),
-  create: vi.fn(),
-  target: vi.fn(),
-  update: vi.fn(),
-  revoke: vi.fn(),
-  grants: vi.fn(),
-  replace: vi.fn(),
-  remove: vi.fn(),
-  audit: vi.fn(),
-  lock: vi.fn(),
-  count: vi.fn(),
-  modeUpdate: vi.fn(),
-  modeCreate: vi.fn(),
-}));
+const context = vi.hoisted(() => ({ actor: { userId: "admin", tenantId: "t", admin: true } }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({
   ...(await original<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
-vi.mock("@/lib/prisma", () => {
-  const db = {
-    user: { findFirst: mocks.user },
-    escalaModuleAccessPolicy: { findUnique: mocks.policy, update: mocks.modeUpdate, create: mocks.modeCreate },
-    escalaBranchAccess: { findMany: mocks.grants },
-    escalaOperator: { findMany: mocks.operators, findUnique: mocks.target, create: mocks.create, updateMany: mocks.update },
-    escalaOperatorBranchGrant: { createMany: mocks.replace, deleteMany: mocks.remove },
-    escalaModuleSession: { updateMany: mocks.revoke },
-    escalaWorkspace: { count: mocks.count },
-    escalaBranchPolicyVersion: { count: mocks.count },
-    auditLog: { create: mocks.audit },
-    $executeRaw: mocks.lock,
-    $queryRaw: vi.fn(),
-  };
-  return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
-});
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: context.actor }) }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+import { dbFake } from "@/test/db-fake";
 import { administerEscalaOperators } from "./operator-admin-service";
 import { GET, POST } from "../../../app/api/escalas/access/admin/route";
 const request = (data: unknown) =>
@@ -47,15 +16,34 @@ const request = (data: unknown) =>
     headers: { origin: "http://localhost", "content-type": "application/json" },
     body: JSON.stringify(data),
   });
+const models = dbFake.models;
+const mocks = {
+  policy: models.EscalaModuleAccessPolicy.first,
+  user: models.User.first,
+  operators: models.EscalaOperator.all,
+  create: models.EscalaOperator.create,
+  target: models.EscalaOperator.first,
+  update: models.EscalaOperator.updateAndCount,
+  revoke: models.EscalaModuleSession.updateAndCount,
+  grants: models.EscalaBranchAccess.all,
+  replace: models.EscalaOperatorBranchGrant.createAndCount,
+  lock: dbFake.execute,
+  workspaces: models.EscalaWorkspace.aggregate,
+  policies: models.EscalaBranchPolicyVersion.aggregate,
+  modeUpdate: models.EscalaModuleAccessPolicy.updateFirst,
+};
+const increment = expect.objectContaining({ RAW: "? + 1" });
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.actor = { userId: "admin", tenantId: "t", admin: true };
+  dbFake.reset();
+  context.actor = { userId: "admin", tenantId: "t", admin: true };
   mocks.user.mockResolvedValue({ id: "admin", tenantId: "t", status: "ACTIVE", role: "ADMIN" });
   mocks.policy.mockResolvedValue({ tenantId: "t", mode: "SCOPED", version: 1 });
-  mocks.count.mockResolvedValue(1);
+  mocks.workspaces.mockResolvedValue({ n: 1 });
+  mocks.policies.mockResolvedValue({ n: 1 });
   mocks.operators.mockResolvedValue([]);
   mocks.target.mockResolvedValue({ id: "o", tenantId: "t", permissionVersion: 2 });
-  mocks.update.mockResolvedValue({ count: 1 });
+  mocks.update.mockResolvedValue(1);
   mocks.create.mockResolvedValue({ id: "o" });
 });
 describe("administrative operator persistence and HTTP", () => {
@@ -102,7 +90,7 @@ describe("administrative operator persistence and HTTP", () => {
       mocks.operators.mockResolvedValue([
         { id: "o", usernameNormalized: "maria", displayName: "Pessoa sintética", active: true, permissionVersion: 1, branchGrants: data },
       ]);
-      return { count: data.length };
+      return data.length;
     });
     const response = await POST(
       request({
@@ -138,31 +126,34 @@ describe("administrative operator persistence and HTTP", () => {
     expect(response.status).toBe(200);
     expect(mocks.update).toHaveBeenCalledWith({
       where: { tenantId: "t", id: "o", permissionVersion: 2 },
-      data: expect.objectContaining({ permissionVersion: { increment: 1 } }),
+      data: expect.objectContaining({ permissionVersion: increment }),
     });
     expect(mocks.revoke).toHaveBeenCalledWith({ where: { tenantId: "t", operatorId: "o", revokedAt: null }, data: { revokedAt: expect.any(Date) } });
   });
   it("changes access mode without creating accounts or default grants", async () => {
     mocks.modeUpdate.mockImplementation(async () => {
-      mocks.policy.mockResolvedValue({ tenantId: "t", mode: "ADMIN_ONLY", version: 2 });
+      const updated = { tenantId: "t", mode: "ADMIN_ONLY", version: 2 };
+      mocks.policy.mockResolvedValue(updated);
+      return updated;
     });
     const response = await POST(request({ action: "SET_ACCESS_MODE", mode: "ADMIN_ONLY", expectedVersion: 1 }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ policy: { mode: "ADMIN_ONLY", version: 2 } });
-    expect(mocks.modeUpdate).toHaveBeenCalledWith({ where: { tenantId: "t" }, data: { mode: "ADMIN_ONLY", version: { increment: 1 } } });
+    expect(mocks.modeUpdate).toHaveBeenCalledWith({ where: { tenantId: "t" }, data: { mode: "ADMIN_ONLY", version: increment } });
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
     expect(mocks.revoke).toHaveBeenCalled();
   });
   it("rejects forged authority, foreign resources, unknown branch and CAS conflicts before mutation", async () => {
-    await expect(administerEscalaOperators(mocks.actor, { action: "REVOKE_SESSIONS", operatorId: "o", expectedPermissionVersion: 1 })).rejects.toMatchObject({
+    await expect(administerEscalaOperators(context.actor, { action: "REVOKE_SESSIONS", operatorId: "o", expectedPermissionVersion: 1 })).rejects.toMatchObject({
       status: 409,
     });
     mocks.target.mockResolvedValue(null);
     await expect(
-      administerEscalaOperators(mocks.actor, { action: "REVOKE_SESSIONS", operatorId: "foreign", expectedPermissionVersion: 2 }),
+      administerEscalaOperators(context.actor, { action: "REVOKE_SESSIONS", operatorId: "foreign", expectedPermissionVersion: 2 }),
     ).rejects.toMatchObject({ status: 404 });
-    mocks.count.mockResolvedValue(0);
+    mocks.workspaces.mockResolvedValue({ n: 0 });
+    mocks.policies.mockResolvedValue({ n: 0 });
     expect(
       (
         await POST(
@@ -184,7 +175,7 @@ describe("administrative operator persistence and HTTP", () => {
     expect(mocks.revoke).not.toHaveBeenCalled();
   });
   it("does not let an operator use administrative commands", async () => {
-    mocks.actor = { userId: "operator", tenantId: "t", admin: false };
+    context.actor = { userId: "operator", tenantId: "t", admin: false };
     mocks.user.mockResolvedValue({ id: "operator", tenantId: "t", status: "ACTIVE", role: "OPERATOR" });
     mocks.grants.mockResolvedValue([]);
     expect((await GET()).status).toBe(403);

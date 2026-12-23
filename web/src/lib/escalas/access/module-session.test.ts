@@ -1,10 +1,18 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ find: vi.fn(), update: vi.fn(), lock: vi.fn() }));
-vi.mock("@/lib/prisma", () => {
-  const db = { escalaModuleSession: { findFirst: mocks.find, updateMany: mocks.update }, $executeRaw: mocks.lock };
-  return { prisma: { $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+import { dbFake } from "@/test/db-fake";
+const mocks = {
+  get find() {
+    return dbFake.models.EscalaModuleSession.first;
+  },
+  get update() {
+    return dbFake.models.EscalaModuleSession.updateAndCount;
+  },
+  get lock() {
+    return dbFake.execute;
+  },
+};
 import {
   decodeEscalaSessionCookie,
   encodeEscalaSessionCookie,
@@ -16,9 +24,10 @@ import {
 } from "./module-session";
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "s".repeat(48));
   mocks.find.mockResolvedValue({ id: "session", tenantId: "t" });
-  mocks.update.mockResolvedValue({ count: 1 });
+  mocks.update.mockResolvedValue(1);
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("scoped session cookie primitives and revocation", () => {
@@ -38,7 +47,7 @@ describe("scoped session cookie primitives and revocation", () => {
       where: { id: "session", tenantId: "t", tokenHash: hashEscalaSessionToken(token), revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
-    expect(mocks.lock.mock.calls[0][1]).toBe("escala-access:t");
+    expect(mocks.lock.mock.calls[0][0].values).toEqual(["escala-access:t"]);
     expect(mocks.lock.mock.invocationCallOrder[0]).toBeLessThan(mocks.update.mock.invocationCallOrder[0]);
     expect(JSON.stringify(mocks.find.mock.calls)).not.toContain(token);
   });

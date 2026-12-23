@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { lockEscalaAccess } from "./access";
 
 export const ESCALA_ACCESS_COOKIE = "perfectutilitares.escalas-access";
@@ -59,13 +59,12 @@ export async function revokeEscalaModuleSessionCookie(value: string | null | und
   }
   if (!token) return;
   const tokenHash = hashEscalaSessionToken(token);
-  await prisma.$transaction(async tx => {
-    const session = await tx.escalaModuleSession.findFirst({ where: { tokenHash }, select: { id: true, tenantId: true } });
+  await db.transaction(async tx => {
+    const session = await tx.orm.public.EscalaModuleSession.select("id", "tenantId").first({ tokenHash });
     if (!session) return;
     await lockEscalaAccess(tx, session.tenantId);
-    await tx.escalaModuleSession.updateMany({
-      where: { id: session.id, tenantId: session.tenantId, tokenHash, revokedAt: null },
-      data: { revokedAt: new Date() },
+    await tx.orm.public.EscalaModuleSession.where({ id: session.id, tenantId: session.tenantId, tokenHash, revokedAt: null }).updateAndCount({
+      revokedAt: new Date(),
     });
   });
 }

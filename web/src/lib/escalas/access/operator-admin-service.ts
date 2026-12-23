@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { isUniqueViolation, requireRecord } from "@/lib/db-errors";
+import { fromDbList } from "@/lib/db-values";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
 import { canonicalBranchCode } from "../branch-code";
 import { parseEscalaOperatorAdminCommand } from "./operator-admin-input";
@@ -24,18 +26,11 @@ function firstActiveBranch(grants: readonly { active: boolean; branchCode: strin
 export async function listEscalaOperators(actor: EscalaActor) {
   await requireEscalaCapability(actor, "access.manage");
   const [policy, operators] = await Promise.all([
-    prisma.escalaModuleAccessPolicy.findUnique({ where: { tenantId: actor.tenantId } }),
-    prisma.escalaOperator.findMany({
-      where: { tenantId: actor.tenantId },
-      select: {
-        id: true,
-        usernameNormalized: true,
-        displayName: true,
-        active: true,
-        permissionVersion: true,
-        branchGrants: { select: { branchCode: true, active: true, capabilities: true } },
-      },
-    }),
+    db.orm.public.EscalaModuleAccessPolicy.first({ tenantId: actor.tenantId }),
+    db.orm.public.EscalaOperator.where({ tenantId: actor.tenantId })
+      .select("id", "usernameNormalized", "displayName", "active", "permissionVersion")
+      .include("branchGrants", grants => grants.select("branchCode", "active", "capabilities"))
+      .all(),
   ]);
   const sorted = operators
     .map(operator => ({ operator, branch: firstActiveBranch(operator.branchGrants) }))
@@ -49,7 +44,11 @@ export async function listEscalaOperators(actor: EscalaActor) {
     );
   return {
     policy: { mode: policy?.mode ?? "ADMIN_ONLY", version: policy?.version ?? 0 },
-    operators: sorted.map(({ operator: { usernameNormalized, ...operator } }) => ({ ...operator, username: usernameNormalized })),
+    operators: sorted.map(({ operator: { usernameNormalized, ...operator } }) => ({
+      ...operator,
+      branchGrants: operator.branchGrants.map(grant => ({ ...grant, capabilities: fromDbList(grant.capabilities) })),
+      username: usernameNormalized,
+    })),
   };
 }
 
@@ -57,82 +56,87 @@ export async function administerEscalaOperators(actor: EscalaActor, value: unkno
   const mode = modeCommand.safeParse(value);
   const parsed = parseEscalaOperatorAdminCommand(value);
   if (!mode.success && !parsed.ok) throw new EscalaError(400, "INVALID_OPERATOR_COMMAND", "Comando de administração inválido.");
-  await prisma
-    .$transaction(
+  await db
+    .transaction(
       async tx => {
+        const orm = tx.orm.public;
         await lockEscalaAccess(tx, actor.tenantId);
         await requireEscalaCapability(actor, "access.manage", undefined, tx);
         const now = new Date();
         if (mode.success) {
-          const policy = await tx.escalaModuleAccessPolicy.findUnique({ where: { tenantId: actor.tenantId } });
+          const policy = await orm.EscalaModuleAccessPolicy.first({ tenantId: actor.tenantId });
           if ((policy?.version ?? 0) !== mode.data.expectedVersion) throw conflict();
           if (policy)
-            await tx.escalaModuleAccessPolicy.update({ where: { tenantId: actor.tenantId }, data: { mode: mode.data.mode, version: { increment: 1 } } });
-          else await tx.escalaModuleAccessPolicy.create({ data: { tenantId: actor.tenantId, mode: mode.data.mode, version: 1 } });
-          await tx.escalaModuleSession.updateMany({ where: { tenantId: actor.tenantId, revokedAt: null }, data: { revokedAt: now } });
+            requireRecord(
+              await orm.EscalaModuleAccessPolicy.where({ tenantId: actor.tenantId }).updateFirst((row, { fns }) => ({
+                mode: mode.data.mode,
+                version: fns.raw`${row.version} + 1`.returns("pg/int4@1"),
+              })),
+            );
+          else await orm.EscalaModuleAccessPolicy.create({ tenantId: actor.tenantId, mode: mode.data.mode, version: 1 });
+          await orm.EscalaModuleSession.where({ tenantId: actor.tenantId, revokedAt: null }).updateAndCount({ revokedAt: now });
         } else if (parsed.ok) {
           const command = parsed.command;
           if ("branchGrants" in command)
             for (const grant of command.branchGrants) {
               const [workspace, approved] = await Promise.all([
-                tx.escalaWorkspace.count({ where: { tenantId: actor.tenantId, branchCode: grant.branchCode } }),
-                tx.escalaBranchPolicyVersion.count({ where: { tenantId: actor.tenantId, branchCode: grant.branchCode, revokedAt: null } }),
+                orm.EscalaWorkspace.where({ tenantId: actor.tenantId, branchCode: grant.branchCode }).aggregate(a => ({ n: a.count() })),
+                orm.EscalaBranchPolicyVersion.where({ tenantId: actor.tenantId, branchCode: grant.branchCode, revokedAt: null }).aggregate(a => ({
+                  n: a.count(),
+                })),
               ]);
-              if (!workspace && !approved) throw new EscalaError(422, "ESCALA_BRANCH_FORBIDDEN", "A filial não possui referência administrativa cadastrada.");
+              if (!workspace.n && !approved.n)
+                throw new EscalaError(422, "ESCALA_BRANCH_FORBIDDEN", "A filial não possui referência administrativa cadastrada.");
             }
           if (command.action === "CREATE_OPERATOR") {
-            const operator = await tx.escalaOperator.create({
-              data: { tenantId: actor.tenantId, usernameNormalized: command.usernameNormalized, displayName: command.displayName, active: command.active },
-              select: { id: true },
+            const operator = await orm.EscalaOperator.select("id").create({
+              tenantId: actor.tenantId,
+              usernameNormalized: command.usernameNormalized,
+              displayName: command.displayName,
+              active: command.active,
             });
             // Both foreign keys share tenantId. Persist grants explicitly in this same transaction.
             if (command.branchGrants.length)
-              await tx.escalaOperatorBranchGrant.createMany({
-                data: command.branchGrants.map(grant => ({ ...grant, tenantId: actor.tenantId, operatorId: operator.id })),
-              });
+              await orm.EscalaOperatorBranchGrant.createAndCount(
+                command.branchGrants.map(grant => ({ ...grant, tenantId: actor.tenantId, operatorId: operator.id })),
+              );
           } else {
-            const operator = await tx.escalaOperator.findUnique({ where: { tenantId_id: { tenantId: actor.tenantId, id: command.operatorId } } });
+            const operator = await orm.EscalaOperator.first({ tenantId: actor.tenantId, id: command.operatorId });
             if (!operator) throw new EscalaError(404, "ESCALA_OPERATOR_NOT_FOUND", "Cadastro não encontrado.");
             if (operator.permissionVersion !== command.expectedPermissionVersion || operator.permissionVersion >= 2_147_483_647) throw conflict();
-            const update = await tx.escalaOperator.updateMany({
-              where: { tenantId: actor.tenantId, id: operator.id, permissionVersion: command.expectedPermissionVersion },
-              data: {
-                permissionVersion: { increment: 1 },
-                ...(command.action === "UPDATE_OPERATOR"
-                  ? { usernameNormalized: command.usernameNormalized, displayName: command.displayName, active: command.active }
-                  : {}),
-              },
-            });
-            if (update.count !== 1) throw conflict();
+            const updated = await orm.EscalaOperator.where({
+              tenantId: actor.tenantId,
+              id: operator.id,
+              permissionVersion: command.expectedPermissionVersion,
+            }).updateAndCount((row, { fns }) => ({
+              permissionVersion: fns.raw`${row.permissionVersion} + 1`.returns("pg/int4@1"),
+              ...(command.action === "UPDATE_OPERATOR"
+                ? { usernameNormalized: command.usernameNormalized, displayName: command.displayName, active: command.active }
+                : {}),
+            }));
+            if (updated !== 1) throw conflict();
             if (command.action === "REPLACE_BRANCH_GRANTS") {
-              await tx.escalaOperatorBranchGrant.deleteMany({ where: { tenantId: actor.tenantId, operatorId: operator.id } });
+              await orm.EscalaOperatorBranchGrant.where({ tenantId: actor.tenantId, operatorId: operator.id }).deleteAndCount();
               if (command.branchGrants.length)
-                await tx.escalaOperatorBranchGrant.createMany({
-                  data: command.branchGrants.map(grant => ({ ...grant, tenantId: actor.tenantId, operatorId: operator.id })),
-                });
+                await orm.EscalaOperatorBranchGrant.createAndCount(
+                  command.branchGrants.map(grant => ({ ...grant, tenantId: actor.tenantId, operatorId: operator.id })),
+                );
             }
-            await tx.escalaModuleSession.updateMany({
-              where: { tenantId: actor.tenantId, operatorId: operator.id, revokedAt: null },
-              data: { revokedAt: now },
-            });
+            await orm.EscalaModuleSession.where({ tenantId: actor.tenantId, operatorId: operator.id, revokedAt: null }).updateAndCount({ revokedAt: now });
           }
         }
-        await tx.auditLog.create({
-          data: {
-            userId: actor.userId,
-            action: "UPDATE",
-            entity: "EscalaModuleAccessPolicy",
-            entityId: actor.tenantId,
-            metadata: { tenantId: actor.tenantId, command: mode.success ? mode.data.action : parsed.ok ? parsed.command.action : "INVALID" },
-          },
+        await orm.AuditLog.create({
+          userId: actor.userId,
+          action: "UPDATE",
+          entity: "EscalaModuleAccessPolicy",
+          entityId: actor.tenantId,
+          metadata: { tenantId: actor.tenantId, command: mode.success ? mode.data.action : parsed.ok ? parsed.command.action : "INVALID" },
         });
       },
       { isolationLevel: "ReadCommitted", timeout: 15_000 },
     )
     .catch((error: unknown) => {
-      if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
-        throw new EscalaError(409, "ESCALA_OPERATOR_EXISTS", "Já existe um cadastro com esse nome nesta empresa.");
-      }
+      if (isUniqueViolation(error)) throw new EscalaError(409, "ESCALA_OPERATOR_EXISTS", "Já existe um cadastro com esse nome nesta empresa.");
       throw error;
     });
   return listEscalaOperators(actor);

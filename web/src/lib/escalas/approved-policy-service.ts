@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor, type ModelFields } from "@/lib/db";
+import { isUniqueViolation, requireRecord } from "@/lib/db-errors";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access/access";
 import { buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
 import { stableEscalaJson } from "./operational-input-policy";
@@ -30,23 +30,23 @@ export function hasCarriedApproval(snapshot: unknown): boolean {
 export async function loadEscalaApproval(
   actor: EscalaActor,
   id: string,
-  db: Prisma.TransactionClient = prisma,
+  executor: DatabaseExecutor = db,
   scope?: Pick<EscalaInput, "branchCode" | "startDate" | "endDate" | "visibleMonth" | "periodMode">,
 ) {
-  return readApprovalChain(actor, id, db, scope, new Set());
+  return readApprovalChain(actor, id, executor, scope, new Set());
 }
 
 async function readApprovalChain(
   actor: EscalaActor,
   id: string,
-  db: Prisma.TransactionClient,
+  executor: DatabaseExecutor,
   scope: Pick<EscalaInput, "branchCode" | "startDate" | "endDate" | "visibleMonth" | "periodMode"> | undefined,
   seen: Set<string>,
 ): Promise<{
-  row: Awaited<ReturnType<Prisma.TransactionClient["escalaBranchPolicyVersion"]["findFirstOrThrow"]>>;
+  row: ModelFields["EscalaBranchPolicyVersion"];
   snapshot: import("./approved-policy").EscalaApprovedPolicySnapshot;
 }> {
-  const row = await db.escalaBranchPolicyVersion.findFirst({ where: { tenantId: actor.tenantId, id } });
+  const row = await executor.orm.public.EscalaBranchPolicyVersion.first({ tenantId: actor.tenantId, id });
   if (!row || row.id !== id || row.tenantId !== actor.tenantId)
     throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "É necessária uma configuração administrativa aprovada para este período.");
   if (row.revokedAt) throw new EscalaError(409, "ESCALA_CONFIG_REVOKED", "A configuração foi revogada. Consulte o administrador.");
@@ -82,14 +82,15 @@ async function readApprovalChain(
     const origin = provenance.origin;
     if (!origin || seen.has(id)) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "A origem da configuração herdada não pôde ser conferida.");
     seen.add(id);
-    const previous = await db.escalaRevision.findUnique({
-      where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: origin.workspaceId, revision: origin.revision } },
-      select: { input: true, approvedPolicyVersionId: true },
+    const previous = await executor.orm.public.EscalaRevision.select("input", "approvedPolicyVersionId").first({
+      tenantId: actor.tenantId,
+      workspaceId: origin.workspaceId,
+      revision: origin.revision,
     });
     const source = escalaInputSchema.safeParse(previous?.input);
     if (!previous?.approvedPolicyVersionId || !source.success || source.data.branchCode !== config.branchCode || !precedesMonthlyPeriod(source.data, config))
       throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "A origem da configuração herdada não pertence ao mês anterior desta filial.");
-    const parent = await readApprovalChain(actor, previous.approvedPolicyVersionId, db, source.data, seen);
+    const parent = await readApprovalChain(actor, previous.approvedPolicyVersionId, executor, source.data, seen);
     if (parent.row.approvedById !== row.approvedById || parent.row.approvedAt.valueOf() !== row.approvedAt.valueOf())
       throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "A autorização original da configuração herdada diverge.");
   }
@@ -104,10 +105,9 @@ export async function inputFromEscalaApproval(actor: EscalaActor, id: string) {
 }
 export async function listEscalaApprovals(actor: EscalaActor, branchCode: string, startDate: string, endDate: string, mode?: EscalaPeriodMode) {
   await requireEscalaCapability(actor, "workspace.read", branchCode);
-  const rows = await prisma.escalaBranchPolicyVersion.findMany({
-    where: { tenantId: actor.tenantId, branchCode, startDate, endDate },
-    orderBy: { version: "desc" },
-  });
+  const rows = await db.orm.public.EscalaBranchPolicyVersion.where({ tenantId: actor.tenantId, branchCode, startDate, endDate })
+    .orderBy(row => row.version.desc())
+    .all();
   return {
     policies: rows.flatMap(row => {
       const checked = readEscalaApprovedPolicy(row.snapshot, row.snapshotHash);
@@ -132,39 +132,34 @@ export async function administerEscalaApproval(actor: EscalaActor, value: unknow
   const command = approve.safeParse(value),
     revocation = revoke.safeParse(value);
   if (!command.success && !revocation.success) throw new EscalaError(400, "ESCALA_INVALID_COMMAND", "Comando inválido.");
-  return prisma
-    .$transaction(
+  return db
+    .transaction(
       async tx => {
+        const orm = tx.orm.public;
         await lockEscalaAccess(tx, actor.tenantId);
         await requireEscalaCapability(actor, "settings.manage", undefined, tx);
         if (revocation.success) {
-          const row = await tx.escalaBranchPolicyVersion.findFirst({ where: { id: revocation.data.id, tenantId: actor.tenantId } });
+          const row = await orm.EscalaBranchPolicyVersion.first({ id: revocation.data.id, tenantId: actor.tenantId });
           if (!row) throw new EscalaError(404, "ESCALA_NOT_FOUND", "Configuração não encontrada.");
           if (!row.revokedAt)
-            await tx.escalaBranchPolicyVersion.update({ where: { tenantId_id: { tenantId: actor.tenantId, id: row.id } }, data: { revokedAt: new Date() } });
-          await tx.auditLog.create({
-            data: {
-              userId: actor.userId,
-              action: "UPDATE",
-              entity: "EscalaBranchPolicyVersion",
-              entityId: row.id,
-              metadata: { tenantId: actor.tenantId, action: "REVOKE" },
-            },
+            requireRecord(await orm.EscalaBranchPolicyVersion.where({ tenantId: actor.tenantId, id: row.id }).updateFirst({ revokedAt: new Date() }));
+          await orm.AuditLog.create({
+            userId: actor.userId,
+            action: "UPDATE",
+            entity: "EscalaBranchPolicyVersion",
+            entityId: row.id,
+            metadata: { tenantId: actor.tenantId, action: "REVOKE" },
           });
           return { revoked: true };
         }
         if (!command.success) throw new EscalaError(400, "ESCALA_INVALID_COMMAND", "Comando inválido.");
         const data = command.data;
         if (data.origin) {
-          const row = await tx.escalaWorkspace.findFirst({ where: { id: data.origin.workspaceId, tenantId: actor.tenantId, revision: data.origin.revision } });
-          const source = await tx.escalaRevision.findUnique({
-            where: {
-              tenantId_workspaceId_revision: {
-                tenantId: actor.tenantId,
-                workspaceId: data.origin.workspaceId,
-                revision: data.origin.revision,
-              },
-            },
+          const row = await orm.EscalaWorkspace.first({ id: data.origin.workspaceId, tenantId: actor.tenantId, revision: data.origin.revision });
+          const source = await orm.EscalaRevision.first({
+            tenantId: actor.tenantId,
+            workspaceId: data.origin.workspaceId,
+            revision: data.origin.revision,
           });
           if (!row || !source || stableEscalaJson(source.input) !== stableEscalaJson(data.input))
             throw new EscalaError(409, "ESCALA_STALE_REVISION", "A origem mudou ou difere da revisão selecionada.");
@@ -203,28 +198,28 @@ export async function administerEscalaApproval(actor: EscalaActor, value: unknow
         if (!built.ok) throw new EscalaError(422, "INVALID_APPROVED_POLICY", "A configuração não possui dados aprovados coerentes para este período.");
         const candidate = built.value;
         assertExtendedEscalaSnapshotWritable(candidate.snapshot.seed);
-        const last = await tx.escalaBranchPolicyVersion.findFirst({
-          where: { tenantId: actor.tenantId, branchCode: candidate.branchCode, startDate: candidate.startDate, endDate: candidate.endDate },
-          orderBy: { version: "desc" },
-          select: { version: true },
-        });
+        const last = await orm.EscalaBranchPolicyVersion.where({
+          tenantId: actor.tenantId,
+          branchCode: candidate.branchCode,
+          startDate: candidate.startDate,
+          endDate: candidate.endDate,
+        })
+          .select("version")
+          .orderBy(policy => policy.version.desc())
+          .first();
         if (last && last.version >= 2_147_483_647) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O limite de versões foi atingido.");
-        const row = await tx.escalaBranchPolicyVersion.create({
-          data: {
-            ...candidate,
-            version: (last?.version ?? 0) + 1,
-            snapshot: JSON.parse(JSON.stringify(candidate.snapshot)),
-            approvedAt: new Date(candidate.approvedAt),
-          },
+        const row = await orm.EscalaBranchPolicyVersion.create({
+          ...candidate,
+          version: (last?.version ?? 0) + 1,
+          snapshot: JSON.parse(JSON.stringify(candidate.snapshot)),
+          approvedAt: new Date(candidate.approvedAt),
         });
-        await tx.auditLog.create({
-          data: {
-            userId: actor.userId,
-            action: "CREATE",
-            entity: "EscalaBranchPolicyVersion",
-            entityId: row.id,
-            metadata: { tenantId: actor.tenantId, branchCode: row.branchCode, version: row.version },
-          },
+        await orm.AuditLog.create({
+          userId: actor.userId,
+          action: "CREATE",
+          entity: "EscalaBranchPolicyVersion",
+          entityId: row.id,
+          metadata: { tenantId: actor.tenantId, branchCode: row.branchCode, version: row.version },
         });
         return {
           policy: {
@@ -243,7 +238,7 @@ export async function administerEscalaApproval(actor: EscalaActor, value: unknow
       { isolationLevel: "ReadCommitted", timeout: 15_000 },
     )
     .catch((error: unknown) => {
-      if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      if (isUniqueViolation(error)) {
         throw new EscalaError(409, "ESCALA_STALE_REVISION", "Outra aprovação ocupou esta versão. Atualize antes de tentar novamente.");
       }
       throw error;

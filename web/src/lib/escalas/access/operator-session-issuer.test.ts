@@ -1,22 +1,44 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  tenant: vi.fn(),
-  lock: vi.fn(),
-  operator: vi.fn(),
-  policy: vi.fn(),
-  list: vi.fn(),
-  revoke: vi.fn(),
-  create: vi.fn(),
-  audit: vi.fn(),
-  remove: vi.fn(),
-  transaction: vi.fn(),
-  commit: vi.fn(),
-  accessLock: vi.fn(),
-}));
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+import { dbFake } from "@/test/db-fake";
 
+const mocks = {
+  get tenant() {
+    return dbFake.models.Tenant.first;
+  },
+  get lock() {
+    return dbFake.query;
+  },
+  get accessLock() {
+    return dbFake.execute;
+  },
+  get operator() {
+    return dbFake.models.EscalaOperator.first;
+  },
+  get policy() {
+    return dbFake.models.EscalaModuleAccessPolicy.first;
+  },
+  get list() {
+    return dbFake.models.EscalaModuleSession.all;
+  },
+  get revoke() {
+    return dbFake.models.EscalaModuleSession.updateAndCount;
+  },
+  get create() {
+    return dbFake.models.EscalaModuleSession.create;
+  },
+  get audit() {
+    return dbFake.models.AuditLog.create;
+  },
+  get remove() {
+    return dbFake.models.EscalaModuleSession.deleteAndCount;
+  },
+  get transaction() {
+    return dbFake.transaction;
+  },
+};
 import { decodeEscalaSessionCookie } from "./module-session";
 import { createEscalaScopedModuleSession } from "./operator-session-issuer";
 
@@ -30,9 +52,11 @@ const noWrites = () => {
   expect(mocks.audit).not.toHaveBeenCalled();
   expect(mocks.remove).not.toHaveBeenCalled();
 };
+const rolledBack = (failure: unknown) => expect(mocks.transaction.mock.results[0].value).rejects.toBe(failure);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   vi.useFakeTimers();
   vi.setSystemTime(now);
   vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "s".repeat(48));
@@ -43,22 +67,9 @@ beforeEach(() => {
   mocks.operator.mockResolvedValue(operator());
   mocks.policy.mockResolvedValue(policy());
   mocks.list.mockResolvedValue([]);
-  mocks.revoke.mockResolvedValue({ count: 0 });
+  mocks.revoke.mockResolvedValue(0);
   mocks.create.mockResolvedValue({ id: "session-new" });
   mocks.audit.mockResolvedValue({ id: "audit-1" });
-  mocks.transaction.mockImplementation(async operation => {
-    const result = await operation({
-      tenant: { findUnique: mocks.tenant },
-      $queryRaw: mocks.lock,
-      $executeRaw: mocks.accessLock,
-      escalaOperator: { findUnique: mocks.operator },
-      escalaModuleAccessPolicy: { findUnique: mocks.policy },
-      escalaModuleSession: { findMany: mocks.list, updateMany: mocks.revoke, create: mocks.create, deleteMany: mocks.remove },
-      auditLog: { create: mocks.audit },
-    });
-    mocks.commit();
-    return result;
-  });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -72,7 +83,7 @@ describe("username-only scoped Escalas session issuance", () => {
     const token = decodeEscalaSessionCookie(result?.value);
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(mocks.tenant).toHaveBeenCalledWith({ where: { slug: "configured-company" }, select: { id: true } });
-    expect(mocks.operator).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId_id: { tenantId: "tenant-a", id: "operator-1" } } }));
+    expect(mocks.operator).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-a", id: "operator-1" } }));
     expect(mocks.policy).toHaveBeenCalledWith({ where: { tenantId: "tenant-a" }, select: { tenantId: true, mode: true, version: true } });
     expect(mocks.create).toHaveBeenCalledWith({
       data: {
@@ -96,18 +107,18 @@ describe("username-only scoped Escalas session issuance", () => {
     });
     expect(JSON.stringify(mocks.create.mock.calls)).not.toContain(token);
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toMatch(/maria|username|tokenHash/);
-    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted", maxWait: 5_000, timeout: 5_000 });
-    expect(mocks.commit).toHaveBeenCalledOnce();
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted", timeout: 5_000 });
+    await expect(mocks.transaction.mock.results[0].value).resolves.toEqual(result);
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
   it("parameterizes the exact normalized name instead of interpolating it into SQL", async () => {
     mocks.lock.mockResolvedValueOnce([]);
     expect(await createEscalaScopedModuleSession("Maria' OR 1=1 --")).toBeNull();
-    const [strings, ...parameters] = mocks.lock.mock.calls[0];
-    expect(strings.join("?")).toMatch(/WHERE "tenantId" = \? AND "usernameNormalized" = \?\s+FOR UPDATE/);
-    expect(strings.join("")).not.toContain("Maria");
-    expect(parameters).toEqual(["tenant-a", "maria' or 1=1 --"]);
+    const [{ sql, values }] = mocks.lock.mock.calls[0];
+    expect(sql).toMatch(/WHERE "tenantId" = \? AND "usernameNormalized" = \? FOR UPDATE/);
+    expect(sql).not.toMatch(/maria/i);
+    expect(values).toEqual(["tenant-a", "maria' or 1=1 --"]);
     noWrites();
   });
 
@@ -260,17 +271,17 @@ describe("username-only scoped Escalas session issuance", () => {
     vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "");
     await expect(createEscalaScopedModuleSession("maria")).rejects.toThrow("Operational cookie secret is not configured securely");
     expect(mocks.list).not.toHaveBeenCalled();
-    expect(mocks.commit).not.toHaveBeenCalled();
+    await expect(mocks.transaction.mock.results[0].value).rejects.toThrow("not configured securely");
     noWrites();
   });
 
-  it.each(["tenant", "lock", "operator", "policy", "list", "revoke", "create", "audit"] as const)(
+  it.each(["tenant", "accessLock", "lock", "operator", "policy", "list", "revoke", "create", "audit"] as const)(
     "propagates %s failure without returning a session or retrying the transaction",
     async step => {
       const failure = new Error(`synthetic ${step} failure`);
       mocks[step].mockRejectedValueOnce(failure);
       await expect(createEscalaScopedModuleSession("maria")).rejects.toBe(failure);
-      expect(mocks.commit).not.toHaveBeenCalled();
+      await rolledBack(failure);
       expect(mocks.transaction).toHaveBeenCalledOnce();
       expect(mocks.remove).not.toHaveBeenCalled();
       if (step === "create") expect(mocks.audit).not.toHaveBeenCalled();

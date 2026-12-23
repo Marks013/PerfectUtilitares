@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import type { AppSession } from "@/auth";
+import { db } from "@/lib/db";
 import { allowedBranches, branchPermission, type EscalaActor, requireEscalaCapability } from "@/lib/escalas/access/access";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
 import { revokeEscalaModuleSessionCookie } from "@/lib/escalas/access/module-session";
@@ -36,6 +37,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await sql.rows(`DELETE FROM "ApiRateLimitBucket" WHERE "key" LIKE 'escacesso%'`);
   await sql.close();
+  await db.close();
 });
 
 const liveSessions = async (operator: string) =>

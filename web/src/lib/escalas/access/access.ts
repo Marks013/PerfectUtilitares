@@ -1,6 +1,6 @@
 import type { AppSession } from "@/auth";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor, type Transaction } from "@/lib/db";
+import { fromDbList } from "@/lib/db-values";
 import { canonicalBranchCode } from "../branch-code";
 
 import { EscalaError } from "../errors";
@@ -20,19 +20,21 @@ export type EscalaActor = {
 export type EscalaPermission = { canEdit: boolean; canPublish: boolean };
 
 /** Serializes module policy/grant/session changes and final writes in the same tenant. */
-export async function lockEscalaAccess(tx: Prisma.TransactionClient, tenantId: string) {
+export async function lockEscalaAccess(tx: Transaction, tenantId: string) {
   const key = `escala-access:${tenantId}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  await tx.execute(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.affectedCount().build());
 }
 
-async function currentEscalaPermissionContext(actor: EscalaActor, db: Prisma.TransactionClient = prisma): Promise<EscalaPermissionContext> {
-  const policy = await db.escalaModuleAccessPolicy.findUnique({ where: { tenantId: actor.tenantId } });
+async function currentEscalaPermissionContext(actor: EscalaActor, executor: DatabaseExecutor = db): Promise<EscalaPermissionContext> {
+  const orm = executor.orm.public;
+  const policy = await orm.EscalaModuleAccessPolicy.first({ tenantId: actor.tenantId });
   if (actor.userId) {
-    if (db !== prisma) await db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${actor.userId} AND "tenantId" = ${actor.tenantId} FOR SHARE`;
-    const user = await db.user.findFirst({
-      where: { id: actor.userId, tenantId: actor.tenantId },
-      select: { id: true, tenantId: true, status: true, role: true, securityVersion: true },
-    });
+    if (executor !== db) {
+      await executor.execute(
+        executor.raw.sql`SELECT "id" FROM "User" WHERE "id" = ${actor.userId} AND "tenantId" = ${actor.tenantId} FOR SHARE`.affectedCount().build(),
+      );
+    }
+    const user = await orm.User.where({ id: actor.userId, tenantId: actor.tenantId }).select("id", "tenantId", "status", "role", "securityVersion").first();
     if (
       !user ||
       user.id !== actor.userId ||
@@ -47,10 +49,7 @@ async function currentEscalaPermissionContext(actor: EscalaActor, db: Prisma.Tra
     const grants =
       user.role === "ADMIN"
         ? []
-        : await db.escalaBranchAccess.findMany({
-            where: { tenantId: actor.tenantId, userId: user.id },
-            select: { tenantId: true, userId: true, branchCode: true, role: true },
-          });
+        : await orm.EscalaBranchAccess.where({ tenantId: actor.tenantId, userId: user.id }).select("tenantId", "userId", "branchCode", "role").all();
     return {
       tenantId: actor.tenantId,
       mode: policy?.mode ?? "ADMIN_ONLY",
@@ -58,18 +57,20 @@ async function currentEscalaPermissionContext(actor: EscalaActor, db: Prisma.Tra
     };
   }
   if (actor.moduleSessionId) {
-    const session = await db.escalaModuleSession.findFirst({
-      where: { id: actor.moduleSessionId, tenantId: actor.tenantId },
-      include: { operator: { include: { branchGrants: true } } },
-    });
-    const resolved = resolveEscalaOperatorSession({ tenantId: actor.tenantId, now: new Date(), policy, session, operator: session?.operator ?? null });
+    const session = await orm.EscalaModuleSession.where({ id: actor.moduleSessionId, tenantId: actor.tenantId })
+      .include("operator", operator => operator.include("branchGrants"))
+      .first();
+    const operator = session?.operator
+      ? { ...session.operator, branchGrants: session.operator.branchGrants.map(grant => ({ ...grant, capabilities: fromDbList(grant.capabilities) })) }
+      : null;
+    const resolved = resolveEscalaOperatorSession({ tenantId: actor.tenantId, now: new Date(), policy, session, operator });
     if (resolved.kind === "resolved") return { tenantId: actor.tenantId, mode: "SCOPED", principal: resolved.principal };
   }
   throw new EscalaError(401, "ESCALA_ACCESS_REQUIRED", "O acesso expirou ou foi revogado. Entre novamente.");
 }
 
-export async function requireEscalaCapability(actor: EscalaActor, capability: EscalaCapability, branchCode?: string, db: Prisma.TransactionClient = prisma) {
-  const context = { ...(await currentEscalaPermissionContext(actor, db)), branchCode };
+export async function requireEscalaCapability(actor: EscalaActor, capability: EscalaCapability, branchCode?: string, executor: DatabaseExecutor = db) {
+  const context = { ...(await currentEscalaPermissionContext(actor, executor)), branchCode };
   if (!decideEscalaPermission(context, capability).allowed)
     throw new EscalaError(
       403,

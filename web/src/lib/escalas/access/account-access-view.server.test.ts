@@ -1,7 +1,15 @@
 import type { AppSession } from "@/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ grants: vi.fn(), policy: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findMany: mocks.grants }, escalaModuleAccessPolicy: { findUnique: mocks.policy } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+import { dbFake } from "@/test/db-fake";
+const mocks = {
+  get grants() {
+    return dbFake.models.EscalaBranchAccess.all;
+  },
+  get policy() {
+    return dbFake.models.EscalaModuleAccessPolicy.first;
+  },
+};
 import { getEscalaAccountClientAccess } from "./account-access-view.server";
 import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
 
@@ -16,6 +24,7 @@ function grant(branchCode: string, role = "PLANNER", ownership = {}) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   mocks.grants.mockResolvedValue([]);
   mocks.policy.mockResolvedValue({ mode: "SCOPED" });
 });

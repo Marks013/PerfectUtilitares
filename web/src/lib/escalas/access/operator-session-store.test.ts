@@ -1,10 +1,20 @@
 import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ find: vi.fn(), transaction: vi.fn(), cookies: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: mocks.cookies }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
+const next = vi.hoisted(() => ({ cookies: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: next.cookies }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+import { dbFake } from "@/test/db-fake";
 
+const mocks = {
+  cookies: next.cookies,
+  get find() {
+    return dbFake.models.EscalaModuleSession.first;
+  },
+  get transaction() {
+    return dbFake.transaction;
+  },
+};
 import { encodeEscalaSessionCookie, ESCALA_ACCESS_COOKIE, EscalaSessionConfigurationError } from "./module-session";
 import { getEscalaScopedModuleSession, verifyEscalaScopedSessionCookie } from "./operator-session-store";
 
@@ -33,13 +43,13 @@ function row() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   vi.useFakeTimers();
   vi.setSystemTime(now);
   vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "s".repeat(48));
   vi.stubEnv("DEFAULT_TENANT_SLUG", " configured-company ");
   mocks.find.mockResolvedValue(row());
   mocks.cookies.mockResolvedValue(new Map());
-  mocks.transaction.mockImplementation(async operation => operation({ escalaModuleSession: { findFirst: mocks.find } }));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -61,11 +71,11 @@ describe("persisted scoped Escalas session adapter", () => {
       expect.objectContaining({
         where: {
           tokenHash: createHash("sha256").update(`escalas:${token}`).digest("hex"),
-          tenant: { slug: "configured-company" },
+          tenant: { some: { slug: "configured-company" } },
         },
       }),
     );
-    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 5_000 });
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead", timeout: 5_000 });
     expect(JSON.stringify(mocks.find.mock.calls)).not.toContain(token);
     expect(JSON.stringify(result)).not.toContain(token);
   });
@@ -167,7 +177,7 @@ describe("persisted scoped Escalas session adapter", () => {
   it("uses an explicit configured tenant or the existing principal slug, never a first-tenant query", async () => {
     vi.stubEnv("DEFAULT_TENANT_SLUG", "  ");
     await verifyEscalaScopedSessionCookie(encodeEscalaSessionCookie(token));
-    expect(mocks.find.mock.calls[0][0].where.tenant).toEqual({ slug: "principal" });
+    expect(mocks.find.mock.calls[0][0].where.tenant).toEqual({ some: { slug: "principal" } });
   });
 
   it("reads only the Escalas cookie from the request cookie store", async () => {

@@ -3,10 +3,11 @@ import type { Key, ReactElement } from "react";
 import { encode } from "next-auth/jwt";
 vi.mock("@/lib/auth/site-session-secret", () => ({ siteSessionSecret: "synthetic-f08-site-cookie-test-key-795" }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { EscalaSessionResponse } from "@/lib/escalas/access/access-contracts";
 
-const mocks = vi.hoisted(() => ({ account: vi.fn(), module: vi.fn(), policy: vi.fn(), grants: vi.fn(), workspace: vi.fn(), siteCookie: "" }));
+const mocks = vi.hoisted(() => ({ account: vi.fn(), module: vi.fn(), workspace: vi.fn(), siteCookie: "" }));
 const hooks = vi.hoisted(() => ({
   slots: [] as unknown[],
   deps: [] as (readonly unknown[] | undefined)[],
@@ -115,7 +116,7 @@ vi.mock("react/jsx-dev-runtime", async importOriginal => {
 vi.mock("@/auth", () => ({ auth: mocks.account }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ cookie: mocks.siteCookie }) }));
 vi.mock("@/app/login/actions", () => ({ logoutAction: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaBranchAccess: { findMany: mocks.grants } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/escalas/access/operator-session-store", async original => ({
   ...(await original<typeof import("@/lib/escalas/access/operator-session-store")>()),
   getEscalaScopedModuleSession: mocks.module,
@@ -287,6 +288,7 @@ function boundary(context: EscalaClientAccess = operatorContext(), expiry = expi
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   hooks.slots = [];
   hooks.deps = [];
   hooks.cleanup = [];
@@ -299,8 +301,8 @@ beforeEach(() => {
   mocks.siteCookie = "";
   mocks.account.mockResolvedValue(null);
   mocks.module.mockResolvedValue(null);
-  mocks.policy.mockResolvedValue({ mode: "SCOPED" });
-  mocks.grants.mockResolvedValue([]);
+  dbFake.models.EscalaModuleAccessPolicy.first.mockResolvedValue({ mode: "SCOPED" });
+  dbFake.models.EscalaBranchAccess.all.mockResolvedValue([]);
   vi.stubGlobal("window", Object.assign(new EventTarget(), { setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay) }));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => setTimeout(() => callback(Date.now()), 0));
@@ -355,11 +357,11 @@ describe("real entry page with scoped context", () => {
     expect(html).toContain("Planejamento protegido");
     expect(html).not.toContain("Nome cadastrado");
     expect(mocks.module).not.toHaveBeenCalled();
-    expect(mocks.grants).not.toHaveBeenCalled();
+    expect(dbFake.models.EscalaBranchAccess.all).not.toHaveBeenCalled();
   });
   it("keeps a non-admin account scoped instead of promoting it or using the nominal cookie", async () => {
     mocks.account.mockResolvedValue({ user: { id: "account", tenantId: "account-tenant", status: "ACTIVE", role: "OPERATOR" } });
-    mocks.grants.mockResolvedValue([{ tenantId: "account-tenant", userId: "account", branchCode: "008", role: "VIEWER" }]);
+    dbFake.models.EscalaBranchAccess.all.mockResolvedValue([{ tenantId: "account-tenant", userId: "account", branchCode: "008", role: "VIEWER" }]);
     mocks.module.mockResolvedValue(scope());
     await mount(await EscalaPage());
     expect(mocks.workspace).toHaveBeenLastCalledWith(
@@ -395,7 +397,7 @@ describe("real entry page with scoped context", () => {
     if (source === "authentication") mocks.account.mockRejectedValue(failure);
     if (source === "account-context") {
       mocks.account.mockResolvedValue({ user: { id: "account", tenantId: "tenant", status: "ACTIVE", role: "OPERATOR" } });
-      mocks.policy.mockRejectedValue(failure);
+      dbFake.models.EscalaModuleAccessPolicy.first.mockRejectedValue(failure);
     }
     if (source === "nominal-session") mocks.module.mockRejectedValue(failure);
     await mount(await EscalaPage());
@@ -575,7 +577,7 @@ describe("real nominal boundary and session client", () => {
   });
   it("preserves the r2 APPROVER account projection without granting it to USERNAME", async () => {
     mocks.account.mockResolvedValue({ user: { id: "approver", tenantId: "tenant", status: "ACTIVE", role: "OPERATOR" } });
-    mocks.grants.mockResolvedValue([{ tenantId: "tenant", userId: "approver", branchCode: "002", role: "APPROVER" }]);
+    dbFake.models.EscalaBranchAccess.all.mockResolvedValue([{ tenantId: "tenant", userId: "approver", branchCode: "002", role: "APPROVER" }]);
     await mount(await EscalaPage());
     expect(mocks.workspace).toHaveBeenLastCalledWith(
       expect.objectContaining({

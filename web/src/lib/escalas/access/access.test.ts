@@ -1,13 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const db = vi.hoisted(() => ({ policy: vi.fn(), user: vi.fn(), grants: vi.fn(), session: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    escalaModuleAccessPolicy: { findUnique: db.policy },
-    user: { findFirst: db.user },
-    escalaBranchAccess: { findMany: db.grants },
-    escalaModuleSession: { findFirst: db.session },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+import { dbFake } from "@/test/db-fake";
 import { allowedBranches, branchPermission, requireEscalaCapability, requireEscalaPermission, type EscalaActor } from "./access";
 const canCreate = async (actor: EscalaActor) => {
   const branches = await allowedBranches(actor, "workspace.create");
@@ -42,8 +35,23 @@ function session() {
     },
   };
 }
+const db = {
+  get policy() {
+    return dbFake.models.EscalaModuleAccessPolicy.first;
+  },
+  get user() {
+    return dbFake.models.User.first;
+  },
+  get grants() {
+    return dbFake.models.EscalaBranchAccess.all;
+  },
+  get session() {
+    return dbFake.models.EscalaModuleSession.first;
+  },
+};
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   delete admin.accountSecurityVersion;
   db.policy.mockResolvedValue({ tenantId: "t", mode: "SCOPED", version: 1 });
   db.user.mockImplementation(async ({ where }) =>
