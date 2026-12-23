@@ -41,7 +41,8 @@ export function useBranchWorkforce(branchCode: string, { refreshKey, onChanged, 
   const refreshFailed = base.isError;
 
   async function refresh() {
-    write.reset();
+    // Clearing a write still in flight would hide its failure.
+    if (!writer.current) write.reset();
     await queryClient.cancelQueries({ queryKey, exact: true });
     await base.refetch();
   }

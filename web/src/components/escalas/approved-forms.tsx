@@ -43,7 +43,8 @@ export function useApprovedPolicies(
     policies: !loading && !query.isError ? (query.data ?? []) : [],
     loading,
     error: !loading && query.isError ? clientErrorMessage(query.error, "Não foi possível consultar as configurações. Tente novamente.") : "",
-    refresh: () => void query.refetch(),
+    // `refetch` also runs a disabled query, which would ask with an empty period.
+    refresh: () => { if (wanted) void query.refetch(); },
   };
 }
 
