@@ -40,6 +40,15 @@ describe("employee form uses the canonical schema before applying", () => {
     expect(validateEmployeeForm({ ...person(), shiftIds: [], planningEnabled: false }, []).employee).not.toBeNull();
     expect(validateEmployeeForm({ ...person(), shiftIds: [], scheduleMode: "UNTIMED" }, []).employee).not.toBeNull();
   });
+  it("drops dated clock choices instead of blocking the change to no clock control", () => {
+    const choice = { catalogCode: 1500, shiftId: "day", markings: ["07:00", "11:00", "12:00", "16:00"] as ["07:00", "11:00", "12:00", "16:00"],
+      effectiveFrom: "2026-11-01", effectiveUntil: "2026-11-30" };
+    const draft = { ...person(), shiftIds: [], scheduleMode: "UNTIMED" as const, manualShiftOverrides: [choice], manualShiftBaseIds: ["day"] };
+    const result = validateEmployeeForm(draft, [draft]);
+    expect(result.errors).toEqual({});
+    expect(result.employee?.manualShiftOverrides).toBeUndefined();
+    expect(result.employee?.manualShiftBaseIds).toBeUndefined();
+  });
   it("keeps malformed fixed rest and history errors visible rather than applying them", () => {
     expect(validateEmployeeForm({ ...person(), offMode: "FIXED", fixedOffDays: [] }, []).errors.fixedOffDays).toBeTruthy();
     const result = validateEmployeeForm({ ...person(), history: [{ employeeId: "person", date: "2026-11-01", kind: "WORK" }] }, []);
