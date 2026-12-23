@@ -47,10 +47,10 @@ describe("Jornada XLSX resource limits", { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ["linha sem fechamento", "<worksheet><sheetData>" + '<row r="1">'.repeat(20_000)],
-    ["célula sem fechamento", '<worksheet><sheetData><row r="1">' + '<c r="A1">'.repeat(20_000) + "</row></sheetData></worksheet>"],
-    ["valor sem fechamento", '<worksheet><sheetData><row r="1"><c r="A1">' + "<v>".repeat(20_000) + "</c></row></sheetData></worksheet>"],
-    ["CDATA sem fechamento", '<worksheet><sheetData><row r="1"><c r="A1"><v>' + "<![CDATA[".repeat(20_000) + "</v></c></row></sheetData></worksheet>"],
+    ["linha sem fechamento", `<worksheet><sheetData>${'<row r="1">'.repeat(20_000)}`],
+    ["célula sem fechamento", `<worksheet><sheetData><row r="1">${'<c r="A1">'.repeat(20_000)}</row></sheetData></worksheet>`],
+    ["valor sem fechamento", `<worksheet><sheetData><row r="1"><c r="A1">${"<v>".repeat(20_000)}</c></row></sheetData></worksheet>`],
+    ["CDATA sem fechamento", `<worksheet><sheetData><row r="1"><c r="A1"><v>${"<![CDATA[".repeat(20_000)}</v></c></row></sheetData></worksheet>`],
   ])("recusa XML malformado em tempo linear: %s", async (_label, sheet) => {
     const started = performance.now();
     await expect(parseJornadaBatchXlsx(await workbook(sheet))).rejects.toThrow("XML inválido");

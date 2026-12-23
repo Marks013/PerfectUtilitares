@@ -1,35 +1,22 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { failureMessages, lockReajuste } from "./reajuste-requests";
 import styles from "./reajuste-salarial.module.css";
 
 export function ReajusteSalarialAccessLogoutButton() {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function lockModule() {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/reajuste-salarial/access/session", {
-        method: "DELETE",
-      });
-      if (!response.ok) {
-        setError("Não foi possível bloquear o módulo. Tente novamente.");
-        return;
-      }
+  const lock = useMutation({
+    mutationFn: lockReajuste,
+    onSuccess: () => {
       router.replace("/reajuste-salarial/acesso");
       router.refresh();
-    } catch {
-      setError("Falha de conexão. Verifique sua internet antes de tentar bloquear o módulo novamente.");
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  });
+  const busy = lock.isPending;
+  const error = lock.isError ? failureMessages(lock.error, "Não foi possível bloquear o módulo. Tente novamente.")[0] : null;
 
   return (
     <div className="grid gap-2">
@@ -37,7 +24,9 @@ export function ReajusteSalarialAccessLogoutButton() {
         aria-label="Bloquear módulo de reajuste salarial"
         className={styles.sessionButton}
         disabled={busy}
-        onClick={lockModule}
+        onClick={() => {
+          if (!busy) lock.mutate();
+        }}
         type="button"
       >
         <LockKeyhole className="size-4" aria-hidden="true" />

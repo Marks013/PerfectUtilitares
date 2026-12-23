@@ -67,9 +67,9 @@ describe("payroll OOXML reader", () => {
   });
 
   it.each([
-    ["linha", "<worksheet><sheetData>" + '<row r="1">'.repeat(20_000)],
-    ["célula", '<worksheet><sheetData><row r="1">' + '<c r="A1">'.repeat(20_000) + "</row></sheetData></worksheet>"],
-    ["texto", '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is>' + "<t>".repeat(20_000) + "</is></c></row></sheetData></worksheet>"],
+    ["linha", `<worksheet><sheetData>${'<row r="1">'.repeat(20_000)}`],
+    ["célula", `<worksheet><sheetData><row r="1">${'<c r="A1">'.repeat(20_000)}</row></sheetData></worksheet>`],
+    ["texto", `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is>${"<t>".repeat(20_000)}</is></c></row></sheetData></worksheet>`],
   ])("recusa %s sem fechamento sem travar", (_label, sheetXml) => {
     const started = performance.now();
     expect(() => readPayrollWorkbookSheets(workbook(sheetXml))).toThrow("XML inválido");
