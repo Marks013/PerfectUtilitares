@@ -19,6 +19,12 @@ export function CatalogScope({ allowed, children }: { allowed: boolean; children
   return allowed && !locked ? <Fragment key={`${identity.current.epoch}:${eventEpoch}`}>{children}</Fragment> : null;
 }
 
+/** Mostra a falha mesmo dentro de um bloco recolhido e leva o foco até ela. */
+export function revealCatalogError(target: HTMLElement) {
+  for (let parent = target.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
+  target.scrollIntoView({ block: "center" }); target.focus({ preventScroll: true });
+}
+
 export function useCatalogTask() {
   const [busy, setBusy] = useState(""), [error, setError] = useState("");
   const errorRef = useRef<HTMLDivElement>(null), focusPending = useRef(false);
@@ -35,8 +41,7 @@ export function useCatalogTask() {
     const target = errorRef.current;
     if (!error || !focusRequest || !focusPending.current || !target?.isConnected) return;
     focusPending.current = false;
-    for (let parent = target.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
-    target.scrollIntoView({ block: "center" }); target.focus({ preventScroll: true });
+    revealCatalogError(target);
   }, [error, focusRequest]);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; active.current?.abort(); active.current = null; }; }, []);
   useEffect(() => {

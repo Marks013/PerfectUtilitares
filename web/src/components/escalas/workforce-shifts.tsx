@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { effectiveScheduleMode } from "@/lib/escalas/imports/fpre136-schedule";
 import { workforceShiftLoadCheck } from "@/lib/escalas/workforce/global-workforce-shift-load";
@@ -9,9 +11,9 @@ import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from 
 import { clockMinutes, fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
-import { catalogRequest } from "./shift-catalog/client";
+import { catalogError, catalogRequest } from "./shift-catalog/client";
 import catalogStyles from "./shift-catalog/flow.module.css";
-import { useCatalogTask } from "./shift-catalog/use-catalog-task";
+import { revealCatalogError } from "./shift-catalog/use-catalog-task";
 import type { WorkforceAbsence, WorkforceBranchShift, WorkforceChange, WorkforcePerson } from "./workforce-panel-client";
 import { clock } from "./workspace-model";
 
@@ -72,16 +74,42 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
   /** Na ficha, a troca do horário padrão já começa aberta. */
   expanded?: boolean;
 }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState<TurnoCatalogPageDto | null>(null);
-  const [code, setCode] = useState("");
+  const { register, control, setValue, handleSubmit } = useForm({ defaultValues: { search: "", code: "" } });
+  const code = useWatch({ control, name: "code" });
+  /** Busca enviada; `null` enquanto o texto digitado ainda não foi consultado. */
+  const [submitted, setSubmitted] = useState<string | null>(null);
   const [review, setReview] = useState(false);
-  const task = useCatalogTask();
+  const errorRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
   const { employee } = person;
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const unavailable = restriction(person, absences, today);
+  const mayEdit = canEdit && !unavailable;
+  const queryKey = ["escalas", "turnos", "workforce", branchCode, employee.registration, submitted];
+  const catalog = useInfiniteQuery({
+    queryKey,
+    queryFn: ({ pageParam, signal }) => {
+      const query = new URLSearchParams({ branchCode, search: submitted ?? "", limit: "100" });
+      if (pageParam) query.set("cursor", pageParam);
+      return catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${query}`, { signal });
+    },
+    initialPageParam: "",
+    getNextPageParam: last => last.nextCursor ?? undefined,
+    enabled: mayEdit && submitted !== null,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
+  const lastPage = catalog.data?.pages.at(-1);
+  const error = catalog.isError && !catalog.isFetching ? catalogError(catalog.error) : "";
+  useLayoutEffect(() => {
+    if (error && errorRef.current) revealCatalogError(errorRef.current);
+  }, [error]);
   const byId = new Map(shifts.map(shift => [shift.id, shift]));
-  const entries = page?.entries.filter(shift => !shift.archived) ?? [];
+  const loaded = new Map(catalog.data?.pages.flatMap(page => page.entries).map(entry => [entry.code, entry]));
+  const entries = [...loaded.values()].filter(shift => !shift.archived);
   const options = registeredClock && !entries.some(entry => entry.code === registeredClock.code)
     ? [registeredClock, ...entries] : entries;
   const checkLoad = workforceShiftLoadCheck(employee, shifts, today);
@@ -95,22 +123,20 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
   const fixed = employee.fixedImportedShiftId ? byId.get(employee.fixedImportedShiftId) : undefined;
   const references = [...new Set([...employee.shiftIds ?? [], ...employee.originalShiftIds ?? []])]
     .flatMap(id => { const shift = byId.get(id); return shift ? [shiftLabel(shift)] : []; });
-  const mayEdit = canEdit && !unavailable;
-  const busy = disabled || Boolean(task.busy);
+  const busy = disabled || catalog.isFetching;
   const mayConfirm = Boolean(mayEdit && chosen && !busy);
 
-  async function consult(cursor?: string) {
+  const consult = handleSubmit(values => {
     if (!mayEdit || busy) return;
-    if (!cursor) { setCode(""); setReview(false); }
-    const query = new URLSearchParams({ branchCode, search: search.trim(), limit: "100" });
-    if (cursor) query.set("cursor", cursor);
-    await task.run("Consultando catálogo global…", signal =>
-      catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${query}`, { signal }), result => {
-        const previous = cursor ? page?.entries ?? [] : [];
-        const entriesByCode = new Map([...previous, ...result.entries].map(entry => [entry.code, entry]));
-        setPage({ ...result, entries: [...entriesByCode.values()] });
-      }, { focusOnError: true });
-  }
+    setValue("code", "");
+    setReview(false);
+    const term = values.search.trim();
+    if (term !== submitted) { setSubmitted(term); return; }
+    // Mesma busca de novo: volta à primeira página.
+    queryClient.setQueryData<InfiniteData<TurnoCatalogPageDto, string>>(queryKey, data =>
+      data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) });
+    void catalog.refetch();
+  });
 
   async function confirm() {
     if (!mayConfirm || !review || !chosen) return;
@@ -139,24 +165,24 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
       <summary className={styles.disclosureTrigger}>{fixed ? "Alterar horário padrão" : "Definir horário padrão"}</summary>
       <div className={styles.stackSmall}>
         <p className={styles.muted}>Escolha um horário do catálogo para este colaborador. Sincronize os rascunhos em “Atualizar somente o necessário” para usar o novo padrão.</p>
-        <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); void consult(); }}>
+        <form className={styles.stackSmall} onSubmit={consult}>
           <Field label="Buscar no catálogo global" hint="Busque pelo código ou pelas marcações. Em branco, lista os turnos ativos.">
-            {(id, accessibility) => <input id={id} {...accessibility} type="search" className={controlClass} value={search} maxLength={48} disabled={busy}
-              onChange={event => { setSearch(event.target.value); setPage(null); setCode(""); setReview(false); }} />}
+            {(id, accessibility) => <input id={id} {...accessibility} type="search" className={controlClass} maxLength={48} disabled={busy}
+              {...register("search", { onChange: () => { setSubmitted(null); setValue("code", ""); setReview(false); } })} />}
           </Field>
           <button type="submit" className={buttonClass} disabled={busy}>Buscar horários</button>
         </form>
-        {task.busy && <p role="status">{task.busy}</p>}
-        {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>{task.error}</div>}
-        {page && !entries.length && <p role="status">A busca não encontrou horários ativos. Confira o código ou as marcações.</p>}
-        {page && options.length > 0 && !compatible.length && <p role="status">Nenhum horário compatível nesta lista. Confira os motivos abaixo, busque pelo seu horário{page.nextCursor ? " ou carregue mais opções" : ""}.</p>}
+        {catalog.isFetching && <p role="status">Consultando catálogo global…</p>}
+        {error && <div ref={errorRef} role="alert" tabIndex={-1} className={styles.errorText}>{error}</div>}
+        {lastPage && !entries.length && <p role="status">A busca não encontrou horários ativos. Confira o código ou as marcações.</p>}
+        {lastPage && options.length > 0 && !compatible.length && <p role="status">Nenhum horário compatível nesta lista. Confira os motivos abaixo, busque pelo seu horário{catalog.hasNextPage ? " ou carregue mais opções" : ""}.</p>}
         {!!compatible.length &&
           <fieldset className={catalogStyles.filterOptions} disabled={busy}>
             <legend className={styles.fieldLabel}>Novo horário padrão</legend>
             <ul className={catalogStyles.rows}>{compatible.map(shift => <li key={shift.code}>
               <label className={styles.check}>
                 <input className={styles.checkInput} type="radio" name={`workforce-clock-${branchCode}-${employee.registration}`}
-                  value={shift.code} checked={code === String(shift.code)} onChange={() => { setCode(String(shift.code)); setReview(false); }} />
+                  value={shift.code} checked={code === String(shift.code)} onChange={() => { setValue("code", String(shift.code)); setReview(false); }} />
                 <span>{shift.code} · {catalogClockLabel(shift.markings)}{shift.code === registeredClock?.code && " · conferido agora"}</span>
               </label>
             </li>)}</ul>
@@ -165,8 +191,8 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
           <summary className={styles.disclosureTrigger}>Ver horários incompatíveis ({unavailableOptions.length})</summary>
           <ul>{unavailableOptions.map(shift => <li key={shift.code}>{shift.code} · {catalogClockLabel(shift.markings)} — {optionRestriction.get(shift.code)}</li>)}</ul>
         </details>}
-        {page?.nextCursor && <button type="button" className={buttonClass} disabled={busy}
-          onClick={() => void consult(page.nextCursor ?? undefined)}>Carregar mais horários</button>}
+        {catalog.hasNextPage && <button type="button" className={buttonClass} disabled={busy}
+          onClick={() => void catalog.fetchNextPage()}>Carregar mais horários</button>}
         {review && chosen ? <div className={styles.stackSmall}>
           <p role="status">Salvar {chosen.code} · {catalogClockLabel(chosen.markings)} como horário padrão de {employee.name}?</p>
           <div className={styles.actions}>
@@ -187,7 +213,8 @@ function catalogClockLabel(marks: TurnoClockMarks) {
 export function WorkforceNewBranchShift({ disabled, mutate }: {
   disabled: boolean; mutate: (command: WorkforceChange) => Promise<boolean>;
 }) {
-  const [input, setInput] = useState("");
+  const { register, control, setValue, handleSubmit } = useForm({ defaultValues: { markings: "" } });
+  const input = useWatch({ control, name: "markings" });
   const [review, setReview] = useState(false);
   const trimmed = input.trim();
   const marks = readTurnoClockMarks(trimmed.split(/\s+/).length === 2 ? `${trimmed} 00:00 00:00` : trimmed);
@@ -196,17 +223,17 @@ export function WorkforceNewBranchShift({ disabled, mutate }: {
   async function save() {
     if (disabled || !review || !marks || issue) return;
     setReview(false);
-    if (await mutate({ action: "CREATE_BRANCH_SHIFT", markings: marks, confirm: true })) setInput("");
+    if (await mutate({ action: "CREATE_BRANCH_SHIFT", markings: marks, confirm: true })) setValue("markings", "");
   }
 
   return <details className={styles.disclosure}>
     <summary className={styles.disclosureTrigger}>Cadastrar horário no catálogo global</summary>
     <div className={styles.stackSmall}>
       <p className={styles.muted}>O turno recebe um código único e fica disponível para todas as filiais. O cadastro não atribui o horário a ninguém.</p>
-      <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); if (!disabled) setReview(true); }}>
+      <form className={styles.stackSmall} onSubmit={handleSubmit(() => { if (!disabled) setReview(true); })}>
         <Field label="Marcações do horário" hint="Exemplo: 08:00 12:00 14:00 18:24. Se não houver intervalo, informe apenas entrada e saída.">
-          {id => <input id={id} className={controlClass} value={input} disabled={disabled} required maxLength={35}
-            onChange={event => { setInput(event.target.value); setReview(false); }} />}
+          {id => <input id={id} className={controlClass} disabled={disabled} required maxLength={35}
+            {...register("markings", { onChange: () => setReview(false) })} />}
         </Field>
         {review && !marks && <p role="alert" className={styles.errorText}>Informe as marcações em ordem, no formato HH:MM.</p>}
         {issue && <p role="alert" className={styles.errorText}>{issue}.</p>}

@@ -221,6 +221,31 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await expect(confirmClock).toHaveCount(0);
     expect(searches.length).toBeLessThanOrEqual(4);
 
+    // Further pages are appended without losing the choice; searching again starts over from the first page.
+    await page.unroute(/\/api\/escalas\/turnos\?/);
+    const entry = (code: number, archived = false) => ({ code, name: String(code), markings: [...marks], archived });
+    const pages: string[] = [];
+    await page.route(/\/api\/escalas\/turnos\?/, route => {
+      const url = new URL(route.request().url());
+      pages.push(url.search);
+      return route.fulfill({ json: url.searchParams.has("cursor") ? { entries: [entry(9002)], pageSize: 100, nextCursor: null }
+        : { entries: [entry(9001), entry(9003, true)], pageSize: 100, nextCursor: "9001" } });
+    });
+    const paged = (code: number) => hours.getByRole("radio", { name: new RegExp(`^${code} · `) });
+    await search.fill("900");
+    await find.click();
+    await paged(9001).check();
+    await expect(paged(9003)).toHaveCount(0);
+    await hours.getByRole("button", { name: "Carregar mais horários", exact: true }).click();
+    await expect(paged(9002)).toBeVisible();
+    await expect(paged(9001)).toBeChecked();
+    await expect(hours.getByRole("button", { name: "Carregar mais horários", exact: true })).toHaveCount(0);
+    expect(pages).toEqual([`?branchCode=${branch}&search=900&limit=100`, `?branchCode=${branch}&search=900&limit=100&cursor=9001`]);
+    await find.click();
+    await expect(paged(9002)).toHaveCount(0);
+    await expect(paged(9001)).not.toBeChecked();
+    expect(pages).toHaveLength(3);
+
     await drawer.getByText("Cadastrar horário no catálogo global", { exact: true }).click();
     const creation = drawer.getByLabel("Marcações do horário", { exact: true });
     const check = drawer.getByRole("button", { name: "Conferir novo horário", exact: true });
