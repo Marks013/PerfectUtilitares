@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
@@ -185,6 +186,8 @@ export async function POST(request: Request) {
     for (const competency of orderedCompetencies) {
       const file = fileByKey.get(competency.key);
       if (!file) continue;
+      // Entre um arquivo e outro o servidor atende as demais requisições.
+      await yieldToEventLoop();
       const uploadedBytes = Buffer.from(await file.arrayBuffer());
       const bytes = prepareXlsxArchive(uploadedBytes, {
         strict: true,

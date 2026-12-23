@@ -136,7 +136,12 @@ function sheetPath(target: string) {
   return segments.join("/");
 }
 
+// A antecipação lê o mesmo arquivo duas vezes (bases e eventos); descompactar e interpretar uma vez basta.
+const parsedSheets = new WeakMap<Buffer, PayrollWorkbookSheet[]>();
+
 export function readPayrollWorkbookSheets(bytes: Buffer): PayrollWorkbookSheet[] {
+  const cached = parsedSheets.get(bytes);
+  if (cached) return cached;
   const entries: Record<string, Uint8Array> = Object.create(null);
   for (const [name, content] of Object.entries(unzipSync(bytes))) {
     const path = name.replaceAll("\\", "/");
@@ -179,5 +184,6 @@ export function readPayrollWorkbookSheets(bytes: Buffer): PayrollWorkbookSheet[]
       "A planilha XLSX não possui abas legíveis.",
     );
   }
+  parsedSheets.set(bytes, sheets);
   return sheets;
 }

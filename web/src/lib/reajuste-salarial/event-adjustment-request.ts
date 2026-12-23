@@ -1,3 +1,4 @@
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { parseCompetencyFileName, sortAndValidateCompetencies } from "./competency";
 import { SalaryAdjustmentError } from "./errors";
 import type { EventAdjustmentSettings } from "./event-adjustment-types";
@@ -85,6 +86,7 @@ export function validateEventAdjustmentFiles(values: FormDataEntryValue[]) {
 export async function parseEventAdjustmentFiles(validated: ReturnType<typeof validateEventAdjustmentFiles>) {
   const parsed = [];
   for (const { file, competency } of validated.files) {
+    await yieldToEventLoop();
     const bytes = prepareXlsxArchive(Buffer.from(await file.arrayBuffer()), {
       strict: true,
       maxEntryUncompressedBytes: MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,

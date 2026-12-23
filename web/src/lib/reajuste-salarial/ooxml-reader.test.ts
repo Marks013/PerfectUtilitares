@@ -87,4 +87,10 @@ describe("payroll OOXML reader", () => {
       `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${"A".repeat(1_001)}</t></is></c></row></sheetData></worksheet>`,
     ))).toThrow("1.000 caracteres");
   });
+
+  it("lê o mesmo arquivo uma vez só quando dois leitores usam os mesmos bytes", () => {
+    const bytes = workbook('<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>');
+    expect(readPayrollWorkbookSheets(bytes)).toBe(readPayrollWorkbookSheets(bytes));
+    expect(readPayrollWorkbookSheets(Buffer.from(bytes))).not.toBe(readPayrollWorkbookSheets(bytes));
+  });
 });
