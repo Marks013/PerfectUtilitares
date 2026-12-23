@@ -134,11 +134,12 @@ describe("editor da pessoa: horários salvos com data", () => {
     return { ...person, activeUntil: day(31) };
   };
 
-  it("recusa mudar para horário não informado ou sem horário fixo sem remover os horários salvos", () => {
+  it("remove os horários salvos junto ao mudar para horário não informado ou sem horário fixo", () => {
     for (const scheduleMode of ["MISSING", "UNTIMED"] as const) {
       const { employee, errors } = validateEmployeeForm({ ...saved(), scheduleMode, shiftIds: [] }, [saved()]);
-      expect(employee).toBeNull();
-      expect(errors.scheduleMode).toMatch(/horários salvos/);
+      expect(errors).toEqual({});
+      expect(employee?.manualShiftOverrides).toBeUndefined();
+      expect(employee?.manualShiftByDate).toBeUndefined();
     }
   });
 

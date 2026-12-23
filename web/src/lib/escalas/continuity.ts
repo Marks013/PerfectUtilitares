@@ -127,19 +127,22 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
         // The confirmed transition leaves this prefix outside the new draft's scope.
         if (optionalHistory.has(item.date)) continue;
         if (!active(person, item.date)) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `Há dia publicado d${whoAt(person, item.date)}, mas a pessoa está fora do vínculo (admissão, desligamento ou afastamento) neste rascunho. Confira o vínculo e o período dela antes de continuar.`);
-        const sourceShift = item.shiftId ? peer.shifts.get(item.shiftId) : undefined;
-        if (item.kind === "WORK" && !sourceShift) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `O horário publicado d${whoAt(person, item.date)} não foi encontrado na escala publicada vizinha; a escala anterior foi preservada. Reabra e publique de novo a escala vizinha.`);
+        // Without clock control the published workday stays a commitment, but only as presence.
+        const presence = person.scheduleMode === "UNTIMED" && item.kind === "WORK";
+        const kind = presence ? "DUTY" : item.kind;
+        const sourceShift = !presence && item.shiftId ? peer.shifts.get(item.shiftId) : undefined;
+        if (kind === "WORK" && !sourceShift) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `O horário publicado d${whoAt(person, item.date)} não foi encontrado na escala publicada vizinha; a escala anterior foi preservada. Reabra e publique de novo a escala vizinha.`);
         const approvedRest = peer.compareHolidayRest && item.holidayRestApproved === true;
-        const signature = JSON.stringify([item.kind, sourceShift ? shiftSignature(sourceShift) : "", approvedRest]);
+        const signature = JSON.stringify([kind, sourceShift ? shiftSignature(sourceShift) : "", approvedRest]);
         const key = JSON.stringify([person.id, item.date]);
         if (commitments.has(key) && commitments.get(key) !== signature) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Duas escalas publicadas divergem para ${whoAt(person, item.date)}. Compatibilize as revisões vizinhas antes de continuar.`);
         commitments.set(key, signature);
         const existing = assignments.get(key);
         if (existing) {
           const existingShift = shifts.find(shift => shift.id === existing.shiftId);
-          if (existing.kind !== item.kind || (existingShift ? shiftSignature(existingShift) : "") !== (sourceShift ? shiftSignature(sourceShift) : "")
+          if (existing.kind !== kind || (existingShift ? shiftSignature(existingShift) : "") !== (sourceShift ? shiftSignature(sourceShift) : "")
             || peer.compareHolidayRest && Boolean(existing.holidayRestApproved) !== approvedRest)
-            throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `O dia d${whoAt(person, item.date)} diverge do que já foi publicado (${existing.kind === item.kind ? "outro horário" : "outro tipo de dia"}). Ajuste esse dia no rascunho ou reabra a publicação vizinha; nada foi sobrescrito.`);
+            throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `O dia d${whoAt(person, item.date)} diverge do que já foi publicado (${existing.kind === kind ? "outro horário" : "outro tipo de dia"}). Ajuste esse dia no rascunho ou reabra a publicação vizinha; nada foi sobrescrito.`);
           // An existing absence is already immutable during generation. Keep
           // its provenance and stored lock flag when it matches the publication.
           if (existing.kind === "ABSENCE") continue;
@@ -158,7 +161,7 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
           }
           allowed.add(shiftId);
         }
-        assignments.set(key, { employeeId: person.id, date: item.date, kind: item.kind, ...(shiftId ? { shiftId } : {}), locked: true,
+        assignments.set(key, { employeeId: person.id, date: item.date, kind, ...(shiftId ? { shiftId } : {}), locked: true,
           ...(existing?.monthlyCarry ? { monthlyCarry: true } : {}),
           ...(existing?.carriedHolidayRest ? { carriedHolidayRest: true } : {}),
           ...(existing?.holidayRestApproved || approvedRest ? { holidayRestApproved: true } : {}) });

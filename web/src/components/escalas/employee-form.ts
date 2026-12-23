@@ -1,10 +1,13 @@
+import { hasNoClock, withoutDatedClocks } from "@/lib/escalas/clock-control";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { escalaEmployeeSchema } from "@/lib/escalas/schema";
 import { currentLeadership } from "@/lib/escalas/leadership";
 import type { EscalaEmployee } from "@/lib/escalas/types";
 
 /** Keep server schema rules and editor-only required fields in one submission path. */
-export function validateEmployeeForm(draft: EscalaEmployee, team: EscalaEmployee[]) {
+export function validateEmployeeForm(edited: EscalaEmployee, team: EscalaEmployee[]) {
+  // Choosing no clock control removes the dated clock choices with it, so they never block the change.
+  const draft = hasNoClock(edited) ? withoutDatedClocks(edited) : edited;
   const errors: Record<string, string> = {};
   const result = escalaEmployeeSchema.safeParse({ ...draft, leadership: currentLeadership(draft) });
   if (!result.success) for (const issue of result.error.issues) {
@@ -22,13 +25,11 @@ export function validateEmployeeForm(draft: EscalaEmployee, team: EscalaEmployee
     errors.registration = "Essa matrícula já está cadastrada nesta filial.";
   // The dated clock choices need a timed employee inside the employment; changing either orphans them and the server refuses the save.
   const choices = draft.manualShiftOverrides ?? [];
-  if (choices.length && draft.scheduleMode !== undefined && draft.scheduleMode !== "TIMED")
-    errors.scheduleMode = "Há horários salvos com data para esta pessoa. Remova-os em Trocar horário antes de mudar para horário não informado ou sem horário fixo.";
   if (choices.some(choice => choice.effectiveFrom < draft.activeFrom))
     errors.activeFrom = "Há horários salvos anteriores a esta admissão. Remova-os em Trocar horário antes de mudar a data.";
   if (draft.activeUntil && choices.some(choice => choice.effectiveUntil > (draft.activeUntil as string)))
     errors.activeUntil = "Há horários salvos depois deste fim de vínculo. Remova-os em Trocar horário antes de mudar a data.";
-  if (isEscalaPlanningParticipant(draft) && draft.scheduleMode !== "UNTIMED" && draft.scheduleMode !== "MISSING" && !draft.shiftIds.length)
-    errors.shiftIds = "Escolha ao menos um turno autorizado para quem tem horário informado.";
+  if (isEscalaPlanningParticipant(draft) && !hasNoClock(draft) && !draft.shiftIds.length)
+    errors.shiftIds = "Escolha ao menos um turno autorizado. Se a pessoa não tem controle de horário, escolha “Sem horário fixo” em Horário de trabalho.";
   return { employee: result.success && !Object.keys(errors).length ? result.data : null, errors };
 }
