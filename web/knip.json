@@ -20,8 +20,7 @@
     "public/mediapipe/tasks-vision/**"
   ],
   "ignoreDependencies": [
-    "@mediapipe/tasks-vision",
-    "@prisma/client"
+    "@mediapipe/tasks-vision"
   ],
   "ignoreBinaries": [
     "qpdf"

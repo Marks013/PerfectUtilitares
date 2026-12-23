@@ -26,6 +26,7 @@
     "@prisma/orm-target-postgres": "8.0.1",
     "@prisma/orm-toolchain": "8.0.1",
     "@sentry/node": "11.29.0",
+    "decimal.js": "10.6.0",
     "fflate": "0.8.4",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
