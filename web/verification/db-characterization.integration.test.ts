@@ -13,6 +13,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { POST as acceptInvitation } from "@/app/api/invitations/accept/route";
 import { POST as createCode } from "@/app/api/jornada/codigos/route";
+import { checkSharedRateLimit } from "@/lib/api/rate-limit";
 import { hashToken } from "@/lib/auth/token-hash";
 import { readFeriasSnapshot } from "@/lib/ferias/repository";
 import { createReajusteModuleSession, encodeReajusteSessionCookie, verifyReajusteModuleSessionCookie } from "@/lib/reajuste-salarial/access-session";
@@ -58,6 +59,22 @@ afterAll(async () => {
 describe("ambiente", () => {
   it("roda em fuso negativo", () => {
     expect(new Date("2026-03-01T00:00:00Z").getTimezoneOffset()).toBe(180);
+  });
+});
+
+describe("limite de tentativas compartilhado", () => {
+  it("soma dentro da janela e reinicia quando ela vence, sem deslocar o horário pelo fuso", async () => {
+    const options = { limit: 2, windowMs: 60_000 };
+    const before = Date.now();
+    const first = await checkSharedRateLimit("characterization:rate", options);
+    expect(first).toMatchObject({ limited: false, remaining: 1 });
+    expect(first.resetAt).toBeGreaterThanOrEqual(before + 60_000);
+    expect(first.resetAt).toBeLessThanOrEqual(Date.now() + 60_000);
+    expect(await checkSharedRateLimit("characterization:rate", options)).toEqual({ limited: false, remaining: 0, resetAt: first.resetAt });
+    expect((await checkSharedRateLimit("characterization:rate", options)).limited).toBe(true);
+
+    await sql.rows(`UPDATE "ApiRateLimitBucket" SET "resetAt" = "resetAt" - interval '2 minutes' WHERE "key" = 'characterization:rate'`);
+    expect(await checkSharedRateLimit("characterization:rate", options)).toMatchObject({ limited: false, remaining: 1 });
   });
 });
 

@@ -1,3 +1,4 @@
+import { isConnectionTimeout, isTransactionTimeout, isUniqueViolation, isWriteConflict } from "@/lib/db-errors";
 import { messageWithGuidance } from "@/lib/escalas/error-guidance";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
@@ -31,11 +32,11 @@ export function escalaFailure(error: unknown) {
       error.code,
       error.message,
     );
-  if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+  if (isUniqueViolation(error)) {
     return jsonError(409, "ESCALA_ALREADY_EXISTS", "Já existe uma escala para esta filial e período. Abra a proposta existente.");
   }
-  // P2028: a transação não começou ou estourou o tempo; P2034: conflito de escrita. Em ambos a gravação foi desfeita.
-  if (error && typeof error === "object" && "code" in error && (error.code === "P2028" || error.code === "P2034")) {
+  // Transação que não começou ou estourou o tempo, e conflito de escrita: em todos a gravação foi desfeita.
+  if (isTransactionTimeout(error) || isConnectionTimeout(error) || isWriteConflict(error)) {
     const response = jsonError(
       503,
       "ESCALA_BUSY",

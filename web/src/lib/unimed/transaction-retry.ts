@@ -1,8 +1,6 @@
-const MAX_WRITE_CONFLICT_RETRIES = 2;
+import { isWriteConflict } from "@/lib/db-errors";
 
-function isWriteConflict(error: unknown) {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
-}
+const MAX_WRITE_CONFLICT_RETRIES = 2;
 
 export async function retryUnimedWriteConflicts<T>(operation: () => Promise<T>) {
   for (let attempt = 0; ; attempt += 1) {

@@ -13,9 +13,14 @@ vi.mock("@/lib/auth/password-recovery", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/auth/password-recovery")>()),
   enqueuePasswordRecovery: mocks.enqueue,
 }));
+vi.mock("@/lib/db", async () => {
+  const fake = await import("@/test/db-fake");
+  // Contador compartilhado do limite de tentativas.
+  fake.dbFake.query.mockImplementation(async () => [{ count: 1, resetAt: new Date(Date.now() + 60_000) }]);
+  return fake;
+});
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    $queryRaw: vi.fn(async () => [{ count: 1, resetAt: new Date(Date.now() + 60_000) }]),
     user: { findUnique: mocks.findUser },
     userInvitation: { create: mocks.createInvitation, delete: mocks.deleteInvitation },
   },

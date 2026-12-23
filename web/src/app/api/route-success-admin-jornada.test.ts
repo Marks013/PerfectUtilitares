@@ -122,6 +122,8 @@ vi.mock("@/lib/auth/password-recovery", async importOriginal => ({
   }),
 }));
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
 vi.mock("@/lib/prisma", () => {
   const now = new Date("2026-08-08T12:00:00.000Z");
   const base = {
