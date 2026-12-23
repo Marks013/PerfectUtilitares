@@ -7,6 +7,7 @@ import { usesMixed42Week } from "@/lib/escalas/validation/labor-rules";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import styles from "./escalas.module.css";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
@@ -184,17 +185,18 @@ export function CellEditor({
   const fixedWeekend = usesFixedWeekendProfile(input);
   const weekend = dayOfWeek(date) >= 5;
   const fixedKind = weekend ? "OFF" : workKind;
-  const [kind, setKind] = useState<EscalaAssignment["kind"]>(assignment?.kind ?? (fixedWeekend ? fixedKind : workKind));
   const shifts = rosterShiftOptions(input.shifts, employee, date);
   const choices = usesMixed42Week(input, employee, date) ? employeeClockGroups(shifts) : [];
   const canChooseDailyShift = choices.length > 1;
   const referenceShiftId = assignment?.kind === "WORK" && assignment.locked ? assignment.shiftId : rosterWorkShift(input, employee, date);
-  const [mixedShiftId, setMixedShiftId] = useState(referenceShiftId ?? "");
+  const { control, setValue, handleSubmit } = useForm<{ kind: EscalaAssignment["kind"]; mixedShiftId: string; replacementDate: string }>({
+    defaultValues: { kind: assignment?.kind ?? (fixedWeekend ? fixedKind : workKind), mixedShiftId: referenceShiftId ?? "", replacementDate: "" },
+  });
+  const [kind, mixedShiftId, replacementDate] = useWatch({ control, name: ["kind", "mixedShiftId", "replacementDate"] });
   const shiftId = canChooseDailyShift ? mixedShiftId : referenceShiftId;
   const clockOnDate = shifts.find((shift) => shift.id === shiftId);
   const [preview, setPreview] = useState<(Preview & { assignment: EscalaAssignment; fixedRest: boolean; replacementDate?: string }) | null>(null);
   const [chooseReplacement, setChooseReplacement] = useState(false);
-  const [replacementDate, setReplacementDate] = useState<string>();
   const [error, setError] = useState("");
   const wasLocked = assignment?.locked === true;
   const saturday = dayOfWeek(date) === 5;
@@ -273,12 +275,11 @@ export function CellEditor({
       tabIndex={-1}
       aria-labelledby="escala-day-editor-title"
       className={`${styles.editor} ${styles.feedbackFocus}`}
-      onSubmit={(event) => {
-        event.preventDefault();
+      onSubmit={handleSubmit((values) => {
         if (replacingRest) {
           if (replacement) previewDay("OFF", true, replacement.date);
-        } else previewDay(kind);
-      }}
+        } else previewDay(values.kind);
+      })}
     >
       <h3 id="escala-day-editor-title" className="font-semibold">
         {employee.registration} - {employee.name} · {displayDate(date)}
@@ -323,7 +324,7 @@ export function CellEditor({
                 className={buttonClass}
                 onClick={() => {
                   setChooseReplacement(false);
-                  setKind("OFF");
+                  setValue("kind", "OFF");
                   previewDay("OFF");
                 }}
               >
@@ -338,9 +339,9 @@ export function CellEditor({
                 aria-expanded={replacements?.length ? replacingRest : undefined}
                 aria-controls={replacements?.length ? "escala-fixed-rest-replacement" : undefined}
                 onClick={() => {
-                  setKind("OFF");
+                  setValue("kind", "OFF");
                   setError("");
-                  setReplacementDate(undefined);
+                  setValue("replacementDate", "");
                   if (replacements?.length) setChooseReplacement((value) => !value);
                   else previewDay("OFF", true);
                 }}
@@ -356,7 +357,7 @@ export function CellEditor({
                 onClick={() => {
                   setChooseReplacement(false);
                   setError("");
-                  setKind(workKind);
+                  setValue("kind", workKind);
                 }}
               >
                 {untimed ? "Marcar presença" : canChooseDailyShift ? "Trabalho · 8h ou 9h" : "Marcar trabalho"}
@@ -386,7 +387,7 @@ export function CellEditor({
                     className={controlClass}
                     value={replacement?.date ?? ""}
                     onChange={(event) => {
-                      setReplacementDate(event.target.value);
+                      setValue("replacementDate", event.target.value);
                       setError("");
                     }}
                   >
@@ -407,7 +408,7 @@ export function CellEditor({
           {kind === "WORK" && canChooseDailyShift && (
             <Field label="Horário de trabalho neste dia (jornada 8h/9h)">
               {(id) => (
-                <select id={id} required value={shiftId} className={controlClass} onChange={(event) => setMixedShiftId(event.target.value)}>
+                <select id={id} required value={shiftId} className={controlClass} onChange={(event) => setValue("mixedShiftId", event.target.value)}>
                   <option value="">Escolha um turno permitido</option>
                   {choices.map(({ key, clocks, title }) => (
                     <option key={key} value={(clocks.find((shift) => shift.id === shiftId) ?? clocks[0]).id}>
@@ -438,7 +439,7 @@ export function CellEditor({
                 aria-pressed={kind === "ABSENCE"}
                 onClick={() => {
                   setError("");
-                  setKind("ABSENCE");
+                  setValue("kind", "ABSENCE");
                 }}
               >
                 Marcar afastamento
@@ -506,8 +507,8 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
   const access = useEscalaClientAccess();
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const canApply = canDisplayEscalaAction(access, "schedule.apply", input.branchCode) && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
-  const [employeeId, setEmployeeId] = useState("");
-  const [date, setDate] = useState("");
+  const { control, setValue, handleSubmit } = useForm<{ employeeId: string; date: string }>({ defaultValues: { employeeId: "", date: "" } });
+  const [employeeId, date] = useWatch({ control, name: ["employeeId", "date"] });
   const [preview, setPreview] = useState<(Preview & { administrative: boolean; summary: string }) | null>(null);
   const [error, setError] = useState("");
   const current = canApply && preview?.source === input && preview.administrative === administrative ? preview : null;
@@ -547,8 +548,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
       {targetsByEmployee.size === 0 && <p className={styles.muted}>Nenhum outro dia compatível e editável neste período.</p>}
       <form
         className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={handleSubmit(() => {
           setError("");
           if (!canApply || !target || current) return;
           try {
@@ -565,7 +565,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
             setPreview(null);
             setError(errorMessage(cause));
           }
-        }}
+        })}
       >
         <fieldset disabled={Boolean(current) || !canApply || targetsByEmployee.size === 0} className={styles.formGrid}>
           <Field label="Colaborador para a troca">
@@ -576,8 +576,8 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
                 value={employeeId}
                 className={controlClass}
                 onChange={(event) => {
-                  setEmployeeId(event.target.value);
-                  setDate("");
+                  setValue("employeeId", event.target.value);
+                  setValue("date", "");
                   setError("");
                 }}
               >
@@ -604,7 +604,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
                 value={target?.date ?? ""}
                 className={controlClass}
                 onChange={(event) => {
-                  setDate(event.target.value);
+                  setValue("date", event.target.value);
                   setError("");
                 }}
               >
