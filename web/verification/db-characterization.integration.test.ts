@@ -102,9 +102,28 @@ describe("atualização condicional", () => {
       [TENANT, INVITE_EMAIL, hashToken(token)],
     );
     const password = "Senha-Caracterizacao-2026!";
-    const responses = await Promise.all(
-      Array.from({ length: 4 }, () => acceptInvitation(jsonRequest("/api/invitations/accept", { token, password, confirmPassword: password }))),
-    );
+    // Segura a linha do convite até os quatro pedidos o terem lido e estarem parados na gravação:
+    // sem isso o resultado depende do relógio, e quem chega depois recebe 404 em vez de 410.
+    const holder = await openSql();
+    let responses: Response[];
+    try {
+      await holder.rows("BEGIN");
+      await holder.rows(`SELECT "id" FROM "UserInvitation" WHERE "id" = 'char-invite' FOR UPDATE`);
+      const pending = Array.from({ length: 4 }, () => acceptInvitation(jsonRequest("/api/invitations/accept", { token, password, confirmPassword: password })));
+      await vi.waitFor(
+        async () => {
+          const [waiting] = await sql.rows<{ total: number }>(
+            `SELECT count(*)::int AS total FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          );
+          expect(waiting?.total).toBe(4);
+        },
+        { timeout: 20_000, interval: 50 },
+      );
+      await holder.rows("COMMIT");
+      responses = await Promise.all(pending);
+    } finally {
+      await holder.close();
+    }
     expect(responses.map(response => response.status).sort()).toEqual([201, 410, 410, 410]);
     expect(await sql.rows(`SELECT count(*)::int AS total FROM "User" WHERE "email" = $1`, [INVITE_EMAIL])).toEqual([{ total: 1 }]);
     expect(await sql.rows(`SELECT "acceptedAt" IS NOT NULL AS accepted FROM "UserInvitation" WHERE "id" = 'char-invite'`)).toEqual([{ accepted: true }]);
