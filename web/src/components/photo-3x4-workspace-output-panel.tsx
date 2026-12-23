@@ -1,0 +1,212 @@
+"use client";
+
+import { Archive, Download, Loader2, RotateCcw, Scissors } from "lucide-react";
+import { dangerNotice, textFieldClass } from "@/components/ui/classes";
+import { maxPhotoBorderWidth, PHOTO_DEFAULTS, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
+import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
+import { downloadResult, getPhotoFormErrorMessages, PhotoWorkspaceError } from "./photo-3x4-workspace-model";
+
+type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
+type Props = Pick<
+  Model,
+  | "form"
+  | "hasFiles"
+  | "isBatch"
+  | "isBusy"
+  | "processPhotoFile"
+  | "processZip"
+  | "resetAdjustments"
+  | "selectedEditor"
+  | "selectedFile"
+  | "setSelectedEditorState"
+  | "singlePhotoMutation"
+  | "singleResult"
+  | "watchedAddBorder"
+  | "watchedQuality"
+  | "zipMutation"
+  | "zipResult"
+>;
+
+export function PhotoOutputPanel({
+  form,
+  hasFiles,
+  isBatch,
+  isBusy,
+  processPhotoFile,
+  processZip,
+  resetAdjustments,
+  selectedEditor,
+  selectedFile,
+  setSelectedEditorState,
+  singlePhotoMutation,
+  singleResult,
+  watchedAddBorder,
+  watchedQuality,
+  zipMutation,
+  zipResult,
+}: Props) {
+  const parsedBorder = photoSettingsSchema.shape.borderWidth.safeParse(form.watch("borderWidth"));
+  const maxBorderWidth = maxPhotoBorderWidth(PHOTO_DEFAULTS.width, PHOTO_DEFAULTS.height);
+  const outputBorder = !watchedAddBorder ? 0 : parsedBorder.success && parsedBorder.data <= maxBorderWidth ? parsedBorder.data : null;
+  const borderError =
+    outputBorder === null ? (parsedBorder.success ? photoBorderWidthError(maxBorderWidth) : parsedBorder.error.issues[0]?.message) : undefined;
+  const outputSize = outputBorder === null ? "Confira a borda" : `${PHOTO_DEFAULTS.width} × ${PHOTO_DEFAULTS.height} px`;
+  const processingError = singlePhotoMutation.error ?? zipMutation.error;
+  const processingErrorMessage =
+    processingError instanceof PhotoWorkspaceError ? processingError.message : "Não foi possível preparar o download. Confira sua conexão e tente novamente.";
+  return (
+    <aside className="photo-controls-panel">
+      <h2>Saída</h2>
+      <div className="mt-4 grid gap-4">
+        <label className="block text-sm font-medium app-text">
+          Formato
+          <select {...form.register("format")} aria-label="Formato" className={textFieldClass}>
+            <option value="jpeg">JPG</option>
+            <option value="png">PNG</option>
+            <option value="webp">WEBP</option>
+          </select>
+        </label>
+
+        <label className="block text-sm font-medium app-text">
+          Brilho
+          <input
+            type="range"
+            min={0.1}
+            max={3}
+            step={0.05}
+            value={selectedEditor.brightness}
+            onChange={(event) => setSelectedEditorState({ brightness: Number(event.target.value) })}
+            className="mt-2 w-full"
+          />
+          <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}</span>
+        </label>
+
+        <label className="block text-sm font-medium app-text">
+          Contraste
+          <input
+            type="range"
+            min={0.1}
+            max={3}
+            step={0.05}
+            value={selectedEditor.contrast}
+            onChange={(event) => setSelectedEditorState({ contrast: Number(event.target.value) })}
+            className="mt-2 w-full"
+          />
+          <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}</span>
+        </label>
+
+        <label className="photo-border-control">
+          <input type="checkbox" {...form.register("addBorder")} />
+          Adicionar borda
+        </label>
+
+        {watchedAddBorder ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm font-medium app-text">
+              Borda
+              <input
+                type="number"
+                min={1}
+                max={maxBorderWidth}
+                aria-invalid={Boolean(borderError)}
+                aria-describedby={borderError ? "photo-border-width-error" : undefined}
+                {...form.register("borderWidth", { valueAsNumber: true })}
+                className={textFieldClass}
+              />
+              {borderError ? (
+                <span id="photo-border-width-error" className="mt-1 block text-xs">
+                  {borderError}
+                </span>
+              ) : null}
+            </label>
+            <label className="block text-sm font-medium app-text">
+              Cor
+              <select {...form.register("borderColor")} className={textFieldClass}>
+                <option value="black">Preta</option>
+                <option value="white">Branca</option>
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        <label className="block text-sm font-medium app-text">
+          Qualidade
+          <input type="range" min={40} max={100} step={1} {...form.register("quality", { valueAsNumber: true })} className="mt-2 w-full" />
+          <span className="mt-1 block text-xs app-text-muted">{Number(watchedQuality || PHOTO_DEFAULTS.quality)}</span>
+        </label>
+      </div>
+
+      {Object.values(form.formState.errors).length ? (
+        <div role="alert" className={`mt-4 ${dangerNotice}`}>
+          <p className="font-medium">Revise as configurações da foto.</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {getPhotoFormErrorMessages(form.formState.errors).map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="photo-actions">
+        <button type="button" onClick={() => processPhotoFile(selectedFile)} disabled={!hasFiles || isBusy} className="photo-primary-button">
+          {singlePhotoMutation.isPending ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Scissors className="size-4" aria-hidden="true" />
+          )}
+          {singlePhotoMutation.isPending ? "Processando..." : "Baixar foto atual"}
+        </button>
+
+        {isBatch ? (
+          <button type="button" onClick={processZip} disabled={!hasFiles || isBusy} className="photo-secondary-button">
+            {zipMutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Archive className="size-4" aria-hidden="true" />}
+            Baixar ZIP
+          </button>
+        ) : null}
+
+        {singleResult ? (
+          <button type="button" onClick={() => downloadResult(singleResult)} className="photo-secondary-button">
+            <Download className="size-4" aria-hidden="true" />
+            Baixar foto novamente
+          </button>
+        ) : null}
+
+        {zipResult ? (
+          <button type="button" onClick={() => downloadResult(zipResult)} className="photo-secondary-button">
+            <Download className="size-4" aria-hidden="true" />
+            Baixar ZIP novamente
+          </button>
+        ) : null}
+      </div>
+      {singlePhotoMutation.isError || zipMutation.isError ? (
+        <p role="alert" className={`mt-3 ${dangerNotice}`}>
+          {processingErrorMessage}
+        </p>
+      ) : null}
+      <details className="photo-output-details">
+        <summary>Dimensões e ajustes</summary>
+        <div className="grid gap-3">
+          <button
+            type="button"
+            onClick={resetAdjustments}
+            className="inline-flex items-center justify-center gap-2 app-radius-md border app-border px-4 py-2 text-sm font-medium app-text app-hover-surface"
+          >
+            <RotateCcw className="size-4" aria-hidden="true" />
+            {hasFiles ? "Restaurar ajustes desta foto" : "Restaurar ajustes"}
+          </button>
+
+          <div className="app-radius-md border app-border app-bg-surface p-3">
+            <p className="text-xs font-semibold uppercase app-text-muted">Dimensões da imagem</p>
+            <output className="mt-1 block text-lg font-semibold app-text" aria-live="polite">
+              {outputSize}
+            </output>
+            <p className="mt-1 text-xs app-text-muted">
+              Área da foto: {PHOTO_DEFAULTS.width} × {PHOTO_DEFAULTS.height} px (3x4).
+              {outputBorder !== null && outputBorder > 0 ? ` A borda ocupa ${outputBorder} px em cada lado da imagem final.` : ""}
+            </p>
+          </div>
+        </div>
+      </details>
+    </aside>
+  );
+}

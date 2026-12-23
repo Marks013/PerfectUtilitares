@@ -17,6 +17,13 @@ function text(root: ReactNode): string {
   return isValidElement<Props>(root) ? text(root.props.children) : "";
 }
 
+/** Abre as seções da tela de fotos (sem hooks) para enxergar o que elas desenham. */
+function photoElements(root: ReactNode): ReactElement<Props>[] {
+  return elements(root).flatMap((node) =>
+    typeof node.type === "function" ? [node, ...photoElements((node.type as (props: Props) => ReactNode)(node.props))] : [node],
+  );
+}
+
 function jornadaModel(errors: Record<string, { message: string }>, mode: string) {
   return {
     form: {
@@ -99,9 +106,10 @@ describe("workspace accessibility and output information", () => {
     [true, 2.5, "Confira a borda"],
   ])("reports actual dimensions for border=%s width=%s", (addBorder, borderWidth, expected) => {
     const root = Photo3x4WorkspaceView({ model: photoModel(addBorder, borderWidth) });
-    const output = elements(root).find(node => node.type === "output");
+    const nodes = photoElements(root);
+    const output = nodes.find(node => node.type === "output");
     expect(text(output)).toBe(expected);
     expect(output?.props["aria-live"]).toBe("polite");
-    expect(text(root)).not.toContain("NaN");
+    expect(nodes.filter((node) => typeof node.type === "string").map(text).join("")).not.toContain("NaN");
   });
 });
