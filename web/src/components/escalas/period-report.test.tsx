@@ -40,6 +40,7 @@ vi.mock("react", async original => {
     },
   };
 });
+vi.mock("@tanstack/react-query", () => import("./query-test-support"));
 let access: EscalaClientAccess | null;
 vi.mock("./access-context", async original => ({
   ...await original<typeof import("./access-context")>(),

@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OPERATIONAL_REPORT_SECTION_LABELS, reportDateRequired, type OperationalReportSection } from "@/lib/escalas/reports/operational-report-contracts";
@@ -23,7 +24,6 @@ type Props = {
   disabled: boolean;
   onExportStateChange?: (request: symbol, active: boolean) => void;
 };
-type PairResult = { key: string; current: EscalaWorkspace; other: EscalaWorkspace } | { key: string; error: string };
 type Feedback = { key: string; state: "loading" | "done" | "error" | "stale"; message: string };
 const contentTypes: Record<Format, string> = {
   pdf: "application/pdf",
@@ -69,7 +69,6 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const xlsx = !operational && scheduleXlsx;
   const candidates = useMemo(() => periodReportCandidates(workspace, plans), [workspace, plans]);
   const [selection, setSelection] = useState({ id: "", attempt: 0 });
-  const [result, setResult] = useState<PairResult | null>(null);
   const [mode, setMode] = useState<EscalaExportMode>("both");
   const [onlyEnc, setOnlyEnc] = useState(false);
   const encOnly = pdf && onlyEnc;
@@ -81,31 +80,38 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const requestedId = requested?.id;
   const requestedRevision = requested?.revision;
   const pairKey = requested ? JSON.stringify([workspace.id, workspace.revision, requested.id, requested.revision, selection.attempt]) : "";
-  const pair = result?.key === pairKey && "other" in result ? result : null;
-  const pairError = result?.key === pairKey && "error" in result ? result.error : undefined;
-  const pairLoading = Boolean(requested && result?.key !== pairKey && !disabled);
-
-  useEffect(() => {
-    if (!requestedId || requestedRevision === undefined || disabled || !canReport) return;
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-    void Promise.all([loadPlanning(workspace.id, signal), loadPlanning(requestedId, signal)]).then(([current, other]) => {
-      signal.throwIfAborted();
-      if (current.input.branchCode !== branch) throw new Error("A filial do planejamento aberto mudou. Reabra o planejamento.");
-      if (current.revision < workspace.revision || other.revision < requestedRevision) {
-        throw new Error("O servidor retornou uma revisão anterior à exibida. Atualize os planejamentos.");
+  // A chave reúne filial, revisões e tentativa: a resposta de uma seleção anterior nunca aparece na atual.
+  const planningPair = useQuery({
+    queryKey: ["escalas", "period-report-pair", branch, pairKey],
+    enabled: Boolean(requested) && !disabled && canReport,
+    queryFn: async ({ signal: released }) => {
+      if (!requestedId || requestedRevision === undefined) throw new Error("Selecione o outro planejamento.");
+      const signal = AbortSignal.any([released, AbortSignal.timeout(15_000)]);
+      try {
+        const [current, other] = await Promise.all([loadPlanning(workspace.id, signal), loadPlanning(requestedId, signal)]);
+        signal.throwIfAborted();
+        if (current.input.branchCode !== branch) throw new Error("A filial do planejamento aberto mudou. Reabra o planejamento.");
+        if (current.revision < workspace.revision || other.revision < requestedRevision) {
+          throw new Error("O servidor retornou uma revisão anterior à exibida. Atualize os planejamentos.");
+        }
+        if (!periodReportCandidates(current, [other]).length) {
+          throw new Error("O planejamento retornado não corresponde a um mês vizinho desta filial. Atualize os planejamentos.");
+        }
+        return { current, other };
+      } catch (cause) {
+        if (signal.aborted && !released.aborted) throw new Error("O planejamento demorou para responder. Atualize a seleção.");
+        throw cause;
       }
-      if (!periodReportCandidates(current, [other]).length) {
-        throw new Error("O planejamento retornado não corresponde a um mês vizinho desta filial. Atualize os planejamentos.");
-      }
-      setResult({ key: pairKey, current, other });
-    }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setResult({ key: pairKey, error: signal.aborted
-        ? "O planejamento demorou para responder. Atualize a seleção."
-        : clientErrorMessage(cause, "Não foi possível conferir os planejamentos.") });
-    });
-    return () => controller.abort();
-  }, [requestedId, requestedRevision, pairKey, workspace.id, workspace.revision, branch, disabled, canReport]);
+    },
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
+  const pair = requested && !planningPair.isError ? planningPair.data ?? null : null;
+  const pairError = requested && planningPair.error ? clientErrorMessage(planningPair.error, "Não foi possível conferir os planejamentos.") : undefined;
+  const pairLoading = Boolean(requested && !pair && !pairError && !disabled);
 
   const preview = useMemo(() => pair && periodReportPreview(pair.current, pair.other, encOnly), [pair, encOnly]);
   const selectedSections = sections.filter(section => preview?.sections.includes(section));
