@@ -39,7 +39,7 @@ import type { PdfOperationResult } from "./operation-runner";
 import { processPdfJob } from "./processor";
 import { readPdfProcessorHealth, runPdfOperationRemotely } from "./processor-client";
 import { checkPdfProcessorResult } from "./processor-output-check";
-import { createPdfProcessorServer } from "./processor-server";
+import { createPdfProcessorServer, drainPdfProcessorServer } from "./processor-server";
 
 const jobId = "job-isolated";
 let directory: string;
@@ -146,8 +146,53 @@ describe("isolated PDF processor", () => {
     expect(onFailure).toHaveBeenCalledWith("ENOSPC", jobId);
   });
 
+  it("fails only the job when recording progress fails while the processor is still running", async () => {
+    await listen({
+      run: async (_job, _inputs, { onProgress }) => {
+        await onProgress(10);
+        return new Promise<never>(() => undefined);
+      },
+    });
+    const failure = new Error("banco indisponível");
+
+    await expect(runPdfOperationRemotely(socket, rotate, [input], {
+      onProgress: async () => { throw failure; },
+    })).rejects.toBe(failure);
+    // An unhandled stream error would surface on the next turns and stop the worker.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  it("waits for a processor that is still starting", async () => {
+    const result = await stored(`${jobId}/output/${randomUUID()}.pdf`);
+    const pending = runPdfOperationRemotely(socket, rotate, [input], hooks, { connectWaitMs: 5_000 });
+    setTimeout(() => void listen({ run: async () => result }), 100);
+
+    await expect(pending).resolves.toEqual(result);
+  });
+
+  it("lets the running job finish while the processor shuts down", async () => {
+    const result = await stored(`${jobId}/output/${randomUUID()}.pdf`);
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    await listen({
+      run: async () => {
+        started();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return result;
+      },
+    });
+    const pending = runPdfOperationRemotely(socket, rotate, [input], hooks);
+    await running;
+    const active = server as Server;
+    server = undefined;
+    const closed = drainPdfProcessorServer(active, 5_000);
+
+    await expect(pending).resolves.toEqual(result);
+    await closed;
+  });
+
   it("reports a missing processor as temporarily unavailable", async () => {
-    await expect(runPdfOperationRemotely(socket, rotate, [input], hooks))
+    await expect(runPdfOperationRemotely(socket, rotate, [input], hooks, { connectWaitMs: 0 }))
       .rejects.toMatchObject({ code: "PDF_PROCESSOR_UNAVAILABLE" });
     await expect(readPdfProcessorHealth(socket)).resolves.toBeNull();
   });

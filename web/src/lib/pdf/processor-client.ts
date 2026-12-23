@@ -1,6 +1,7 @@
 // Runs a PDF operation in the pdf-processor container over a private Unix socket.
 import { request, type IncomingMessage } from "node:http";
 import { createInterface } from "node:readline";
+import { setTimeout } from "node:timers/promises";
 import type { PdfOperationInput, PdfOperationJob, PdfOperationResult } from "./operation-runner";
 import {
   PDF_PROCESSOR_HEALTH_PATH,
@@ -21,13 +22,27 @@ function unavailable() {
   );
 }
 
+// A restarting processor must not use up the attempts of the jobs waiting for it.
+const CONNECT_WAIT_MS = 90_000;
+
+async function waitForProcessor(socketPath: string, waitMs: number, signal?: AbortSignal) {
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline && !(await readPdfProcessorHealth(socketPath))) {
+    signal?.throwIfAborted();
+    await setTimeout(Math.min(1_000, Math.max(50, waitMs / 50)), undefined, { signal }).catch(() => signal?.throwIfAborted());
+  }
+  signal?.throwIfAborted();
+}
+
 export async function runPdfOperationRemotely(
   socketPath: string,
   job: PdfOperationJob,
   inputs: readonly PdfOperationInput[],
   { onProgress, signal }: { onProgress: (progress: number) => Promise<void>; signal?: AbortSignal },
+  { connectWaitMs = CONNECT_WAIT_MS }: { connectWaitMs?: number } = {},
 ): Promise<PdfOperationResult> {
   signal?.throwIfAborted();
+  await waitForProcessor(socketPath, connectWaitMs, signal);
   const body = JSON.stringify({
     jobId: job.id,
     operation: job.operation,
@@ -62,7 +77,11 @@ export async function runPdfOperationRemotely(
       received = chunk.includes(10) ? 0 : received + chunk.length;
       if (received > PDF_PROCESSOR_MAX_LINE_BYTES) outgoing.destroy();
     });
-    for await (const line of createInterface({ input: response, crlfDelay: Infinity })) {
+    const lines = createInterface({ input: response, crlfDelay: Infinity });
+    // The loop reports stream errors while it runs. Once it is left early, destroying the
+    // request still emits one here, and without a listener it would stop the whole worker.
+    lines.on("error", () => undefined);
+    for await (const line of lines) {
       signal?.throwIfAborted();
       const event = processorEventSchema.parse(JSON.parse(line));
       if (event.type === "progress") {

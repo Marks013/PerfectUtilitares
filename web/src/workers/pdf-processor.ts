@@ -3,7 +3,7 @@ import {
   currentPdfCompressionProtocolRevision,
   currentPdfCompressionRevision,
 } from "@/lib/pdf/compression-worker-revision";
-import { createPdfProcessorServer } from "@/lib/pdf/processor-server";
+import { createPdfProcessorServer, drainPdfProcessorServer } from "@/lib/pdf/processor-server";
 
 const socketPath = process.env.PDF_PROCESSOR_SOCKET?.trim();
 if (!socketPath) throw new Error("PDF_PROCESSOR_SOCKET ausente.");
@@ -34,9 +34,8 @@ let stopping = false;
 function stop() {
   if (stopping) return;
   stopping = true;
-  // Open requests are cancelled; the worker retries them after the restart.
-  server.close(() => process.exit(0));
-  server.closeAllConnections();
+  // Running jobs finish inside the Compose grace period; what is left is retried by the worker.
+  void drainPdfProcessorServer(server, 40_000).then(() => process.exit(0));
 }
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);

@@ -1,6 +1,6 @@
 // HTTP server of the pdf-processor container. It listens only on a private Unix
 // socket and only runs file operations: no database, no queue, no e-mail.
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { runWithPdfAbortSignal } from "./execution-abort";
 import { runPdfOperation } from "./operation-runner";
 import {
@@ -106,5 +106,17 @@ export function createPdfProcessorServer({ health, onFailure, run = runPdfOperat
 
   return createServer((incoming, response) => {
     handle(incoming, response).catch(() => response.destroy());
+  });
+}
+
+/** Stops accepting jobs and lets the running ones finish, up to the grace period. */
+export function drainPdfProcessorServer(server: Server, graceMs: number) {
+  return new Promise<void>((resolve) => {
+    const force = setTimeout(() => server.closeAllConnections(), graceMs);
+    server.close(() => {
+      clearTimeout(force);
+      resolve();
+    });
+    server.closeIdleConnections();
   });
 }

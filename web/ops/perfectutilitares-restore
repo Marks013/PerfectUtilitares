@@ -94,7 +94,8 @@ SQL
 
 # The PDF processor writes into the restored files, so it stops with the others.
 pdf_services="app pdf-worker"
-if docker compose config --services | grep -qx pdf-processor; then
+# Only when its container exists: before the first release with it there is nothing to stop or start.
+if [ -n "$(docker compose ps --all --quiet pdf-processor 2>/dev/null)" ]; then
   pdf_services="app pdf-processor pdf-worker"
 fi
 
