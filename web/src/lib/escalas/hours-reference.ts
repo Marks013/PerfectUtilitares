@@ -13,6 +13,7 @@ import { validateJourney, workJourney } from "./validation/validation-time";
 import { manualShiftAt, manualShiftIssues } from "./shift-catalog/manual-override";
 import { matchesImportedClockAlias, savedReducedClocks } from "./generation/generation-references";
 import { hasPreparedReducedClock } from "./reduced-clock";
+import { withoutSaturdayClocks } from "./rest/saturday-clock";
 /** Person fields that never define a scenario: labels, published context and local clock choices. */
 const SCENARIO_IGNORED_EMPLOYEE_KEYS = ["name", "planningHistory", "planningFuture", "fixedImportedShiftId", "originalShiftIds", "manualShiftByDate",
   "planningExclusionReason", "holidayRestStanding"] as const;
@@ -77,17 +78,16 @@ function scenarioFingerprint(input: EscalaInput, localClocks = false): string {
 }
 
 export function generationScenarioBasis(input: EscalaInput): string {
-  return scenarioFingerprint(operationalEscalaInput(input));
+  return scenarioFingerprint(withoutSaturdayClocks(operationalEscalaInput(input)));
 }
 
 /** Exact legacy fingerprints remain usable without re-generating unchanged references. */
 export function matchesGenerationScenarioBasis(input: EscalaInput): boolean {
   const operational = operationalEscalaInput(input);
-  return input.generationBasis === scenarioFingerprint(operational)
-    || operational !== input && input.generationBasis === scenarioFingerprint(input)
-    // Proposals prepared before manual clocks became local adjustments keep their older basis.
-    || input.generationBasis === scenarioFingerprint(operational, true)
-    || operational !== input && input.generationBasis === scenarioFingerprint(input, true);
+  // Older bases counted the administrative team or the automatic Saturday clock.
+  const views = [...new Set([withoutSaturdayClocks(operational), operational, input])];
+  // Proposals prepared before manual clocks became local adjustments keep their older basis.
+  return [false, true].some(localClocks => views.some(view => input.generationBasis === scenarioFingerprint(view, localClocks)));
 }
 
 /** HOURS_ONLY can change only the clock of an unlocked WORK cell, never its existence or classification. */

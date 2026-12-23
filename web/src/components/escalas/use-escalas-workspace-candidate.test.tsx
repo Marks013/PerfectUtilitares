@@ -202,6 +202,34 @@ it("keeps the automatic opening preview separate from a manually requested propo
   expect(generations()).toHaveLength(2);
 });
 
+it("applies the first proposal of a planning just created without asking for confirmation", async () => {
+  const saved = januaryBig();
+  saved.input.needsRegeneration = true;
+  createReply = { status: 200, body: saved };
+  generation = async (_body, sequence) => {
+    const proposal = candidate(saved, sequence);
+    proposal.proposalInput.assignments = [{ employeeId: "person", date: "2027-01-04", kind: "WORK", shiftId: "day" }];
+    return { status: 200, body: proposal };
+  };
+  current.createMonth("06", "2027-01"); await settle();
+  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "START_GENERATION", "GENERATE", "APPLY_PROPOSAL"]);
+  expect(calls.at(-1)).toMatchObject({ id: saved.id, expectedRevision: 5, proposalProof: "opaque-application-proof-1" });
+  expect(current.workspace?.revision).toBe(6);
+  expect(current.generated).toBeNull();
+  expect(current.busy).toBe("");
+  expect(current.notice).toContain("Proposta aplicada e salva na revisão 6");
+});
+
+it("keeps the confirmation when the month already existed", async () => {
+  const saved = januaryBig();
+  saved.input.needsRegeneration = true;
+  createReply = { status: 200, body: { ...saved, openedExisting: true } };
+  current.createMonth("06", "2027-01"); await settle();
+  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "START_GENERATION", "GENERATE"]);
+  expect(current.generated?.automatic).toBe(true);
+  expect(current.workspace?.revision).toBe(5);
+});
+
 it("opens the exact saved branch and period after a duplicate create response", async () => {
   const saved = januaryBig();
   const near = { ...saved, id: "near", input: { ...saved.input, startDate: "2026-12-27" } };
