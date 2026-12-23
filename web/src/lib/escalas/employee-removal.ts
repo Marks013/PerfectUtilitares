@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, type Transaction } from "@/lib/db";
 import { fixedBoundaryReservations } from "./boundary";
 import { canonicalBranchCode } from "./branch-code";
 import { addDays } from "./dates";
@@ -34,17 +34,14 @@ export function inputWithoutEscalaEmployee(input: EscalaInput, employeeId: strin
 
 /** Check commitments against the stored team under the caller's access lock. */
 export async function assertEscalaEmployeeRemovalAllowed(
-  db: Prisma.TransactionClient,
+  tx: Transaction,
   tenantId: string,
   workspaceId: string,
   expectedRevision: number,
   baseline: EscalaInput,
   employeeId: string,
 ) {
-  const latest = await db.escalaWorkspace.findFirst({
-    where: { id: workspaceId, tenantId, revision: expectedRevision },
-    select: { revision: true },
-  });
+  const latest = await tx.orm.public.EscalaWorkspace.select("revision").first({ id: workspaceId, tenantId, revision: expectedRevision });
   if (latest?.revision !== expectedRevision) {
     throw new EscalaError(409, "ESCALA_STALE_REVISION", "A proposta mudou. Recarregue a escala antes de remover o colaborador.");
   }
@@ -53,11 +50,10 @@ export async function assertEscalaEmployeeRemovalAllowed(
   if (!target) throw invalid();
 
   const branchCode = canonicalBranchCode(baseline.branchCode);
-  const published = await db.escalaRevision.findFirst({
-    where: { tenantId, workspaceId, status: "PUBLISHED" },
-    orderBy: { revision: "desc" },
-    select: { input: true },
-  });
+  const published = await tx.orm.public.EscalaRevision.where({ tenantId, workspaceId, status: "PUBLISHED" })
+    .orderBy(row => row.revision.desc())
+    .select("input")
+    .first();
   if (published) {
     const snapshot = escalaInputSchema.safeParse(published.input);
     if (
@@ -73,17 +69,20 @@ export async function assertEscalaEmployeeRemovalAllowed(
     }
   }
 
-  const peers = await db.escalaWorkspace.findMany({
-    where: {
-      tenantId,
-      branchCode,
-      id: { not: workspaceId },
-      startDate: { lte: baseline.endDate },
-      endDate: { gte: addDays(baseline.startDate, -1) },
-      revisions: { some: { tenantId, status: "PUBLISHED" } },
-    },
-    select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
-  });
+  const firstDate = addDays(baseline.startDate, -1);
+  const peers = await tx.orm.public.EscalaWorkspace.where({ tenantId, branchCode })
+    .where(peer =>
+      and(peer.id.neq(workspaceId), peer.startDate.lte(baseline.endDate), peer.endDate.gte(firstDate), peer.revisions.some({ tenantId, status: "PUBLISHED" })),
+    )
+    .select("id")
+    .include("revisions", revisions =>
+      revisions
+        .where({ tenantId, status: "PUBLISHED" })
+        .orderBy(row => row.revision.desc())
+        .limit(1)
+        .select("input"),
+    )
+    .all();
   for (const peer of peers) {
     const snapshot = escalaInputSchema.safeParse(peer.revisions[0]?.input);
     if (!snapshot.success || canonicalBranchCode(snapshot.data.branchCode) !== branchCode) throw invalid();

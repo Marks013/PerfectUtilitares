@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
 
 type ProtectedCommand = {
@@ -65,7 +66,7 @@ function informedReturnKey(absence: EscalaWorkforceSnapshot["absences"][number])
 
 /** True when the command only corrects a return that was informed on screen, as recorded in the audit trail. */
 export async function ownReturnCorrection(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   tenantId: string,
   snapshot: EscalaWorkforceSnapshot,
   registration: string,
@@ -74,10 +75,10 @@ export async function ownReturnCorrection(
   const absence = importedReturnCorrection(snapshot, registration, command);
   if (!absence) return false;
   return Boolean(
-    await tx.auditLog.findFirst({
-      where: { entity: "EscalaWorkforce", entityId: tenantId, metadata: { path: ["returnKey"], equals: informedReturnKey(absence) } },
-      select: { id: true },
-    }),
+    await tx.orm.public.AuditLog.where({ entity: "EscalaWorkforce", entityId: tenantId })
+      .where((log, { fns }) => jsonPathEquals(fns, log.metadata, ["returnKey"], informedReturnKey(absence)))
+      .select("id")
+      .first(),
   );
 }
 

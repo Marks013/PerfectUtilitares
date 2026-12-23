@@ -1,7 +1,10 @@
-import type { Prisma } from "@/generated/prisma/client";
 import { describe, expect, it, vi } from "vitest";
+import { db as fakeDb, type Transaction } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./latest-imported-team";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "../types";
+
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const baseShift: EscalaShift = {
   id: "base",
@@ -73,8 +76,9 @@ function input(overrides: Partial<EscalaInput> = {}): EscalaInput {
 }
 
 function repository(source: EscalaInput) {
-  const workspaces = vi.fn().mockResolvedValue([{ id: "novembro" }, { id: "novembro-2" }]);
-  const audit = vi.fn().mockResolvedValue({
+  dbFake.reset();
+  const workspaces = dbFake.models.EscalaWorkspace.all.mockResolvedValue([{ id: "novembro" }, { id: "novembro-2" }]);
+  const audit = dbFake.models.AuditLog.first.mockResolvedValue({
     entityId: "novembro",
     metadata: {
       tenantId: "empresa",
@@ -82,17 +86,18 @@ function repository(source: EscalaInput) {
       adminImport: { purpose: "EMPLOYEES", startDate: "2026-11-01", endDate: "2026-11-30" },
     },
   });
-  const revision = vi.fn().mockResolvedValue({ tenantId: "empresa", workspaceId: "novembro", revision: 4, input: source, workspace: { branchCode: "02" } });
-  const stored = vi.fn().mockResolvedValue(null);
-  const upsert = vi.fn().mockImplementation(async ({ create }) => {
+  const revision = dbFake.models.EscalaRevision.first.mockResolvedValue({
+    tenantId: "empresa",
+    workspaceId: "novembro",
+    revision: 4,
+    input: source,
+    workspace: { branchCode: "02" },
+  });
+  const stored = dbFake.models.EscalaImportedTeam.first.mockResolvedValue(null);
+  const upsert = dbFake.models.EscalaImportedTeam.upsert.mockImplementation(async ({ create }) => {
     stored.mockResolvedValue(create);
   });
-  const db = {
-    escalaImportedTeam: { findUnique: stored, upsert },
-    escalaWorkspace: { findMany: workspaces },
-    auditLog: { findFirst: audit },
-    escalaRevision: { findUnique: revision },
-  } as unknown as Prisma.TransactionClient;
+  const db = fakeDb as unknown as Transaction;
   return { db, workspaces, audit, revision, stored, upsert };
 }
 
@@ -118,20 +123,19 @@ describe("source of the imported planning team", () => {
     expect(repo.workspaces).toHaveBeenCalledWith({ where: { tenantId: "empresa", branchCode: "02" }, select: { id: true } });
     expect(repo.audit).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
+        where: expect.objectContaining({
           entity: "EscalaWorkspace",
           action: "UPDATE",
           entityId: { in: ["novembro", "novembro-2"] },
-          AND: [{ metadata: { path: ["tenantId"], equals: "empresa" } }, { metadata: { path: ["adminImport", "purpose"], equals: "EMPLOYEES" } }],
-        },
+          values: [{ column: "metadata" }, "{tenantId}", '"empresa"'],
+          AND: [expect.objectContaining({ values: [{ column: "metadata" }, "{adminImport,purpose}", '"EMPLOYEES"'] })],
+        }),
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       }),
     );
     expect(repo.revision).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
-          tenantId_workspaceId_revision: { tenantId: "empresa", workspaceId: "novembro", revision: 4 },
-        },
+        where: { tenantId: "empresa", workspaceId: "novembro", revision: 4 },
       }),
     );
     expect(result?.input).toMatchObject({
@@ -242,7 +246,7 @@ describe("source of the imported planning team", () => {
     });
     expect(repo.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { tenantId_branchCode: { tenantId: "empresa", branchCode: "02" } },
+        conflictOn: ["tenantId", "branchCode"],
         create: expect.objectContaining({
           sourceWorkspaceId: "importacao-nova",
           sourceRevision: 5,

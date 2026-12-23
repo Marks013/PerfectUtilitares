@@ -7,43 +7,28 @@ import { type EscalaWorkforceSnapshot, projectEscalaWorkforceDraft } from "./glo
 import { editEscalaWorkforce, importEscalaWorkforce, readEscalaWorkforceBranch } from "./global-workforce-service";
 import { branchWorkforceClockId } from "./global-workforce-shift-rules";
 import type { EscalaCapability } from "../access/permissions";
+import { dbFake } from "@/test/db-fake";
 
-const db = vi.hoisted(() => ({
-  execute: vi.fn(),
-  query: vi.fn(),
-  policy: vi.fn(),
-  session: vi.fn(),
-  user: vi.fn(),
-  find: vi.fn(),
-  update: vi.fn(),
-  audit: vi.fn(),
-  catalogFind: vi.fn(),
-  catalogList: vi.fn(),
-  catalogCreate: vi.fn(),
-  trainingPeers: vi.fn(),
-  revisions: vi.fn(),
-  auditFind: vi.fn(),
-  sequenceRead: vi.fn(),
-  sequenceInit: vi.fn(),
-  sequenceUpdate: vi.fn(),
-}));
-vi.mock("@/lib/prisma", () => {
-  const tx = {
-    $executeRaw: db.execute,
-    $queryRaw: db.query,
-    escalaModuleAccessPolicy: { findUnique: db.policy },
-    escalaModuleSession: { findFirst: db.session },
-    user: { findFirst: db.user },
-    escalaWorkforce: { findUnique: db.find, updateMany: db.update },
-    escalaWorkspace: { findMany: db.trainingPeers },
-    escalaRevision: { findMany: db.revisions },
-    globalShiftCatalogEntry: { findUnique: db.catalogFind, findMany: db.catalogList, create: db.catalogCreate },
-    escalaPayrollShiftReference: { findFirst: async () => null, findMany: async () => [] },
-    globalShiftCatalogSequence: { findUnique: db.sequenceRead, upsert: db.sequenceInit, update: db.sequenceUpdate },
-    auditLog: { create: db.audit, findFirst: db.auditFind },
-  };
-  return { prisma: { $transaction: async <T>(work: (transaction: typeof tx) => Promise<T>) => work(tx) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+const models = dbFake.models;
+const db = {
+  execute: dbFake.execute,
+  policy: models.EscalaModuleAccessPolicy.first,
+  session: models.EscalaModuleSession.first,
+  user: models.User.first,
+  find: models.EscalaWorkforce.first,
+  update: models.EscalaWorkforce.updateAndCount,
+  audit: models.AuditLog.create,
+  catalogFind: models.GlobalShiftCatalogEntry.first,
+  catalogList: models.GlobalShiftCatalogEntry.all,
+  catalogCreate: models.GlobalShiftCatalogEntry.create,
+  trainingPeers: models.EscalaWorkspace.all,
+  revisions: models.EscalaRevision.all,
+  auditFind: models.AuditLog.first,
+  sequenceRead: models.GlobalShiftCatalogSequence.first,
+  sequenceUpdate: models.GlobalShiftCatalogSequence.updateFirst,
+};
 
 const operator: EscalaActor = { tenantId: "empresa", userId: null, admin: false, moduleSessionId: "sessao" };
 const admin: EscalaActor = { tenantId: "empresa", userId: "admin", admin: true };
@@ -213,14 +198,20 @@ async function previewEscalaWorkforceFphi105(actor: EscalaActor, file: Buffer) {
 const confirmEscalaWorkforceFphi105 = (actor: EscalaActor, file: Buffer, command: { expectedRevision: number; impactHash: string }) =>
   importEscalaWorkforce(actor, { ...command, action: "IMPORT_APPLY", purpose: "ABSENCES" }, file);
 
+const workspaceWrite = () => db.execute.mock.calls.findIndex(([statement]) => statement.sql.startsWith('UPDATE "EscalaWorkspace"'));
+
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
+  // O guarda de treinamento ainda usa o cliente anterior: a transação leva também o delegado que ele lê.
+  dbFake.transaction.mockImplementation(async run => run({ ...dbFake.db, escalaWorkspace: { findMany: db.trainingPeers } }));
+  db.sequenceUpdate.mockResolvedValue({ id: "global" });
   delete admin.accountSecurityVersion;
   db.policy.mockResolvedValue({ tenantId: "empresa", mode: "SCOPED", version: 1 });
   db.session.mockResolvedValue(session());
   db.user.mockResolvedValue({ id: "admin", tenantId: "empresa", status: "ACTIVE", role: "ADMIN", securityVersion: 1 });
   db.find.mockResolvedValue({ revision: 3, snapshot: fixture() });
-  db.update.mockResolvedValue({ count: 1 });
+  db.update.mockResolvedValue(1);
   db.trainingPeers.mockResolvedValue([]);
   db.revisions.mockResolvedValue([]);
   db.catalogFind.mockResolvedValue(clockRow);
@@ -344,20 +335,20 @@ describe("serviço interno da base global de Escalas", () => {
     expect(db.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where: { tenantId: "empresa", revision: 3 } }));
     // Only the preexisting exact base stamp is advanced. No SQL mutation of current
     // branch, history, workspace revision, publication or updatedAt.
-    const [statement, ...parameters] = db.execute.mock.calls[2];
-    const sql = statement.join("?");
-    expect(sql.replace(/\s+/g, " ").trim()).toBe(
+    const sync = workspaceWrite();
+    const [{ sql, values: parameters }] = db.execute.mock.calls[sync];
+    expect(sql).toBe(
       `UPDATE "EscalaWorkspace" SET "workforceState" = jsonb_set("workforceState", '{baseRevision}', to_jsonb(?::integer), false) WHERE "tenantId" = ? AND "branchCode" <> ? AND "status" = 'DRAFT' AND "workforceState" -> 'baseRevision' = to_jsonb(?::integer)`,
     );
     expect(parameters).toEqual([4, "empresa", "02", 3]);
-    expect(db.update.mock.invocationCallOrder[0]).toBeLessThan(db.execute.mock.invocationCallOrder[2]);
-    expect(db.execute.mock.invocationCallOrder[2]).toBeLessThan(db.audit.mock.invocationCallOrder[0]);
+    expect(db.update.mock.invocationCallOrder[0]).toBeLessThan(db.execute.mock.invocationCallOrder[sync]);
+    expect(db.execute.mock.invocationCallOrder[sync]).toBeLessThan(db.audit.mock.invocationCallOrder[0]);
     db.find.mockResolvedValue(result);
     db.catalogFind.mockResolvedValue({ ...clockRow, code: 1511 });
     await expect(editEscalaWorkforce(admin, { ...addClock, expectedRevision: 4, catalogCode: 1511 })).resolves.toEqual({ revision: 4, changed: false });
     expect(db.update).toHaveBeenCalledOnce();
     expect(db.audit).toHaveBeenCalledOnce();
-    expect(db.execute.mock.calls.filter(([query]) => String(query).includes('UPDATE "EscalaWorkspace"'))).toHaveLength(1);
+    expect(db.execute.mock.calls.filter(([query]) => query.sql.includes('UPDATE "EscalaWorkspace"'))).toHaveLength(1);
   });
 
   it("exige confirmação e administrador, rejeita filial ausente, arquivado, geometria alterada e relógio incompatível", async () => {
@@ -407,8 +398,8 @@ describe("serviço interno da base global de Escalas", () => {
     await expect(editEscalaWorkforce(operator, { ...command, expectedRevision: 4 })).resolves.toEqual({ revision: 4, changed: false });
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(db.audit).toHaveBeenCalledOnce();
-    const [sql, ...parameters] = db.execute.mock.calls[2];
-    expect(String(sql)).toContain('UPDATE "EscalaWorkspace"');
+    const [{ sql, values: parameters }] = db.execute.mock.calls[workspaceWrite()];
+    expect(sql).toContain('UPDATE "EscalaWorkspace"');
     expect(parameters).toEqual([4, "empresa", "02", 3]);
 
     const prior = { ...newInput("02", "Loja", "2026-12", 42), shifts: source.catalogs[0].shifts, employees: [source.people[0].employee] };
@@ -462,14 +453,7 @@ describe("serviço interno da base global de Escalas", () => {
     expect(db.update).not.toHaveBeenCalled();
     db.catalogFind.mockResolvedValueOnce({ ...clockRow, firstOut: 810, secondIn: 870 });
     await expect(editEscalaWorkforce(admin, legacy)).resolves.toMatchObject({ changed: true });
-    expect(db.catalogFind.mock.lastCall?.[0].where).toEqual({
-      firstIn_firstOut_secondIn_secondOut: {
-        firstIn: 540,
-        firstOut: 810,
-        secondIn: 870,
-        secondOut: 1080,
-      },
-    });
+    expect(db.catalogFind.mock.lastCall?.[0].where).toEqual({ firstIn: 540, firstOut: 810, secondIn: 870, secondOut: 1080 });
     expect(db.catalogCreate).not.toHaveBeenCalled();
   });
 
@@ -602,7 +586,7 @@ describe("serviço interno da base global de Escalas", () => {
     const action = { ...target, action: "UPDATE_PERSON", name: "Outro nome" };
     await expect(editEscalaWorkforce(operator, { ...action, expectedRevision: 2 })).rejects.toMatchObject({ status: 409, code: "ESCALA_WORKFORCE_STALE" });
     expect(db.update).not.toHaveBeenCalled();
-    db.update.mockResolvedValueOnce({ count: 0 });
+    db.update.mockResolvedValueOnce(0);
     await expect(editEscalaWorkforce(operator, action)).rejects.toMatchObject({ status: 409, code: "ESCALA_WORKFORCE_STALE" });
     expect(db.audit).not.toHaveBeenCalled();
   });
@@ -638,7 +622,7 @@ describe("serviço interno da base global de Escalas", () => {
   /** O operador informa o retorno de um afastamento importado; a auditoria gravada fica consultável. */
   async function informReturn() {
     db.auditFind.mockImplementation(
-      async ({ where }) => db.audit.mock.calls.find(([call]) => call.data.metadata.returnKey === where.metadata.equals)?.[0].data ?? null,
+      async ({ where }) => db.audit.mock.calls.find(([call]) => call.data.metadata.returnKey === JSON.parse(where.values[2]))?.[0].data ?? null,
     );
     await editEscalaWorkforce(operator, { ...target, action: "SET_RETURN_DATE", startDate, returnDate: "2026-12-12" });
     db.find.mockResolvedValue({ revision: 4, snapshot: changes().snapshot });

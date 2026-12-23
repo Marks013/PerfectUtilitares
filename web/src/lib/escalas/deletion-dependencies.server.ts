@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, or, type Transaction } from "@/lib/db";
+import { jsonPathArrayContains, jsonPathEquals } from "@/lib/db-sql";
 import { addDays, isDate } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
@@ -16,12 +17,9 @@ function dependency(message: string) {
 const brDate = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split("-").reverse().join("/") : value);
 
 /** Names the planning that holds a deletion, so the user knows where to go. Never includes personal data. */
-async function describeBlockingPlan(db: Prisma.TransactionClient, tenantId: string, workspaceId: string | undefined, fallbackBranch?: string) {
+async function describeBlockingPlan(tx: Transaction, tenantId: string, workspaceId: string | undefined, fallbackBranch?: string) {
   const plan = workspaceId
-    ? await db.escalaWorkspace.findFirst({
-        where: { tenantId, id: workspaceId },
-        select: { branchCode: true, branchName: true, startDate: true, endDate: true, status: true },
-      })
+    ? await tx.orm.public.EscalaWorkspace.select("branchCode", "branchName", "startDate", "endDate", "status").first({ tenantId, id: workspaceId })
     : null;
   if (!plan) return fallbackBranch ? `um planejamento da filial ${fallbackBranch}` : "outro planejamento";
   const status = plan.status === "DRAFT" ? "rascunho" : "publicado";
@@ -31,21 +29,22 @@ async function describeBlockingPlan(db: Prisma.TransactionClient, tenantId: stri
   );
 }
 
-export async function assertNoExternalPlanReferences(db: Prisma.TransactionClient, plan: Plan) {
+export async function assertNoExternalPlanReferences(tx: Transaction, plan: Plan) {
   const { id, tenantId } = plan;
-  const reference = await db.escalaRevision.findFirst({
-    where: {
-      tenantId,
-      workspaceId: { not: id },
-      OR: [
-        { input: { path: ["planningCalendarSource", "workspaceId"], equals: id } },
-        { status: "PUBLISHED", input: { path: ["trainingTransfers"], array_contains: [{ peerWorkspaceId: id }] } },
-      ],
-    },
-    select: { id: true, workspaceId: true, status: true, input: true },
-  });
+  const reference = await tx.orm.public.EscalaRevision.where({ tenantId })
+    .where((row, { fns }) =>
+      and(
+        row.workspaceId.neq(id),
+        or(
+          jsonPathEquals(fns, row.input, ["planningCalendarSource", "workspaceId"], id),
+          and(row.status.eq("PUBLISHED"), jsonPathArrayContains(fns, row.input, ["trainingTransfers"], [{ peerWorkspaceId: id }])),
+        ),
+      ),
+    )
+    .select("id", "workspaceId", "status", "input")
+    .first();
   if (!reference) return;
-  const holder = await describeBlockingPlan(db, tenantId, reference.workspaceId);
+  const holder = await describeBlockingPlan(tx, tenantId, reference.workspaceId);
   const calendar =
     reference.input &&
     typeof reference.input === "object" &&
@@ -68,16 +67,18 @@ function trainingPeer(input: unknown): TrainingPeer | undefined {
 /** Keeps the workspace of each yielded input only for naming a blocking planning. */
 const neighborWorkspace = new WeakMap<EscalaInput, string>();
 
-async function* publishedInputs(db: Prisma.TransactionClient, where: Prisma.EscalaRevisionWhereInput, plan: Plan) {
+type Revisions = ReturnType<Transaction["orm"]["public"]["EscalaRevision"]["where"]>;
+
+async function* publishedInputs(revisions: Revisions, plan: Plan) {
   const take = 4;
   let after: string | undefined;
   for (;;) {
-    const page = await db.escalaRevision.findMany({
-      where: { ...where, ...(after ? { id: { gt: after } } : {}) },
-      orderBy: { id: "asc" },
-      take,
-      select: { id: true, input: true, workspaceId: true },
-    });
+    const cursor = after;
+    const page = await (cursor ? revisions.where(row => row.id.gt(cursor)) : revisions)
+      .orderBy(row => row.id.asc())
+      .limit(take)
+      .select("id", "input", "workspaceId")
+      .all();
     for (const row of page) {
       const parsed = escalaInputSchema.safeParse(row.input);
       if (!parsed.success || parsed.data.branchCode !== plan.branchCode) {
@@ -105,13 +106,12 @@ function officialDays(input: EscalaInput, firstDate: string, lastDate: string) {
   return days;
 }
 
-export async function assertNoOperationalPlanData(db: Prisma.TransactionClient, { id, tenantId }: Plan) {
+export async function assertNoOperationalPlanData(tx: Transaction, { id, tenantId }: Plan) {
   const scope = { tenantId, workspaceId: id };
-  const events = await db.escalaHolidayWorkHours.findMany({
-    where: scope,
-    orderBy: { revision: "desc" },
-    select: { employeeId: true, date: true, revision: true, removed: true },
-  });
+  const events = await tx.orm.public.EscalaHolidayWorkHours.where(scope)
+    .orderBy(event => event.revision.desc())
+    .select("employeeId", "date", "revision", "removed")
+    .all();
   // An event applies until the next change for that person and date, including
   // publications made without a new entry. A withdrawal does not erase those.
   const newer = new Map<string, number>();
@@ -127,10 +127,9 @@ export async function assertNoOperationalPlanData(db: Prisma.TransactionClient, 
         "ESCALA_DELETE_HOLIDAY_HOURS",
         `Há horas de feriado registradas neste planejamento em ${brDate(event.date)}. Retire os lançamentos em Montar escala, no quadro “Trabalho no feriado”, e tente excluir de novo.`,
       );
-    publications ??= await db.escalaRevision.findMany({
-      where: { ...scope, status: "PUBLISHED" },
-      select: { revision: true },
-    });
+    publications ??= await tx.orm.public.EscalaRevision.where({ ...scope, status: "PUBLISHED" })
+      .select("revision")
+      .all();
     if (publications.some(({ revision }) => revision >= event.revision && revision < until)) {
       throw dependency(
         `A revisão publicada deste planejamento contém trabalho no feriado de ${brDate(event.date)}. A retirada posterior não apaga esse histórico; só a administração pode decidir mantê-lo ou arquivá-lo.`,
@@ -138,10 +137,10 @@ export async function assertNoOperationalPlanData(db: Prisma.TransactionClient, 
     }
   }
   // A cancelled (or cancel-requested) or expired calculation is never applied, and its row cascades with the workspace.
-  const calculation = await db.escalaSolveOperation.findFirst({
-    where: { ...scope, state: { in: ["CREATED", "RUNNING"] }, expiresAt: { gt: new Date() } },
-    select: { id: true },
-  });
+  const calculation = await tx.orm.public.EscalaSolveOperation.where(scope)
+    .where(operation => and(operation.state.in(["CREATED", "RUNNING"]), operation.expiresAt.gt(new Date())))
+    .select("id")
+    .first();
   if (calculation)
     throw new EscalaError(
       409,
@@ -151,22 +150,16 @@ export async function assertNoOperationalPlanData(db: Prisma.TransactionClient, 
 }
 
 /** Called under the branch publication lock. Proximity only selects candidates; it does not prove a dependency. */
-export async function assertPublishedPlanCanBeDeleted(db: Prisma.TransactionClient, plan: Plan) {
+export async function assertPublishedPlanCanBeDeleted(tx: Transaction, plan: Plan) {
   const { id, tenantId, branchCode, startDate, endDate } = plan;
   const scope = { tenantId, workspaceId: id };
-  const training = await db.escalaRevision.findFirst({
-    where: {
-      ...scope,
-      status: "PUBLISHED",
-      OR: ["OUTBOUND", "INBOUND"].map(direction => ({
-        input: { path: ["trainingTransfers"], array_contains: [{ direction }] },
-      })),
-    },
-    select: { id: true, input: true },
-  });
+  const training = await tx.orm.public.EscalaRevision.where({ ...scope, status: "PUBLISHED" })
+    .where((row, { fns }) => or(...["OUTBOUND", "INBOUND"].map(direction => jsonPathArrayContains(fns, row.input, ["trainingTransfers"], [{ direction }]))))
+    .select("id", "input")
+    .first();
   if (training) {
     const peer = trainingPeer(training.input);
-    const holder = await describeBlockingPlan(db, tenantId, peer?.peerWorkspaceId, peer?.peerBranchCode);
+    const holder = await describeBlockingPlan(tx, tenantId, peer?.peerWorkspaceId, peer?.peerBranchCode);
     throw dependency(
       `Uma revisão publicada deste planejamento registra uma realocação com ${holder}. O histórico de treinamento publicado é preservado; mantenha este planejamento ou peça à administração para arquivá-lo.`,
     );
@@ -174,18 +167,20 @@ export async function assertPublishedPlanCanBeDeleted(db: Prisma.TransactionClie
 
   const firstDate = addDays(startDate, -21),
     lastDate = addDays(endDate, 21);
-  const peerScope: Prisma.EscalaRevisionWhereInput = {
-    tenantId,
-    workspaceId: { not: id },
-    status: "PUBLISHED",
-    workspace: { tenantId, branchCode, startDate: { lte: lastDate }, endDate: { gte: firstDate } },
-  };
+  const neighbors = tx.orm.public.EscalaRevision.where({ tenantId, status: "PUBLISHED" }).where(row =>
+    and(
+      row.workspaceId.neq(id),
+      row.workspace.some(workspace =>
+        and(workspace.tenantId.eq(tenantId), workspace.branchCode.eq(branchCode), workspace.startDate.lte(lastDate), workspace.endDate.gte(firstDate)),
+      ),
+    ),
+  );
   const sourceDays = new Set<string>();
-  for await (const input of publishedInputs(db, { ...scope, status: "PUBLISHED" }, plan)) {
+  for await (const input of publishedInputs(tx.orm.public.EscalaRevision.where({ ...scope, status: "PUBLISHED" }), plan)) {
     for (const key of officialDays(input, firstDate, lastDate)) sourceDays.add(key);
   }
   if (!sourceDays.size) return;
-  for await (const neighbor of publishedInputs(db, peerScope, plan)) {
+  for await (const neighbor of publishedInputs(neighbors, plan)) {
     const shared =
       [...officialDays(neighbor, firstDate, lastDate)].some(key => sourceDays.has(key)) ||
       neighbor.employees.some(
@@ -196,7 +191,7 @@ export async function assertPublishedPlanCanBeDeleted(db: Prisma.TransactionClie
           ),
       );
     if (shared) {
-      const holder = await describeBlockingPlan(db, tenantId, neighborWorkspace.get(neighbor), branchCode);
+      const holder = await describeBlockingPlan(tx, tenantId, neighborWorkspace.get(neighbor), branchCode);
       throw dependency(
         `${holder[0].toUpperCase()}${holder.slice(1)} está publicado e compartilha dias ou usa marcações deste planejamento no histórico. Exclua ou republique primeiro esse planejamento. Nenhuma revisão foi removida.`,
       );

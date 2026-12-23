@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type ModelFields, type Transaction } from "@/lib/db";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
@@ -13,7 +12,7 @@ import { getEscalaForRead, parseEscalaInput } from "../service";
 import { assertTrainingDraftUnchanged } from "../training/training-draft-guard";
 
 const previewLifetime = 15 * 60_000;
-const transactionOptions = { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 } as const;
+const transactionOptions = { isolationLevel: "ReadCommitted", timeout: 15000 } as const;
 const stale = () => new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Reabra a revisão atual para conferir a atualização.");
 const stalePreview = () =>
   new EscalaError(409, "ESCALA_WORKFORCE_PREVIEW_STALE", "A base ou o rascunho mudou, ou a conferência expirou. Abra uma nova prévia antes de aplicar.");
@@ -44,7 +43,7 @@ async function readWorkforceDraft(actor: EscalaActor, id: string, expectedRevisi
 export type WorkforceSyncScope = "ALL" | "ABSENCES";
 
 async function collectWorkforcePlan(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   id: string,
   expectedRevision: number,
@@ -56,11 +55,9 @@ async function collectWorkforcePlan(
   const session = actor.moduleSessionId ?? actor.accountSessionId;
   if (!session) throw new EscalaError(401, "ESCALA_ACCESS_REQUIRED", "Entre novamente para conferir a atualização.");
   const where = { id, tenantId: actor.tenantId, branchCode: branch, revision: expectedRevision, status: "DRAFT" };
-  const row = await tx.escalaWorkspace.findFirst({ where, select: { workforceState: true } });
+  const row = await tx.orm.public.EscalaWorkspace.select("workforceState").first(where);
   if (!row) throw stale();
-  const source = await tx.escalaRevision.findUnique({
-    where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: id, revision: expectedRevision } },
-  });
+  const source = await tx.orm.public.EscalaRevision.first({ tenantId: actor.tenantId, workspaceId: id, revision: expectedRevision });
   if (source?.status !== "DRAFT") throw stale();
   const input = parseEscalaInput(source.input);
   const approval = source.approvedPolicyVersionId ? await loadEscalaApproval(actor, source.approvedPolicyVersionId, tx, input) : undefined;
@@ -107,7 +104,7 @@ async function collectWorkforcePlan(
 
 export async function previewEscalaWorkforceDraft(actor: EscalaActor, id: string, expectedRevision: number, scope: WorkforceSyncScope = "ALL") {
   const branch = await readWorkforceDraft(actor, id, expectedRevision);
-  return prisma.$transaction(async tx => {
+  return db.transaction(async tx => {
     const { impact, fingerprint, skipped } = await collectWorkforcePlan(tx, actor, id, expectedRevision, branch, scope);
     return { ...impact, ...(skipped.length ? { skippedPeople: skipped } : {}), proof: workforceProof(Date.now() + previewLifetime, fingerprint) };
   }, transactionOptions);
@@ -121,46 +118,42 @@ export async function syncEscalaWorkforceDraft(
   scope: WorkforceSyncScope = "ALL",
 ) {
   const branch = await readWorkforceDraft(actor, id, expectedRevision);
-  await prisma.$transaction(async tx => {
+  await db.transaction(async tx => {
     const { input: next, projected, fingerprint, source, where, impact, skipped } = await collectWorkforcePlan(tx, actor, id, expectedRevision, branch, scope);
     verifyWorkforceProof(previewProof, fingerprint);
     if (!projected.changed) return;
     const revision = expectedRevision + 1;
-    const updated = await tx.escalaWorkspace.updateMany({
-      where,
-      data: { revision, workforceState: projected.state },
+    const updated = await tx.orm.public.EscalaWorkspace.where(where).updateAndCount({
+      revision,
+      workforceState: projected.state as ModelFields["EscalaWorkspace"]["workforceState"],
     });
-    if (updated.count !== 1) throw stale();
+    if (updated !== 1) throw stale();
     const access = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
-    await tx.escalaRevision.create({
-      data: {
-        tenantId: actor.tenantId,
-        workspaceId: id,
-        revision,
-        status: "DRAFT",
-        input: JSON.parse(JSON.stringify(next)) as Prisma.InputJsonValue,
-        createdById: actor.userId,
-        approvedPolicyVersionId: source.approvedPolicyVersionId,
-        ...access,
-      },
+    await tx.orm.public.EscalaRevision.select("id").create({
+      tenantId: actor.tenantId,
+      workspaceId: id,
+      revision,
+      status: "DRAFT",
+      input: JSON.parse(JSON.stringify(next)) as ModelFields["EscalaRevision"]["input"],
+      createdById: actor.userId,
+      approvedPolicyVersionId: source.approvedPolicyVersionId,
+      ...access,
     });
-    await tx.auditLog.create({
-      data: {
-        userId: actor.userId,
-        entity: "EscalaWorkspace",
-        entityId: id,
-        action: "SYNC_WORKFORCE",
-        metadata: {
-          tenantId: actor.tenantId,
-          revision,
-          previousRevision: expectedRevision,
-          workforceRevision: projected.state.baseRevision,
-          impact,
-          ...(scope === "ABSENCES" ? { scope } : {}),
-          ...(skipped.length ? { skippedPeople: skipped.map(({ registration, reason, date }) => ({ registration, reason, date })) } : {}),
-          ...access,
-        },
-      },
+    await tx.orm.public.AuditLog.create({
+      userId: actor.userId,
+      entity: "EscalaWorkspace",
+      entityId: id,
+      action: "SYNC_WORKFORCE",
+      metadata: {
+        tenantId: actor.tenantId,
+        revision,
+        previousRevision: expectedRevision,
+        workforceRevision: projected.state.baseRevision,
+        impact,
+        ...(scope === "ABSENCES" ? { scope } : {}),
+        ...(skipped.length ? { skippedPeople: skipped.map(({ registration, reason, date }) => ({ registration, reason, date })) } : {}),
+        ...access,
+      } as ModelFields["AuditLog"]["metadata"],
     });
   }, transactionOptions);
   return getEscalaForRead(actor, id);

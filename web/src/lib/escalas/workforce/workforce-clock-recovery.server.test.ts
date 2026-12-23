@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
+import { db as fakeDb } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { prepareGeneration } from "../generation/generation";
 import type { EscalaInput, EscalaShift } from "../types";
 import { prepareWithWorkforceClockRecovery } from "./workforce-clock-recovery.server";
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 const scope = { tenantId: "empresa", workspaceId: "janeiro", revision: 7 };
 
 function fixture() {
@@ -50,15 +53,13 @@ function fixture() {
     generationMode: "DAYS_AND_HOURS",
   };
   const after: EscalaInput = { ...structuredClone(input), generationMode: "DAYS_AND_HOURS" };
-  const events = vi.fn().mockResolvedValue([{ metadata: { revision: 6, previousRevision: 5 } }]);
-  const rows = vi.fn().mockResolvedValue([
+  dbFake.reset();
+  const events = dbFake.models.AuditLog.all.mockResolvedValue([{ metadata: { revision: 6, previousRevision: 5 } }]);
+  const rows = dbFake.models.EscalaRevision.all.mockResolvedValue([
     { revision: 5, input: before },
     { revision: 6, input: after },
   ]);
-  const db: Parameters<typeof prepareWithWorkforceClockRecovery>[0] = {
-    auditLog: { findMany: events },
-    escalaRevision: { findMany: rows },
-  } as unknown as Parameters<typeof prepareWithWorkforceClockRecovery>[0];
+  const db = fakeDb;
   return { input, prepared, before, db, events, rows };
 }
 
@@ -75,7 +76,12 @@ describe("rest-only recovery after workforce synchronization", () => {
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(events).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { entity: "EscalaWorkspace", entityId: "janeiro", action: "SYNC_WORKFORCE", metadata: { path: ["tenantId"], equals: "empresa" } },
+        where: expect.objectContaining({
+          entity: "EscalaWorkspace",
+          entityId: "janeiro",
+          action: "SYNC_WORKFORCE",
+          values: [{ column: "metadata" }, "{tenantId}", '"empresa"'],
+        }),
       }),
     );
     expect(rows).toHaveBeenCalledWith(

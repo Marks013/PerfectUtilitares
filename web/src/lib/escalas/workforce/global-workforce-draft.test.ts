@@ -1,8 +1,11 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { db, type Transaction } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { describe, expect, it, vi } from "vitest";
 import { parseWorkforceDraftState, projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
+
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const person: EscalaEmployee = {
   id: "local",
@@ -73,8 +76,9 @@ const absence = (date: string): EscalaAssignment => ({ date, employeeId: "local"
 
 describe("estado global revisionado do rascunho", () => {
   it("lê apenas a base da empresa e devolve null para uma filial sem catálogo conectado", async () => {
-    const findUnique = vi.fn().mockResolvedValue(base());
-    const tx = { escalaWorkforce: { findUnique } } as unknown as Prisma.TransactionClient;
+    dbFake.reset();
+    const findUnique = dbFake.models.EscalaWorkforce.first.mockResolvedValue(base());
+    const tx = db as unknown as Transaction;
     await expect(readWorkforceForDraft(tx, "tenant-a", "7")).resolves.toEqual(base());
     expect(findUnique).toHaveBeenCalledWith({ where: { tenantId: "tenant-a" }, select: { revision: true, snapshot: true } });
     await expect(readWorkforceForDraft(tx, "tenant-a", "08")).resolves.toBeNull();

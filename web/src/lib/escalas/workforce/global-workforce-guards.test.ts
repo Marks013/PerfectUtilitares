@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { db, type Transaction } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it, vi } from "vitest";
 import { checkWorkforceWrite, workforceDraftInfo } from "./global-workforce-binding";
@@ -6,6 +7,8 @@ import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
 import { editDraftAbsences } from "../manual-absence";
 import type { EscalaAssignment, EscalaInput, EscalaTrainingTransfer } from "../types";
+
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const person = {
   ...newEmployee(42),
@@ -40,11 +43,11 @@ function fixture() {
   });
   const state = { baseRevision: 2, managedAbsenceKeys: [[person.id, "2026-12-04"]], managedEmploymentEnds: [] };
   const base = { revision: 2, snapshot };
-  const findMany = vi.fn(async (_arg: unknown): Promise<unknown[]> => []);
-  const tx = {
-    escalaWorkforce: { findUnique: async () => base },
-    escalaWorkspace: { findFirst: async () => ({ workforceState: state }), findMany },
-  } as unknown as Prisma.TransactionClient;
+  dbFake.reset();
+  dbFake.models.EscalaWorkforce.first.mockResolvedValue(base);
+  dbFake.models.EscalaWorkspace.first.mockResolvedValue({ workforceState: state });
+  const findMany = dbFake.models.EscalaWorkspace.all;
+  const tx = db as unknown as Transaction;
   return { tx, findMany, base, input, state, draft: { id: "plano", revision: 3, input, status: "DRAFT" as const } };
 }
 

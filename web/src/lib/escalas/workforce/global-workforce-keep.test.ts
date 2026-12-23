@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 const tx = {
-  escalaWorkspace: { findFirst: vi.fn(), updateMany: vi.fn() },
-  auditLog: { create: vi.fn() },
+  escalaWorkspace: { findFirst: dbFake.models.EscalaWorkspace.first, updateMany: dbFake.models.EscalaWorkspace.updateAndCount },
+  auditLog: { create: dbFake.models.AuditLog.create },
 };
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } }));
 vi.mock("../access/access", () => ({
   EscalaError: class extends Error {
     constructor(
@@ -35,7 +36,7 @@ describe("manter equipe do rascunho", () => {
     vi.clearAllMocks();
     vi.mocked(getEscalaForRead).mockResolvedValue({ revision: 2, status: "DRAFT", input: { branchCode: "02" } } as never);
     tx.escalaWorkspace.findFirst.mockResolvedValue({ workforceState: { baseRevision: 3 } });
-    tx.escalaWorkspace.updateMany.mockResolvedValue({ count: 1 });
+    tx.escalaWorkspace.updateMany.mockResolvedValue(1);
     vi.mocked(readWorkforceForDraft).mockResolvedValue({ revision: 9, snapshot: {} } as never);
   });
 

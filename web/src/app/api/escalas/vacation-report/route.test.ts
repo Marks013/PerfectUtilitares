@@ -4,25 +4,17 @@ import { dateRange, dayOfWeek } from "@/lib/escalas/dates";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { buildVacationAdvice } from "@/lib/escalas/reports/vacation-advice";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
+import { dbFake } from "@/test/db-fake";
 import { GET } from "./route";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   get: vi.fn(),
-  policy: vi.fn(),
-  user: vi.fn(),
-  grants: vi.fn(),
   limit: vi.fn(),
   capacity: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    escalaModuleAccessPolicy: { findUnique: mocks.policy },
-    user: { findFirst: mocks.user },
-    escalaBranchAccess: { findMany: mocks.grants },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.limit }));
@@ -30,6 +22,12 @@ vi.mock("@/lib/system/resource-capacity", async original => ({
   ...(await original<typeof import("@/lib/system/resource-capacity")>()),
   assertResourceCapacity: mocks.capacity,
 }));
+
+const database = {
+  policy: dbFake.models.EscalaModuleAccessPolicy.first,
+  user: dbFake.models.User.first,
+  grants: dbFake.models.EscalaBranchAccess.all,
+};
 
 const employee = (id: string, registration: string, name: string, sector: string, role = "Atendente") => ({
   ...newEmployee(42),
@@ -79,8 +77,8 @@ function fixture(): EscalaWorkspace {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.access.mockResolvedValue({ ok: true, actor: { tenantId: "tenant-a", userId: "user-a", admin: true } });
-  mocks.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
-  mocks.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
+  database.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
+  database.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
   mocks.get.mockResolvedValue(fixture());
   mocks.limit.mockResolvedValue(null);
 });
@@ -167,9 +165,9 @@ describe("vacation advisory PDF", () => {
     ["10", 403],
   ])("checks the PDF grant for branch %s", async (branchCode, status) => {
     mocks.access.mockResolvedValue({ ok: true, actor: { tenantId: "tenant-a", userId: "user-a", admin: false } });
-    mocks.policy.mockResolvedValue({ mode: "SCOPED" });
-    mocks.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
-    mocks.grants.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode, role: "VIEWER" }]);
+    database.policy.mockResolvedValue({ mode: "SCOPED" });
+    database.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
+    database.grants.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode, role: "VIEWER" }]);
     const response = await GET(request());
     expect(response.status).toBe(status);
     if (status === 200) expect(await extractPdfText(response)).toContain("Ágata Sintética");

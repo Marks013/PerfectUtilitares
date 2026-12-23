@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
 import { z } from "zod";
 import { canonicalBranchCode } from "../branch-code";
 import { isDate } from "../dates";
@@ -52,8 +52,8 @@ export function parseWorkforceDraftState(value: unknown): WorkforceDraftState | 
 }
 
 /** Reads only the authenticated company. Call from the same transaction as a revisioned write. */
-export async function readWorkforceForDraft(tx: Prisma.TransactionClient, tenantId: string, branchCode: string): Promise<WorkforceBase | null> {
-  const row = await tx.escalaWorkforce.findUnique({ where: { tenantId }, select: { revision: true, snapshot: true } });
+export async function readWorkforceForDraft(tx: Transaction, tenantId: string, branchCode: string): Promise<WorkforceBase | null> {
+  const row = await tx.orm.public.EscalaWorkforce.select("revision", "snapshot").first({ tenantId });
   if (!row) return null;
   const snapshot = escalaWorkforceSnapshotSchema.safeParse(row.snapshot);
   if (!snapshot.success || !revision.safeParse(row.revision).success) {

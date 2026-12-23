@@ -1,6 +1,6 @@
 import { stableEscalaJson } from "./stable-json";
 import { assignmentKey } from "./assignment-key";
-import type { Prisma } from "@/generated/prisma/client";
+import { and, type Transaction } from "@/lib/db";
 import type { EscalaAbsenceCommand } from "./access/access-contracts";
 import { fixedBoundaryReservations } from "./boundary";
 import { applyLocalHolidayCalendar } from "./calendar";
@@ -112,7 +112,7 @@ export function preserveManualAbsences(previous: EscalaInput, next: EscalaInput)
 }
 
 export async function assertNoPublishedAbsenceChanges(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   tenantId: string,
   workspaceId: string,
   input: EscalaInput,
@@ -123,20 +123,20 @@ export async function assertNoPublishedAbsenceChanges(
     last = dates.at(-1);
   if (!first || !last) return;
   const lockKey = `escalas-publication:${JSON.stringify([tenantId, input.branchCode])}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
-  const peers = await tx.escalaWorkspace.findMany({
-    // Reopening keeps our publication immutable; only other workspaces still published constrain this new draft.
-    where: {
-      tenantId,
-      branchCode: input.branchCode,
-      id: { not: workspaceId },
-      startDate: { lte: last },
-      endDate: { gte: addDays(first, -1) },
-      status: "PUBLISHED",
-      revisions: { some: { tenantId, status: "PUBLISHED" } },
-    },
-    select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
-  });
+  await tx.execute(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.affectedCount().build());
+  const firstDate = addDays(first, -1);
+  // Reopening keeps our publication immutable; only other workspaces still published constrain this new draft.
+  const peers = await tx.orm.public.EscalaWorkspace.where({ tenantId, branchCode: input.branchCode, status: "PUBLISHED" })
+    .where(peer => and(peer.id.neq(workspaceId), peer.startDate.lte(last), peer.endDate.gte(firstDate), peer.revisions.some({ tenantId, status: "PUBLISHED" })))
+    .select("id")
+    .include("revisions", revisions =>
+      revisions
+        .where({ tenantId, status: "PUBLISHED" })
+        .orderBy(row => row.revision.desc())
+        .limit(1)
+        .select("input"),
+    )
+    .all();
   for (const peer of peers) {
     const parsed = escalaInputSchema.safeParse(peer.revisions[0]?.input);
     if (!parsed.success || parsed.data.branchCode !== input.branchCode) throw conflict(first);

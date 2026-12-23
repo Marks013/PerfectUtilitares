@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, type ModelFields, type Transaction } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import { z } from "zod";
 import { canonicalBranchCode } from "../branch-code";
 import { isDate } from "../dates";
@@ -94,24 +95,25 @@ function latestImportedTeam(approved: EscalaInput, source: ImportedTeamSnapshot)
 }
 
 async function findLegacyImportedTeam(
-  db: Prisma.TransactionClient,
+  tx: Transaction,
   tenantId: string,
   branchCode: string,
   deletingWorkspaceId?: string,
 ): Promise<ImportedTeamSource | undefined> {
-  const workspaces = await db.escalaWorkspace.findMany({ where: { tenantId, branchCode }, select: { id: true } });
+  const workspaces = await tx.orm.public.EscalaWorkspace.where({ tenantId, branchCode }).select("id").all();
   if (!workspaces.length) return undefined;
   const workspaceIds = new Set(workspaces.map(workspace => workspace.id));
-  const event = await db.auditLog.findFirst({
-    where: {
-      entity: "EscalaWorkspace",
-      action: "UPDATE",
-      entityId: { in: [...workspaceIds] },
-      AND: [{ metadata: { path: ["tenantId"], equals: tenantId } }, { metadata: { path: ["adminImport", "purpose"], equals: "EMPLOYEES" } }],
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { entityId: true, metadata: true },
-  });
+  const event = await tx.orm.public.AuditLog.where({ entity: "EscalaWorkspace", action: "UPDATE" })
+    .where((log, { fns }) =>
+      and(
+        log.entityId.in([...workspaceIds]),
+        jsonPathEquals(fns, log.metadata, ["tenantId"], tenantId),
+        jsonPathEquals(fns, log.metadata, ["adminImport", "purpose"], "EMPLOYEES"),
+      ),
+    )
+    .orderBy([log => log.createdAt.desc(), log => log.id.desc()])
+    .select("entityId", "metadata")
+    .first();
   if (!event || (deletingWorkspaceId && event.entityId !== deletingWorkspaceId)) return undefined;
   const workspaceId = event.entityId;
   const metadata = event.metadata as {
@@ -137,16 +139,15 @@ async function findLegacyImportedTeam(
     startDate > endDate
   )
     throw invalidSource();
-  const stored = await db.escalaRevision.findUnique({
-    where: { tenantId_workspaceId_revision: { tenantId, workspaceId, revision } },
-    select: { tenantId: true, workspaceId: true, revision: true, input: true, workspace: { select: { branchCode: true } } },
-  });
+  const stored = await tx.orm.public.EscalaRevision.select("tenantId", "workspaceId", "revision", "input")
+    .include("workspace", workspace => workspace.select("branchCode"))
+    .first({ tenantId, workspaceId, revision });
   if (
     !stored ||
     stored.tenantId !== tenantId ||
     stored.workspaceId !== workspaceId ||
     stored.revision !== revision ||
-    stored.workspace.branchCode !== branchCode
+    stored.workspace?.branchCode !== branchCode
   )
     throw invalidSource();
   const checked = escalaInputSchema.safeParse(stored.input);
@@ -154,20 +155,20 @@ async function findLegacyImportedTeam(
   return { workspaceId, revision, startDate, endDate, snapshot: importedSnapshot(checked.data, startDate, endDate) };
 }
 
-async function writeImportedTeam(db: Prisma.TransactionClient, tenantId: string, branchCode: string, source: ImportedTeamSource) {
+async function writeImportedTeam(tx: Transaction, tenantId: string, branchCode: string, source: ImportedTeamSource) {
   const seed = {
     sourceWorkspaceId: source.workspaceId,
     sourceRevision: source.revision,
     startDate: source.startDate,
     endDate: source.endDate,
-    snapshot: JSON.parse(JSON.stringify(source.snapshot)) as Prisma.InputJsonValue,
+    snapshot: JSON.parse(JSON.stringify(source.snapshot)) as ModelFields["EscalaImportedTeam"]["snapshot"],
   };
-  await db.escalaImportedTeam.upsert({ where: { tenantId_branchCode: { tenantId, branchCode } }, create: { tenantId, branchCode, ...seed }, update: seed });
+  await tx.orm.public.EscalaImportedTeam.upsert({ create: { tenantId, branchCode, ...seed }, update: seed, conflictOn: ["tenantId", "branchCode"] });
 }
 
 /** Call only after a complete team import was confirmed, within its transaction. */
 export async function persistEscalaImportedTeam(
-  db: Prisma.TransactionClient,
+  tx: Transaction,
   source: {
     tenantId: string;
     workspaceId: string;
@@ -178,7 +179,7 @@ export async function persistEscalaImportedTeam(
   },
 ) {
   const { tenantId, input, workspaceId, revision, startDate, endDate } = source;
-  await writeImportedTeam(db, tenantId, canonicalBranchCode(input.branchCode), {
+  await writeImportedTeam(tx, tenantId, canonicalBranchCode(input.branchCode), {
     workspaceId,
     revision,
     startDate,
@@ -188,23 +189,18 @@ export async function persistEscalaImportedTeam(
 }
 
 /** Migrate the latest legacy source before its workspace can disappear. */
-export async function preserveLatestEscalaImportedTeamBeforeDelete(
-  db: Prisma.TransactionClient,
-  tenantId: string,
-  branch: string,
-  deletingWorkspaceId: string,
-) {
+export async function preserveLatestEscalaImportedTeamBeforeDelete(tx: Transaction, tenantId: string, branch: string, deletingWorkspaceId: string) {
   const branchCode = canonicalBranchCode(branch);
-  const stored = await db.escalaImportedTeam.findUnique({ where: { tenantId_branchCode: { tenantId, branchCode } }, select: { branchCode: true } });
+  const stored = await tx.orm.public.EscalaImportedTeam.select("branchCode").first({ tenantId, branchCode });
   if (stored) return;
-  const legacy = await findLegacyImportedTeam(db, tenantId, branchCode, deletingWorkspaceId);
-  if (legacy) await writeImportedTeam(db, tenantId, branchCode, legacy);
+  const legacy = await findLegacyImportedTeam(tx, tenantId, branchCode, deletingWorkspaceId);
+  if (legacy) await writeImportedTeam(tx, tenantId, branchCode, legacy);
 }
 
 /** Only a completed administrative team import can supply the seed of another month. */
-export async function loadLatestEscalaImportedTeam(db: Prisma.TransactionClient, tenantId: string, approvedInput: EscalaInput) {
+export async function loadLatestEscalaImportedTeam(tx: Transaction, tenantId: string, approvedInput: EscalaInput) {
   const branchCode = canonicalBranchCode(approvedInput.branchCode);
-  const stored = await db.escalaImportedTeam.findUnique({ where: { tenantId_branchCode: { tenantId, branchCode } } });
+  const stored = await tx.orm.public.EscalaImportedTeam.first({ tenantId, branchCode });
   if (stored) {
     const parsed = snapshotSchema.safeParse(stored.snapshot);
     if (
@@ -218,7 +214,7 @@ export async function loadLatestEscalaImportedTeam(db: Prisma.TransactionClient,
       throw invalidSource();
     return { input: latestImportedTeam(approvedInput, parsed.data), workspaceId: stored.sourceWorkspaceId, revision: stored.sourceRevision };
   }
-  const legacy = await findLegacyImportedTeam(db, tenantId, branchCode);
+  const legacy = await findLegacyImportedTeam(tx, tenantId, branchCode);
   if (!legacy) return undefined;
   return { input: latestImportedTeam(approvedInput, legacy.snapshot), workspaceId: legacy.workspaceId, revision: legacy.revision };
 }

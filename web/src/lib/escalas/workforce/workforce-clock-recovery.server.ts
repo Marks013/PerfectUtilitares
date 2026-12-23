@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { DatabaseExecutor } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import { EscalaError } from "../errors";
 import { canRetainPreparedWorkforceClock } from "./global-workforce-projection";
 import { stableEscalaJson } from "../operational-input-policy";
@@ -7,7 +8,6 @@ import { escalaInputSchema } from "../schema";
 import type { EscalaEmployee, EscalaInput } from "../types";
 
 type Scope = { tenantId: string; workspaceId: string; revision: number };
-type ClockHistory = Pick<Prisma.TransactionClient, "auditLog" | "escalaRevision">;
 
 function clockReferences(person: EscalaEmployee) {
   return [person.shiftIds, person.originalShiftIds, person.fixedImportedShiftId, person.manualShiftOverrides, person.manualShiftBaseIds];
@@ -64,7 +64,7 @@ function restoreSyncLoss(input: EscalaInput, before: EscalaInput, after: EscalaI
 
 /** Retry a rest preview with references lost in an audited sync of this same draft. */
 export async function prepareWithWorkforceClockRecovery<T>(
-  db: ClockHistory,
+  executor: DatabaseExecutor,
   scope: Scope,
   input: EscalaInput,
   officialFpre136EmployeeIds: readonly string[] | undefined,
@@ -81,12 +81,12 @@ export async function prepareWithWorkforceClockRecovery<T>(
       error.code !== "ESCALA_REST_ONLY_CLOCK_REQUIRED"
     )
       throw error;
-    const events = await db.auditLog.findMany({
-      where: { entity: "EscalaWorkspace", entityId: scope.workspaceId, action: "SYNC_WORKFORCE", metadata: { path: ["tenantId"], equals: scope.tenantId } },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      select: { metadata: true },
-    });
+    const events = await executor.orm.public.AuditLog.where({ entity: "EscalaWorkspace", entityId: scope.workspaceId, action: "SYNC_WORKFORCE" })
+      .where((log, { fns }) => jsonPathEquals(fns, log.metadata, ["tenantId"], scope.tenantId))
+      .orderBy(log => log.createdAt.desc())
+      .limit(5)
+      .select("metadata")
+      .all();
     const syncs = events
       .flatMap(({ metadata }) => {
         const { revision, previousRevision } = (metadata ?? {}) as { revision?: unknown; previousRevision?: unknown };
@@ -100,15 +100,11 @@ export async function prepareWithWorkforceClockRecovery<T>(
       })
       .sort((a, b) => b - a);
     if (!syncs.length) throw error;
-    const rows = await db.escalaRevision.findMany({
-      where: {
-        tenantId: scope.tenantId,
-        workspaceId: scope.workspaceId,
-        status: "DRAFT",
-        revision: { in: [...new Set(syncs.flatMap(revision => [revision - 1, revision]))] },
-      },
-      select: { revision: true, input: true },
-    });
+    const revisions = [...new Set(syncs.flatMap(revision => [revision - 1, revision]))];
+    const rows = await executor.orm.public.EscalaRevision.where({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, status: "DRAFT" })
+      .where(row => row.revision.in(revisions))
+      .select("revision", "input")
+      .all();
     const versions = new Map(rows.map(row => [row.revision, escalaInputSchema.safeParse(row.input)]));
     const official = new Set(officialFpre136EmployeeIds);
     let recovered = input;

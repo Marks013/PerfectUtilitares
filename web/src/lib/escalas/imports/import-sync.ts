@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor } from "@/lib/db";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { applyLocalHolidayCalendar } from "../calendar";
@@ -51,9 +50,9 @@ const identityName = (name: string) =>
     .toUpperCase();
 const numericRegistration = (value: string) => (/^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, "") : null);
 
-async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: ImportSyncFile, current: Current, db: Prisma.TransactionClient = prisma) {
-  const authority = await requireEscalaCapability(actor, "import.manage", undefined, db);
-  await requireEscalaCapability(actor, "workspace.save", current.input.branchCode, db);
+async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: ImportSyncFile, current: Current, executor: DatabaseExecutor = db) {
+  const authority = await requireEscalaCapability(actor, "import.manage", undefined, executor);
+  await requireEscalaCapability(actor, "workspace.save", current.input.branchCode, executor);
   if (!actor.admin) throw new EscalaError(403, "ESCALA_IMPORT_ADMIN_REQUIRED", "Só administradores podem fazer esta importação.");
   if (current.revision !== command.expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Confira o arquivo de novo.");
   if (current.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "A escala está publicada. Reabra como rascunho para importar.");
@@ -92,7 +91,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
   let approvalState: unknown = null;
   if (current.approvedPolicyVersionId) {
     try {
-      const approved = await loadEscalaApproval(actor, current.approvedPolicyVersionId, db, input);
+      const approved = await loadEscalaApproval(actor, current.approvedPolicyVersionId, executor, input);
       approvalState = { id: approved.row.id, hash: approved.row.snapshotHash, version: approved.row.version };
     } catch (error) {
       if (!(error instanceof EscalaError)) throw error;
@@ -430,7 +429,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       block("SOURCE_INVALID", error instanceof EscalaError ? error.message : "Não foi possível ler o relatório de afastamentos. Exporte o FPHI105 de novo.");
     }
   }
-  const journeyCodes = fpre136Employees?.length ? await reviewFpre136JourneyCodes(fpre136Employees, db) : undefined;
+  const journeyCodes = fpre136Employees?.length ? await reviewFpre136JourneyCodes(fpre136Employees, executor) : undefined;
   const missingJourneys = (journeyCodes ?? []).filter(reference => reference.code === null);
   for (const reference of missingJourneys) block("SOURCE_JOURNEY_CODE", missingFpre136JourneyCodeMessage(reference.markings));
   const structuredJourneys = missingJourneys.length <= MAX_IMPORT_SYNC_JOURNEY_CODES ? missingJourneys : [];
@@ -614,9 +613,10 @@ export async function applyAdminImport(actor: EscalaActor, raw: ImportSyncComman
         removedAbsenceDays: result.preview.counts.removedAbsenceDays,
       },
       verify: async (tx, latest, rawInput) => {
-        const row = await tx.escalaWorkspace.findFirst({
-          where: { id: current.id, tenantId: actor.tenantId, revision: command.expectedRevision },
-          select: { revision: true },
+        const row = await tx.orm.public.EscalaWorkspace.select("revision").first({
+          id: current.id,
+          tenantId: actor.tenantId,
+          revision: command.expectedRevision,
         });
         if (!row) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Confira o arquivo de novo.");
         if (result.preview.layout === "FPRE136") await lockGlobalTurnoCatalog(tx);

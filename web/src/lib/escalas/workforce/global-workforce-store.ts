@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { ModelFields, Transaction } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
 import type { EscalaActor } from "../access/access";
 import { addDays } from "../dates";
 import { EscalaError } from "../errors";
@@ -8,11 +9,8 @@ import { maxRevision } from "./global-workforce-commands";
 
 export const stale = () => new EscalaError(409, "ESCALA_WORKFORCE_STALE", "A base global mudou. Recarregue antes de editar.");
 
-export async function loadSnapshot(tx: Prisma.TransactionClient, tenantId: string, requireInitialized = true) {
-  const stored = await tx.escalaWorkforce.findUnique({
-    where: { tenantId },
-    select: { revision: true, snapshot: true },
-  });
+export async function loadSnapshot(tx: Transaction, tenantId: string, requireInitialized = true) {
+  const stored = await tx.orm.public.EscalaWorkforce.select("revision", "snapshot").first({ tenantId });
   if (!stored) {
     if (requireInitialized) throw new EscalaError(409, "ESCALA_WORKFORCE_NOT_READY", "A base global ainda não foi inicializada.");
     return { revision: 0, snapshot: { version: 1, people: [], catalogs: [], absences: [] } satisfies EscalaWorkforceSnapshot };
@@ -35,7 +33,7 @@ export function newAbsenceTime(previous: EscalaWorkforceSnapshot, next: EscalaWo
 }
 
 export async function persistChange(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   current: Awaited<ReturnType<typeof loadSnapshot>>,
   next: EscalaWorkforceSnapshot,
@@ -52,37 +50,39 @@ export async function persistChange(
     throw new EscalaError(409, "ESCALA_WORKFORCE_REVISION_LIMIT", "A base global atingiu o limite de revisões.");
   }
   const revision = current.revision + 1;
-  const data = { revision, snapshot: validated.data as Prisma.InputJsonValue };
+  const data = { revision, snapshot: validated.data as ModelFields["EscalaWorkforce"]["snapshot"] };
   if (current.revision === 0) {
     try {
-      await tx.escalaWorkforce.create({ data: { tenantId: actor.tenantId, ...data } });
+      await tx.orm.public.EscalaWorkforce.select("tenantId").create({ tenantId: actor.tenantId, ...data });
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "P2002") throw stale();
+      if (isUniqueViolation(error)) throw stale();
       throw error;
     }
   } else {
-    const updated = await tx.escalaWorkforce.updateMany({ where: { tenantId: actor.tenantId, revision: current.revision }, data });
-    if (updated.count !== 1) throw stale();
+    const updated = await tx.orm.public.EscalaWorkforce.where({ tenantId: actor.tenantId, revision: current.revision }).updateAndCount(data);
+    if (updated !== 1) throw stale();
   }
   if ((action === "SET_PERSON_SHIFT" || action === "ADD_BRANCH_SHIFT" || action === "CREATE_BRANCH_SHIFT") && "branchCode" in summary) {
     // The catalog/employee delta was branch-local. Do not rewrite other inputs or make
     // a stale or published schedule appear synchronized.
-    await tx.$executeRaw`
+    await tx.execute(
+      tx.raw.sql`
       UPDATE "EscalaWorkspace"
       SET "workforceState" = jsonb_set("workforceState", '{baseRevision}', to_jsonb(${revision}::integer), false)
       WHERE "tenantId" = ${actor.tenantId} AND "branchCode" <> ${summary.branchCode} AND "status" = 'DRAFT'
         AND "workforceState" -> 'baseRevision' = to_jsonb(${current.revision}::integer)
-    `;
+    `
+        .affectedCount()
+        .build(),
+    );
   }
   const provenance = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
-  await tx.auditLog.create({
-    data: {
-      userId: actor.userId,
-      action,
-      entity: "EscalaWorkforce",
-      entityId: actor.tenantId,
-      metadata: { ...provenance, ...summary, previousRevision: current.revision, revision },
-    },
+  await tx.orm.public.AuditLog.create({
+    userId: actor.userId,
+    action,
+    entity: "EscalaWorkforce",
+    entityId: actor.tenantId,
+    metadata: { ...provenance, ...summary, previousRevision: current.revision, revision } as ModelFields["AuditLog"]["metadata"],
   });
   return { revision, changed: true };
 }

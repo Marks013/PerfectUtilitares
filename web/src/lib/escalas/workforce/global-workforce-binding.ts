@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
 import type { EscalaAbsenceCommand } from "../access/access-contracts";
 import { canonicalBranchCode } from "../branch-code";
 import { applyLocalHolidayCalendar } from "../calendar";
@@ -75,12 +75,7 @@ function removableLegacyDays(
     .map(day => [day.employeeId, day.date]);
 }
 
-export async function workforceDraftInfo(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  input: EscalaInput,
-  stored: unknown,
-): Promise<EscalaWorkspace["workforce"]> {
+export async function workforceDraftInfo(tx: Transaction, tenantId: string, input: EscalaInput, stored: unknown): Promise<EscalaWorkspace["workforce"]> {
   const base = await readWorkforceForDraft(tx, tenantId, input.branchCode);
   if (!base) return undefined;
   const state = parseWorkforceDraftState(stored);
@@ -133,7 +128,7 @@ export function assertWorkbookAbsenceScope(before: EscalaInput, next: EscalaInpu
 }
 
 export async function checkWorkforceWrite(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   tenantId: string,
   workspace: Pick<EscalaWorkspace, "id" | "revision" | "status" | "input">,
   next?: EscalaInput,
@@ -142,9 +137,11 @@ export async function checkWorkforceWrite(
   if (workspace.status !== "DRAFT") return;
   const base = await readWorkforceForDraft(tx, tenantId, workspace.input.branchCode);
   if (!base) return;
-  const row = await tx.escalaWorkspace.findFirst({
-    where: { tenantId, id: workspace.id, revision: workspace.revision, status: "DRAFT" },
-    select: { workforceState: true },
+  const row = await tx.orm.public.EscalaWorkspace.select("workforceState").first({
+    tenantId,
+    id: workspace.id,
+    revision: workspace.revision,
+    status: "DRAFT",
   });
   const state = parseWorkforceDraftState(row?.workforceState);
   if (!state || state.baseRevision !== base.revision) throw outdated();

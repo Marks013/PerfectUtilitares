@@ -1,42 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "./route";
+import { dbFake } from "@/test/db-fake";
 
-const calls = vi.hoisted(() => ({
-  guard: vi.fn(),
-  limit: vi.fn(),
-  user: vi.fn(),
-  policy: vi.fn(),
-  session: vi.fn(),
-  lock: vi.fn(),
-  find: vi.fn(),
-  create: vi.fn(),
-  update: vi.fn(),
-  audit: vi.fn(),
-  catalogFind: vi.fn(),
-  catalogList: vi.fn(),
-  catalogCreate: vi.fn(),
-  payrollReferenceFind: vi.fn(),
-  payrollReferenceList: vi.fn(),
-}));
+const hoisted = vi.hoisted(() => ({ guard: vi.fn(), limit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: calls.guard }));
-vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: calls.limit }));
-vi.mock("@/lib/prisma", () => {
-  const db = {
-    $executeRaw: calls.lock,
-    $queryRaw: vi.fn(),
-    user: { findFirst: calls.user },
-    escalaModuleAccessPolicy: { findUnique: calls.policy },
-    escalaModuleSession: { findFirst: calls.session },
-    escalaWorkforce: { findUnique: calls.find, create: calls.create, updateMany: calls.update },
-    escalaWorkspace: { findMany: async () => [] },
-    escalaPayrollShiftReference: { findFirst: calls.payrollReferenceFind, findMany: calls.payrollReferenceList },
-    globalShiftCatalogEntry: { findUnique: calls.catalogFind, findMany: calls.catalogList, create: calls.catalogCreate },
-    globalShiftCatalogSequence: { findUnique: async () => ({ nextCode: 1510 }), upsert: vi.fn(), update: vi.fn() },
-    auditLog: { create: calls.audit },
-  };
-  return { prisma: { ...db, $transaction: (work: (transaction: typeof db) => unknown) => work(db) } };
-});
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: hoisted.guard }));
+vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: hoisted.limit }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+const models = dbFake.models;
+const calls = {
+  ...hoisted,
+  user: models.User.first,
+  policy: models.EscalaModuleAccessPolicy.first,
+  session: models.EscalaModuleSession.first,
+  find: models.EscalaWorkforce.first,
+  create: models.EscalaWorkforce.create,
+  update: models.EscalaWorkforce.updateAndCount,
+  audit: models.AuditLog.create,
+  catalogFind: models.GlobalShiftCatalogEntry.first,
+  catalogList: models.GlobalShiftCatalogEntry.all,
+  catalogCreate: models.GlobalShiftCatalogEntry.create,
+  payrollReferenceFind: models.EscalaPayrollShiftReference.first,
+  payrollReferenceList: models.EscalaPayrollShiftReference.all,
+};
 
 const admin = { tenantId: "t1", userId: "u1", admin: true };
 const operator = { tenantId: "t1", userId: null, admin: false, moduleSessionId: "s1" };
@@ -95,6 +82,11 @@ function nominalSession(capabilities = ["employee.manage"]) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
+  // O guarda de treinamento ainda usa o cliente anterior: a transação leva também o delegado que ele lê.
+  dbFake.transaction.mockImplementation(async run => run({ ...dbFake.db, escalaWorkspace: { findMany: async () => [] } }));
+  models.GlobalShiftCatalogSequence.first.mockResolvedValue({ nextCode: 1510 });
+  models.GlobalShiftCatalogSequence.updateFirst.mockResolvedValue({ id: "global" });
   calls.guard.mockResolvedValue({ ok: true, actor: admin });
   calls.limit.mockResolvedValue(null);
   calls.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "ADMIN", securityVersion: 1 });
@@ -110,7 +102,7 @@ beforeEach(() => {
   });
   calls.update.mockImplementation(async ({ data }) => {
     calls.find.mockResolvedValue(data);
-    return { count: 1 };
+    return 1;
   });
 });
 
@@ -393,6 +385,7 @@ describe("base global de Escalas por HTTP", () => {
     expect(applied.status).toBe(200);
     expect(await applied.json()).toEqual({ revision: 1, changed: true });
     expect(calls.create).toHaveBeenCalledExactlyOnceWith({
+      select: { tenantId: true },
       data: expect.objectContaining({
         tenantId: "t1",
         revision: 1,

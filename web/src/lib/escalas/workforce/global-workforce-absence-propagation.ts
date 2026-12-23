@@ -1,5 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type ModelFields } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { escalaWorkforceSnapshotSchema, projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { parseWorkforceDraftState, projectWorkforceForDraft } from "./global-workforce-draft";
@@ -18,7 +18,7 @@ export type AbsencePropagation = { updated: number; blocked: BlockedAbsence[]; f
 const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJson(b);
 
 async function readBase(tenantId: string): Promise<Base | null> {
-  const row = await prisma.escalaWorkforce.findUnique({ where: { tenantId }, select: { revision: true, snapshot: true } });
+  const row = await db.orm.public.EscalaWorkforce.select("revision", "snapshot").first({ tenantId });
   const snapshot = row && escalaWorkforceSnapshotSchema.safeParse(row.snapshot);
   return row && snapshot?.success ? { revision: row.revision, snapshot: snapshot.data } : null;
 }
@@ -48,23 +48,20 @@ export function changedAbsenceDays(
 async function markSeen(actor: EscalaActor, draft: Draft, before: Base, after: Base) {
   const state = parseWorkforceDraftState(draft.workforceState);
   if (state?.baseRevision !== before.revision) return;
-  await prisma.escalaWorkspace.updateMany({
-    where: { id: draft.id, tenantId: actor.tenantId, status: "DRAFT", workforceState: { path: ["baseRevision"], equals: before.revision } },
-    data: { workforceState: { ...state, baseRevision: after.revision } },
-  });
+  await db.orm.public.EscalaWorkspace.where({ id: draft.id, tenantId: actor.tenantId, status: "DRAFT" })
+    .where((row, { fns }) => jsonPathEquals(fns, row.workforceState, ["baseRevision"], before.revision))
+    .updateAndCount({ workforceState: { ...state, baseRevision: after.revision } as ModelFields["EscalaWorkspace"]["workforceState"] });
 }
 
 function applyToDraft(actor: EscalaActor, draft: Draft, before: Base, after: Base, days: ReadonlySet<string>) {
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       await requireEscalaCapability(actor, "workspace.save", draft.branchCode, tx);
       const where = { id: draft.id, tenantId: actor.tenantId, branchCode: draft.branchCode, status: "DRAFT" };
-      const row = await tx.escalaWorkspace.findFirst({ where, select: { revision: true, workforceState: true } });
+      const row = await tx.orm.public.EscalaWorkspace.select("revision", "workforceState").first(where);
       if (!row) return { changed: false, blocked: [] };
-      const source = await tx.escalaRevision.findUnique({
-        where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: draft.id, revision: row.revision } },
-      });
+      const source = await tx.orm.public.EscalaRevision.first({ tenantId: actor.tenantId, workspaceId: draft.id, revision: row.revision });
       if (source?.status !== "DRAFT") return { changed: false, blocked: [] };
       const input = parseEscalaInput(source.input);
       const contextual = await planningContext(actor, draft.id, input, tx);
@@ -87,33 +84,35 @@ function applyToDraft(actor: EscalaActor, draft: Draft, before: Base, after: Bas
       const revision = changed ? row.revision + 1 : row.revision;
       // A blocked person keeps the draft asking for the update, where the preview names the day.
       const seen = state && state.baseRevision === before.revision && !skipped.length ? after.revision : state?.baseRevision;
-      const updated = await tx.escalaWorkspace.updateMany({
-        where: { ...where, revision: row.revision },
-        data: { revision, ...(state && seen ? { workforceState: { ...attempt.state, baseRevision: seen } } : {}) },
+      const updated = await tx.orm.public.EscalaWorkspace.where({ ...where, revision: row.revision }).updateAndCount({
+        revision,
+        ...(state && seen ? { workforceState: { ...attempt.state, baseRevision: seen } as ModelFields["EscalaWorkspace"]["workforceState"] } : {}),
       });
-      if (updated.count !== 1) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou durante a atualização.");
+      if (updated !== 1) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou durante a atualização.");
       if (changed) {
         const access = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
-        await tx.escalaRevision.create({
-          data: {
-            tenantId: actor.tenantId,
-            workspaceId: draft.id,
-            revision,
-            status: "DRAFT",
-            input: JSON.parse(JSON.stringify(next)) as Prisma.InputJsonValue,
-            createdById: actor.userId,
-            approvedPolicyVersionId: source.approvedPolicyVersionId,
-            ...access,
-          },
+        await tx.orm.public.EscalaRevision.select("id").create({
+          tenantId: actor.tenantId,
+          workspaceId: draft.id,
+          revision,
+          status: "DRAFT",
+          input: JSON.parse(JSON.stringify(next)) as ModelFields["EscalaRevision"]["input"],
+          createdById: actor.userId,
+          approvedPolicyVersionId: source.approvedPolicyVersionId,
+          ...access,
         });
-        await tx.auditLog.create({
-          data: {
-            userId: actor.userId,
-            entity: "EscalaWorkspace",
-            entityId: draft.id,
-            action: "SYNC_WORKFORCE_ABSENCES",
-            metadata: { tenantId: actor.tenantId, revision, previousRevision: row.revision, workforceRevision: after.revision, ...access },
-          },
+        await tx.orm.public.AuditLog.create({
+          userId: actor.userId,
+          entity: "EscalaWorkspace",
+          entityId: draft.id,
+          action: "SYNC_WORKFORCE_ABSENCES",
+          metadata: {
+            tenantId: actor.tenantId,
+            revision,
+            previousRevision: row.revision,
+            workforceRevision: after.revision,
+            ...access,
+          } as ModelFields["AuditLog"]["metadata"],
         });
       }
       const people = new Map(input.employees.map(person => [person.id, person.registration]));
@@ -139,17 +138,16 @@ function applyToDraft(actor: EscalaActor, draft: Draft, before: Base, after: Bas
       });
       return { changed, blocked };
     },
-    { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 },
+    { isolationLevel: "ReadCommitted", timeout: 15000 },
   );
 }
 
 async function propagate(actor: EscalaActor, before: Base, after: Base): Promise<AbsencePropagation> {
   // Published schedules never change here; a reopened publication is a draft again and is included.
-  const drafts: Draft[] = await prisma.escalaWorkspace.findMany({
-    where: { tenantId: actor.tenantId, status: "DRAFT" },
-    orderBy: [{ startDate: "asc" }, { branchCode: "asc" }],
-    select: { id: true, branchCode: true, startDate: true, endDate: true, workforceState: true },
-  });
+  const drafts: Draft[] = await db.orm.public.EscalaWorkspace.where({ tenantId: actor.tenantId, status: "DRAFT" })
+    .orderBy([row => row.startDate.asc(), row => row.branchCode.asc()])
+    .select("id", "branchCode", "startDate", "endDate", "workforceState")
+    .all();
   const result: AbsencePropagation = { updated: 0, blocked: [], failed: [] };
   for (const draft of drafts) {
     try {

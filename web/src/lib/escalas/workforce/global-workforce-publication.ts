@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, or, type Transaction } from "@/lib/db";
+import { jsonPathArrayContains } from "@/lib/db-sql";
 import { addDays, visibleDates } from "../dates";
 import { operationalEscalaInput } from "../eligibility";
 import { EscalaError } from "../errors";
@@ -53,12 +54,8 @@ function workdays(rawInput: EscalaInput, registrations: ReadonlySet<string>, tra
   return result;
 }
 
-const containsTraining = {
-  OR: [
-    { input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } },
-    { input: { path: ["trainingTransfers"], array_contains: [{ direction: "INBOUND" }] } },
-  ],
-} satisfies Prisma.EscalaRevisionWhereInput;
+const containsTraining = (fns: Parameters<typeof jsonPathArrayContains>[0], input: unknown) =>
+  or(...["OUTBOUND", "INBOUND"].map(direction => jsonPathArrayContains(fns, input, ["trainingTransfers"], [{ direction }])));
 
 function sameTrainingPair(current: Workday, currentBranch: string, peer: Workday, peerBranch: string) {
   const a = current.training,
@@ -82,12 +79,7 @@ const unreadable = (branchCode?: string) =>
   );
 
 /** This read runs under the tenant-wide write/admission lock of the publication transaction. */
-export async function assertTransferredWorkDoesNotOverlap(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  input: EscalaInput,
-  snapshot?: EscalaWorkforceSnapshot,
-) {
+export async function assertTransferredWorkDoesNotOverlap(tx: Transaction, tenantId: string, input: EscalaInput, snapshot?: EscalaWorkforceSnapshot) {
   const inDraft = new Set(input.employees.map(person => person.registration));
   // An initial import can already contain a transfer without prior branch metadata.
   const ordinary = new Set(
@@ -101,20 +93,39 @@ export async function assertTransferredWorkDoesNotOverlap(
   const first = dates[0],
     last = dates.at(-1);
   if (!first || !last) return;
-  const period = { tenantId, branchCode: { not: input.branchCode }, startDate: { lte: last }, endDate: { gte: addDays(first, -1) } };
+  const previousDate = addDays(first, -1);
+  const period = tx.orm.public.EscalaWorkspace.where({ tenantId }).where(peer =>
+    and(peer.branchCode.neq(input.branchCode), peer.startDate.lte(last), peer.endDate.gte(previousDate)),
+  );
   const needsOrdinaryPeers = current.some(day => day.training || ordinary.has(day.registration));
-  const published = await tx.escalaWorkspace.findMany({
-    where: { ...period, revisions: { some: { tenantId, status: "PUBLISHED", ...(needsOrdinaryPeers ? {} : containsTraining) } } },
-    select: { branchCode: true, revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
-  });
-  const drafts = await tx.escalaWorkspace.findMany({
-    where: { ...period, status: "DRAFT", revisions: { some: { tenantId, status: "DRAFT", ...containsTraining } } },
-    select: {
-      branchCode: true,
-      revision: true,
-      revisions: { where: { tenantId, status: "DRAFT" }, orderBy: { revision: "desc" }, take: 1, select: { revision: true, input: true } },
-    },
-  });
+  const published = await period
+    .where(peer =>
+      peer.revisions.some((row, { fns }) => {
+        const scope = and(row.tenantId.eq(tenantId), row.status.eq("PUBLISHED"));
+        return needsOrdinaryPeers ? scope : and(scope, containsTraining(fns, row.input));
+      }),
+    )
+    .select("branchCode")
+    .include("revisions", revisions =>
+      revisions
+        .where({ tenantId, status: "PUBLISHED" })
+        .orderBy(row => row.revision.desc())
+        .limit(1)
+        .select("input"),
+    )
+    .all();
+  const drafts = await period
+    .where({ status: "DRAFT" })
+    .where(peer => peer.revisions.some((row, { fns }) => and(row.tenantId.eq(tenantId), row.status.eq("DRAFT"), containsTraining(fns, row.input))))
+    .select("branchCode", "revision")
+    .include("revisions", revisions =>
+      revisions
+        .where({ tenantId, status: "DRAFT" })
+        .orderBy(row => row.revision.desc())
+        .limit(1)
+        .select("revision", "input"),
+    )
+    .all();
   const indexed = new Map<string, Workday[]>();
   for (const day of current) {
     const key = dayKey(day.registration, day.date);

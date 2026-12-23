@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
 import type { EscalaActor } from "../access/access";
 import { isEscalaPlanningParticipant } from "../eligibility";
 import { EscalaError } from "../errors";
@@ -120,7 +120,7 @@ export function appendBranchClock(
   return { snapshot: next, shift };
 }
 
-export async function expectedCatalogClock(tx: Prisma.TransactionClient, actor: EscalaActor, catalogCode: number, expectedMarkings: TurnoClockMarks) {
+export async function expectedCatalogClock(tx: Transaction, actor: EscalaActor, catalogCode: number, expectedMarkings: TurnoClockMarks) {
   const entry = await getActiveTurnoCatalogEntry(actor, catalogCode, tx);
   if (markingKey(expectedMarkings) !== markingKey(entry.markings)) {
     throw new EscalaError(409, "TURNO_CATALOG_STALE", "O código agora corresponde a outro horário. Atualize o catálogo antes de confirmar.");
@@ -129,7 +129,7 @@ export async function expectedCatalogClock(tx: Prisma.TransactionClient, actor: 
 }
 
 export async function resolvePersonClock(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   snapshot: EscalaWorkforceSnapshot,
   person: WorkforcePerson,
@@ -145,12 +145,7 @@ export async function resolvePersonClock(
   return setPersonShift(selected.snapshot, person, selected.shift);
 }
 
-async function resolveLegacyPersonClock(
-  tx: Prisma.TransactionClient,
-  actor: EscalaActor,
-  catalog: ReturnType<typeof findBranchCatalog>,
-  shiftId: string | undefined,
-) {
+async function resolveLegacyPersonClock(tx: Transaction, actor: EscalaActor, catalog: ReturnType<typeof findBranchCatalog>, shiftId: string | undefined) {
   const old = catalog.shifts.find(item => item.id === shiftId);
   if (!old) throw new EscalaError(404, "ESCALA_WORKFORCE_SHIFT_NOT_FOUND", "O horário não consta no catálogo desta filial.");
   validateDefaultWorkforceShift(old, workforceDate.format(new Date()));

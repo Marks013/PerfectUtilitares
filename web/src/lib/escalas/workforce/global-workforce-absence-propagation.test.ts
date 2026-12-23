@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { absencePropagationNotice } from "@/components/escalas/absences/absence-propagation-notice";
 import type { EscalaActor } from "../access/access";
@@ -6,22 +7,22 @@ import { changedAbsenceDays, withAbsencePropagation } from "./global-workforce-a
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaInput, EscalaShift } from "../types";
 
-const db = vi.hoisted(() => ({ base: vi.fn(), drafts: vi.fn(), row: vi.fn(), revision: vi.fn(), update: vi.fn(), append: vi.fn(), audit: vi.fn() }));
 vi.mock("../planning-context.server", () => ({ planningContext: async (_actor: unknown, _id: string, input: unknown) => input }));
 vi.mock("../access/access", async original => ({
   ...(await original<typeof import("../access/access")>()),
   lockEscalaAccess: vi.fn(),
   requireEscalaCapability: vi.fn(),
 }));
-vi.mock("@/lib/prisma", () => {
-  const tx = {
-    escalaWorkforce: { findUnique: db.base },
-    escalaWorkspace: { findMany: db.drafts, findFirst: db.row, updateMany: db.update },
-    escalaRevision: { findUnique: db.revision, create: db.append },
-    auditLog: { create: db.audit },
-  };
-  return { prisma: { ...tx, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const db = {
+  base: dbFake.models.EscalaWorkforce.first,
+  drafts: dbFake.models.EscalaWorkspace.all,
+  row: dbFake.models.EscalaWorkspace.first,
+  revision: dbFake.models.EscalaRevision.first,
+  update: dbFake.models.EscalaWorkspace.updateAndCount,
+  append: dbFake.models.EscalaRevision.create,
+  audit: dbFake.models.AuditLog.create,
+};
 
 const actor: EscalaActor = { tenantId: "t1", userId: "u1", admin: true };
 const shift: EscalaShift = {
@@ -73,11 +74,14 @@ function store(input: EscalaInput, baseRevision: number, branchCode = "06") {
   db.drafts.mockResolvedValue([{ id: "w1", branchCode, startDate: input.startDate, endDate: input.endDate, workforceState }]);
   db.row.mockResolvedValue({ revision: 4, workforceState });
   db.revision.mockResolvedValue({ status: "DRAFT", input, approvedPolicyVersionId: null });
-  db.update.mockResolvedValue({ count: 1 });
+  db.update.mockResolvedValue(1);
 }
 const save = () => withAbsencePropagation(actor, { action: "SET_ABSENCE" }, async () => ({ revision: 2, changed: true }));
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  dbFake.reset();
+});
 
 describe("afastamento da Base Global nos rascunhos", () => {
   it("não lê a base para comandos que não são de afastamento", async () => {

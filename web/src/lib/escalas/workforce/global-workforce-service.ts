@@ -1,5 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type Transaction } from "@/lib/db";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "../access/access";
 import { EscalaError } from "../errors";
 import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "../shift-catalog/catalog";
@@ -23,7 +22,7 @@ export { lastDayOfPreviousMonth } from "./global-workforce-import-fpre136";
 export async function readEscalaWorkforceBranch(actor: EscalaActor, branchCode: string) {
   const target = branch.safeParse(branchCode);
   if (!target.success) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_BRANCH", "Informe uma filial válida.");
-  return prisma.$transaction(async tx => {
+  return db.transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, "employee.manage", target.data, tx);
     const { revision, snapshot } = await loadSnapshot(tx, actor.tenantId, false);
@@ -48,7 +47,7 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
   const parsed = commandSchema.safeParse(rawCommand);
   if (!parsed.success) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Confira os dados da alteração.");
   const command = parsed.data;
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       if (command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") {
@@ -107,11 +106,11 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
         ...returnTrail(next, person.employee.registration, command, corrected),
       });
     },
-    { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 },
+    { isolationLevel: "ReadCommitted", timeout: 15000 },
   );
 }
 
-async function requireWorkforceImporter(tx: Prisma.TransactionClient, actor: EscalaActor) {
+async function requireWorkforceImporter(tx: Transaction, actor: EscalaActor) {
   await lockEscalaAccess(tx, actor.tenantId);
   await requireEscalaCapability(actor, "import.manage", undefined, tx);
   if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem importar para a base global.");
@@ -122,7 +121,7 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
   if (!parsed.success) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Abra a Base Global e confira o arquivo de novo.");
   const command = parsed.data;
   const bytes = Buffer.from(file);
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await requireWorkforceImporter(tx, actor);
       const current = await loadSnapshot(tx, actor.tenantId, command.purpose !== "EMPLOYEES");
@@ -164,6 +163,6 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
         : next;
       return persistChange(tx, actor, current, final, actions[command.purpose], { rowCount: summary.rowCount });
     },
-    { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 30000 },
+    { isolationLevel: "ReadCommitted", timeout: 30000 },
   );
 }

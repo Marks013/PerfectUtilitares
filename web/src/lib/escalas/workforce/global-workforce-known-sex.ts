@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, or, type Transaction } from "@/lib/db";
 import { canonicalBranchCode } from "../branch-code";
 
 /**
@@ -6,14 +6,14 @@ import { canonicalBranchCode } from "../branch-code";
  * for the same branch and registration. Only sex is borrowed: a draft's active-from date may be a planning
  * default, not the real admission, so admission is never inferred here.
  */
-export async function readKnownEmployeeSex(tx: Prisma.TransactionClient, tenantId: string): Promise<Map<string, "M" | "F">> {
-  const workspaces = await tx.escalaWorkspace.findMany({ where: { tenantId }, select: { id: true, revision: true }, take: 1_000 });
+export async function readKnownEmployeeSex(tx: Transaction, tenantId: string): Promise<Map<string, "M" | "F">> {
+  const workspaces = await tx.orm.public.EscalaWorkspace.where({ tenantId }).select("id", "revision").limit(1_000).all();
   const known = new Map<string, "M" | "F">();
   if (!workspaces.length) return known;
-  const revisions = await tx.escalaRevision.findMany({
-    where: { tenantId, OR: workspaces.map(({ id, revision }) => ({ workspaceId: id, revision })) },
-    select: { input: true },
-  });
+  const revisions = await tx.orm.public.EscalaRevision.where({ tenantId })
+    .where(row => or(...workspaces.map(({ id, revision }) => and(row.workspaceId.eq(id), row.revision.eq(revision)))))
+    .select("input")
+    .all();
   for (const { input } of revisions) {
     const { branchCode, employees } = (input ?? {}) as { branchCode?: unknown; employees?: unknown };
     if (typeof branchCode !== "string" || !Array.isArray(employees)) continue;

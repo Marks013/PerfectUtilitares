@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
 import { canonicalBranchCode } from "../branch-code";
 import { addDays } from "../dates";
 import { knownSexKey, readKnownEmployeeSex } from "./global-workforce-known-sex";
@@ -89,7 +89,7 @@ function completeImportedEmployees(
 }
 
 export async function prepareFpre136(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   tenantId: string,
   current: Awaited<ReturnType<typeof loadSnapshot>>,
   file: Buffer,
