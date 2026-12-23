@@ -438,7 +438,8 @@ describe("regras", () => {
     expect(await one.json()).toMatchObject({ diasValidos: [], limitePeriodoMinutos: 240 });
     const pageTree = await RegrasPage();
     expect((findProps(pageTree, "initialRules")!.initialRules as { diasValidos: string[] }[]).map(item => item.diasValidos)).toEqual([["util", "sabado"], []]);
-    expect(findProps(pageTree, "users")!.users).toEqual([
+    // A tela lista todos os usuários do banco, e a CI já tem os da semente.
+    expect((findProps(pageTree, "users")!.users as { id: string }[]).filter(user => user.id.startsWith("j-"))).toEqual([
       { id: "j-admin", name: "Admin", email: "admin@jornada.invalid" },
       { id: "j-operator", name: "Operador", email: "operador@jornada.invalid" },
     ]);
