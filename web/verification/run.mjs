@@ -24,7 +24,6 @@ try {
   if (!ready) throw new Error("Disposable PostgreSQL not ready");
   const address = JSON.parse(run("docker", ["inspect", container]))[0].NetworkSettings.Networks[network].IPAddress;
   const env = { ...process.env, NODE_ENV: "test", DATABASE_URL: `postgresql://audit:${password}@${address}:5432/perfect_audit`, AUTH_SECRET: randomBytes(32).toString("hex"), APP_URL: "https://audit.invalid", AUTH_URL: "https://audit.invalid", RESEND_API_KEY: "audit-placeholder", RESEND_FROM_EMAIL: "audit@example.invalid" };
-  run("npx", ["prisma7", "generate"], env);
   run("npx", ["prisma7", "migrate", "deploy"], env);
   console.log("Disposable PostgreSQL: all migrations applied");
   console.log(run("npx", ["vitest", "run", "--config", "verification/vitest.config.ts"], env));

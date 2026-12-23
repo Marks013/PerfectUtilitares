@@ -42,7 +42,6 @@ try {
     APP_URL: "https://audit.invalid", AUTH_URL: "https://audit.invalid",
     RESEND_API_KEY: "synthetic-placeholder", RESEND_FROM_EMAIL: "audit@example.invalid",
   };
-  run("npx", ["prisma7", "generate"], env);
   run("npx", ["prisma7", "migrate", "deploy"], env);
   console.log("Disposable PostgreSQL: all migrations including security trigger applied");
   console.log(run("npx", ["vitest", "run", "--config", "verification/auth-revision.vitest.config.ts"], env));
