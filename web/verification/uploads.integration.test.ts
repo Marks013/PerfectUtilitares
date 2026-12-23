@@ -4,12 +4,12 @@ import { unzipSync } from "fflate";
 vi.mock("@/auth", () => ({ auth: async () => null }));
 vi.mock("@/lib/api/resource-capacity", () => ({ requireResourceCapacity: async () => null }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { POST as single } from "@/app/api/fotos/processar/route";
 import { POST as batch } from "@/app/api/fotos/lote/route";
 
-afterAll(async () => { await prisma.$disconnect(); });
+afterAll(async () => { await db.close(); });
 
 test("multipart limit applies to streamed bytes despite an absent or false length", async () => {
   for (const length of [undefined, "1"]) {

@@ -1,12 +1,11 @@
 /**
  * A camada Prisma 8 (`src/lib/db*.ts`) contra o banco real, incluindo as
- * armadilhas que o dublê de testes não enxerga. Os blocos "como no Prisma 7"
- * comparam os dois clientes e saem junto com o `@prisma/client`.
+ * armadilhas que o dublê de testes não enxerga. Os valores "como no Prisma 7"
+ * são literais, registrados enquanto os dois clientes conviviam.
  */
 import Decimal from "decimal.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { Prisma } from "@/generated/prisma/client";
 import { all, and, createDatabase, type DatabaseExecutor, db, not, or, type Transaction } from "@/lib/db";
 import {
   isConnectionTimeout,
@@ -21,7 +20,6 @@ import {
 } from "@/lib/db-errors";
 import { jsonPathArrayContains, jsonPathEquals, textArray } from "@/lib/db-sql";
 import { chunk, fromDateOnly, fromDbDecimal, fromDbList, toDateOnly, toDbDecimal } from "@/lib/db-values";
-import { prisma } from "@/lib/prisma";
 import { disposableDatabaseUrl } from "./db-test-support";
 
 const orm = db.orm.public;
@@ -48,7 +46,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await cleanUp();
   await db.close();
-  await prisma.$disconnect();
 });
 
 describe("identificadores", () => {
@@ -97,9 +94,9 @@ describe("diferenças que o dublê reproduz", () => {
     expect(Object.keys(row ?? {})).toEqual(["name"]);
   });
 
-  it("updateAndCount sem campos devolve 0, onde o Prisma 7 contava as linhas", async () => {
+  it("updateAndCount sem campos devolve 0, mesmo com a linha casando", async () => {
     expect(await orm.User.where({ id: userId }).updateAndCount({})).toBe(0);
-    expect(await prisma.user.updateMany({ where: { id: userId }, data: {} })).toEqual({ count: 1 });
+    expect(await orm.User.where({ id: userId }).aggregate(aggregate => ({ total: aggregate.count() }))).toEqual({ total: 1 });
   });
 });
 
@@ -107,12 +104,16 @@ describe("tipos", () => {
   it("grava o dia UTC em @db.Date, como o Prisma 7, em fuso negativo", async () => {
     const instant = new Date("2026-03-16T02:30:00.000Z");
     await orm.UserUsageDaily.create({ userId, date: toDateOnly(instant), module: "PDF", operation: "v8", inputBytes: 9_007_199_254_740_993n });
-    await prisma.userUsageDaily.create({ data: { userId, date: instant, module: "PDF", operation: "v7" } });
-    const rows = await orm.UserUsageDaily.where({ userId }).orderBy(row => row.operation.asc()).all();
-    expect(rows.map(row => row.date)).toEqual(["2026-03-16", "2026-03-16"]);
-    expect(rows[1]!.inputBytes).toBe(9_007_199_254_740_993n);
-    const legacy = await prisma.userUsageDaily.findFirstOrThrow({ where: { userId, operation: "v8" } });
-    expect(legacy.date).toEqual(fromDateOnly(rows[1]!.date));
+    const rows = await orm.UserUsageDaily.where({ userId }).all();
+    expect(rows.map(row => row.date)).toEqual(["2026-03-16"]);
+    expect(rows[0]!.inputBytes).toBe(9_007_199_254_740_993n);
+    expect(fromDateOnly(rows[0]!.date)).toEqual(new Date("2026-03-16T00:00:00.000Z"));
+    const stored = await db.query(
+      db.raw.sql`SELECT "date"::text AS "date", "inputBytes"::text AS "bytes" FROM "UserUsageDaily" WHERE "userId" = ${userId}`
+        .returnsRow({ date: "pg/text@1", bytes: "pg/text@1" })
+        .build(),
+    );
+    expect(stored).toEqual([{ date: "2026-03-16", bytes: "9007199254740993" }]);
   });
 
   it("escreve e lê dinheiro sem perder casas", async () => {
@@ -125,14 +126,19 @@ describe("tipos", () => {
       companyAmount: toDbDecimal("123456789012.34"),
       validFrom: "2026-01-01",
     });
-    const legacy = await prisma.unimedPlanPriceVersion.findUniqueOrThrow({ where: { id: price.id } });
-    expect([legacy.employeeAmount.toFixed(2), legacy.companyAmount.toFixed(2)]).toEqual(["0.30", "123456789012.34"]);
+    const stored = await db.query(
+      db.raw.sql`SELECT "employeeAmount"::text AS "employee", "companyAmount"::text AS "company" FROM "UnimedPlanPriceVersion" WHERE "id" = ${price.id}`
+        .returnsRow({ employee: "pg/text@1", company: "pg/text@1" })
+        .build(),
+    );
+    expect(stored).toEqual([{ employee: "0.30", company: "123456789012.34" }]);
     expect(fromDbDecimal(price.companyAmount).plus("0.01").toFixed(2)).toBe("123456789012.35");
-    expect(JSON.stringify(price.employeeAmount)).toBe(JSON.stringify(legacy.employeeAmount));
+    // A forma que as respostas JSON já tinham com o `Prisma.Decimal`: texto sem zeros à direita.
+    expect(JSON.stringify(price.employeeAmount)).toBe('"0.3"');
   });
 
-  it("calcula em decimal.js com a mesma precisão e arredondamento do Prisma.Decimal", () => {
-    expect([Decimal.precision, Decimal.rounding]).toEqual([Prisma.Decimal.precision, Prisma.Decimal.rounding]);
+  it("calcula em decimal.js com a precisão e o arredondamento que o Prisma.Decimal usava", () => {
+    expect([Decimal.precision, Decimal.rounding]).toEqual([20, Decimal.ROUND_HALF_UP]);
   });
 
   it("lê lista omitida como vazia e divide inserções grandes", async () => {
@@ -200,25 +206,22 @@ describe("erros", () => {
   });
 });
 
-describe("filtros em SQL direto, como no Prisma 7", () => {
+describe("filtros em SQL direto, com a semântica do Prisma 7", () => {
   it("casa as mesmas linhas em path equals (inclusive negado) e array_contains", async () => {
-    const samples: Prisma.InputJsonValue[] = [{ a: { b: 2 }, list: [{ id: "1", x: 1 }] }, { a: { b: "2" }, list: { id: "1" } }, { list: [] }, {}];
+    const samples = [{ a: { b: 2 }, list: [{ id: "1", x: 1 }] }, { a: { b: "2" }, list: { id: "1" } }, { list: [] }, {}];
     const ids: string[] = [];
     for (const [index, metadata] of samples.entries()) {
       ids.push((await orm.AuditLog.create({ userId, action: "CREATE", entity: `${run}-json`, entityId: String(index), metadata: metadata as never })).id);
     }
     ids.push((await orm.AuditLog.create({ userId, action: "CREATE", entity: `${run}-json`, entityId: "null" })).id);
-    const legacy = async (where: Prisma.AuditLogWhereInput) =>
-      (await prisma.auditLog.findMany({ where: { entity: `${run}-json`, ...where }, orderBy: { entityId: "asc" }, select: { entityId: true } })).map(row => row.entityId);
     const scope = orm.AuditLog.where({ entity: `${run}-json` }).orderBy(row => row.entityId.asc()).select("entityId");
     const current = async (query: typeof scope) => (await query.all()).map(row => row.entityId);
 
-    const equals = { metadata: { path: ["a", "b"], equals: 2 } };
-    const contains = { metadata: { path: ["list"], array_contains: [{ id: "1" }] } };
-    expect(await current(scope.where((row, { fns }) => jsonPathEquals(fns, row.metadata, ["a", "b"], 2)))).toEqual(await legacy(equals));
-    expect(await current(scope.where((row, { fns }) => not(jsonPathEquals(fns, row.metadata, ["a", "b"], 2))))).toEqual(await legacy({ NOT: equals }));
-    expect(await current(scope.where((row, { fns }) => jsonPathArrayContains(fns, row.metadata, ["list"], [{ id: "1" }])))).toEqual(await legacy(contains));
     expect(await current(scope.where((row, { fns }) => jsonPathEquals(fns, row.metadata, ["a", "b"], 2)))).toEqual(["0"]);
+    // Caminho ausente ou coluna NULL ficam de fora também da negação.
+    expect(await current(scope.where((row, { fns }) => not(jsonPathEquals(fns, row.metadata, ["a", "b"], 2))))).toEqual(["1"]);
+    // Só casa quando o valor no caminho é um array: a linha "1" tem um objeto em `list`.
+    expect(await current(scope.where((row, { fns }) => jsonPathArrayContains(fns, row.metadata, ["list"], [{ id: "1" }])))).toEqual(["0"]);
   });
 
   it("passa listas como um único parâmetro e combina filtros", async () => {
