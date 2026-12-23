@@ -1,0 +1,807 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`busca e documentos > busca por nome sem diferenciar caixa, por CPF de dependente e por matrícula 3`] = `
+{
+  "beneficiaries": [
+    {
+      "accommodation": "Enfermaria",
+      "address": {
+        "addressLine": "Rua A",
+        "city": "Umuarama",
+        "complement": null,
+        "district": null,
+        "number": "1",
+        "postalCode": null,
+        "state": "PR",
+      },
+      "birthDate": "1980-12-31T00:00:00.000Z",
+      "branch": {
+        "code": "MATRIZ",
+        "name": "MATRIZ",
+      },
+      "category": "HOLDER",
+      "cpf": "00000000001",
+      "dependents": [
+        {
+          "birthDate": "2015-03-01T00:00:00.000Z",
+          "category": "DEPENDENT",
+          "fullName": "Dependente Azul",
+          "hasAddon": false,
+          "id": "x",
+          "inclusionDate": "2022-03-31T00:00:00.000Z",
+          "planCode": "P1",
+          "planName": "Plano Sintético",
+          "pricing": {
+            "age": 11,
+            "ageBracketCode": "A",
+            "companyAmount": "123.45",
+            "employeeAmount": "45.67",
+            "planCode": "P1",
+            "status": "RESOLVED",
+          },
+          "relationship": null,
+        },
+      ],
+      "fullName": "Pessoa h01",
+      "hasAddon": false,
+      "holder": null,
+      "id": "x",
+      "inclusionDate": "2022-03-31T00:00:00.000Z",
+      "planCode": "P1",
+      "planName": "Plano Sintético",
+      "pricing": {
+        "age": 45,
+        "ageBracketCode": "B",
+        "companyAmount": "250.40",
+        "employeeAmount": "99.99",
+        "planCode": "P1",
+        "status": "RESOLVED",
+      },
+      "registration": "10",
+      "relationship": null,
+    },
+  ],
+  "pricingContext": {
+    "addonPrices": [
+      {
+        "amount": "12.30",
+        "code": "FUN",
+        "label": "Funeral",
+      },
+    ],
+    "billingClosure": "AUTOMATIC_DAY_25",
+    "dataCompetency": {
+      "month": 10,
+      "year": 2026,
+    },
+    "referenceDate": "2026-10-20",
+  },
+  "searchMode": "REGISTRATION",
+}
+`;
+
+exports[`busca e documentos > monta o documento com o titular, os dependentes escolhidos, o endereço e a filial 1`] = `
+[
+  {
+    "kind": "RN561",
+    "values": {
+      "Bairro": "",
+      "CNPJ": "11.111.111/0001-91",
+      "CPF": "000.000.000-01",
+      "CPF1": "000.000.000-02",
+      "CPF2": "123.456.789-01",
+      "CPF3": "",
+      "CPF4": "",
+      "CPF5": "",
+      "CPF6": "",
+      "Cidade": "Umuarama",
+      "DEPENDENTE1": "Dependente Azul",
+      "DEPENDENTE2": "Manual",
+      "DEPENDENTE3": "",
+      "DEPENDENTE4": "",
+      "DEPENDENTE5": "",
+      "DEPENDENTE6": "",
+      "ENDEREÇO": "",
+      "Inscrição_Estadual": "",
+      "NOME": "Pessoa h01",
+      "Numero": "",
+      "Razão_social": "Razão Sintética",
+      "Telefone": "",
+      "UF": "PR",
+    },
+  },
+  {
+    "kind": "INACTIVE_TERM",
+    "values": {
+      "CEP": "",
+      "CPF": "000.000.000-01",
+      "ENDEREÇO": "Rua A",
+      "MUNICIPIO": "Umuarama",
+      "Numero": "1",
+      "RG": "123",
+      "TITULAR": "Pessoa h01",
+      "UF": "PR",
+    },
+  },
+  {
+    "kind": "RN561",
+    "values": {
+      "Bairro": "",
+      "CNPJ": "11.111.111/0001-91",
+      "CPF": "000.000.000-01",
+      "CPF1": "000.000.000-02",
+      "CPF2": "",
+      "CPF3": "",
+      "CPF4": "",
+      "CPF5": "",
+      "CPF6": "",
+      "Cidade": "Umuarama",
+      "DEPENDENTE1": "Dependente Azul",
+      "DEPENDENTE2": "",
+      "DEPENDENTE3": "",
+      "DEPENDENTE4": "",
+      "DEPENDENTE5": "",
+      "DEPENDENTE6": "",
+      "ENDEREÇO": "",
+      "Inscrição_Estadual": "",
+      "NOME": "Pessoa h01",
+      "Numero": "",
+      "Razão_social": "Razão Sintética",
+      "Telefone": "",
+      "UF": "PR",
+    },
+  },
+]
+`;
+
+exports[`configuração > entrega a mesma resposta da rota: dinheiro, datas, listas e histórico 1`] = `
+{
+  "addonPrices": [
+    {
+      "amount": "12.30",
+      "code": "FUN",
+      "label": "Funeral",
+      "validFrom": "2026-10-01",
+      "validTo": null,
+    },
+  ],
+  "ageBrackets": [
+    {
+      "code": "A",
+      "label": "Até 39",
+      "maxAge": 39,
+      "minAge": 0,
+      "sortOrder": 2,
+    },
+    {
+      "code": "B",
+      "label": "40 ou mais",
+      "maxAge": null,
+      "minAge": 40,
+      "sortOrder": 3,
+    },
+  ],
+  "billing": {
+    "closingDay": 25,
+    "closure": "AUTOMATIC_DAY_25",
+    "validFrom": "2026-10-01",
+    "validTo": null,
+  },
+  "email": {
+    "enabled": true,
+    "recipients": [
+      "dp@unimed-db.invalid",
+      "rh@unimed-db.invalid",
+    ],
+    "subjectTemplate": "Solicitação de Coparticipação",
+  },
+  "planPrices": [
+    {
+      "ageBracketCode": "A",
+      "companyAmount": "123.45",
+      "employeeAmount": "45.67",
+      "planCode": "P1",
+      "validFrom": "2026-10-01",
+      "validTo": null,
+    },
+    {
+      "ageBracketCode": "B",
+      "companyAmount": "250.40",
+      "employeeAmount": "99.99",
+      "planCode": "P1",
+      "validFrom": "2026-10-01",
+      "validTo": null,
+    },
+    {
+      "ageBracketCode": "A",
+      "companyAmount": "1000.01",
+      "employeeAmount": "0.10",
+      "planCode": "P2",
+      "validFrom": "2026-10-01",
+      "validTo": null,
+    },
+  ],
+  "priceHistory": [
+    {
+      "addonPrices": [
+        {
+          "amount": "12.30",
+          "code": "FUN",
+          "label": "Funeral",
+        },
+      ],
+      "planPrices": [
+        {
+          "ageBracketCode": "A",
+          "ageBracketLabel": "Até 39",
+          "companyAmount": "123.45",
+          "employeeAmount": "45.67",
+          "maxAge": 39,
+          "minAge": 0,
+          "planCode": "P1",
+          "sortOrder": 2,
+        },
+        {
+          "ageBracketCode": "B",
+          "ageBracketLabel": "40 ou mais",
+          "companyAmount": "250.40",
+          "employeeAmount": "99.99",
+          "maxAge": null,
+          "minAge": 40,
+          "planCode": "P1",
+          "sortOrder": 3,
+        },
+        {
+          "ageBracketCode": "A",
+          "ageBracketLabel": "Até 39",
+          "companyAmount": "1000.01",
+          "employeeAmount": "0.10",
+          "maxAge": 39,
+          "minAge": 0,
+          "planCode": "P2",
+          "sortOrder": 2,
+        },
+      ],
+      "status": "ACTIVE",
+      "validFrom": "2026-10-01",
+      "validTo": null,
+    },
+  ],
+  "reasons": [
+    {
+      "code": 1,
+      "documentKind": "RN561",
+      "label": "Exclusão de dependente",
+    },
+    {
+      "code": 2,
+      "documentKind": "RN561",
+      "label": "Exclusão de titular",
+    },
+    {
+      "code": 8,
+      "documentKind": "INACTIVE_TERM",
+      "label": "Dispensa",
+    },
+  ],
+  "rules": {
+    "annualAdjustmentPercent": 10.549999999999999,
+    "differencePercent": 0.06999999999999999,
+    "validFrom": "2026-10-01",
+    "validTo": null,
+  },
+}
+`;
+
+exports[`configuração > salva vigências, encerra a anterior e mantém só as duas mais recentes 1`] = `
+{
+  "action": "UPDATE",
+  "metadata": {
+    "accessChannel": "USER",
+    "accessLevel": null,
+    "addonPrices": 1,
+    "ageBrackets": 2,
+    "billingClosure": "AUTOMATIC_DAY_25",
+    "moduleSessionId": null,
+    "operatorName": "Gestora Sintética",
+    "planPrices": 3,
+    "reasons": 3,
+    "removedConfigurationPeriods": [
+      "2026-08-01",
+    ],
+    "validFrom": "2026-10-01",
+  },
+  "userId": "udb-manager-user",
+}
+`;
+
+exports[`consignado > publica com valores exatos, repete sem efeito e religa após nova base 1`] = `
+{
+  "matchedByCpf": 2,
+  "matchedByRegistration": 1,
+  "payrollLoans": 4,
+  "sourceSheet": "Planilha1",
+  "totalInstallmentAmount": 250.54,
+  "unmatched": 1,
+  "warnings": 1,
+}
+`;
+
+exports[`consignado > publica com valores exatos, repete sem efeito e religa após nova base 2`] = `
+[
+  {
+    "cpf": "00000000001",
+    "finish": null,
+    "installment": "100.01",
+    "key": "l1",
+    "loan": "2400.01",
+    "method": "CPF",
+    "person": "h01",
+    "recorded": true,
+    "released": null,
+    "source_cpf": "00000000001",
+    "start": "2026-01-01",
+  },
+  {
+    "cpf": "00000000001",
+    "finish": null,
+    "installment": "0.02",
+    "key": "l2",
+    "loan": "2400.01",
+    "method": "CPF",
+    "person": "h01",
+    "recorded": true,
+    "released": null,
+    "source_cpf": "00000000001",
+    "start": "2026-01-01",
+  },
+  {
+    "cpf": "00000000003",
+    "finish": null,
+    "installment": "50.50",
+    "key": "l3",
+    "loan": "2400.01",
+    "method": "REGISTRATION",
+    "person": "h03",
+    "recorded": true,
+    "released": null,
+    "source_cpf": null,
+    "start": "2026-01-01",
+  },
+  {
+    "cpf": "77777777777",
+    "finish": null,
+    "installment": "100.01",
+    "key": "l4",
+    "loan": "2400.01",
+    "method": null,
+    "person": null,
+    "recorded": true,
+    "released": null,
+    "source_cpf": "77777777777",
+    "start": "2026-01-01",
+  },
+]
+`;
+
+exports[`consignado > soma as parcelas vigentes no cálculo, com as datas da base 1`] = `
+{
+  "data": {
+    "calculation": {
+      "companyCurrentRefund": "24.26",
+      "companyFullRefund": "174.67",
+      "companyNextRefund": "150.41",
+      "contributionMonths": 54,
+      "currentCompetency": "2026-10",
+      "currentCompetencyRefund": "60.30",
+      "cutoffApplied": true,
+      "daysInMonth": 31,
+      "dependentUsage": [
+        {
+          "clientId": "DEPENDENT",
+          "currentRefund": "19.91",
+          "planEnrollmentDate": "2022-03-31",
+          "refundDays": 5,
+          "usedDays": 26,
+          "usedProrata": "103.54",
+        },
+      ],
+      "display": {
+        "companyFullRefund": "174.67",
+        "employeeFullRefund": "259.48",
+        "invoiceRefund": "434.15",
+        "invoiceTotal": "373.85",
+        "nextCompetencyInvoiceTotal": "373.85",
+        "payrollCharge": "223.44",
+        "usedProrata": "313.55",
+      },
+      "documentKind": "RN561",
+      "emailHasAttachment": false,
+      "employeeCurrentRefund": "36.04",
+      "employeeFullRefund": "259.48",
+      "employeeNextRefund": "223.44",
+      "enrollmentMonths": 54,
+      "invoiceRefund": "434.15",
+      "invoiceTotal": "373.85",
+      "nextCompetency": "2026-11",
+      "nextCompetencyDays": 30,
+      "nextCompetencyInvoiceTotal": "373.85",
+      "nextCompetencyPayrollCharge": "223.44",
+      "nextCompetencyRefund": "373.85",
+      "payrollCharge": "223.44",
+      "refundDays": 5,
+      "totalRefundDays": 35,
+      "usedDays": 26,
+      "usedProrata": "313.55",
+    },
+    "officialInput": {
+      "billingClosure": "AUTOMATIC_DAY_25",
+      "dependents": [
+        {
+          "addonAmount": 0,
+          "clientId": "DEPENDENT",
+          "invoicePlanAmount": 123.45,
+          "planEnrollmentDate": "2022-03-31",
+        },
+      ],
+      "exclusionDate": "2026-10-26",
+      "holder": {
+        "addonAmount": 0,
+        "invoicePlanAmount": 250.4,
+        "payrollPlanAmount": 99.99,
+      },
+      "nextCompetency": {
+        "dependents": [
+          {
+            "addonAmount": 0,
+            "clientId": "DEPENDENT",
+            "invoicePlanAmount": 123.45,
+            "planEnrollmentDate": "2022-03-31",
+          },
+        ],
+        "holder": {
+          "addonAmount": 0,
+          "invoicePlanAmount": 250.4,
+          "payrollPlanAmount": 99.99,
+        },
+      },
+      "planEnrollmentDate": "2022-03-31",
+      "reasonCode": 2,
+    },
+    "payrollLoans": {
+      "competence": "2026-10",
+      "contracts": [
+        {
+          "bankCode": "001",
+          "bankName": "Banco Sintético",
+          "contractNumber": "B-2",
+          "endCompetence": "2027-12",
+          "installmentAmount": "0.02",
+          "startCompetence": "2026-01",
+        },
+        {
+          "bankCode": "341",
+          "bankName": "Banco Sintético",
+          "contractNumber": "C-l1",
+          "endCompetence": "2027-12",
+          "installmentAmount": "100.01",
+          "startCompetence": "2026-01",
+        },
+      ],
+      "totalAmount": "100.03",
+    },
+    "pricingCompetencies": {
+      "current": "2026-10",
+      "next": "2026-11",
+    },
+  },
+  "ok": true,
+}
+`;
+
+exports[`planilha de Excel > monta o mesmo conteúdo, byte a byte, nos dois escopos 2`] = `
+{
+  "bankCode": "341",
+  "bankName": "Banco Sintético",
+  "beneficiarySourceKey": "h01",
+  "companyCnpj": "11111111000191",
+  "competence": "2026-10",
+  "contractEndDate": null,
+  "contractNumber": "C-l1",
+  "contractStartDate": "2026-01-01",
+  "cpf": "00000000001",
+  "employeeName": "Pessoa h01",
+  "endCompetence": "2027-12",
+  "installmentAmount": "100.01",
+  "loanAmount": "2400.01",
+  "matchMethod": "CPF",
+  "registration": "10",
+  "releasedAmount": null,
+  "sourceCpfNormalized": "00000000001",
+  "sourceIdentityRecorded": true,
+  "sourceKey": "l1",
+  "sourceRow": 2,
+  "startCompetence": "2026-01",
+  "totalInstallments": 24,
+}
+`;
+
+exports[`planilha de Excel > monta o mesmo conteúdo, byte a byte, nos dois escopos 3`] = `
+[
+  {
+    "addonPrices": [
+      {
+        "amount": "12.30",
+        "code": "FUN",
+        "label": "Funeral",
+      },
+    ],
+    "planPrices": [
+      {
+        "ageBracketCode": "A",
+        "ageBracketLabel": "Até 39",
+        "companyAmount": "123.45",
+        "employeeAmount": "45.67",
+        "maxAge": 39,
+        "minAge": 0,
+        "planCode": "P1",
+        "sortOrder": 2,
+      },
+      {
+        "ageBracketCode": "B",
+        "ageBracketLabel": "40 ou mais",
+        "companyAmount": "250.40",
+        "employeeAmount": "99.99",
+        "maxAge": null,
+        "minAge": 40,
+        "planCode": "P1",
+        "sortOrder": 3,
+      },
+      {
+        "ageBracketCode": "A",
+        "ageBracketLabel": "Até 39",
+        "companyAmount": "1000.01",
+        "employeeAmount": "0.10",
+        "maxAge": 39,
+        "minAge": 0,
+        "planCode": "P2",
+        "sortOrder": 2,
+      },
+    ],
+    "status": "ACTIVE",
+    "validFrom": "2026-10-01",
+    "validTo": null,
+  },
+]
+`;
+
+exports[`planilha de Excel > monta o mesmo conteúdo, byte a byte, nos dois escopos 4`] = `
+{
+  "accommodation": "Enfermaria",
+  "address": null,
+  "birthDate": "2015-03-01",
+  "branchCode": "MATRIZ",
+  "category": "DEPENDENT",
+  "companyCnpj": "11111111000191",
+  "cpf": null,
+  "fullName": "Dependente Azul",
+  "hasAddon": false,
+  "holderSourceKey": "h01",
+  "inclusionDate": "2022-03-31",
+  "planCode": "P1",
+  "planName": "Plano Sintético",
+  "registration": null,
+  "relationship": null,
+  "rg": null,
+  "sourceKey": "d02",
+}
+`;
+
+exports[`publicação da base > mantém as duas competências mais recentes e recusa a anterior sem gravar 1`] = `
+[
+  {
+    "amount": "1234.50",
+    "branch": "MATRIZ",
+    "key": "i1",
+    "person": "h01",
+    "plan": "P1",
+  },
+  {
+    "amount": "0.30",
+    "branch": "MATRIZ",
+    "key": "i2",
+    "person": "d02",
+    "plan": "P1",
+  },
+  {
+    "amount": "100.00",
+    "branch": "FILIAL",
+    "key": "i3",
+    "person": "h03",
+    "plan": "P1",
+  },
+  {
+    "amount": "-12.34",
+    "branch": "MATRIZ",
+    "key": "i4",
+    "person": null,
+    "plan": null,
+  },
+]
+`;
+
+exports[`publicação da base > mantém as duas competências mais recentes e recusa a anterior sem gravar 2`] = `
+[
+  {
+    "active": true,
+    "cnpj": "22222222000191",
+    "code": "FILIAL",
+    "name": "FILIAL",
+  },
+  {
+    "active": true,
+    "cnpj": "11111111000191",
+    "code": "MATRIZ",
+    "name": "MATRIZ",
+  },
+]
+`;
+
+exports[`publicação da base > mantém as duas competências mais recentes e recusa a anterior sem gravar 3`] = `
+[
+  {
+    "month": 9,
+    "publishedById": null,
+    "requestedById": null,
+    "rowCount": 8,
+    "sourceCount": 3,
+    "sources": "BENEFICIARIES:3,INVOICES:4,ADDRESSES:1",
+    "status": "PUBLISHED",
+    "warningCount": 1,
+  },
+  {
+    "month": 10,
+    "publishedById": "udb-manager-user",
+    "requestedById": "udb-manager-user",
+    "rowCount": 8,
+    "sourceCount": 3,
+    "sources": "BENEFICIARIES:3,INVOICES:4,ADDRESSES:1",
+    "status": "PUBLISHED",
+    "warningCount": 1,
+  },
+]
+`;
+
+exports[`publicação da base > mantém as duas competências mais recentes e recusa a anterior sem gravar 4`] = `
+{
+  "action": "PUBLISH",
+  "entity": "UnimedCompetency",
+  "metadata": {
+    "accessChannel": "USER",
+    "accessLevel": null,
+    "addresses": 2,
+    "beneficiaries": 3,
+    "branches": 2,
+    "information": {
+      "addressOnlyRows": 0,
+      "dependentsLinkedByRegistration": 0,
+      "dependentsLinkedFromPreviousCompetency": 0,
+    },
+    "invoiceItems": 4,
+    "moduleSessionId": null,
+    "month": 10,
+    "operatorName": "Gestora Sintética",
+    "skippedRows": 0,
+    "sources": [
+      "BENEFICIARIES",
+      "INVOICES",
+      "ADDRESSES",
+    ],
+    "warningDetails": {
+      "ambiguousPlanCodes": [],
+      "unmatchedDependents": [],
+      "unmatchedInvoiceItems": [
+        {
+          "beneficiaryName": "Pessoa x99",
+          "branchCode": "MATRIZ",
+          "category": "HOLDER",
+          "itemDescription": "AJUSTE",
+          "reason": "CPF_NOT_FOUND",
+          "sourceKey": "i4",
+        },
+      ],
+    },
+    "warnings": {
+      "ambiguousPlanCodes": 0,
+      "unmatchedDependents": 0,
+      "unmatchedInvoiceItems": 1,
+    },
+    "year": 2026,
+  },
+  "userId": "udb-manager-user",
+}
+`;
+
+exports[`publicação da base > publica, liga dependentes e endereços e repete sem efeito 1`] = `
+{
+  "addresses": 2,
+  "beneficiaries": 3,
+  "branches": 2,
+  "information": {
+    "addressOnlyRows": 0,
+    "dependentsLinkedByRegistration": 0,
+    "dependentsLinkedFromPreviousCompetency": 0,
+  },
+  "invoiceItems": 4,
+  "skippedRows": 0,
+  "warningDetails": {
+    "ambiguousPlanCodes": [],
+    "unmatchedDependents": [],
+    "unmatchedInvoiceItems": [
+      {
+        "beneficiaryName": "Pessoa x99",
+        "branchCode": "MATRIZ",
+        "category": "HOLDER",
+        "itemDescription": "AJUSTE",
+        "reason": "CPF_NOT_FOUND",
+        "sourceKey": "i4",
+      },
+    ],
+  },
+  "warnings": {
+    "ambiguousPlanCodes": 0,
+    "unmatchedDependents": 0,
+    "unmatchedInvoiceItems": 1,
+  },
+}
+`;
+
+exports[`publicação da base > publica, liga dependentes e endereços e repete sem efeito 2`] = `
+[
+  {
+    "addon": false,
+    "birth": "2015-03-01",
+    "branch": "MATRIZ",
+    "category": "DEPENDENT",
+    "cpf": "00000000002",
+    "holder": "h01",
+    "inclusion": "2022-03-31",
+    "key": "d02",
+    "pis": null,
+    "plan": "P1",
+    "registration": null,
+    "rg": null,
+    "street": null,
+  },
+  {
+    "addon": false,
+    "birth": "1980-12-31",
+    "branch": "MATRIZ",
+    "category": "HOLDER",
+    "cpf": "00000000001",
+    "holder": null,
+    "inclusion": "2022-03-31",
+    "key": "h01",
+    "pis": "9",
+    "plan": "P1",
+    "registration": "10",
+    "rg": "123",
+    "street": "Rua A",
+  },
+  {
+    "addon": false,
+    "birth": "1990-01-01",
+    "branch": "FILIAL",
+    "category": "HOLDER",
+    "cpf": "00000000003",
+    "holder": null,
+    "inclusion": "2022-03-31",
+    "key": "h03",
+    "pis": null,
+    "plan": "P1",
+    "registration": "20",
+    "rg": null,
+    "street": "Rua B",
+  },
+]
+`;
