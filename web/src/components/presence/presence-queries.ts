@@ -28,7 +28,7 @@ export function eventListOptions(limit: () => number) {
   });
 }
 
-/** The selected event, kept current while the page is visible. A failed first load waits for "Atualizar". */
+/** The selected event, kept current while the page is visible, also after a failed first load. */
 export function eventDetailOptions(id: string | null) {
   return queryOptions({
     queryKey: eventKey(id),
@@ -40,7 +40,7 @@ export function eventDetailOptions(id: string | null) {
     },
     gcTime: 0,
     retry: 1,
-    refetchInterval: (query) => (query.state.status === "error" && !query.state.data ? false : DETAIL_POLL_MS),
+    refetchInterval: DETAIL_POLL_MS,
   });
 }
 

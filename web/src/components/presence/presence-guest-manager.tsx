@@ -33,7 +33,7 @@ type PresenceGuestManagerProps = {
   detail: PresenceEventDetail;
   busy: string | null;
   latestLink: string | null;
-  onCreate: (values: GuestValues) => Promise<boolean>;
+  onCreate: (values: GuestValues, onCreated: () => void) => Promise<void>;
   onSave: (id: string, values: GuestValues) => Promise<void>;
   onAction: (id: string, action: GuestAction) => Promise<void>;
   onSend: (ids: string[]) => Promise<void>;
@@ -77,8 +77,8 @@ function GuestForm({ guest, busy, label, icon, onSubmit }: {
   busy: boolean;
   label: string;
   icon: ReactNode;
-  /** Resolves to true when the fields should be cleared. */
-  onSubmit: (values: GuestValues) => Promise<boolean>;
+  /** `clear` empties the fields; only the form that creates uses it. */
+  onSubmit: (values: GuestValues, clear: () => void) => Promise<void>;
 }) {
   const { register, handleSubmit, reset } = useForm<GuestValues>({
     defaultValues: { name: guest?.name ?? "", email: guest?.email ?? "", guestSlug: guest?.guestSlug ?? "" },
@@ -86,9 +86,7 @@ function GuestForm({ guest, busy, label, icon, onSubmit }: {
   return (
     <form
       className={styles.form}
-      onSubmit={handleSubmit(async (values) => {
-        if (await onSubmit(values)) reset();
-      })}
+      onSubmit={handleSubmit((values) => onSubmit(values, () => reset()))}
     >
       <label>
         Nome
@@ -453,10 +451,7 @@ function GuestRow({
           busy={mutating}
           icon={<Save aria-hidden="true" />}
           label="Salvar convite"
-          onSubmit={async (values) => {
-            await onSave(guest.id, values);
-            return false;
-          }}
+          onSubmit={(values) => onSave(guest.id, values)}
         />
         <div className={styles.actions}>
           <button type="button" className={styles.button} onClick={() => void onAction(guest.id, "reset")} disabled={mutating}>

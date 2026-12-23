@@ -74,6 +74,86 @@ test("beneficiary search waits for typing, explains failures and empty answers",
   await expect(page.getByText("Nenhum beneficiário encontrado.")).toHaveCount(0);
 });
 
+test("an earlier answer never stands in for a later search", async ({ page }) => {
+  await unlock(page);
+  const person = {
+    id: "search-holder", registration: "4954", fullName: "Ana Anterior", cpf: "12345678901",
+    birthDate: "1990-01-01", inclusionDate: "2026-08-01", category: "HOLDER", relationship: null,
+    planCode: "01", planName: "Unimed", accommodation: "Enfermaria", hasAddon: false, branch: null,
+    pricing: { status: "RESOLVED", age: 36, planCode: "01", companyAmount: "210.00", employeeAmount: "61.26" },
+    dependents: [],
+  };
+  const pricingContext = { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] };
+  let down = false;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/unimed/beneficiaries?**", async (route) => {
+    const term = new URL(route.request().url()).searchParams.get("q");
+    if (down || term === "anax") return route.abort("connectionrefused");
+    if (term === "bruno") await held;
+    await route.fulfill({ json: { beneficiaries: term === "ana" ? [person] : [], pricingContext } }).catch(() => undefined);
+  });
+  await page.goto("/unimed");
+  const search = page.getByLabel("Pesquisar beneficiário");
+  await waitForHydration(search);
+  const earlier = page.getByRole("button", { name: /Ana Anterior/ });
+  const failure = page.getByRole("alert").filter({ hasText: "Não foi possível pesquisar beneficiários." });
+  await search.fill("ana");
+  await expect(earlier).toBeVisible();
+
+  await search.fill("anax");
+  await expect(failure).toBeVisible();
+  await expect(earlier).toHaveCount(0);
+  const asked = page.waitForRequest((request) => request.url().includes("q=bruno"));
+  await search.fill("bruno");
+  await asked;
+  await expect(earlier).toHaveCount(0);
+
+  await search.fill("");
+  await search.fill("ana");
+  await expect(earlier).toBeVisible();
+  await search.fill("");
+  await search.fill("bruno");
+  await page.waitForTimeout(800);
+  await expect(earlier).toHaveCount(0);
+  release();
+  await expect(page.getByText("Nenhum beneficiário encontrado.")).toBeVisible();
+
+  await search.fill("ana");
+  await expect(earlier).toBeVisible();
+  down = true;
+  await search.press("Enter");
+  await expect(failure).toBeVisible();
+  await expect(earlier).toHaveCount(0);
+});
+
+test("a spreadsheet authorization list that cannot be read is never shown as empty", async ({ page }) => {
+  await unlock(page);
+  await page.route("**/api/unimed/excel/devices", (route) => route.request().method() === "GET"
+    ? route.fulfill({ contentType: "text/html", body: "<html>portal</html>" })
+    : route.fallback());
+  await page.goto("/unimed/configuracoes");
+  const section = page.locator("#config-excel-section");
+  await expect(section.getByRole("alert")).toHaveText("Não foi possível concluir esta ação.");
+
+  // A new authorization is listed even though the first read failed.
+  await page.unroute("**/api/unimed/excel/devices");
+  let down = true;
+  await page.route("**/api/unimed/excel/devices", (route) => down && route.request().method() === "GET"
+    ? route.abort("connectionrefused")
+    : route.fallback());
+  await page.reload();
+  const name = section.getByLabel("Nome desta planilha");
+  await waitForHydration(name);
+  await expect(section.getByRole("alert")).toBeVisible();
+  down = false;
+  const label = `Sem lista ${Date.now()}`;
+  await name.fill(label);
+  await section.getByRole("button", { name: "Autorizar planilha" }).click();
+  await expect(section.getByRole("status")).toHaveText("Autorização criada. Use o código abaixo na planilha.");
+  await expect(section.locator("div.grid").filter({ hasText: label }).last()).toBeVisible();
+});
+
 test("spreadsheet authorizations are created, listed and revoked", async ({ page }) => {
   await unlock(page);
   await page.goto("/unimed/configuracoes");
@@ -129,4 +209,11 @@ test("uncertain e-mail deliveries are checked and recorded", async ({ page }) =>
   expect(await recorded).toEqual({ eventId: "envio-teste-1", deliveredRecipients: 2, rejectedRecipients: 1, confirmed: true });
   await expect(section.getByRole("status")).toHaveText("Resultado registrado. Nenhum e-mail foi reenviado.");
   await expect(section.getByText("Nenhum envio aguardando conferência.")).toBeVisible();
+
+  // Coming back to the screen never shows a list that someone else may have settled meanwhile.
+  await page.getByRole("link", { name: "Cálculo", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Cálculo de exclusão" })).toBeVisible();
+  await page.getByRole("link", { name: "Configurações", exact: true }).click();
+  await expect(load).toBeVisible();
+  await expect(section.getByText("Nenhum envio aguardando conferência.")).toHaveCount(0);
 });

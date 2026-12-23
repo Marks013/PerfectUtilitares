@@ -2,6 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { requestUnimedCalculation } from "./unimed-calculation-requests";
 import type { UnimedCalculationApiResponse, UnimedCalculationRequest } from "./unimed-calculation-types";
 
@@ -31,7 +32,7 @@ export function useUnimedCalculationRequest() {
       const answer = await mutation.mutateAsync({ input, signal: controller.signal });
       if (!controller.signal.aborted) onSuccess(answer);
     } catch (error) {
-      if (!controller.signal.aborted) onError((error as Error).message);
+      if (!controller.signal.aborted) onError(clientErrorMessage(error, "Não foi possível concluir o cálculo. Tente novamente."));
     }
   }
 

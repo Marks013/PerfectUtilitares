@@ -140,6 +140,11 @@ test("e-mail repeats the same confirmation key until the outcome is known", asyn
   expect(sent).toHaveLength(3);
   expect(sent[0]).toEqual({ beneficiaryId: "calc-holder", idempotencyKey: expect.any(String), confirmed: true });
   expect(new Set(sent.map((body) => body.idempotencyKey)).size).toBe(1);
+
+  // Recalculating changes nothing in the form, so what is known about that send stays on screen.
+  await page.getByRole("button", { name: "Recalcular exclusão" }).click();
+  await expect(page.getByRole("button", { name: "Confirmar e enviar e-mail" })).toBeEnabled();
+  await expect(page.getByText(/Envio parcial\. O servidor aceitou 1 destinatário/)).toBeVisible();
 });
 
 test("document follows the queue, opens the PDF and is discarded when the form changes", async ({ page }) => {

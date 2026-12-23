@@ -42,7 +42,12 @@ type DeviceList = { devices: Device[]; canIssueFullScope: boolean };
 /** Fetches one of the device routes, turning a refusal into the server's message. */
 async function deviceRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: "same-origin", ...init });
-  if (response.ok) return (await response.json().catch(() => null)) as T;
+  if (response.ok) {
+    // An answer that cannot be read is a failure, never an empty list.
+    return (await response.json().catch(() => {
+      throw new Error("Não foi possível concluir esta ação.");
+    })) as T;
+  }
   const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
   throw new Error(body?.error?.message ?? "Não foi possível concluir esta ação.");
 }
@@ -88,7 +93,8 @@ export function UnimedExcelDevices() {
       setFeedback(null);
     },
     onSuccess: (created) => {
-      update((current) => [created.device, ...current]);
+      if (queryClient.getQueryData(devicesKey)) update((current) => [created.device, ...current]);
+      else void list.refetch();
       setToken(created.token);
       setFeedback({ tone: "success", message: "Autorização criada. Use o código abaixo na planilha." });
     },

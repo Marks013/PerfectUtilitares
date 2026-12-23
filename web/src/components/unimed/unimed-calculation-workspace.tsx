@@ -80,7 +80,7 @@ export function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIM
     );
     if (!options?.silent) setErrors(nextErrors);
     setApiError(null);
-    email.clearOutcome();
+    email.resetConfirmation();
 
     if (documentRequired && !selectedBeneficiary) {
       if (!options?.silent) setApiError("Selecione o colaborador na pesquisa para gerar o documento obrigatório.");

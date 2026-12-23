@@ -167,6 +167,12 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   await confirmDialog(page, "Excluir modelo");
   expect(Object.keys((await writes.next("DELETE", models)).body ?? {}).sort()).toEqual(["id", "updatedAt"]);
   await expect(editor.getByText("Modelo excluído.")).toBeVisible();
+  // Reopening the library reads it again: another administrator may have changed it.
+  await editor.getByRole("button", { name: "Conteúdo" }).click();
+  await editor.getByRole("button", { name: "Estilo" }).click();
+  const reread = page.waitForRequest((request) => request.method() === "GET" && models.test(request.url()), { timeout: 10_000 });
+  await editor.getByText("Meus modelos").click();
+  await reread;
 
   // Cover photo.
   const photo = await sharp({ create: { width: 900, height: 600, channels: 3, background: "#7c3aed" } }).png().toBuffer();
@@ -187,10 +193,24 @@ test("administrator flows send the same data: event, templates, guests, gifts an
   await expect(page.getByRole("alert").filter({ hasText: "Falha de conexão." })).toBeVisible();
   await expect(addGuest.getByLabel("Nome")).toHaveValue("Joana D'Ávila");
   await writes.next("POST", /\/convidados$/);
+  // The re-read after the invite is slow: whatever is typed next must survive it.
+  let releaseReads = () => {};
+  const readsHeld = new Promise<void>((resolve) => { releaseReads = resolve; });
+  const reads = /\/api\/admin\/presencas(\/[^/?]+|\?limit=\d+)$/;
+  await page.route(reads, async (route) => {
+    if (route.request().method() === "GET") await readsHeld;
+    await route.fallback();
+  });
   await addGuest.getByRole("button", { name: "Gerar convite" }).click();
   expect((await writes.next("POST", /\/convidados$/)).body).toEqual({ name: "Joana D'Ávila", email: "joana@example.test", guestSlug: "joana-d-avila" });
   await expect(page.getByRole("textbox", { name: "Link privado do convite" })).toHaveValue(/\/p\/p_/);
   await expect(addGuest.getByLabel("Nome")).toHaveValue("");
+  await addGuest.getByLabel("Nome").fill("Próximo convidado");
+  releaseReads();
+  await expect(addGuest.getByRole("button", { name: "Gerar convite" })).toBeEnabled();
+  await expect(addGuest.getByLabel("Nome")).toHaveValue("Próximo convidado");
+  await addGuest.getByLabel("Nome").fill("");
+  await page.unroute(reads);
 
   const list = page.getByRole("region", { name: "Lista de convidados" });
   const row = list.getByRole("listitem").filter({ hasText: "Joana" });
@@ -380,4 +400,18 @@ test("a late answer for another event never replaces the one on screen", async (
   await page.getByRole("button", { name: "Atualizar", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Falha de conexão." })).toBeVisible();
   await expect(page.getByRole("heading", { name: `Segundo ${stamp}`, level: 2 })).toBeVisible();
+});
+
+test("an event that fails to load appears by itself once the server answers", async ({ page }) => {
+  test.setTimeout(90_000);
+  await loginAsAdmin(page);
+  const stamp = Date.now();
+  const event = await createEvent(page, `Instável ${stamp}`, `instavel-${stamp}`);
+  // The first read and its retry fail.
+  await page.route(`**/api/admin/presencas/${event.id}`, (route) => route.abort("connectionrefused"), { times: 2 });
+  await page.goto("/admin/presencas");
+  await page.getByText("Meus eventos", { exact: true }).click();
+  await page.getByRole("button", { name: new RegExp(`Instável ${stamp}`) }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Falha de conexão." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Instável ${stamp}`, level: 2 })).toBeVisible({ timeout: 20_000 });
 });

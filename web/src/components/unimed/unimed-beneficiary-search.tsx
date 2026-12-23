@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Check, Loader2, Search, UserRound, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -173,14 +173,14 @@ export function UnimedBeneficiarySearch({
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  // The answer for the previous text stays on screen while the next one loads.
-  const search = useQuery({
-    ...beneficiarySearchOptions(requested, referenceDate),
-    placeholderData: keepPreviousData,
-  });
+  const search = useQuery(beneficiarySearchOptions(requested, referenceDate));
   const active = valid && requested !== "";
-  const results = active ? (search.data?.beneficiaries ?? []) : [];
-  const pricingContext = active ? (search.data?.pricingContext ?? null) : null;
+  // The last answer stays on screen while the next one loads, and is dropped by an error or a cleared box.
+  const [shown, setShown] = useState<typeof search.data>(undefined);
+  const answer = !active || search.isError ? undefined : (search.data ?? shown);
+  if (answer !== shown) setShown(answer);
+  const results = answer?.beneficiaries ?? [];
+  const pricingContext = answer?.pricingContext ?? null;
   const isSearching = active && search.isFetching;
   const error = active && search.isError && !search.isFetching ? search.error.message : null;
   const hasSearched = active;

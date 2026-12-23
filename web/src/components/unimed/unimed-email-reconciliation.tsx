@@ -37,6 +37,8 @@ export function UnimedEmailReconciliation() {
       return (await readResponse<{ attempts: Attempt[] }>(response)).attempts;
     },
     retry: false,
+    // Someone else may settle a send meanwhile: never show the list again without asking.
+    gcTime: 0,
   });
   const attempts = list.data ?? null;
 

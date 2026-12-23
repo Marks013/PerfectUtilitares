@@ -198,19 +198,18 @@ export function PresenceAdmin() {
     });
   }
 
-  async function createGuest({ name, email, guestSlug }: GuestValues) {
-    if (!detail) return false;
-    let created = false;
+  /** `onCreated` runs as soon as the invite exists, before the slower re-read. */
+  async function createGuest({ name, email, guestSlug }: GuestValues, onCreated: () => void) {
+    if (!detail) return;
     await perform("guest-create", "Não foi possível criar o convite.", async () => {
       const result = await presenceApi<{ shortUrl: string }>(`/api/admin/presencas/${detail.id}/convidados`, {
         method: "POST",
         body: JSON.stringify({ name: name.trim(), email, guestSlug: slugifyPresence(guestSlug || name.trim()) }),
       });
-      created = true;
+      onCreated();
       setLatestLink(presenceShortUrlForOrigin(result.shortUrl, window.location.origin));
       await refreshAfterMutation(detail.id);
     });
-    return created;
   }
 
   async function guestAction(guestId: string, action: "decline" | "reset" | "link" | "delete") {

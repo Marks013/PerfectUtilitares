@@ -138,6 +138,8 @@ export function TemplateLibrary({ draft, change, pending }: Operation & {
     },
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
+    // Another administrator may change the library: never reuse the list after this screen closes.
+    gcTime: 0,
     refetchOnReconnect: false,
   });
   const models = list.data;

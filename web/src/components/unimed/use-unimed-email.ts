@@ -44,6 +44,10 @@ export function useUnimedEmail() {
       }
       mutation.mutate(lastRequest.current);
     },
+    /** Allows a new send without taking the last outcome off the screen. */
+    resetConfirmation() {
+      setConfirmed(false);
+    },
     /** The form changed: what was said about the previous send no longer applies to it. */
     clearOutcome() {
       setConfirmed(false);

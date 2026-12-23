@@ -48,14 +48,18 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
       await downloadBatchReportPdf({ ...chosen, pdfDetalhado }, signal());
     },
   });
+  // A report still being built stays pending and keeps its failure; only an old message is cleared.
+  const clearReportError = () => {
+    if (!report.isPending) report.reset();
+  };
   const submit = form.handleSubmit((values) => {
-    report.reset();
+    clearReportError();
     validate.mutate(values);
   });
   const fileField = form.register("arquivo", {
     onChange: () => {
       validate.reset();
-      report.reset();
+      clearReportError();
     },
   });
 

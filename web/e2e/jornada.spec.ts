@@ -143,6 +143,24 @@ test("batch spreadsheet sends the chosen options and shows the report", async ({
   expect([field(printed, "formato"), field(printed, "pdfDetalhado"), field(printed, "validarPeriodos")]).toEqual(["pdf", "true", "false"]);
   expect((await download).suggestedFilename()).toBe("relatorio-validacao-jornada.pdf");
 
+  // Validating again while the report is still being built keeps it pending and reports its failure.
+  await page.unroute("**/api/jornada/validar-lote");
+  let failReport = () => {};
+  const reportHeld = new Promise<void>((resolve) => { failReport = resolve; });
+  await page.route("**/api/jornada/validar-lote", async (route) => {
+    if ((route.request().postData() ?? "").includes('name="formato"')) {
+      await reportHeld;
+      return route.abort("connectionfailed");
+    }
+    await route.abort("connectionfailed");
+  });
+  await report.click();
+  await validate.click();
+  await expect(batch.getByRole("alert")).toContainText(OFFLINE_MESSAGE);
+  await expect(batch.getByRole("button", { name: "Gerando relatório..." })).toBeDisabled();
+  failReport();
+  await expect(batch.getByRole("alert")).toHaveCount(2);
+
   await page.unroute("**/api/jornada/validar-lote");
   await page.route("**/api/jornada/validar-lote", (route) => route.abort("connectionfailed"));
   await validate.click();
@@ -250,4 +268,22 @@ test("payroll codes, rules and authorized exceptions", async ({ page }) => {
   await expect(exceptionRow).toContainText("Ativa");
   await exceptionRow.getByRole("button", { name: "Desativar" }).click();
   await expect(exceptionRow).toContainText("Inativa");
+});
+
+test("the history loads when the connection returns", async ({ page }) => {
+  await loginAsAdmin(page);
+  let down = true;
+  let reads = 0;
+  await page.route("**/api/jornada/historico**", (route) => {
+    reads += 1;
+    return down ? route.abort("connectionfailed") : route.fallback();
+  });
+  await page.goto("/jornada/validar");
+  await waitForHydration(page.getByRole("textbox", { name: "Marcações de segunda a sexta" }));
+  // The first read and its three retries.
+  await expect.poll(() => reads, { timeout: 20_000 }).toBe(4);
+  await page.waitForTimeout(500);
+  down = false;
+  await page.evaluate(() => { window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online")); });
+  await expect.poll(() => reads, { timeout: 10_000 }).toBe(5);
 });
