@@ -340,7 +340,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
         : currentPreview.validationLevel === "NO_SCHEDULE" ? "Altera a referência de horário; não cria dias de trabalho nem folgas." : "Confira os dias afetados e preservados antes de salvar."}</p>
       <p><strong>{restoreReview ? "Horário de referência:" : "Novo horário:"}</strong> {shiftTimeLabel(currentPreview.target.markings)}{details?.interval && ` · Intervalo ${details.interval}`}{details && ` · Total do dia ${details.total}`}</p>
       <p><strong>Nesta grade:</strong> {restoreReview ? rangeLabel(restoreReview.range)
-        : `${displayDate(from)} a ${displayDate(currentPreview.effectiveUntil ?? until)}. ${currentPreview.continues ? "O horário segue vigente para os próximos planejamentos compatíveis." : "A vigência respeita o fim do vínculo e as trocas já programadas."}`}</p>
+        : `${displayDate(from)} a ${displayDate(currentPreview.effectiveUntil ?? until)}. ${currentPreview.continues ? "O horário segue nos próximos planejamentos criados com os horários do planejamento anterior." : "A vigência respeita o fim do vínculo e as trocas já programadas."}`}</p>
       <p>{currentPreview.affected.length} {currentPreview.affected.length === 1 ? "dia" : "dias"} com troca · {currentPreview.preserved.length} {currentPreview.preserved.length === 1 ? "dia mantido" : "dias mantidos"}.</p>
       <ShiftSwapReviewFeedback {...currentPreview} />
       {!currentPreview.affected.length && currentPreview.validationLevel === "FULL_SCHEDULE" && currentPreview.canApply &&

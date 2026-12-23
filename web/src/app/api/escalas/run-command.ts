@@ -18,7 +18,7 @@ export async function runEscalaCommand(request: Request, actor: EscalaActor, dat
     case "CREATE": return escalaJson(await createEscala(actor, parseEscalaInput(defaultNewEscalaWorkBlocks(data.input))), 201);
     case "CREATE_MONTH": {
       const workspace = await createEscalaMonth(actor, data.branchCode, data.month,
-        { periodMode: data.periodMode, branchName: data.branchName, approvedPolicyVersionId: data.approvedPolicyVersionId });
+        { periodMode: data.periodMode, branchName: data.branchName, approvedPolicyVersionId: data.approvedPolicyVersionId, clockOrigin: data.clockOrigin });
       return escalaJson(await completeMonthlyDraft(actor, request, workspace), workspace.openedExisting ? 200 : 201);
     }
     case "UPGRADE_CALENDAR": return escalaJson(await upgradeEscalaCalendar(actor, data.id, data.expectedRevision), 201);

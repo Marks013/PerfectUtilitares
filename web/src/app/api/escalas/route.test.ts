@@ -850,6 +850,15 @@ it("creates and reopens a month from a verified nominal session without acceptin
   expect(mocks.create).toHaveBeenCalledTimes(2);
 });
 
+it("creates a month with the chosen clock origin and rejects an unknown one", async () => {
+  const data = { action: "CREATE_MONTH", branchCode: "07", month: "2027-01", clockOrigin: "PREVIOUS" };
+  expect((await POST(command(data))).status).toBe(201);
+  expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "07", "2027-01",
+    { periodMode: undefined, branchName: undefined, approvedPolicyVersionId: undefined, clockOrigin: "PREVIOUS" });
+  expect((await POST(command({ ...data, clockOrigin: "OTHER" }))).status).toBe(400);
+  expect(mocks.create).toHaveBeenCalledTimes(1);
+});
+
 it("creates a payroll period using the requested closing month and scoped approval reference", async () => {
   const input = { branchCode: "07", branchName: "Filial sintética", startDate: "2027-01-21", endDate: "2027-02-20", periodMode: "PAYROLL_21_20" };
   mocks.create.mockResolvedValueOnce({ ...workspace, input });
