@@ -324,13 +324,15 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     if (input.generationMode === "REST_ONLY" || fixedForty) {
       // Only select an existing reference. Rebalancing blocks, moving clocks, or
       // converting a 6×1 journey are hour changes and require the other mode.
-      const accepted = (shift: EscalaShift) => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
-        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift));
+      const sound = (shift: EscalaShift) => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift);
+      const accepted = (shift: EscalaShift) => sound(shift) && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift));
       const baseUsable = allowed.filter(shift => accepted(shift) && (!fixedForty || targets.has(paidMinutes(shift))));
       // A dated manual choice that already has the required daily duration also serves the dates it does not cover
       // (weekends, holidays), so the base clock does not have to repeat it; otherwise the whole month would be blocked.
       const covering = !usesBaseReference ? [] : [...new Set((person.manualShiftOverrides ?? []).map(choice => choice.shiftId))]
-        .flatMap(id => shifts.get(id) ?? []).filter(shift => accepted(shift) && targets.has(paidMinutes(shift))
+        .flatMap(id => shifts.get(id) ?? []).filter(shift => targets.has(paidMinutes(shift))
+          // Sem horário base da duração exigida, a escolha manual vale com as marcações dela, mesmo fora do padrão da filial.
+          && (accepted(shift) || sound(shift) && !baseUsable.some(other => targets.has(paidMinutes(other))))
           && !baseUsable.some(other => other.id === shift.id) && !baseUsable.some(other => paidMinutes(other) === paidMinutes(shift)));
       const usable = [...baseUsable, ...covering];
       // Matriz e Atacado: quem não tem horário da duração exigida, e ainda não tem dia de trabalho neste planejamento,
