@@ -1,9 +1,7 @@
+import { digits, isValidCnpj, isValidCpf } from "../tax-id";
 import {
   UNIMED_IMPORT_LIMITS,
   UnimedImportValidationError,
-  digits,
-  isValidCnpj,
-  isValidCpf,
   normalizeHeader,
   parseBrazilianMoney,
   rowError,

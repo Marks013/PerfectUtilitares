@@ -1,12 +1,10 @@
 import { createHash } from "node:crypto";
 
+import { digits, isValidCnpj, isValidCpf } from "../tax-id";
 import {
   UnimedImportValidationError,
   addCompetenceMonths,
   canonicalCompetence,
-  digits,
-  isValidCnpj,
-  isValidCpf,
   normalizeAddressHeader,
   normalizeHeader,
   parseBrazilianMoney,

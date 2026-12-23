@@ -1,5 +1,5 @@
-import { isValidCpf } from "@/lib/unimed/importer-shared";
-import { formatUnimedBranchForPdf } from "@/lib/unimed/print-format";
+import { formatBranchCode } from "@/lib/branch-code";
+import { isValidCpf } from "@/lib/tax-id";
 import type { FeriasBeneficiary, FeriasCandidate, FeriasLoan, FeriasSnapshot } from "./contracts";
 import { FeriasError } from "./errors";
 
@@ -62,9 +62,9 @@ export function resolveHolder(
   const names = identities.holderNames.get(name) ?? [];
   const registrations = identities.holderRegistrations.get(registrationKey(registration)) ?? [];
   const candidates = [...new Map([...names, ...registrations].map((person) => [person.id, person])).values()];
-  const branchKey = normalizedName(formatUnimedBranchForPdf(branch));
+  const branchKey = normalizedName(formatBranchCode(branch));
   const sameBranch = (person: FeriasBeneficiary) => !!person.branchCode &&
-    normalizedName(formatUnimedBranchForPdf(person.branchCode)) === branchKey;
+    normalizedName(formatBranchCode(person.branchCode)) === branchKey;
   const compatible = registrations.filter((person) => !person.branchCode || sameBranch(person));
   const exact = compatible.filter((person) => normalizedName(person.fullName) === name);
   const exactBranch = exact.filter(sameBranch);
@@ -77,8 +77,8 @@ export function resolveHolder(
 }
 
 export function branchCompany(branches: FeriasSnapshot["branches"], branch: string) {
-  const code = normalizedName(formatUnimedBranchForPdf(branch));
-  const companies = (branches ?? []).filter(item => normalizedName(formatUnimedBranchForPdf(item.code)) === code);
+  const code = normalizedName(formatBranchCode(branch));
+  const companies = (branches ?? []).filter(item => normalizedName(formatBranchCode(item.code)) === code);
   const cnpj = companies.length === 1 ? companies[0].cnpj?.replace(/\D/g, "") : "";
   if (cnpj?.length !== 14 || /^(\d)\1+$/.test(cnpj)) return undefined;
   return cnpj;

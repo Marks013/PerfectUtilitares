@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  formatUnimedBranchForPdf,
   formatUnimedCompetency,
   nextUnimedCompetency,
 } from "@/lib/unimed/print-format";
+import { formatBranchCode } from "@/lib/branch-code";
 import type { UnimedCalculationResult } from "@/lib/unimed/types";
 
 type PrintPerson = {
@@ -175,7 +175,7 @@ export function UnimedPrintCopy({
             return (
             <tr key={person.id}>
               <td>{isHolder ? person.registration || "—" : "Dep"}</td>
-              <td>{formatUnimedBranchForPdf(data.branchCode)}</td>
+              <td>{formatBranchCode(data.branchCode)}</td>
               <td className="name-cell">{person.name || "—"}</td>
               <td>{isHolder ? data.reason : "—"}</td>
               <td>{date(person.birthDate)}</td>
