@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { EscalaError } from "@/lib/escalas/access/access";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";

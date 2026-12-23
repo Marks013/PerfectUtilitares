@@ -18,23 +18,23 @@ import { StepNavigation } from "./areas/step-navigation";
 import { TeamArea } from "./areas/team-area";
 import type { Adjustment, Area } from "./areas/types";
 import { WorkforceSyncPanel } from "./areas/workforce-sync-panel";
-import type { FilesTab } from "./files-area";
-import { AdjustmentsArea, FilesSection, ReviewArea, RosterArea, ShiftSwap } from "./lazy-areas";
-import { LAZY_PANEL_LOADING_ID } from "./lazy-panels";
+import type { FilesTab } from "./reports/files-area";
+import { AdjustmentsArea, FilesSection, ReviewArea, RosterArea, ShiftSwap } from "./shared/lazy-areas";
+import { LAZY_PANEL_LOADING_ID } from "./shared/lazy-panels";
 import { buttonClass, panelClass } from "./controls";
-import { recoveryArea, revealRecoveryTarget, type EscalaRecoveryContext, type EscalaRecoveryRequest } from "./recovery-navigation";
-import type { ReviewSection } from "./results";
-import { WorkspacePlanPicker } from "./workspace-plan-picker";
-import type { WorkforceTrainingStatus } from "./workforce-training-preview";
-import { useEscalasWorkspace } from "./use-escalas-workspace";
-import type { ReviewTarget } from "./validation-guidance";
-import { EscalasStatus } from "./escalas-status";
-import { MissingClockPanel } from "./missing-clock-prompt";
-import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaRecoveryAction } from "./workspace-feedback-model";
+import { recoveryArea, revealRecoveryTarget, type EscalaRecoveryContext, type EscalaRecoveryRequest } from "./workspace/recovery-navigation";
+import type { ReviewSection } from "./review/results";
+import { WorkspacePlanPicker } from "./plan/workspace-plan-picker";
+import type { WorkforceTrainingStatus } from "./workforce/workforce-training-preview";
+import { useEscalasWorkspace } from "./workspace/use-escalas-workspace";
+import type { ReviewTarget } from "./review/validation-guidance";
+import { EscalasStatus } from "./workspace/escalas-status";
+import { MissingClockPanel } from "./roster/missing-clock-prompt";
+import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaRecoveryAction } from "./workspace/workspace-feedback-model";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
-import { WorkforcePendingPeople } from "./workforce-skipped-people";
+import { WorkforcePendingPeople } from "./workforce/workforce-skipped-people";
 
 const AREAS: { id: Area; label: string }[] = [
   { id: "team", label: "Equipe" },

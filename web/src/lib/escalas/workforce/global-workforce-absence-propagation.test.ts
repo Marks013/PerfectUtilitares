@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { absencePropagationNotice } from "@/components/escalas/absence-propagation-notice";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
+import { absencePropagationNotice } from "@/components/escalas/absences/absence-propagation-notice";
 import type { EscalaActor } from "../access/access";
 import { changedAbsenceDays, withAbsencePropagation } from "./global-workforce-absence-propagation";
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";

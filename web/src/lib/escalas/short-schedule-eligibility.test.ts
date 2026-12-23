@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { newEmployee, newInput } from "../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../components/escalas/workspace/workspace-model";
 import { applyRestEligibility } from "./eligibility";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation/generation";
 import { previewEscalaRows } from "./imports/import";

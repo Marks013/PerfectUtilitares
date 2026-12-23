@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { addDays, dateRange, dayOfWeek } from "../dates";
 import { fixedRestConfigurationError, fixedRestProjection, fixedRestSlots, withFixedRestSlots } from "./fixed-rest";
 import { applyBranchRestCalendar, applyFixedWeekendProfile, fixedWeekendEditIssue, usesFixedWeekendProfile, usesFixedWeekendStandardClock, variableRestGroups, variableRestIssues } from "./rest-configuration";

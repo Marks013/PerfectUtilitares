@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { loadavg } from "node:os";
 import { pathToFileURL } from "node:url";
-import { newEmployee, newInput } from "../../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../src/components/escalas/workspace/workspace-model";
 import { prepareGeneration } from "../../src/lib/escalas/generation/generation";
 import { validateEscala } from "../../src/lib/escalas/validation/validation";
 import { dateRange } from "../../src/lib/escalas/dates";

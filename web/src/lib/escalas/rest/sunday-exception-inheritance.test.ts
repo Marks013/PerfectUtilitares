@@ -1,4 +1,4 @@
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it } from "vitest";
 import { inheritSundayExceptions } from "./sunday-exception-inheritance";
 import type { EscalaEmployee, EscalaInput } from "../types";

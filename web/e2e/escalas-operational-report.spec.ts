@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { PDFDocument } from "pdf-lib";
 import type { APIResponse, Download, Page, Response } from "@playwright/test";

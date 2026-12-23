@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyRosterChanges } from "@/components/escalas/roster-model";
-import { newEmployee, scenarioDefinitionChanged } from "@/components/escalas/workspace-model";
+import { applyRosterChanges } from "@/components/escalas/roster/roster-model";
+import { newEmployee, scenarioDefinitionChanged } from "@/components/escalas/workspace/workspace-model";
 import { updateSavedScenario } from "./draft-save-policy";
 import { generationScenarioBasis, matchesGenerationScenarioBasis } from "./hours-reference";
 import { newLegacyInput } from "./legacy-calendar-test-fixture";

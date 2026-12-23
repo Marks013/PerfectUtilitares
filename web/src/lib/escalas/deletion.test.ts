@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { deleteEscala } from "./service";
 import type { EscalaTrainingTransfer } from "./types";
 

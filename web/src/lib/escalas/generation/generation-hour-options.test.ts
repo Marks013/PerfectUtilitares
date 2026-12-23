@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { newEmployee, newInput } from "../../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../../components/escalas/workspace/workspace-model";
 import { dateRange } from "../dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { paidMinutes } from "./generation-references";

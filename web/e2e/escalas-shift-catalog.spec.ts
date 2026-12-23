@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { downloadBytes, ownedAccountScope } from "./escalas-access-fixtures";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
 import type { TurnoCatalogOptionsDto } from "../src/lib/escalas/shift-catalog/flow-contracts";

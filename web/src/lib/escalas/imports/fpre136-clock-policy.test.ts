@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { prepareGeneration } from "../generation/generation";
 import { paidMinutes } from "../generation/generation-references";

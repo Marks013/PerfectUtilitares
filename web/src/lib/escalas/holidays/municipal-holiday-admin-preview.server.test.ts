@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newInput } from "../../../components/escalas/workspace-model";
+import { newInput } from "../../../components/escalas/workspace/workspace-model";
 import type { BranchProfile } from "../branch-profile";
 import { emptyMunicipalHolidaySettings } from "./municipal-holiday-settings";
 

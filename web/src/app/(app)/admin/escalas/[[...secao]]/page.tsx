@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { Providers } from "@/app/providers";
 import { EscalasAdmin, type EscalasAdminSection } from "@/components/escalas/admin/escalas-admin";
-import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
+import { EscalaAccessBoundary } from "@/components/escalas/workforce/operational-access";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
 import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
 

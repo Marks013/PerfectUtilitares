@@ -1,4 +1,4 @@
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { missingClosedHolidayAssignments } from "../closed-holiday-assignments";
 import { publishedPlanningContext } from "../continuity";

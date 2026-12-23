@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import type { EscalaWorkforceSnapshot } from "../workforce/global-workforce-domain";
 import { escalaEmployeeSchema } from "../schema";
 import { parseTrainingPreviewCommand, reviewTrainingPlacement } from "./training-preview";

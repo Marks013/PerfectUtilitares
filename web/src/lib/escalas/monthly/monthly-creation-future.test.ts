@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
-import { newEmployee } from "@/components/escalas/workspace-model";
+import { newEmployee } from "@/components/escalas/workspace/workspace-model";
 import { dayOfWeek, visibleDates } from "../dates";
 import { prepareGeneration } from "../generation/generation";
 import { allowsSingleRestDecemberTransition } from "../validation/labor-rules";

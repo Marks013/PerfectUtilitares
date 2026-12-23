@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { closedHolidayCompletionBaseline, completeClosedHolidaysForNewEmployees, missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import type { EscalaAssignment } from "./types";
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "./solve-operations";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { buildEscalaApprovedPolicy } from "../approved-policy";
 import { scopedMonthDraft } from "../scoped-month-draft";
 import { EscalaSolverError } from "./solver-errors";

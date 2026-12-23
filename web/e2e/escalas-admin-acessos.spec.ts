@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { removeOwnedWorkspace, responseWorkspace } from "./escalas-access-fixtures";
-import { newInput } from "../src/components/escalas/workspace-model";
+import { newInput } from "../src/components/escalas/workspace/workspace-model";
 
 test("administration opens the branch team and manages an operator from creation to inactivation", async ({ page }) => {
   test.skip(process.env.E2E_MUTATION !== "1", "Only the disposable isolated E2E database may receive these writes");

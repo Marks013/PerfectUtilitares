@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inferLeadership } from "./leadership";
 import { escalaInputSchema } from "./schema";
-import { newEmployee, newInput, scenarioDefinitionChanged } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput, scenarioDefinitionChanged } from "@/components/escalas/workspace/workspace-model";
 
 describe("operational leadership and explicit movement", () => {
   it("infers sector responsibility but does not make managers substitutes", () => {

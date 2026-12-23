@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { dayOfWeek, visibleDates } from "../dates";
 import { exportEscalaXlsx } from "../export/export";
 import { planScheduleWorkbook, readScheduleWorkbook } from "./schedule-workbook";

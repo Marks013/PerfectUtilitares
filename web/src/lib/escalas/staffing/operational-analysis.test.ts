@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { analyzeOperational } from "./operational-analysis";
 import type { EscalaEmployee } from "../types";
 const date = "2026-12-01";

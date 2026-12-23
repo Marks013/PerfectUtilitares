@@ -3,7 +3,7 @@ import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "
 import { downloadBytes, prepareBasicExport } from "./escalas-access-fixtures";
 import { PDFDocument } from "pdf-lib";
 import { strFromU8, unzipSync } from "fflate";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import { dateRange, dayOfWeek } from "../src/lib/escalas/dates";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";

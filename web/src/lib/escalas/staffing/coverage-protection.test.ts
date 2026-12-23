@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "../../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../../components/escalas/workspace/workspace-model";
 import { frozenCoverageService } from "./coverage-protection";
 import { dateRange } from "../dates";
 import { compareRosterCoverage, frozenCoverageComparison } from "../generation/roster-quality";

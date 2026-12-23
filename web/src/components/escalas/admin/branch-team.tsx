@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { buttonClass, controlClass, Field } from "../controls";
 import styles from "../escalas.module.css";
-import { EscalaWorkforcePanel } from "../workforce-panel";
-import type { WorkforceTrainingStatus } from "../workforce-training-preview";
+import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
+import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { useAdminPlans } from "./use-admin-plans";
 
 /** A Base Global de qualquer filial, sem precisar abrir um planejamento. */

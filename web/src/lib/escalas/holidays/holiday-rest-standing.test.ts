@@ -1,4 +1,4 @@
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it } from "vitest";
 import { inheritStandingHolidayRest } from "./holiday-rest-standing";
 import type { EscalaEmployee, EscalaInput } from "../types";

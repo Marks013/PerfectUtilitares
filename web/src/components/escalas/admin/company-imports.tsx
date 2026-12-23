@@ -6,7 +6,7 @@ import { SidePanel } from "@/components/admin/side-panel";
 import { buttonClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
 import { CatalogScope } from "../shift-catalog/use-catalog-task";
-import { EscalaCompanyImports } from "../workforce-panel";
+import { EscalaCompanyImports } from "../workforce/workforce-panel";
 import { PayrollCodesImport } from "./payroll-codes-import";
 
 const reports = [

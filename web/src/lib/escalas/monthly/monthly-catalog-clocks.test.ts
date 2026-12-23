@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { inheritMonthlyCatalogClocks } from "./monthly-creation.server";
 import { escalaInputSchema } from "../schema";
 import { EscalaError } from "../errors";

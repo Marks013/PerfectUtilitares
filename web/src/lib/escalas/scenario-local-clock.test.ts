@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput, scenarioDefinitionChanged } from "../../components/escalas/workspace-model";
+import { newEmployee, newInput, scenarioDefinitionChanged } from "../../components/escalas/workspace/workspace-model";
 import { generationScenarioBasis, matchesGenerationScenarioBasis } from "./hours-reference";
 import { updateSavedScenario } from "./draft-save-policy";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";

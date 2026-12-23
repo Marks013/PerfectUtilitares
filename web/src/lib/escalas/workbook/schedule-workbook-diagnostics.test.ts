@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { scheduleWorkbookDiagnosticsSchema } from "./schedule-workbook-contracts";
 import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics";
 import type { EscalaIssue } from "../types";

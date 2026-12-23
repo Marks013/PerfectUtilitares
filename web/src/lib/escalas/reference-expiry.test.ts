@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { customExpiryReminder } from "./reference-notices";
 
 it("flags only the last 30 days of a custom reference, without editing its review or validity", () => {

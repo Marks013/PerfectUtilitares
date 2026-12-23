@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { buildEscalaApprovedPolicy } from "../approved-policy";
 import type { EscalaEmployee, EscalaShift } from "../types";
 import { applyCatalogMaintenance, getTurnoCatalogSeal, previewCatalogMaintenance, readShiftCodeUsage } from "./catalog-maintenance";

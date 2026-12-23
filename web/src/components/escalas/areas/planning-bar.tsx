@@ -4,10 +4,10 @@ import type { RefObject } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass } from "../controls";
-import { DeletePlan } from "../delete-plan";
-import { SAVE_LABEL } from "../draft-persistence";
+import { DeletePlan } from "../plan/delete-plan";
+import { SAVE_LABEL } from "../plan/draft-persistence";
 import styles from "../escalas.module.css";
-import { displayDate } from "../workspace-model";
+import { displayDate } from "../workspace/workspace-model";
 import type { Can, EscalasModel } from "./types";
 
 export function PlanningBar(props: {

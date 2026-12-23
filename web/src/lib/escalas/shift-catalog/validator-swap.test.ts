@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertManualCatalogSelections } from "../draft-save-policy";
 import { assertValidatorShiftIntent, verifyValidatorShiftIntent } from "./validator-swap";

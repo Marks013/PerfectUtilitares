@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { newEmployee, newInput } from "../../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../../components/escalas/workspace/workspace-model";
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { canUseMonthlySolverHints, monthlySolverHints } from "./monthly-solver-hints";
 import { preparedShiftSignature } from "../generation/preparation";

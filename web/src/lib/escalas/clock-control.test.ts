@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee } from "@/components/escalas/workspace-model";
+import { newEmployee } from "@/components/escalas/workspace/workspace-model";
 import { presenceDaysFor } from "./clock-control";
 import { newLegacyInput } from "./legacy-calendar-test-fixture";
 import type { EscalaAssignment } from "./types";

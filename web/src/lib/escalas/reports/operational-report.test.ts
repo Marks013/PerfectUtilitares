@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { operationalReportOptionsSchema } from "./operational-report-contracts";
 import { buildOperationalReport, operationalReportContext, coverageObservation, coverageReportRows } from "./operational-report";
 import type { EscalaWorkspace } from "../types";

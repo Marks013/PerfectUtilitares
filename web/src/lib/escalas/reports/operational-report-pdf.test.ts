@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PDFDocument, PDFPage } from "pdf-lib";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { OPERATIONAL_REPORT_SECTION_LABELS, operationalReportOptionsSchema } from "./operational-report-contracts";
 import { buildOperationalReport } from "./operational-report";
 import { exportOperationalReportPdf } from "./operational-report-pdf";

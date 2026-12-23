@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { dateRange } from "../dates";
 import { materializeManualShiftOverrides } from "../shift-catalog/manual-override";
 import { assertTrainingDraftUnchanged } from "./training-draft-guard";

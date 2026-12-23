@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { addDays, dateRange } from "./dates";
 import { findGenerationConflicts } from "./generation/generation-conflicts";
 import { prepareGeneration } from "./generation/generation";

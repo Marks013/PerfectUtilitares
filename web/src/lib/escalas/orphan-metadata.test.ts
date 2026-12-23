@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { validateEmployeeForm } from "../../components/escalas/employee-form";
-import { pruneMixed42Sectors } from "../../components/escalas/workspace-model";
+import { validateEmployeeForm } from "../../components/escalas/team/employee-form";
+import { pruneMixed42Sectors } from "../../components/escalas/workspace/workspace-model";
 import { escalaWorkforceSnapshotSchema } from "./workforce/global-workforce-domain";
 import { materializeEscalaWorkforceDraft } from "./workforce/global-workforce-projection";
 import { escalaInputSchema } from "./schema";

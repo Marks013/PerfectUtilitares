@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { adaptCompatibleSchedules } from "./schedule-adaptation";
 import { escalaInputSchema } from "./schema";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";

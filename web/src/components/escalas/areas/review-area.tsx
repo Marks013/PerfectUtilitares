@@ -5,16 +5,16 @@ import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { buttonClass, panelClass } from "../controls";
-import { CoverageTimeline } from "../coverage-timeline";
-import { DraftHolidayUpdate } from "../draft-holiday-update";
+import { CoverageTimeline } from "../roster/coverage-timeline";
+import { DraftHolidayUpdate } from "../holidays/draft-holiday-update";
 import styles from "../escalas.module.css";
-import { hasHourReferences } from "../generation-mode-option";
-import { RevisionHistory } from "../lazy-panels";
-import type { EscalaRecoveryContext, EscalaRecoveryRequest } from "../recovery-navigation";
-import { RestDistributionSummary } from "../rest-distribution-summary";
-import { Publication, ValidationResults, type ReviewSection } from "../results";
-import type { ReviewTarget } from "../validation-guidance";
-import { AreaContent } from "../view-activity";
+import { hasHourReferences } from "../rules/generation-mode-option";
+import { RevisionHistory } from "../shared/lazy-panels";
+import type { EscalaRecoveryContext, EscalaRecoveryRequest } from "../workspace/recovery-navigation";
+import { RestDistributionSummary } from "../roster/rest-distribution-summary";
+import { Publication, ValidationResults, type ReviewSection } from "../review/results";
+import type { ReviewTarget } from "../review/validation-guidance";
+import { AreaContent } from "../shared/view-activity";
 import type { Area, Can, EscalasModel } from "./types";
 
 export function ReviewArea(props: {

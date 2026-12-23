@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { prepareGeneration } from "../generation/generation";
 import { prepareRoster, preparedShiftSignature } from "../generation/preparation";
 import { selectMonthlyClockReferences, MONTHLY_CLOCK_WORK_LIMIT } from "./monthly-clock-selection";

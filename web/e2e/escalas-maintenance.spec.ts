@@ -4,7 +4,7 @@ import { applyReplacement, downloadBytes, ensureSyntheticFpre136Clock, isImportR
 import type { ImportSyncPreviewResult } from "../src/lib/escalas/imports/import-sync-contracts";
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {

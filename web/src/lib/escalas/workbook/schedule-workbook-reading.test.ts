@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { exportEscalaXlsx } from "../export/export";
 import { readScheduleWorkbook } from "./schedule-workbook";
 import type { EscalaWorkspace } from "../types";

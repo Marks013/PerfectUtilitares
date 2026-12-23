@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readSheet } from "read-excel-file/node";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
-import { newInput, newEmployee } from "@/components/escalas/workspace-model";
+import { newInput, newEmployee } from "@/components/escalas/workspace/workspace-model";
 import type { EscalaWorkspace } from "../types";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export";
 import { coverageBasis } from "../generation/automatic-coverage";

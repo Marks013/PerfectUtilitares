@@ -22,7 +22,7 @@ import { withFixedRestSlots } from "./rest/fixed-rest";
 import { admitCandidateReference, issueCandidateReceipt, selectCandidateReference } from "./candidate-reference.server";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { loadEscalaApproval } from "./approved-policy-service";
-import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
+import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace/workspace-model";
 import { preparedShiftSignature } from "./generation/preparation";
 import { escalaInputSchema } from "./schema";
 import { prepareGeneration } from "./generation/generation";

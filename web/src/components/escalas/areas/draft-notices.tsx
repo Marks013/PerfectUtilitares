@@ -3,7 +3,7 @@
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { buttonClass, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
-import { clock } from "../workspace-model";
+import { clock } from "../workspace/workspace-model";
 import type { EscalasModel } from "./types";
 
 export function DraftNotices({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee } from "@/components/escalas/workspace-model";
+import { newEmployee } from "@/components/escalas/workspace/workspace-model";
 import { absoluteMinute, addDays, dateRange, dayOfWeek, isDate, weekStart } from "./dates";
 import { compareBranches, sortEmployees } from "./order";
 import { escalaInputSchema } from "./schema";

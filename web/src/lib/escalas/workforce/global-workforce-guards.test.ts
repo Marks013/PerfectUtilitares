@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it, vi } from "vitest";
 import { checkWorkforceWrite, workforceDraftInfo } from "./global-workforce-binding";
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";

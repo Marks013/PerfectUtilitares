@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { EscalaError } from "@/lib/escalas/errors";
 import { readHolidayWorkReportHours } from "@/lib/escalas/holidays/holiday-work-hours.server";
 import type { EscalaWorkspace } from "@/lib/escalas/types";

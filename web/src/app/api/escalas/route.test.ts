@@ -8,7 +8,7 @@ import { EscalaSolverError } from "@/lib/escalas/solver/solver-client";
 import { RestOnlyClockRequired } from "@/lib/escalas/rest/rest-only-clock-error";
 import { WorkforceDraftConflict } from "@/lib/escalas/workforce/workforce-conflict";
 import { DELETE, GET, PATCH, POST } from "./route";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 
 const candidateDb = vi.hoisted(() => ({ row: vi.fn(), revision: vi.fn(), peers: vi.fn(), solver: vi.fn(), user: vi.fn(), policy: vi.fn(), approval: vi.fn(),
   updateWorkspace: vi.fn(), appendRevision: vi.fn(), appendAudit: vi.fn(), grants: vi.fn(), workforce: vi.fn(), moduleSession: vi.fn(),

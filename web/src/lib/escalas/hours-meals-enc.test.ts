@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
 import { exportEscalaXlsx } from "./export/export";
-import { newEmployee, newInput } from "../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../components/escalas/workspace/workspace-model";
 import { effectiveScheduleMode } from "./imports/fpre136-schedule";
 import { dateRange } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation/generation";

@@ -4,9 +4,9 @@ import type { RefObject } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
-import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace-feedback-model";
-import { WorkforceEmploymentChanges } from "../workforce-employment-changes";
-import { WorkforceSkippedPeople } from "../workforce-skipped-people";
+import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
+import { WorkforceEmploymentChanges } from "../workforce/workforce-employment-changes";
+import { WorkforceSkippedPeople } from "../workforce/workforce-skipped-people";
 import type { Area, EscalasModel } from "./types";
 
 export function WorkforceSyncPanel({

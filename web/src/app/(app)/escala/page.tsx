@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { logoutAction } from "@/app/login/actions";
 import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
-import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
+import { EscalaAccessBoundary } from "@/components/escalas/workforce/operational-access";
 import { EscalasWorkspace } from "@/components/escalas/escalas-workspace";
 import { getEscalaScopedModuleSession, escalaScopedClientAccess } from "@/lib/escalas/access/operator-session-store";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";

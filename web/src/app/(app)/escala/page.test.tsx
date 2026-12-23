@@ -51,7 +51,7 @@ vi.mock("react", async importOriginal => {
     },
   };
 });
-vi.mock("react-hook-form", () => import("@/components/escalas/form-test-support"));
+vi.mock("react-hook-form", () => import("@/components/escalas/shared/form-test-support"));
 const captureIntrinsic = vi.hoisted(() => (type: unknown, raw: unknown, key?: Key) => {
   if (!raw || typeof raw !== "object") return;
   const props = raw as { children?: unknown; id?: string; "aria-label"?: string; disabled?: boolean; ref?: (element: { focus: () => void }) => void; onClick?: () => void | Promise<void>; onChange?: (event: { target: { value: string } }) => void; onSubmit?: (event: { preventDefault: () => void }) => Promise<void> };
@@ -94,7 +94,7 @@ vi.mock("@/components/escalas/escalas-workspace", async () => {
 });
 
 import EscalaPage, { dynamic, metadata } from "./page";
-import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
+import { EscalaAccessBoundary } from "@/components/escalas/workforce/operational-access";
 import { EscalasWorkspace } from "@/components/escalas/escalas-workspace";
 
 const expiresAt = "2026-11-21T12:01:00.000Z";

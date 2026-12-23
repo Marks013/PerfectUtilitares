@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "../../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../../components/escalas/workspace/workspace-model";
 import { buildCoveragePresence, coverageAt } from "../staffing/coverage-presence";
 import { dateRange } from "../dates";
 import { withFixedRestSlots } from "../rest/fixed-rest";

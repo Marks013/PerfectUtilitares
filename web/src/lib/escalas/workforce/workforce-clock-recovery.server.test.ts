@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { prepareGeneration } from "../generation/generation";
 import type { EscalaInput, EscalaShift } from "../types";
 import { prepareWithWorkforceClockRecovery } from "./workforce-clock-recovery.server";

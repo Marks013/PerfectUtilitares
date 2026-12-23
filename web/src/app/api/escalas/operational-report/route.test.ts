@@ -10,7 +10,7 @@ vi.mock("@/lib/escalas/reports/operational-report-pdf", async original => {
   } };
 });
 import { PDFDocument } from "pdf-lib";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { validateEscala } from "@/lib/escalas/validation/validation";
 import { EscalaError } from "@/lib/escalas/access/access";

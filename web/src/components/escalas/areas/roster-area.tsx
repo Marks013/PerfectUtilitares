@@ -6,15 +6,15 @@ import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, panelClass } from "../controls";
 import styles from "../escalas.module.css";
-import { hasHourReferences } from "../generation-mode-option";
-import { HoursReferencePreview } from "../hours-reference-preview";
-import type { EscalaRecoveryRequest } from "../recovery-navigation";
-import { Proposals } from "../results";
-import { Roster } from "../roster";
-import { TrainingRosterNotice } from "../training-roster-notice";
-import type { ReviewTarget } from "../validation-guidance";
-import { AreaContent } from "../view-activity";
-import type { WorkforceTrainingStatus } from "../workforce-training-preview";
+import { hasHourReferences } from "../rules/generation-mode-option";
+import { HoursReferencePreview } from "../roster/hours-reference-preview";
+import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
+import { Proposals } from "../review/results";
+import { Roster } from "../roster/roster";
+import { TrainingRosterNotice } from "../workforce/training-roster-notice";
+import type { ReviewTarget } from "../review/validation-guidance";
+import { AreaContent } from "../shared/view-activity";
+import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import type { Area, Can, EscalasModel } from "./types";
 
 export function RosterArea(props: {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { dateRange } from "@/lib/escalas/dates";
 import { materializeManualShiftOverrides } from "@/lib/escalas/shift-catalog/manual-override";

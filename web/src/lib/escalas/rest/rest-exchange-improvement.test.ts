@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee } from "../../../components/escalas/workspace-model";
+import { newEmployee } from "../../../components/escalas/workspace/workspace-model";
 import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
 import { exchangeRestImprovement } from "./rest-exchange";
 import { restPairSummary } from "./rest-quality";

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/escalas/route";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { EscalaError } from "./access/access";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
 import { dateRange, dayOfWeek } from "./dates";

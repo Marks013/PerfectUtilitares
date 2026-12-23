@@ -7,7 +7,7 @@ import { AdminNav } from "@/components/admin/admin-nav";
 import { EscalaAccessProvider } from "../access-context";
 import { renderWithQueries } from "../access-test-support";
 import { ScheduleReports } from "../shift-catalog/schedule-reports";
-import type { WorkspaceSummary } from "../use-escalas-workspace";
+import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { EscalasAdmin, type EscalasAdminSection } from "./escalas-admin";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/escalas/feriados" }));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { changeBranchWeeklyHours, newInput, weeklyHoursOptions } from "@/components/escalas/workspace-model";
+import { changeBranchWeeklyHours, newInput, weeklyHoursOptions } from "@/components/escalas/workspace/workspace-model";
 import { clockSuggestionDisabled, defaultEscalaExportMode } from "./clock-suggestion";
 import { assertGenerationRosterReady } from "./generation/generation-readiness";
 import { carryMonthlyConfiguration } from "./monthly/monthly-creation";

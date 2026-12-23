@@ -5,9 +5,9 @@ import type { ScheduleReportKind } from "@/lib/escalas/shift-catalog/schedule-re
 import { downloadBlob } from "../../download-blob";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
-import { planPeriod } from "../plan-selector";
-import type { WorkspaceSummary } from "../use-escalas-workspace";
-import { responseMessage } from "../workspace-model";
+import { planPeriod } from "../plan/plan-selector";
+import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import { responseMessage } from "../workspace/workspace-model";
 
 const reports: { kind: ScheduleReportKind; label: string; file: string }[] = [
   { kind: "changes", label: "Alterações de horário (PDF)", file: "alteracoes-de-horario" },

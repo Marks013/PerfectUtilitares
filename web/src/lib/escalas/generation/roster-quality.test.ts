@@ -1,5 +1,5 @@
 import { vi, describe, expect, it } from "vitest";
-import { newEmployee } from "../../../components/escalas/workspace-model";
+import { newEmployee } from "../../../components/escalas/workspace/workspace-model";
 import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
 import { alignPersistedCoverageTarget, selectVerifiedRoster, coverageQuality, compareRosterCoverage, frozenCoverageComparison, isOperationallyReusable, isReusableRoster } from "./roster-quality";
 import { buildCoveragePresence, coverageAt } from "../staffing/coverage-presence";

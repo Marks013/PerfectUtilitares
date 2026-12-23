@@ -1,5 +1,5 @@
 import type { TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
-import { displayDate } from "../workspace-model";
+import { displayDate } from "../workspace/workspace-model";
 import styles from "../escalas.module.css";
 
 export type CurrentPayrollReference = { code: string; markings: TurnoClockMarks };

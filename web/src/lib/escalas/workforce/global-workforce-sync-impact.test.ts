@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { dateRange, dayOfWeek } from "../dates";
 import { withFixedRestSlots } from "../rest/fixed-rest";
 import { planWorkforceDraftUpdate } from "./global-workforce-sync-impact";

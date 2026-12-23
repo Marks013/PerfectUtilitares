@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { coverageBasis } from "../generation/automatic-coverage";
 import { analyzeCoverage } from "./coverage-analysis";
 import type { EscalaEmployee, EscalaInput } from "../types";

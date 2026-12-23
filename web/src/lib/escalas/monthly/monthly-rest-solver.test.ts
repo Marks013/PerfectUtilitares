@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "../../../components/escalas/workspace-model";
+import { newEmployee, newInput } from "../../../components/escalas/workspace/workspace-model";
 import { dateRange } from "../dates";
 import { solveEscala } from "../solver/solver-client";
 import { requestSolver } from "../solver/solver-transport";

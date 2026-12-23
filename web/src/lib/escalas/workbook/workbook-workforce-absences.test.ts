@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import type { Prisma } from "@/generated/prisma/client";
 import { addWorkbookWorkforceAbsences, applyEscalaWorkforceFphi105, escalaWorkforceSnapshotSchema } from "../workforce/global-workforce-domain";
 import { assertNoTrainingAbsenceOverlap } from "../training/training-absence-guard.server";

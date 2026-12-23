@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { removeOwnedWorkspace, responseWorkspace } from "./escalas-access-fixtures";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
 
 test.beforeEach(async ({ page }) => {

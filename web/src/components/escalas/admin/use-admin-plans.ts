@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { loadWorkspaceIndex } from "../workspace-index";
+import { loadWorkspaceIndex } from "../workspace/workspace-index";
 
 /** Planejamentos da empresa, para as telas de administração escolherem filial e mês. */
 export function useAdminPlans() {

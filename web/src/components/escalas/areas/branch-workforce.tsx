@@ -3,8 +3,8 @@
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { Field, controlClass } from "../controls";
 import styles from "../escalas.module.css";
-import { EscalaWorkforcePanel } from "../workforce-panel";
-import type { WorkforceTrainingStatus } from "../workforce-training-preview";
+import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
+import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 
 export function BranchWorkforce(props: {
   branches: readonly string[];

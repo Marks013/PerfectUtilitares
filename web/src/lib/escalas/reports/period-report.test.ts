@@ -1,7 +1,7 @@
 import { readSheet } from "read-excel-file/node";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { exportedDurationMinutes } from "../export/export-test-utils";
 import { renderPeriodSchedule, selectPeriodReportSources } from "./period-report";

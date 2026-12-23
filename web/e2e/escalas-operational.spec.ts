@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { unzipSync, strFromU8 } from "fflate";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { Page, Route } from "@playwright/test";
 import { loginAsAdmin } from "./admin-session";

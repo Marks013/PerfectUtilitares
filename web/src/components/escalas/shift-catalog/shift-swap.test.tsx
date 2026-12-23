@@ -3,7 +3,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { EscalaEmployee, EscalaManualShiftOverride, EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "../access-context";
 import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
-import { newEmployee, newInput } from "../workspace-model";
+import { newEmployee, newInput } from "../workspace/workspace-model";
 import { ShiftSwap } from "./shift-swap";
 import { ShiftSwapReviewFeedback, ShiftSwapSearchFeedback } from "./shift-swap-feedback";
 

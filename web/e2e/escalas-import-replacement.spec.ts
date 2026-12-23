@@ -1,7 +1,7 @@
 import type { APIResponse, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 import { applyLocalHolidayCalendar, closedHolidayDates } from "../src/lib/escalas/calendar";
 import { addDays } from "../src/lib/escalas/dates";
 import { exportEscalaXlsx } from "../src/lib/escalas/export/export";

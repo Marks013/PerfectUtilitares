@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
-import { newInput } from "../src/components/escalas/workspace-model";
+import { newInput } from "../src/components/escalas/workspace/workspace-model";
 import { dateRange } from "../src/lib/escalas/dates";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";

@@ -9,13 +9,13 @@ import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, EscalaWorkspace, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
-import { GenerationModeOption } from "../generation-mode-option";
-import { ContinuousWorkOption, HoursProposal } from "../hours-proposal";
-import { Mixed42Option } from "../mixed-42-option";
-import { StoreClosingOption } from "../store-closing-option";
-import type { ReviewTarget } from "../validation-guidance";
-import { AreaContent } from "../view-activity";
-import { changeBranchWeeklyHours, clock, weeklyHoursOptions } from "../workspace-model";
+import { GenerationModeOption } from "../rules/generation-mode-option";
+import { ContinuousWorkOption, HoursProposal } from "../roster/hours-proposal";
+import { Mixed42Option } from "../rules/mixed-42-option";
+import { StoreClosingOption } from "../holidays/store-closing-option";
+import type { ReviewTarget } from "../review/validation-guidance";
+import { AreaContent } from "../shared/view-activity";
+import { changeBranchWeeklyHours, clock, weeklyHoursOptions } from "../workspace/workspace-model";
 import type { Area, Can, EscalasModel } from "./types";
 
 export function GenerateArea(props: {

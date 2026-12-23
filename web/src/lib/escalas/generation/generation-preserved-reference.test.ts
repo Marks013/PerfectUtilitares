@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { newEmployee, newInput as newCivilInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput as newCivilInput } from "@/components/escalas/workspace/workspace-model";
 import { dateRange } from "../dates";
 import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";

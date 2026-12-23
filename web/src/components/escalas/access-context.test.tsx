@@ -4,15 +4,15 @@ import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, EscalaAccessProvider, useEscalaClientAccess } from "./access-context";
-import { EscalaAccessBoundary } from "./operational-access";
+import { EscalaAccessBoundary } from "./workforce/operational-access";
 import { EscalasWorkspace } from "./escalas-workspace";
-import { Publication } from "./publication";
-import { CellEditor } from "./roster-editor";
-import { EmployeeEditor } from "./employee-editor";
-import { newEmployee, newInput } from "./workspace-model";
+import { Publication } from "./review/publication";
+import { CellEditor } from "./roster/roster-editor";
+import { EmployeeEditor } from "./team/employee-editor";
+import { newEmployee, newInput } from "./workspace/workspace-model";
 
 const mocked = vi.hoisted(() => ({ model: vi.fn() }));
-vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: mocked.model }));
+vi.mock("./workspace/use-escalas-workspace", () => ({ useEscalasWorkspace: mocked.model }));
 
 const operator: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Equipe da filial", administrator: false, allBranches: false,
   branches: [{ code: "07", label: "Filial 07", capabilities: ESCALA_OPERATOR_CAPABILITIES }] };

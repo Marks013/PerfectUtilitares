@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { newInput } from "../src/components/escalas/workspace-model";
+import { newInput } from "../src/components/escalas/workspace/workspace-model";
 import { loginAsAdmin } from "./admin-session";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 

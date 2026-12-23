@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readSheet } from "read-excel-file/node";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { dateRange } from "./dates";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export/export";

@@ -7,7 +7,7 @@ import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 import { strFromU8, unzipSync } from "fflate";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
-import { newInput } from "../src/components/escalas/workspace-model";
+import { newInput } from "../src/components/escalas/workspace/workspace-model";
 
 test.use({ trace: "off", screenshot: "off", video: "off", actionTimeout: 15_000 });
 let disposableId: string | undefined;

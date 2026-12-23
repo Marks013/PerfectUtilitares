@@ -1,4 +1,4 @@
-import { newInput } from "../../components/escalas/workspace-model";
+import { newInput } from "../../components/escalas/workspace/workspace-model";
 import { planningMonthPeriod } from "./planning-calendar";
 import type { EscalaInput, WeeklyHours } from "./types";
 

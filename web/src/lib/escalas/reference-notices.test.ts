@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { referenceExpiryNotice, referenceNotices } from "./reference-notices";
 
 describe("advance reference expiry reminders", () => {

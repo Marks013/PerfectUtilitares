@@ -2,20 +2,20 @@
 
 import type { ReactNode } from "react";
 import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { AbsenceImport } from "../absence-import";
-import { AbsencesSyncPanel } from "../absences-sync-panel";
-import { ApprovedEmployeeForm } from "../approved-forms";
+import { AbsenceImport } from "../absences/absence-import";
+import { AbsencesSyncPanel } from "../absences/absences-sync-panel";
+import { ApprovedEmployeeForm } from "../review/approved-forms";
 import { primaryClass } from "../controls";
-import { ImportEmployees } from "../coverage-import";
-import { Employees } from "../employees";
-import { TeamEmployees } from "../employees-with-base";
+import { ImportEmployees } from "../rules/coverage-import";
+import { Employees } from "../team/employees";
+import { TeamEmployees } from "../team/employees-with-base";
 import styles from "../escalas.module.css";
-import { ManualAbsences } from "../manual-absences";
-import type { EscalaRecoveryRequest } from "../recovery-navigation";
-import type { ReviewTarget } from "../validation-guidance";
-import { AreaContent } from "../view-activity";
-import type { WorkforceTrainingStatus } from "../workforce-training-preview";
-import { pruneMixed42Sectors } from "../workspace-model";
+import { ManualAbsences } from "../absences/manual-absences";
+import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
+import type { ReviewTarget } from "../review/validation-guidance";
+import { AreaContent } from "../shared/view-activity";
+import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
+import { pruneMixed42Sectors } from "../workspace/workspace-model";
 import type { Area, Can, EscalasModel } from "./types";
 
 export function TeamArea(props: {

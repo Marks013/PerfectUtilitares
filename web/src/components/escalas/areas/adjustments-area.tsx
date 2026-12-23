@@ -1,13 +1,13 @@
 "use client";
 
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { Rules, Shifts } from "../configuration";
+import { Rules, Shifts } from "../rules/configuration";
 import { buttonClass } from "../controls";
-import { Coverage } from "../coverage-import";
+import { Coverage } from "../rules/coverage-import";
 import styles from "../escalas.module.css";
-import { ApprovalAdministration } from "../lazy-panels";
-import type { EscalaRecoveryRequest } from "../recovery-navigation";
-import { AreaContent } from "../view-activity";
+import { ApprovalAdministration } from "../shared/lazy-panels";
+import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
+import { AreaContent } from "../shared/view-activity";
 import type { Adjustment, Area, EscalasModel } from "./types";
 
 export function AdjustmentsArea(props: {

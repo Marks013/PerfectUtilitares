@@ -2,7 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readSheet } from "read-excel-file/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
-import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { addDays, dateRange, dayOfWeek } from "@/lib/escalas/dates";
 import { exportEscalaXlsx } from "@/lib/escalas/export/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/imports/import";

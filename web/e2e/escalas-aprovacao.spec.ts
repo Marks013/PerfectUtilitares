@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { responseWorkspace } from "./escalas-access-fixtures";
 import { discardOpeningPreview, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
 
 const approval = "/api/escalas/approved-policy";
 
