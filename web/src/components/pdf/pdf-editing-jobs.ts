@@ -97,10 +97,10 @@ export async function finishPdfEditingJob<TArtifact, TOutput extends TArtifact>(
   onUpdate: (job: PollablePdfJob<TArtifact>, outputs: TOutput[]) => void;
   onConnectionIssue: (message: string | null) => void;
 }) {
-  onCanWriteDraft(false);
   let job = await requestEditingJob<TArtifact>(jobId, "GET", signal);
+  // Decided only after the read: a failed one says nothing new and must not block saving.
+  onCanWriteDraft(job.status === "DRAFT");
   if (job.status === "DRAFT") {
-    onCanWriteDraft(true);
     await prepareDraft();
     onCanWriteDraft(false);
     try {

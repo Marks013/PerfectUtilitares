@@ -15,18 +15,17 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
+import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 import { PdfWorkspaceError } from "./pdf-job-polling";
-import { readApiError, triggerDownload } from "./pdf-client";
-
-export { readApiError, triggerDownload };
+import { readApiError } from "./pdf-client";
 
 export type EditorOperation = "EDIT" | "ANNOTATE";
 export type EditorTool = "SELECT" | "TEXT" | "HIGHLIGHT" | "RECTANGLE" | "DRAW";
 export type Point = { x: number; y: number };
 
 export type EditorPage = PdfManifest["pages"][number];
-export type ApiError = { error?: { message?: string } };
+type ApiError = { error?: { message?: string } };
 export type OutputArtifact = {
   id: string;
   kind: "OUTPUT";
@@ -49,7 +48,7 @@ export type PdfJobResult = {
   artifacts: Array<OutputArtifact | { id: string; kind: string }>;
 };
 
-export type RecoverableJob = Omit<PdfJobResult, "artifacts"> & {
+type RecoverableJob = Omit<PdfJobResult, "artifacts"> & {
   operation: string;
   options: unknown;
   artifacts: Array<{
@@ -86,6 +85,47 @@ export async function createJob(operation: EditorOperation, signal?: AbortSignal
     );
   }
   return body.job.id;
+}
+
+export function newEditorPages(artifactId: string, count: number): EditorPage[] {
+  return Array.from({ length: count }, (_, index): EditorPage => ({
+    id: crypto.randomUUID(),
+    artifactId,
+    sourcePage: index + 1,
+    rotation: 0,
+  }));
+}
+
+/** Loads a saved draft with its original PDF; the caller owns the document. */
+export async function recoverEditorDraft(jobId: string, operation: EditorOperation, signal: AbortSignal) {
+  const response = await fetch(`/api/pdf/jobs/${jobId}`, { signal, cache: "no-store" });
+  const body = (await response.json()) as { job: RecoverableJob } | ApiError;
+  if (!response.ok || !("job" in body)) {
+    throw new PdfWorkspaceError(readApiError(body, "Não foi possível reabrir esta edição."));
+  }
+  if (body.job.status !== "DRAFT" || body.job.operation !== operation) {
+    throw new PdfWorkspaceError("Esta edição expirou. Abra o PDF novamente para continuar.");
+  }
+  const input = body.job.artifacts.find((artifact) => artifact.kind === "INPUT");
+  if (!input) throw new PdfWorkspaceError("O PDF original não está mais disponível. Adicione o arquivo novamente.");
+
+  const document = await loadPdfPreviewDocument(`/api/pdf/jobs/${body.job.id}/inputs/${input.id}`, signal);
+  if (signal.aborted) {
+    disposePdfPreviewDocument(document);
+    signal.throwIfAborted();
+  }
+  const options =
+    body.job.options && typeof body.job.options === "object"
+      ? (body.job.options as { annotations?: PdfAnnotation[]; manifest?: PdfManifest })
+      : {};
+  const savedPages = options.manifest?.pages.filter((page) => page.artifactId === input.id) ?? [];
+  return {
+    jobId: body.job.id,
+    document,
+    fileName: input.originalName,
+    pages: savedPages.length === document.numPages ? savedPages : newEditorPages(input.id, document.numPages),
+    annotations: options.annotations ?? [],
+  };
 }
 
 function clampPoint(point: Point): Point {

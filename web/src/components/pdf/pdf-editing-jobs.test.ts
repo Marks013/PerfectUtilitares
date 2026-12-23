@@ -89,6 +89,19 @@ describe("resume PDF editing export", () => {
   });
 });
 
+describe("draft writes around the export", () => {
+  it("does not block them when the first read fails, only once the job left the draft", async () => {
+    const { fetch, execute, onCanWriteDraft } = setup();
+    fetch.mockRejectedValueOnce(new TypeError("offline"));
+    await expect(execute()).rejects.toThrow("mesmo trabalho");
+    expect(onCanWriteDraft).not.toHaveBeenCalled();
+
+    fetch.mockResolvedValueOnce(response("SUCCEEDED", [result]));
+    await execute();
+    expect(onCanWriteDraft).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe("manifest autosave acknowledgement", () => {
   const latest = { manifest: { version: 1, pages: [{ id: "page-b" }, { id: "page-a" }] } };
 

@@ -1,27 +1,20 @@
 "use client";
 
+import { ArrowLeft, Check, Download, Eraser, Loader2, Redo2, Save, Trash2, Undo2, Upload } from "lucide-react";
+import Link from "next/link";
 import { useMemo } from "react";
+import { triggerDownload } from "./pdf-client";
 import type { usePdfEditorWorkspaceController } from "./pdf-editor-workspace";
+import { EditorCanvas, TOOL_OPTIONS } from "./pdf-editor-workspace-model";
+import { PdfPageThumbnail } from "./pdf-page-thumbnail";
 
 type Model = ReturnType<typeof usePdfEditorWorkspaceController>;
 
 export function PdfEditorWorkspaceView({ model }: { model: Model }) {
   const {
-    ArrowLeft,
-    Check,
-    Download,
-    EditorCanvas,
-    Eraser,
-    Link,
-    Loader2,
-    PdfPageThumbnail,
-    Redo2,
-    Save,
-    TOOL_OPTIONS,
-    Trash2,
-    Undo2,
-    Upload,
     annotations,
+    canRedo,
+    canUndo,
     color,
     commitAnnotations,
     document,
@@ -29,10 +22,8 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
     fileName,
     finish,
     fontSize,
-    future,
     getInputProps,
     getRootProps,
-    historyVersion,
     isDragActive,
     jobId,
     lineWidth,
@@ -41,22 +32,16 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
     operation,
     pageAnnotations,
     pages,
-    past,
     processing,
     recovering,
     redo,
+    register,
     saveState,
     selectedPage,
-    setColor,
-    setFontSize,
-    setLineWidth,
-    setOpacity,
     setSelectedPageId,
-    setText,
     setTool,
     text,
     tool,
-    triggerDownload,
     undo,
     uploadProgress,
   } = model;
@@ -83,10 +68,10 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   : "Rascunho automático"}
           </span>
           {saveState === "error" ? <span role="alert">Alterações não salvas. Use Salvar PDF para tentar novamente.</span> : null}
-          <button type="button" className="pdf-icon-button" title="Desfazer" disabled={!past.current.length || locked} onClick={undo}>
+          <button type="button" className="pdf-icon-button" title="Desfazer" disabled={!canUndo} onClick={undo}>
             <Undo2 className="size-4" aria-hidden="true" />
           </button>
-          <button type="button" className="pdf-icon-button" title="Refazer" disabled={!future.current.length || locked} onClick={redo}>
+          <button type="button" className="pdf-icon-button" title="Refazer" disabled={!canRedo} onClick={redo}>
             <Redo2 className="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -185,7 +170,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
               <label>
                 Cor
                 <span className="pdf-color-control">
-                  <input type="color" value={color} disabled={locked} onChange={(event) => setColor(event.target.value)} />
+                  <input type="color" disabled={locked} {...register("color")} />
                   <code>{color.toUpperCase()}</code>
                 </span>
               </label>
@@ -193,32 +178,24 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 <>
                   <label>
                     Texto
-                    <textarea value={text} maxLength={2_000} disabled={locked} rows={4} onChange={(event) => setText(event.target.value)} />
+                    <textarea maxLength={2_000} disabled={locked} rows={4} {...register("text")} />
                   </label>
                   <label>
                     Tamanho <span>{fontSize} pt</span>
-                    <input type="range" min="8" max="96" value={fontSize} disabled={locked} onChange={(event) => setFontSize(Number(event.target.value))} />
+                    <input type="range" min="8" max="96" disabled={locked} {...register("fontSize", { valueAsNumber: true })} />
                   </label>
                 </>
               ) : null}
               {tool === "DRAW" ? (
                 <label>
                   Espessura <span>{lineWidth} pt</span>
-                  <input type="range" min="1" max="24" value={lineWidth} disabled={locked} onChange={(event) => setLineWidth(Number(event.target.value))} />
+                  <input type="range" min="1" max="24" disabled={locked} {...register("lineWidth", { valueAsNumber: true })} />
                 </label>
               ) : null}
               {tool === "HIGHLIGHT" || tool === "RECTANGLE" || tool === "DRAW" ? (
                 <label>
                   Opacidade <span>{Math.round(opacity * 100)}%</span>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="1"
-                    step="0.05"
-                    value={opacity}
-                    disabled={locked}
-                    onChange={(event) => setOpacity(Number(event.target.value))}
-                  />
+                  <input type="range" min="0.05" max="1" step="0.05" disabled={locked} {...register("opacity", { valueAsNumber: true })} />
                 </label>
               ) : null}
             </section>
@@ -316,7 +293,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 Baixar novamente
               </button>
             ) : null}
-            <button type="button" className="pdf-primary-action" disabled={!jobId || locked || saveState === "saving"} onClick={() => void finish()}>
+            <button type="button" className="pdf-primary-action" disabled={!jobId || locked || saveState === "saving"} onClick={finish}>
               {processing.status === "QUEUED" || processing.status === "RUNNING" ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               ) : (
@@ -327,9 +304,6 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
           </div>
         </footer>
       ) : null}
-      <span className="sr-only" aria-live="polite">
-        {historyVersion}
-      </span>
     </div>
   );
 }

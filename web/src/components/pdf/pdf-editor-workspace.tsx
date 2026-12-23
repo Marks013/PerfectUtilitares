@@ -1,70 +1,87 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { ArrowLeft, Check, Download, Eraser, Loader2, Redo2, Save, Trash2, Undo2, Upload } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useDropzone } from "react-dropzone";
-import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
+import { type FileRejection, useDropzone } from "react-dropzone";
+import { useForm, useWatch } from "react-hook-form";
 import { isAbortError, PdfWorkspaceError } from "@/components/pdf/pdf-job-polling";
 import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
-import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
+import type { PdfAnnotation } from "@/lib/pdf/schema";
+import { triggerDownload } from "./pdf-client";
+import { finishPdfEditingJob } from "./pdf-editing-jobs";
+import { commitHistory, redoHistory, startHistory, undoHistory } from "./pdf-history";
 import {
   type EditorOperation,
   type EditorTool,
   type EditorPage,
-  type ApiError,
   type OutputArtifact,
   type PdfJobResult,
-  type RecoverableJob,
-  TOOL_OPTIONS,
-  readApiError,
-  triggerDownload,
   createJob,
-  EditorCanvas,
+  newEditorPages,
+  recoverEditorDraft,
 } from "./pdf-editor-workspace-model";
-export * from "./pdf-editor-workspace-model";
 import { PdfEditorWorkspaceView } from "./pdf-editor-workspace-view";
-import { PdfWorkspaceResetBoundary, type PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
-import { createEditorPersistenceQueue } from "./pdf-editor-persistence";
-import { finishPdfEditingJob, savePdfEditingDraft } from "./pdf-editing-jobs";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
+import { PdfWorkspaceResetBoundary, type PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
+import { usePdfDraftSave } from "./use-pdf-draft-save";
+import { usePdfRun } from "./use-pdf-run";
+
+const NO_PAGES: EditorPage[] = [];
+const HISTORY_LIMIT = 50;
+
+type OpenedDocument = {
+  document: PDFDocumentProxy;
+  jobId: string;
+  fileName: string;
+  pages: EditorPage[];
+};
+
+type EditorForm = {
+  tool: EditorTool;
+  color: string;
+  text: string;
+  fontSize: number;
+  opacity: number;
+  lineWidth: number;
+};
 
 export function usePdfEditorWorkspaceController({ operation }: { operation: EditorOperation }) {
-  const recoveryStarted = useRef(false);
-  const saveQueue = useRef(createEditorPersistenceQueue());
-  const saveVersion = useRef(0);
+  const importRun = usePdfRun();
+  const finishRun = usePdfRun();
+  const { save, status: saveStatus } = usePdfDraftSave();
   const blockedDraft = useRef<string | null>(null);
-  const finishingRef = useRef(false);
-  const [finishing, setFinishing] = useState(false);
-  const processingAbort = useRef<AbortController | null>(null);
-  const lifetimeAbort = useRef<AbortController | null>(null);
   const documentRef = useRef<PDFDocumentProxy | null>(null);
-  const past = useRef<PdfAnnotation[][]>([]);
-  const future = useRef<PdfAnnotation[][]>([]);
-  const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
-  const [pages, setPages] = useState<EditorPage[]>([]);
+  const form = useForm<EditorForm>({
+    defaultValues: {
+      tool: operation === "ANNOTATE" ? "HIGHLIGHT" : "TEXT",
+      color: operation === "ANNOTATE" ? "#facc15" : "#2563eb",
+      text: "Digite o texto",
+      fontSize: 18,
+      opacity: 0.35,
+      lineWidth: 3,
+    },
+  });
+  const values = useWatch({ control: form.control }) as EditorForm;
+  const [opened, setOpened] = useState<OpenedDocument | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
-  const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
-  const [tool, setTool] = useState<EditorTool>(operation === "ANNOTATE" ? "HIGHLIGHT" : "TEXT");
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [fileName, setFileName] = useState("");
+  const [history, setHistory] = useState(() => startHistory<PdfAnnotation[]>([]));
+  const [recovered, setRecovered] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [recovering, setRecovering] = useState(false);
   const [processing, setProcessing] = useState<{
     output: OutputArtifact | null;
     progress: number;
     status: PdfJobResult["status"] | "IDLE";
   }>({ output: null, progress: 0, status: "IDLE" });
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [color, setColor] = useState(operation === "ANNOTATE" ? "#facc15" : "#2563eb");
-  const [text, setText] = useState("Digite o texto");
-  const [fontSize, setFontSize] = useState(18);
-  const [opacity, setOpacity] = useState(0.35);
-  const [lineWidth, setLineWidth] = useState(3);
-  const [historyVersion, setHistoryVersion] = useState(0);
+  const [resumeId, setResumeId] = useState<string | null>(null);
 
+  const jobId = opened?.jobId ?? null;
+  const pages = opened?.pages ?? NO_PAGES;
+  const annotations = history.present;
+  const saveState =
+    saveStatus === "pending" ? "saving" : saveStatus === "success" ? "saved" : saveStatus === "error" ? "error" : recovered ? "saved" : "idle";
   const locked = finishing || processing.status === "QUEUED" || processing.status === "RUNNING" || processing.status === "SUCCEEDED";
   const selectedPage = pages.find((page) => page.id === selectedPageId) ?? pages[0];
   const pageAnnotations = useMemo(
@@ -73,168 +90,113 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
   );
 
   useEffect(() => {
-    lifetimeAbort.current = new AbortController();
+    setResumeId(new URLSearchParams(window.location.search).get("job"));
     return () => {
-      lifetimeAbort.current?.abort();
-      processingAbort.current?.abort();
       disposePdfPreviewDocument(documentRef.current);
       documentRef.current = null;
-      recoveryStarted.current = false;
     };
   }, []);
 
-  const commitAnnotations = useCallback(
-    (update: (current: PdfAnnotation[]) => PdfAnnotation[]) => {
-      if (locked || finishingRef.current) return;
-      setAnnotations((current) => {
-        const next = update(current);
-        if (next === current) return current;
-        past.current = [...past.current.slice(-49), current];
-        future.current = [];
-        setHistoryVersion((version) => version + 1);
-        return next;
-      });
-    },
-    [locked],
-  );
+  // The result holds an open document, so it is never reused from the cache.
+  const recovery = useQuery({
+    queryKey: ["pdf-editor-draft", operation, resumeId],
+    queryFn: ({ signal }) => recoverEditorDraft(resumeId ?? "", operation, signal),
+    enabled: Boolean(resumeId),
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const recovering = Boolean(resumeId) && !opened && !recovery.isError;
 
   useEffect(() => {
-    if (recoveryStarted.current) return;
-    recoveryStarted.current = true;
-    const recoveredJobId = new URLSearchParams(window.location.search).get("job");
-    if (!recoveredJobId) return;
+    if (!recovery.data) return;
+    const { annotations: saved, ...draft } = recovery.data;
+    documentRef.current = draft.document;
+    setOpened(draft);
+    setSelectedPageId(draft.pages[0]?.id ?? null);
+    setHistory(startHistory(saved));
+    setRecovered(true);
+  }, [recovery.data]);
 
-    async function recoverDraft() {
-      const signal = lifetimeAbort.current?.signal;
-      setRecovering(true);
-      setError(null);
-      try {
-        const response = await fetch(`/api/pdf/jobs/${recoveredJobId}`, {
-          signal,
-          cache: "no-store",
-        });
-        const body = (await response.json()) as { job: RecoverableJob } | ApiError;
-        if (!response.ok || !("job" in body)) {
-          throw new PdfWorkspaceError(readApiError(body, "Não foi possível reabrir esta edição."));
-        }
-        if (body.job.status !== "DRAFT" || body.job.operation !== operation) {
-          throw new PdfWorkspaceError("Esta edição expirou. Abra o PDF novamente para continuar.");
-        }
-        const input = body.job.artifacts.find((artifact) => artifact.kind === "INPUT");
-        if (!input) throw new PdfWorkspaceError("O PDF original não está mais disponível. Adicione o arquivo novamente.");
+  useEffect(() => {
+    if (!recovery.error) return;
+    setError(recovery.error instanceof PdfWorkspaceError ? recovery.error.message : "Não foi possível reabrir esta edição.");
+  }, [recovery.error]);
 
-        const loadedDocument = await loadPdfPreviewDocument(`/api/pdf/jobs/${body.job.id}/inputs/${input.id}`, signal);
-        if (signal?.aborted) {
-          disposePdfPreviewDocument(loadedDocument);
-          return;
-        }
-        documentRef.current = loadedDocument;
-        const savedOptions =
-          body.job.options && typeof body.job.options === "object"
-            ? (body.job.options as {
-                annotations?: PdfAnnotation[];
-                manifest?: PdfManifest;
-              })
-            : {};
-        const savedPages = savedOptions.manifest?.pages.filter((page) => page.artifactId === input.id) ?? [];
-        const recoveredPages =
-          savedPages.length === loadedDocument.numPages
-            ? savedPages
-            : Array.from(
-                { length: loadedDocument.numPages },
-                (_, index): EditorPage => ({
-                  id: crypto.randomUUID(),
-                  artifactId: input.id,
-                  sourcePage: index + 1,
-                  rotation: 0,
-                }),
-              );
-
-        setDocument(loadedDocument);
-        setJobId(body.job.id);
-        setFileName(input.originalName);
-        setPages(recoveredPages);
-        setSelectedPageId(recoveredPages[0]?.id ?? null);
-        setAnnotations(savedOptions.annotations ?? []);
-        setSaveState("saved");
-      } catch (caught) {
-        if (signal?.aborted) return;
-        setError(caught instanceof PdfWorkspaceError ? caught.message : "Não foi possível reabrir esta edição.");
-      } finally {
-        setRecovering(false);
-      }
-    }
-
-    void recoverDraft();
-  }, [operation]);
-
-  const onDrop = useCallback(
-    async (files: File[]) => {
-      const signal = lifetimeAbort.current?.signal;
-      const file = files[0];
-      if (!file) return;
-      setError(null);
-      setUploadProgress(0);
-      let unusedDraft: string | null = null;
-      let loadedDocument: PDFDocumentProxy | null = null;
-
-      try {
-        // Opened first: a protected or damaged file never creates a draft.
-        loadedDocument = await loadPdfPreviewDocument(file, signal);
-        signal?.throwIfAborted();
-        const currentJobId = await createJob(operation, signal);
-        unusedDraft = currentJobId;
-        signal?.throwIfAborted();
-        const artifactId = await uploadPdfInput({
-          contentType: "application/pdf",
-          file,
-          jobId: currentJobId,
-          onProgress: setUploadProgress,
-          signal,
-        });
-        signal?.throwIfAborted();
-        unusedDraft = null;
-        disposePdfPreviewDocument(documentRef.current);
-        documentRef.current = loadedDocument;
-        const importedPages = Array.from(
-          { length: loadedDocument.numPages },
-          (_, index): EditorPage => ({
-            id: crypto.randomUUID(),
-            artifactId,
-            sourcePage: index + 1,
-            rotation: 0,
-          }),
-        );
-
-        setDocument(loadedDocument);
-        setJobId(currentJobId);
-        setFileName(file.name);
-        setPages(importedPages);
-        setSelectedPageId(importedPages[0]?.id ?? null);
-        setAnnotations([]);
-        past.current = [];
-        future.current = [];
-        setProcessing({ output: null, progress: 0, status: "IDLE" });
-      } catch (caught) {
-        if (loadedDocument && documentRef.current !== loadedDocument) {
-          disposePdfPreviewDocument(loadedDocument);
-        }
-        if (unusedDraft) void discardPdfDraft(unusedDraft);
-        if (signal?.aborted) return;
-        if (caught instanceof PdfWorkspaceError) setError(caught.message);
-        else if (caught instanceof Error && caught.name === "PasswordException") {
-          setError("Este PDF exige senha. Use uma cópia sem proteção para editar.");
-        } else {
-          setError("Não foi possível abrir o arquivo selecionado.");
-        }
-      } finally {
-        setUploadProgress(null);
-      }
+  const commitAnnotations = useCallback(
+    (update: (current: PdfAnnotation[]) => PdfAnnotation[]) => {
+      if (locked || finishRun.isRunning()) return;
+      setHistory((current) => commitHistory(current, update(current.present), HISTORY_LIMIT));
     },
-    [operation],
+    [finishRun.isRunning, locked],
   );
 
-  const { fileRejections, getInputProps, getRootProps, isDragActive } = useDropzone({
+  async function importPdf(file: File, signal: AbortSignal) {
+    let unusedDraft: string | null = null;
+    let loadedDocument: PDFDocumentProxy | null = null;
+
+    try {
+      // Opened first: a protected or damaged file never creates a draft.
+      loadedDocument = await loadPdfPreviewDocument(file, signal);
+      signal.throwIfAborted();
+      const currentJobId = await createJob(operation, signal);
+      unusedDraft = currentJobId;
+      signal.throwIfAborted();
+      const artifactId = await uploadPdfInput({
+        contentType: "application/pdf",
+        file,
+        jobId: currentJobId,
+        onProgress: setUploadProgress,
+        signal,
+      });
+      signal.throwIfAborted();
+      unusedDraft = null;
+      disposePdfPreviewDocument(documentRef.current);
+      documentRef.current = loadedDocument;
+      const importedPages = newEditorPages(artifactId, loadedDocument.numPages);
+
+      setOpened({ document: loadedDocument, jobId: currentJobId, fileName: file.name, pages: importedPages });
+      setSelectedPageId(importedPages[0]?.id ?? null);
+      setHistory(startHistory([]));
+      setProcessing({ output: null, progress: 0, status: "IDLE" });
+    } catch (caught) {
+      if (loadedDocument && documentRef.current !== loadedDocument) {
+        disposePdfPreviewDocument(loadedDocument);
+      }
+      if (unusedDraft) void discardPdfDraft(unusedDraft);
+      if (signal.aborted) return;
+      if (caught instanceof PdfWorkspaceError) setError(caught.message);
+      else if (caught instanceof Error && caught.name === "PasswordException") {
+        setError("Este PDF exige senha. Use uma cópia sem proteção para editar.");
+      } else {
+        setError("Não foi possível abrir o arquivo selecionado.");
+      }
+    } finally {
+      setUploadProgress(null);
+    }
+  }
+
+  function onDrop(files: File[], rejections: FileRejection[]) {
+    const file = files[0];
+    if (file && !importRun.isRunning()) {
+      setError(null);
+      setUploadProgress(0);
+      importRun.start(({ signal }) => importPdf(file, signal));
+    }
+    const code = rejections[0]?.errors[0]?.code;
+    if (!code) return;
+    setError(
+      code === "too-many-files"
+        ? "Abra um PDF por vez. Só o primeiro foi aberto."
+        : code === "file-too-large"
+          ? "O PDF pode ter no máximo 100 MB."
+          : "Selecione um arquivo PDF válido.",
+    );
+  }
+
+  const { getInputProps, getRootProps, isDragActive } = useDropzone({
     accept: { "application/pdf": [".pdf"] },
     disabled: uploadProgress !== null || recovering || locked,
     maxFiles: 1,
@@ -243,59 +205,30 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
     onDrop,
   });
 
-  useEffect(() => {
-    if (!fileRejections.length) return;
-    setError(fileRejections[0]?.errors[0]?.code === "file-too-large" ? "O PDF pode ter no máximo 100 MB." : "Selecione um arquivo PDF válido.");
-  }, [fileRejections]);
-
   const persist = useCallback(async () => {
     if (!jobId || !pages.length) {
       throw new PdfWorkspaceError("Adicione um PDF antes de salvar.");
     }
-    const version = ++saveVersion.current;
-    const body = JSON.stringify({
-      annotations,
-      manifest: { pages, version: 1 },
-    });
-    const signal = lifetimeAbort.current?.signal;
-    setSaveState("saving");
-    try {
-      await saveQueue.current(() => savePdfEditingDraft(jobId, body, signal));
-      if (!signal?.aborted && version === saveVersion.current) {
-        setSaveState("saved");
-      }
-    } catch (caught) {
-      if (!signal?.aborted && version === saveVersion.current) {
-        setSaveState("error");
-      }
-      throw caught;
-    }
-  }, [annotations, jobId, pages]);
+    await save(jobId, JSON.stringify({ annotations, manifest: { pages, version: 1 } }));
+  }, [annotations, jobId, pages, save]);
 
   useEffect(() => {
     if (!jobId || !pages.length || locked) return;
     const timer = window.setTimeout(() => {
-      if (finishingRef.current || blockedDraft.current === jobId) return;
+      if (finishRun.isRunning() || blockedDraft.current === jobId) return;
       void persist().catch(() => undefined);
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [jobId, locked, pages, persist]);
+  }, [finishRun.isRunning, jobId, locked, pages, persist]);
 
-  async function finish() {
-    if (!jobId || locked || finishingRef.current) return;
-    finishingRef.current = true;
-    setFinishing(true);
-    processingAbort.current?.abort();
-    const controller = new AbortController();
-    processingAbort.current = controller;
-    setError(null);
+  async function finishDraft(currentJobId: string, controller: AbortController) {
     try {
       const outputs = await finishPdfEditingJob<PdfJobResult["artifacts"][number], OutputArtifact>({
-        jobId,
+        jobId: currentJobId,
         signal: controller.signal,
         prepareDraft: persist,
         onCanWriteDraft(canWrite) {
-          blockedDraft.current = canWrite ? null : jobId;
+          blockedDraft.current = canWrite ? null : currentJobId;
         },
         isOutput: (artifact): artifact is OutputArtifact => artifact?.kind === "OUTPUT" && typeof artifact.id === "string" && artifact.id.length > 0,
         onConnectionIssue(message) {
@@ -316,95 +249,59 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
       }
 
       controller.signal.throwIfAborted();
-      triggerDownload(`/api/pdf/jobs/${jobId}/outputs/${firstOutput.id}`);
+      triggerDownload(`/api/pdf/jobs/${currentJobId}/outputs/${firstOutput.id}`);
     } catch (caught) {
       if (isAbortError(caught)) return;
       setError(caught instanceof PdfWorkspaceError ? caught.message : "Não foi possível concluir o trabalho.");
       setProcessing((current) => ({ ...current, status: "FAILED" }));
     } finally {
-      finishingRef.current = false;
       setFinishing(false);
-      if (processingAbort.current === controller) {
-        processingAbort.current = null;
-      }
     }
   }
 
+  function finish() {
+    if (!jobId || locked || finishRun.isRunning()) return;
+    setFinishing(true);
+    setError(null);
+    finishRun.start((controller) => finishDraft(jobId, controller));
+  }
+
   function undo() {
-    if (locked || finishingRef.current) return;
-    const previous = past.current.at(-1);
-    if (!previous) return;
-    setAnnotations((current) => {
-      future.current = [current, ...future.current].slice(0, 50);
-      return previous;
-    });
-    past.current = past.current.slice(0, -1);
-    setHistoryVersion((version) => version + 1);
+    if (locked || finishRun.isRunning()) return;
+    setHistory((current) => undoHistory(current, HISTORY_LIMIT));
   }
 
   function redo() {
-    if (locked || finishingRef.current) return;
-    const next = future.current[0];
-    if (!next) return;
-    setAnnotations((current) => {
-      past.current = [...past.current.slice(-49), current];
-      return next;
-    });
-    future.current = future.current.slice(1);
-    setHistoryVersion((version) => version + 1);
+    if (locked || finishRun.isRunning()) return;
+    setHistory((current) => redoHistory(current, HISTORY_LIMIT));
   }
 
   return {
-    ArrowLeft,
-    Check,
-    Download,
-    EditorCanvas,
-    Eraser,
-    Link,
-    Loader2,
-    PdfPageThumbnail,
-    Redo2,
-    Save,
-    TOOL_OPTIONS,
-    Trash2,
-    Undo2,
-    Upload,
+    ...values,
     annotations,
-    color,
+    canRedo: history.future.length > 0 && !locked,
+    canUndo: history.past.length > 0 && !locked,
     commitAnnotations,
-    document,
+    document: opened?.document ?? null,
     error,
-    fileName,
+    fileName: opened?.fileName ?? "",
     finish,
-    fontSize,
-    future,
     getInputProps,
     getRootProps,
-    historyVersion,
     isDragActive,
     jobId,
-    lineWidth,
     locked,
-    opacity,
     operation,
     pageAnnotations,
     pages,
-    past,
     processing,
     recovering,
     redo,
+    register: form.register,
     saveState,
     selectedPage,
-    setColor,
-    setFontSize,
-    setLineWidth,
-    setOpacity,
     setSelectedPageId,
-    setText,
-    setTool,
-    text,
-    tool,
-    triggerDownload,
+    setTool: (tool: EditorTool) => form.setValue("tool", tool),
     undo,
     uploadProgress,
   };
