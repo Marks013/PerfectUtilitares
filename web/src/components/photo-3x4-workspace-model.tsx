@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadBlob } from "./download-blob";
 import type {
   Area,
   MediaSize,
@@ -171,14 +172,7 @@ export function loadImage(url: string) {
 }
 
 export function downloadResult(result: ResultFile) {
-  const url = URL.createObjectURL(result.blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = result.fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  globalThis.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  downloadBlob(result.blob, result.fileName);
 }
 
 export function getFileKey(file: File) {

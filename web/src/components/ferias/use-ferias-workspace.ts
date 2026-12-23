@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { triggerDownload } from "../download-blob";
 import {
   type FeriasAnalysis, type FeriasChoice,
   operationErrorMessage, validateVacationFile,
@@ -14,15 +15,6 @@ type Fields = { file: File | null; choices: FeriasChoice[] };
 
 const TIMEOUT_MS = 120_000;
 const TIMED_OUT = "A operação ultrapassou 2 minutos e foi interrompida com segurança. Nenhum arquivo foi alterado; tente novamente.";
-
-function startDownload({ url, name }: Download) {
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-}
 
 export function useFeriasWorkspace() {
   const { control, getValues, setValue } = useForm<Fields>({ defaultValues: { file: null, choices: [] } });
@@ -105,7 +97,7 @@ export function useFeriasWorkspace() {
       const [year, month] = reviewed.competency.split("-");
       const result = { url: URL.createObjectURL(answer.blob), name: `FERIAS-${month}-${year}-CONFERIDO.xlsx` };
       setDownload(result);
-      startDownload(result);
+      triggerDownload(result.url, result.name);
       return reviewed;
     } catch (caught) {
       if (controller.signal.aborted) return null;

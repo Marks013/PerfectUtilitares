@@ -20,6 +20,7 @@ import {
 } from "@/lib/escalas/reports/operational-report-contracts";
 import { operationalReportContext } from "@/lib/escalas/reports/operational-report-context";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
+import { downloadBlob } from "../download-blob";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
@@ -163,12 +164,7 @@ export function OperationalReports({
       const blob = await response.blob();
       if (!valid()) return;
       if (!blob.size) throw new Error("O PDF retornado está vazio.");
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = operationalReportFilename(input.branchCode, parsed.data, payroll);
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      downloadBlob(blob, operationalReportFilename(input.branchCode, parsed.data, payroll), 60_000);
       setStage("done");
       setMessage("PDF preparado para download.");
     } catch (cause) {

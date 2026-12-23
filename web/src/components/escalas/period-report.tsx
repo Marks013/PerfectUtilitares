@@ -7,6 +7,7 @@ import { OPERATIONAL_REPORT_SECTION_LABELS, reportDateRequired, type Operational
 import { isPeriodReportDaySection, PERIOD_REPORT_PATH } from "@/lib/escalas/reports/period-report-contract";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
+import { downloadBlob } from "../download-blob";
 import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { parseSavedWorkspace } from "./draft-persistence";
@@ -180,12 +181,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
       signal.throwIfAborted();
       if (!blob.size) throw new Error("O arquivo retornado está vazio.");
       const filename = /filename="([a-zA-Z0-9_.-]+)"/i.exec(response.headers.get("content-disposition") ?? "")?.[1];
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = filename ?? `escala-${branch.replace(/[^a-zA-Z0-9_-]/g, "_")}-${preview.startDate}-${preview.endDate}.${format}`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      downloadBlob(blob, filename ?? `escala-${branch.replace(/[^a-zA-Z0-9_-]/g, "_")}-${preview.startDate}-${preview.endDate}.${format}`, 60_000);
       setFeedback({ key: requestKey, state: "done", message: `${format.toUpperCase()} preparado para download.` });
     } catch (cause) {
       if (!valid()) return;

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
+import { downloadBlob } from "../download-blob";
 import { buttonClass, panelClass } from "./controls";
 import styles from "./escalas.module.css";
 import { responseMessage } from "./workspace-model";
@@ -55,12 +56,7 @@ export function VacationReportDownload(report: VacationReportContext) {
       if (activeReport.current !== controller) return;
       if (!stillCurrent()) throw new Error(changedMessage);
       if (!blob.size) throw new Error("O PDF retornou vazio. Tente novamente.");
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `ferias-equipe-filial-${workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-")}-r${workspace.revision}.pdf`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      downloadBlob(blob, `ferias-equipe-filial-${workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-")}-r${workspace.revision}.pdf`, 60_000);
       setFeedback({ text: "PDF da equipe preparado para download." });
     } catch (cause) {
       if (activeReport.current === controller) setFeedback({

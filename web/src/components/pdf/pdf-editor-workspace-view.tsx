@@ -3,7 +3,7 @@
 import { ArrowLeft, Check, Download, Eraser, Loader2, Redo2, Save, Trash2, Undo2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
-import { triggerDownload } from "./pdf-client";
+import { triggerDownload } from "../download-blob";
 import type { usePdfEditorWorkspaceController } from "./pdf-editor-workspace";
 import { EditorCanvas, TOOL_OPTIONS } from "./pdf-editor-workspace-model";
 import { PdfPageThumbnail } from "./pdf-page-thumbnail";

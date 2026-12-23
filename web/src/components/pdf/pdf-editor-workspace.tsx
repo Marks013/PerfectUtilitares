@@ -8,7 +8,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { isAbortError, PdfWorkspaceError } from "@/components/pdf/pdf-job-polling";
 import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import type { PdfAnnotation } from "@/lib/pdf/schema";
-import { triggerDownload } from "./pdf-client";
+import { triggerDownload } from "../download-blob";
 import { finishPdfEditingJob } from "./pdf-editing-jobs";
 import { commitHistory, redoHistory, startHistory, undoHistory } from "./pdf-history";
 import {

@@ -141,8 +141,8 @@ describe("download direto das sugestões de férias", () => {
     expect(html).toContain("na revisão salva 4");
     expect(html).toContain("resume restrições e pendências");
 
-    const anchor = { href: "", download: "", click: vi.fn() };
-    vi.stubGlobal("document", { createElement: vi.fn(() => anchor) });
+    const anchor = { href: "", download: "", click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", { createElement: vi.fn(() => anchor), body: { appendChild: vi.fn() } });
     vi.stubGlobal("window", { setTimeout: vi.fn() });
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:direct-team-vacations");
     const fetch = vi.fn(async () => new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } }));

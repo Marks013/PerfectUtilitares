@@ -110,8 +110,8 @@ async function settle() {
 
 function downloadMock() {
   const click = vi.fn();
-  const anchor = { href: "", download: "", click };
-  vi.stubGlobal("document", { createElement: () => anchor });
+  const anchor = { href: "", download: "", click, remove: vi.fn() };
+  vi.stubGlobal("document", { createElement: () => anchor, body: { appendChild: vi.fn() } });
   vi.stubGlobal("window", { setTimeout: vi.fn(), dispatchEvent: vi.fn() });
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:period-report");
   return anchor;

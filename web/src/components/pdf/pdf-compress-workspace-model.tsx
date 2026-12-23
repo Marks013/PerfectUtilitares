@@ -10,9 +10,9 @@ import type {
 } from "@/lib/pdf/client-compression-analysis";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
 import { MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
-import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
+import { readApiError, formatBytes } from "./pdf-client";
 
-export { readApiError, formatBytes, triggerDownload };
+export { readApiError, formatBytes };
 
 export type CompressionQuality = "AUTOMATIC" | "SCREEN" | "BALANCED" | "PRINT";
 export type CompressionColorPolicy = "KEEP_DETECTED" | CompressionColorMode;

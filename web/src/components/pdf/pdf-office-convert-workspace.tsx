@@ -22,7 +22,8 @@ import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollP
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
-import { readApiError, formatBytes, triggerDownload } from "./pdf-client";
+import { triggerDownload } from "../download-blob";
+import { readApiError, formatBytes } from "./pdf-client";
 import { usePdfRun } from "./use-pdf-run";
 
 type OfficeOperation =

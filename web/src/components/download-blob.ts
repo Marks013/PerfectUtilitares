@@ -1,10 +1,14 @@
-export function downloadBlob(blob: Blob, fileName: string) {
+export function triggerDownload(url: string, fileName?: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  if (fileName !== undefined) link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+export function downloadBlob(blob: Blob, fileName: string, revokeAfterMs = 1_000) {
   const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  globalThis.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  triggerDownload(url, fileName);
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), revokeAfterMs);
 }

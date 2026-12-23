@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ScheduleReportKind } from "@/lib/escalas/shift-catalog/schedule-report-pdf";
+import { downloadBlob } from "../../download-blob";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
 import { planPeriod } from "../plan-selector";
@@ -63,12 +64,7 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
         throw new Error(responseMessage(await response.json().catch(() => null)));
       }
       if (!(response.headers.get("content-type") ?? "").toLowerCase().startsWith("application/pdf")) throw new Error("O servidor não retornou um PDF válido.");
-      const url = URL.createObjectURL(await response.blob());
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${file}-${month}.pdf`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      downloadBlob(await response.blob(), `${file}-${month}.pdf`, 60_000);
       setFeedback({ text: "PDF preparado para download." });
     } catch (cause) {
       if (!controller.signal.aborted) setFeedback({
