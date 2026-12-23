@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import type { PrismaClient } from "@/generated/prisma/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DatabaseExecutor } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { ensureBootstrapAdmin, validateBootstrapAdminPassword } from "./seed-admin";
 
 const existingAdmin = {
@@ -14,37 +15,42 @@ const existingAdmin = {
   updatedAt: new Date("2026-01-01T00:00:00Z"),
 };
 
-function prismaMock(existing: typeof existingAdmin | null = existingAdmin) {
-  const findUnique = vi.fn(async () => existing);
-  const create = vi.fn();
+function databaseMock(existing: typeof existingAdmin | null = existingAdmin) {
+  const { create, first } = dbFake.models.User;
+  first.mockResolvedValue(existing);
   return {
     create,
-    findUnique,
-    prisma: { user: { create, findUnique } } as unknown as Pick<PrismaClient, "user">,
+    first,
+    executor: dbFake.db as unknown as DatabaseExecutor,
   };
 }
 
 describe("bootstrap administrator", () => {
+  beforeEach(() => {
+    dbFake.reset();
+  });
+
   it("preserves every field of an existing administrator", async () => {
-    const mocks = prismaMock();
+    const mocks = databaseMock();
     const hashPassword = vi.fn();
 
-    const result = await ensureBootstrapAdmin(mocks.prisma, {
+    const result = await ensureBootstrapAdmin(mocks.executor, {
       email: existingAdmin.email,
       tenantId: "different-tenant",
       hashPassword,
     });
 
     expect(result).toEqual({ created: false, user: existingAdmin });
+    expect(mocks.first).toHaveBeenCalledWith({ where: { email: existingAdmin.email } });
     expect(mocks.create).not.toHaveBeenCalled();
     expect(hashPassword).not.toHaveBeenCalled();
   });
 
   it("requires a strong password only when creating the initial administrator", async () => {
-    const mocks = prismaMock(null);
+    const mocks = databaseMock(null);
 
     await expect(
-      ensureBootstrapAdmin(mocks.prisma, {
+      ensureBootstrapAdmin(mocks.executor, {
         email: existingAdmin.email,
         tenantId: existingAdmin.tenantId,
       }),
@@ -57,11 +63,11 @@ describe("bootstrap administrator", () => {
   });
 
   it("creates the initial administrator without a later update path", async () => {
-    const mocks = prismaMock(null);
+    const mocks = databaseMock(null);
     const hashPassword = vi.fn(async () => "new-secure-hash");
     mocks.create.mockResolvedValue(existingAdmin);
 
-    const result = await ensureBootstrapAdmin(mocks.prisma, {
+    const result = await ensureBootstrapAdmin(mocks.executor, {
       email: existingAdmin.email,
       password: "a-secure-bootstrap-password-2026",
       tenantId: existingAdmin.tenantId,

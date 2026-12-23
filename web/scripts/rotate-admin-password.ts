@@ -3,17 +3,15 @@ import { randomUUID } from "node:crypto";
 import { chmod, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { hash } from "bcryptjs";
-import { PrismaClient } from "../src/generated/prisma/client";
-import { createPrismaAdapter } from "../src/lib/prisma-adapter";
+import { db } from "../src/lib/db";
+import { requireRecord } from "../src/lib/db-errors";
 import { validateBootstrapAdminPassword } from "../src/lib/system/seed-admin";
-
-const prisma = new PrismaClient({ adapter: createPrismaAdapter() });
 
 async function persistAdminPassword(value: string) {
   const target = path.resolve(process.env.ADMIN_ENV_FILE ?? ".env");
   const metadata = await stat(target);
   if ((metadata.mode & 0o777) !== 0o600) {
-    throw new Error("Arquivo de ambiente precisa possuir permissão 0600.");
+    throw new Error("Arquivo de ambiente precisa possuir permissÃ£o 0600.");
   }
 
   const source = await readFile(target, "utf8");
@@ -39,33 +37,30 @@ async function main() {
   );
 
   if (!email) {
-    throw new Error("ADMIN_EMAIL é obrigatório para rotação.");
+    throw new Error("ADMIN_EMAIL Ã© obrigatÃ³rio para rotaÃ§Ã£o.");
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true, role: true },
-  });
+  const users = db.orm.public.User;
+  const user = await users.select("id", "role").first({ email });
 
   if (!user || user.role !== "ADMIN") {
-    throw new Error("Administrador alvo não foi encontrado.");
+    throw new Error("Administrador alvo nÃ£o foi encontrado.");
   }
 
   const passwordHash = await hash(password, 12);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash },
-  });
+  requireRecord(
+    await users.where({ id: user.id }).select("id").updateFirst({ passwordHash }),
+  );
   await persistAdminPassword(password);
   console.log("Senha administrativa rotacionada e ambiente protegido atualizado.");
 }
 
 main()
   .then(async () => {
-    await prisma.$disconnect();
+    await db.close();
   })
   .catch(async (error) => {
     console.error(error instanceof Error ? error.message : error);
-    await prisma.$disconnect();
+    await db.close();
     process.exit(1);
   });

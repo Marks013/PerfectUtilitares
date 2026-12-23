@@ -1,6 +1,5 @@
 import "dotenv/config";
-import { PrismaClient } from "../../src/generated/prisma/client";
-import { createPrismaAdapter } from "../../src/lib/prisma-adapter";
+import { db } from "../../src/lib/db";
 import { draftRevisionRetention } from "../../src/lib/escalas/draft-revision-retention";
 
 /**
@@ -16,14 +15,13 @@ if (!Number.isInteger(days) || days < 1) {
   process.exit(2);
 }
 
-const prisma = new PrismaClient({ adapter: createPrismaAdapter() });
 try {
-  const result = await prisma.$transaction(tx => draftRevisionRetention(tx, { olderThanDays: days, execute }),
-    { isolationLevel: "Serializable", maxWait: 10_000, timeout: 600_000 });
+  const result = await db.transaction(tx => draftRevisionRetention(tx, { olderThanDays: days, execute }),
+    { isolationLevel: "Serializable", timeout: 600_000 });
   const perWorkspace = new Map<string, number>();
   for (const candidate of result.candidates) perWorkspace.set(candidate.workspaceId, (perWorkspace.get(candidate.workspaceId) ?? 0) + 1);
   console.log(JSON.stringify({ simulated: result.simulated, candidates: result.candidates.length, removed: result.removed,
     workspaces: Object.fromEntries(perWorkspace) }, null, 2));
 } finally {
-  await prisma.$disconnect();
+  await db.close();
 }

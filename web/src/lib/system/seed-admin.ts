@@ -1,6 +1,6 @@
 import { hash } from "bcryptjs";
-import type { PrismaClient } from "@/generated/prisma/client";
 import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
+import type { DatabaseExecutor } from "@/lib/db";
 
 const BOOTSTRAP_ADMIN_PASSWORD_MIN_LENGTH = 20;
 
@@ -24,8 +24,6 @@ export function validateBootstrapAdminPassword(value: string | undefined) {
   return value;
 }
 
-type AdminSeedPrisma = Pick<PrismaClient, "user">;
-
 type EnsureBootstrapAdminInput = {
   email: string;
   password?: string;
@@ -33,10 +31,9 @@ type EnsureBootstrapAdminInput = {
   hashPassword?: (password: string) => Promise<string>;
 };
 
-export async function ensureBootstrapAdmin(prisma: AdminSeedPrisma, input: EnsureBootstrapAdminInput) {
-  const existing = await prisma.user.findUnique({
-    where: { email: input.email },
-  });
+export async function ensureBootstrapAdmin(executor: DatabaseExecutor, input: EnsureBootstrapAdminInput) {
+  const users = executor.orm.public.User;
+  const existing = await users.first({ email: input.email });
 
   if (existing) {
     return { created: false as const, user: existing };
@@ -44,14 +41,12 @@ export async function ensureBootstrapAdmin(prisma: AdminSeedPrisma, input: Ensur
 
   const password = validateBootstrapAdminPassword(input.password);
   const hashPassword = input.hashPassword ?? ((plainText: string) => hash(plainText, 12));
-  const user = await prisma.user.create({
-    data: {
-      tenantId: input.tenantId,
-      email: input.email,
-      name: "Administrador",
-      passwordHash: await hashPassword(password),
-      role: "ADMIN",
-    },
+  const user = await users.create({
+    tenantId: input.tenantId,
+    email: input.email,
+    name: "Administrador",
+    passwordHash: await hashPassword(password),
+    role: "ADMIN",
   });
 
   return { created: true as const, user };
