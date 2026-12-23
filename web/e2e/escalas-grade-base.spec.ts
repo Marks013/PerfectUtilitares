@@ -138,7 +138,20 @@ test("grid absences go to the branch base and the default clock is searched, rev
     await page.getByRole("button", { name: "Selecionar dias de afastamento", exact: true }).click();
     await cell(17).click();
     await cell(19).click();
-    await page.getByRole("button", { name: "Conferir dias selecionados", exact: true }).click();
+    // A period the base already holds inside the selection is reported and nothing is written.
+    await page.route(`**${workforce}?*`, async route => {
+      const current = await route.fetch();
+      const body = await current.json() as { absences: Record<string, unknown>[] };
+      await route.fulfill({ response: current, json: { ...body,
+        absences: [...body.absences, { registration, startDate: "2027-02-18", endDate: null, source: "FPHI105" }] } });
+    });
+    const review = page.getByRole("button", { name: "Conferir dias selecionados", exact: true });
+    await review.click();
+    await expect(page.getByRole("alert").filter({ hasText: "coincide com o período selecionado" })).toBeVisible();
+    await expect(page.getByRole("form", { name: "Confirmar afastamento em lote", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Voltar à seleção", exact: true }).click();
+    await page.unroute(`**${workforce}?*`);
+    await review.click();
     const bulk = page.getByRole("form", { name: "Confirmar afastamento em lote", exact: true });
     await expect(bulk).toContainText("Base Global da filial");
     const confirm = bulk.getByRole("button", { name: "Confirmar afastamento", exact: true });

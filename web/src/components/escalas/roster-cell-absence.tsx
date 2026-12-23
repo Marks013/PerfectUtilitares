@@ -1,7 +1,9 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
@@ -14,7 +16,7 @@ import { buttonClass, Check, primaryClass } from "./controls";
 import { absencePropagationNotice } from "./absence-propagation-notice";
 import styles from "./escalas.module.css";
 import { canSelectRosterBulkDay } from "./roster-bulk-model";
-import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceSnapshot } from "./workforce-panel-client";
+import { changeWorkforce, readWorkforce, type WorkforceChange } from "./workforce-panel-client";
 import { displayDate } from "./workspace-model";
 import type { AbsenceCommand } from "./workspace-team-actions";
 
@@ -129,26 +131,27 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
   branchCode: string; person: EscalaEmployee; date: string; existing: boolean; onChanged: GlobalChange;
   bulk?: { period: ClosedPeriod; days: number; onDone: () => void; onBusyChange?: (busy: boolean) => void };
 }) {
-  const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
-  const [loadError, setLoadError] = useState("");
-  const [attempt, setAttempt] = useState(0);
   const writer = useRef<AbortController | null>(null);
   const propagation = useRef("");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: explicit retry and confirmed writes must re-read the authoritative revision.
-  useEffect(() => {
-    const reader = new AbortController();
-    void readWorkforce(branchCode, reader.signal).then(value => {
-      if (!reader.signal.aborted) setSnapshot(value);
-    }).catch(cause => {
-      if (!reader.signal.aborted) setLoadError(clientErrorMessage(cause, "Não foi possível consultar os afastamentos da filial."));
-    });
-    return () => reader.abort();
-  }, [branchCode, attempt]);
+  const queryClient = useQueryClient();
+  const queryKey = ["escalas", "workforce-absences", branchCode, person.registration, date];
+  // Só relê a pedido ou depois de gravar: a revisão lida é a que autoriza a próxima gravação.
+  const base = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => readWorkforce(branchCode, signal),
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
   useEffect(() => () => writer.current?.abort(), []);
 
-  if (loadError) return <div className={styles.stackSmall}><p role="alert">{loadError}</p>
-    <button type="button" className={buttonClass} onClick={() => { setLoadError(""); setAttempt(current => current + 1); }}>Tentar novamente</button>
+  if (base.isError && !base.isFetching) return <div className={styles.stackSmall}>
+    <p role="alert">{clientErrorMessage(base.error, "Não foi possível consultar os afastamentos da filial.")}</p>
+    <button type="button" className={buttonClass} onClick={() => void base.refetch()}>Tentar novamente</button>
   </div>;
+  const snapshot = base.data;
   if (!snapshot) return <p role="status" className={styles.muted}>Consultando os afastamentos da filial…</p>;
   const { registration } = person;
   const member = snapshot.people.find(entry => entry.employee.registration === registration && entry.branchCode === branchCode);
@@ -169,8 +172,7 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: 
       // Dias fixados impedem o rascunho de receber o período; quem lançou precisa ver isso.
       propagation.current = absencePropagationNotice(result.drafts).trim();
       if (result.changed && !bulk) {
-        setSnapshot(undefined);
-        setAttempt(current => current + 1);
+        void queryClient.resetQueries({ queryKey, exact: true });
         onChanged(propagation.current);
       }
       return !bulk || result.changed;
@@ -203,45 +205,46 @@ function ConfirmBulkAbsence({ person, period, days, managed, save, onDone, onBus
   person: EscalaEmployee; period: ClosedPeriod; days: number; managed: boolean;
   save: (reason?: EscalaAbsenceReason) => Promise<boolean>; onDone: () => void; onBusyChange?: (busy: boolean) => void;
 }) {
-  const [reason, setReason] = useState<EscalaAbsenceReason | "">("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const { control, setValue, handleSubmit, setError, clearErrors, formState: { errors } } = useForm<{ reason: EscalaAbsenceReason | "" }>({
+    defaultValues: { reason: "" },
+  });
+  const reason = useWatch({ control, name: "reason" });
   const busy = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  async function confirm(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy.current) return;
-    if (managed && !reason) { setError("Escolha o motivo do afastamento."); return; }
-    busy.current = true;
-    setPending(true);
-    setError("");
-    let saved = false;
-    try {
-      onBusyChange?.(true);
-      saved = await save(reason || undefined);
-      if (!mounted.current) return;
-      if (saved) onDone();
-      else setError("O afastamento não foi confirmado. Confira o planejamento e tente novamente.");
-    } catch (cause) {
-      if (mounted.current && !saved) setError(clientErrorMessage(cause, "Não foi possível salvar o afastamento."));
-    } finally {
-      onBusyChange?.(false);
-      if (!saved) {
-        busy.current = false;
-        if (mounted.current) setPending(false);
+  const writing = useMutation({
+    gcTime: 0,
+    mutationFn: async (chosen?: EscalaAbsenceReason) => {
+      try {
+        onBusyChange?.(true);
+        const saved = await save(chosen);
+        if (saved && mounted.current) onDone();
+        return saved;
+      } finally {
+        onBusyChange?.(false);
       }
-    }
-  }
+    },
+  });
+  // Depois de confirmado o formulário continua travado até a seleção ser fechada.
+  const pending = writing.isPending || writing.data === true;
+  const error = errors.root?.message ?? (writing.isError ? clientErrorMessage(writing.error, "Não foi possível salvar o afastamento.")
+    : writing.data === false ? "O afastamento não foi confirmado. Confira o planejamento e tente novamente." : "");
+  const confirm = handleSubmit(values => {
+    if (busy.current) return;
+    if (managed && !values.reason) { setError("root", { message: "Escolha o motivo do afastamento." }); return; }
+    busy.current = true;
+    clearErrors();
+    writing.mutate(values.reason || undefined, { onSettled: saved => { if (!saved) busy.current = false; } });
+  });
   return <form className={styles.stackSmall} aria-label="Confirmar afastamento em lote" onSubmit={confirm}>
     <p><strong>{person.name}</strong>: {days} dias, de {displayDate(period.startDate)} a {displayDate(period.endDate)}.</p>
     <p className={styles.muted}>{managed
       ? "O afastamento será lançado na Base Global da filial e refletirá nos rascunhos vinculados. Escalas publicadas ficam preservadas."
       : "O afastamento será lançado somente neste rascunho. Escalas publicadas ficam preservadas."}</p>
-    {managed && <AbsenceReasonField value={reason} onChange={setReason} disabled={pending} />}
+    {managed && <AbsenceReasonField value={reason} onChange={value => setValue("reason", value)} disabled={pending} />}
     <div className={styles.actions}><button type="submit" className={primaryClass} disabled={pending}>Confirmar afastamento</button></div>
     {pending && <p role="status">Salvando afastamento…</p>}
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
@@ -252,40 +255,44 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, wit
   initial?: Period; date: string; min?: string; max?: string; allowOpen?: boolean; removeOnly?: boolean; withReason?: boolean; hint: string;
   save: (period: Period) => Promise<boolean>; remove?: () => Promise<boolean>;
 }) {
-  const [start, setStart] = useState(initial?.startDate ?? date);
-  const [end, setEnd] = useState(initial?.endDate ?? date);
-  const [openEnded, setOpenEnded] = useState(initial?.endDate === null);
-  const [reason, setReason] = useState<EscalaAbsenceReason | "">(initial?.reason ?? "");
+  const { control, setValue, handleSubmit, setError, clearErrors, formState: { errors } } = useForm<{
+    start: string; end: string; openEnded: boolean; reason: EscalaAbsenceReason | "";
+  }>({
+    defaultValues: { start: initial?.startDate ?? date, end: initial?.endDate ?? date, openEnded: initial?.endDate === null, reason: initial?.reason ?? "" },
+  });
+  const [start, end, openEnded, reason] = useWatch({ control, name: ["start", "end", "openEnded", "reason"] });
   const [confirm, setConfirm] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
   const busy = useRef(false);
+  const writing = useMutation({
+    gcTime: 0,
+    mutationFn: ({ operation }: { operation: () => Promise<boolean>; success: string }) => operation(),
+  });
+  const pending = writing.isPending;
+  const message = writing.data ? writing.variables.success : "";
+  const error = errors.root?.message ?? (writing.isError ? clientErrorMessage(writing.error, "Não foi possível salvar o afastamento.")
+    : writing.data === false ? "A alteração não foi confirmada. Confira as mensagens do planejamento antes de tentar novamente." : "");
 
-  async function perform(operation: () => Promise<boolean>, success: string) {
+  function perform(operation: () => Promise<boolean>, success: string) {
     if (busy.current) return;
     busy.current = true;
-    setPending(true); setMessage(""); setError("");
-    try {
-      if (await operation()) {
-        setConfirm(false);
-        setMessage(success);
-      } else setError("A alteração não foi confirmada. Confira as mensagens do planejamento antes de tentar novamente.");
-    } catch (cause) { setError(clientErrorMessage(cause, "Não foi possível salvar o afastamento.")); }
-    finally { busy.current = false; setPending(false); }
+    clearErrors();
+    writing.mutate({ operation, success }, {
+      onSuccess: saved => { if (saved) setConfirm(false); },
+      onSettled: () => { busy.current = false; },
+    });
   }
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const submit = handleSubmit(values => {
     if (confirm || removeOnly) return;
-    if (!isDate(start) || min && start < min && start !== initial?.startDate || max && start > max
-      || !openEnded && (!isDate(end) || end < start || max && end > max)) {
-      setError("Informe datas válidas dentro do período disponível para o colaborador.");
+    if (!isDate(values.start) || min && values.start < min && values.start !== initial?.startDate || max && values.start > max
+      || !values.openEnded && (!isDate(values.end) || values.end < values.start || max && values.end > max)) {
+      setError("root", { message: "Informe datas válidas dentro do período disponível para o colaborador." });
       return;
     }
-    if (withReason && !reason) { setError("Escolha o motivo do afastamento."); return; }
-    void perform(() => save({ startDate: start, endDate: openEnded ? null : end, ...(withReason && reason ? { reason } : {}) }), "Afastamento salvo.");
-  }
+    if (withReason && !values.reason) { setError("root", { message: "Escolha o motivo do afastamento." }); return; }
+    perform(() => save({ startDate: values.start, endDate: values.openEnded ? null : values.end,
+      ...(withReason && values.reason ? { reason: values.reason } : {}) }), "Afastamento salvo.");
+  });
 
   return <form className={styles.stackSmall} aria-label="Afastamento deste colaborador" onSubmit={submit}>
     <p className={styles.muted}>{hint}</p>
@@ -293,20 +300,21 @@ function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, wit
       : <fieldset disabled={pending || confirm} className={styles.stackSmall}>
         <legend className="sr-only">Datas do afastamento</legend>
         <div className={styles.formGrid}>
-          <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} endState={openEnded ? "disabled" : "enabled"}
+          <AbsenceDateFields start={start} end={end} onStart={value => setValue("start", value)} onEnd={value => setValue("end", value)}
+            endState={openEnded ? "disabled" : "enabled"}
             startMin={initial?.startDate && min && initial.startDate < min ? initial.startDate : min} startMax={max} endMin={start} endMax={max} />
         </div>
-        {withReason && <AbsenceReasonField value={reason} onChange={setReason} />}
-        {allowOpen && <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={openEnded} onChange={setOpenEnded} />}
+        {withReason && <AbsenceReasonField value={reason} onChange={value => setValue("reason", value)} />}
+        {allowOpen && <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={openEnded} onChange={value => setValue("openEnded", value)} />}
       </fieldset>}
     {!confirm && <div className={styles.actions}>
       {!removeOnly && <button type="submit" className={primaryClass} disabled={pending}>Salvar afastamento</button>}
-      {remove && <button type="button" className={buttonClass} disabled={pending} onClick={() => { setConfirm(true); setMessage(""); setError(""); }}>Excluir afastamento</button>}
+      {remove && <button type="button" className={buttonClass} disabled={pending} onClick={() => { setConfirm(true); writing.reset(); clearErrors(); }}>Excluir afastamento</button>}
     </div>}
     {confirm && remove && <div className={styles.stackSmall}>
       <p>Excluir este período de afastamento? Revise os dias liberados antes de publicar.</p>
       <div className={styles.actions}><button type="button" className={buttonClass} disabled={pending} onClick={() => setConfirm(false)}>Manter afastamento</button>
-        <button type="button" className={primaryClass} disabled={pending} onClick={() => void perform(remove, "Afastamento excluído.")}>Confirmar exclusão</button></div>
+        <button type="button" className={primaryClass} disabled={pending} onClick={() => perform(remove, "Afastamento excluído.")}>Confirmar exclusão</button></div>
     </div>}
     {pending && <p role="status">Salvando…</p>}
     {message && <p role="status">{message}</p>}

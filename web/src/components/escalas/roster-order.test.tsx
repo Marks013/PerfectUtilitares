@@ -9,6 +9,7 @@ import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { EscalaAccessProvider } from "./access-context";
+import { renderWithQueries } from "./access-test-support";
 import type { EscalaRecoveryRequest } from "./recovery-navigation";
 
 // Exercise the existing filter/page render states without adding a browser or DOM runtime.
@@ -150,7 +151,7 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
       branches: [{ code: "06", label: "Filial 06", capabilities: ["workspace.read", "workspace.save", "schedule.apply", "employee.manage"] }] };
     const view = () => {
       state.textState = 0; state.nullState = 0; state.buttons.clear();
-      return renderToStaticMarkup(<EscalaAccessProvider value={editor}>
+      return renderWithQueries(<EscalaAccessProvider value={editor}>
         <Roster input={input} validation={null} disabled={false} canUnlock={false} onChange={onChange}
           mode="rest" changeAbsence={changeAbsence} absenceEditDisabled={false} />
       </EscalaAccessProvider>);
