@@ -1,66 +1,56 @@
 "use client";
 
-import type { useUnimedImportWorkspaceController } from "./unimed-import-workspace";
+import {
+  AlertCircle,
+  Archive,
+  CalendarDays,
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  LockKeyhole,
+  RotateCcw,
+  ShieldCheck,
+  UsersRound,
+} from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { bytesLabel } from "@/components/unimed/form-utils";
 import styles from "./unimed.module.css";
+import type { useUnimedImportWorkspaceController } from "./unimed-import-workspace";
+import { FileGroup, fileKey, mergeFiles, SummaryMetric, selectedMonthLabel } from "./unimed-import-workspace-model";
 
 type Model = ReturnType<typeof useUnimedImportWorkspaceController>;
 
 export function UnimedImportWorkspaceView({ model }: { model: Model }) {
   const {
-    AlertCircle,
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    Archive,
-    CalendarDays,
-    CheckCircle2,
-    FileGroup,
-    FileSpreadsheet,
-    FileText,
-    Loader2,
-    LockKeyhole,
-    RotateCcw,
-    ShieldCheck,
-    SummaryMetric,
-    UsersRound,
     addressFiles,
-    addressInputRef,
     baseBytes,
     baseFiles,
     beneficiaryFiles,
-    beneficiaryInputRef,
-    bytesLabel,
+    closeConfirmation,
     competency,
+    competencyField,
     confirmationTarget,
-    fileKey,
     invoiceFiles,
-    invoiceInputRef,
     isBusy,
     isPayrollLoanBusy,
-    mergeFiles,
     payrollLoanBytes,
     payrollLoanFiles,
-    payrollLoanInputRef,
     payrollLoanState,
-    publishBase,
-    publishPayrollLoan,
+    publish,
     requestConfirmation,
     reset,
     selectedBaseSources,
-    selectedMonthLabel,
-    setAddressFiles,
-    setBeneficiaryFiles,
-    setCompetency,
-    setConfirmationTarget,
-    setInvoiceFiles,
-    setPayrollLoanFiles,
-    setPayrollLoanState,
-    setState,
+    setFiles,
     state,
   } = model;
   return (
@@ -101,17 +91,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               type="month"
               min="2020-01"
               max="2100-12"
-              value={competency}
+              {...competencyField}
               disabled={isBusy}
-              onChange={(event) => {
-                setCompetency(event.target.value);
-                if (state.status === "error") {
-                  setState({ status: "idle", progress: 0 });
-                }
-                if (payrollLoanState.status === "error") {
-                  setPayrollLoanState({ status: "idle", progress: 0 });
-                }
-              }}
               className="mt-2 min-h-11 w-full max-w-xs rounded-xl border border-app-border bg-app-input px-3 py-2.5 text-sm font-bold text-app-fg focus:border-app-teal disabled:opacity-50"
             />
           </section>
@@ -134,9 +115,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 accept=".csv,text/csv"
                 multiple
                 files={beneficiaryFiles}
-                inputRef={beneficiaryInputRef}
-                onFiles={(files) => setBeneficiaryFiles((current) => mergeFiles(current, files))}
-                onRemove={(key) => setBeneficiaryFiles((current) => current.filter((file) => fileKey(file) !== key))}
+                onFiles={(files) => setFiles("beneficiaryFiles", mergeFiles(beneficiaryFiles, files))}
+                onRemove={(key) => setFiles("beneficiaryFiles", beneficiaryFiles.filter((file) => fileKey(file) !== key))}
                 icon={UsersRound}
               />
               <FileGroup
@@ -146,9 +126,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 accept=".csv,text/csv"
                 multiple
                 files={invoiceFiles}
-                inputRef={invoiceInputRef}
-                onFiles={(files) => setInvoiceFiles((current) => mergeFiles(current, files))}
-                onRemove={(key) => setInvoiceFiles((current) => current.filter((file) => fileKey(file) !== key))}
+                onFiles={(files) => setFiles("invoiceFiles", mergeFiles(invoiceFiles, files))}
+                onRemove={(key) => setFiles("invoiceFiles", invoiceFiles.filter((file) => fileKey(file) !== key))}
                 icon={FileText}
               />
               <div className="lg:col-span-2">
@@ -159,9 +138,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   multiple={false}
                   files={addressFiles}
-                  inputRef={addressInputRef}
-                  onFiles={(files) => setAddressFiles(files.slice(0, 1))}
-                  onRemove={() => setAddressFiles([])}
+                  onFiles={(files) => setFiles("addressFiles", files.slice(0, 1))}
+                  onRemove={() => setFiles("addressFiles", [])}
                   icon={FileSpreadsheet}
                 />
               </div>
@@ -184,9 +162,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 multiple={false}
                 files={payrollLoanFiles}
-                inputRef={payrollLoanInputRef}
-                onFiles={(files) => setPayrollLoanFiles(files.slice(0, 1))}
-                onRemove={() => setPayrollLoanFiles([])}
+                onFiles={(files) => setFiles("payrollLoanFiles", files.slice(0, 1))}
+                onRemove={() => setFiles("payrollLoanFiles", [])}
                 icon={FileSpreadsheet}
               />
             </div>
@@ -457,7 +434,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
       <AlertDialog
         open={confirmationTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setConfirmationTarget(null);
+          if (!open) closeConfirmation();
         }}
       >
         <AlertDialogContent className="border-app-border bg-app-card text-app-fg">
@@ -490,13 +467,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               Revisar arquivos
             </AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => {
-                if (confirmationTarget === "payrollLoan") {
-                  publishPayrollLoan();
-                } else {
-                  publishBase();
-                }
-              }}
+              onClick={publish}
               className="min-h-10 rounded-xl bg-app-action-blue px-4 py-2 text-sm font-black text-app-action-text"
             >
               Confirmar importação

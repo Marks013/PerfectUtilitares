@@ -13,7 +13,7 @@ export const MAX_FILES = 50;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 
-type PublishResult = {
+export type PublishResult = {
   idempotent: boolean;
   competencyId: string;
   batchId: string;
@@ -58,11 +58,7 @@ type PublishResult = {
   };
 };
 
-export type ImportResponse = {
-  import: PublishResult;
-};
-
-type PayrollLoanResult = {
+export type PayrollLoanResult = {
   idempotent: boolean;
   competencyId: string;
   batchId: string;
@@ -77,11 +73,7 @@ type PayrollLoanResult = {
   };
 };
 
-export type PayrollLoanResponse = {
-  import: PayrollLoanResult;
-};
-
-type RequestState<Result> =
+export type RequestState<Result> =
   | { status: "idle"; progress: 0 }
   | { status: "uploading"; progress: number }
   | { status: "processing"; progress: 100 }
@@ -89,7 +81,6 @@ type RequestState<Result> =
   | { status: "error"; progress: 0; messages: string[] };
 
 export type ImportState = RequestState<PublishResult>;
-export type PayrollLoanState = RequestState<PayrollLoanResult>;
 export type ConfirmationTarget = "base" | "payrollLoan";
 
 export function fileKey(file: File) {
@@ -117,7 +108,6 @@ export function FileGroup({
   accept,
   multiple,
   files,
-  inputRef,
   onFiles,
   onRemove,
   icon: Icon,
@@ -128,7 +118,6 @@ export function FileGroup({
   accept: string;
   multiple: boolean;
   files: File[];
-  inputRef: React.RefObject<HTMLInputElement | null>;
   onFiles: (files: File[]) => void;
   onRemove: (key: string) => void;
   icon: typeof FileText;
@@ -148,7 +137,6 @@ export function FileGroup({
       </div>
 
       <input
-        ref={inputRef}
         id={id}
         type="file"
         accept={accept}
