@@ -37,6 +37,15 @@ describe("dublê de banco: forma canônica", () => {
     });
   });
 
+  it("grava a ordenação por campo de relação e recusa campo inexistente", async () => {
+    await orm.UnimedPlanPriceVersion.orderBy([price => price.planCode.asc(), price => price.ageBracket.sortOrder.asc()]).all();
+
+    expect(dbFake.models.UnimedPlanPriceVersion.all).toHaveBeenCalledWith({ orderBy: [{ planCode: "asc" }, { ageBracket: { sortOrder: "asc" } }] });
+    expect(() => orm.UnimedPlanPriceVersion.orderBy(price => (price.ageBracket as unknown as Record<string, { asc(): never }>).inexistente?.asc())).toThrow(
+      "Campo inexistente",
+    );
+  });
+
   it("registra escritas aninhadas, agregações, SQL direto e transação", async () => {
     await db.transaction(async tx => {
       await tx.orm.public.AuditLog.where(all()).aggregate(aggregate => ({ total: aggregate.count() }));

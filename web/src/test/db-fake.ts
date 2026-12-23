@@ -163,13 +163,23 @@ function columnExpression(model: string, field: string) {
 
 function relationFilter(name: string, target: string) {
   const filter = (operator: string) => (input?: unknown) => ({ [name]: { [operator]: input === undefined ? {} : conditionFrom(target, input) } });
-  return {
+  const operators = {
     some: filter("some"),
     none: filter("none"),
     every: filter("every"),
-    // `orderBy` por relação: `row.rel.count().desc()`, `row.rel.campo.asc()`.
+    // `orderBy` por relação: `row.rel.count().desc()`.
     count: () => ({ desc: () => ({ [name]: { _count: "desc" } }), asc: () => ({ [name]: { _count: "asc" } }) }),
   };
+  return new Proxy(operators as Record<string, unknown>, {
+    get(known, key) {
+      if (typeof key !== "string") return undefined;
+      if (key in known) return known[key];
+      // `orderBy` por campo da relação: `row.rel.campo.asc()`.
+      if (!modelOf(target).fields[key]) throw new Error(`Campo inexistente: ${target}.${key}`);
+      const direction = (value: "asc" | "desc") => () => ({ [name]: { [key]: value } });
+      return { asc: direction("asc"), desc: direction("desc") };
+    },
+  });
 }
 
 function conditionFrom(model: string, input: unknown): Condition {
