@@ -114,6 +114,7 @@ test("shift editor, mandatory coverage and movement priorities keep typed values
 
     await section.getByText(/^Movimento da loja \(opcional\)/).click();
     const movement = section.locator("details").filter({ hasText: "Movimento da loja (opcional)" }).last();
+    await expect(movement.getByLabel("A partir de", { exact: true })).toHaveValue("2027-01-01");
     await movement.getByLabel("Qual setor?", { exact: true }).selectOption("Padaria");
     await movement.getByLabel("Movimento esperado", { exact: true }).selectOption("LOW");
     await movement.getByLabel("A partir de", { exact: true }).fill("2027-01-04");
@@ -184,6 +185,15 @@ test("draft holiday update previews, keeps refusals visible and applies once wit
     await expect(panel.getByRole("heading", { name: "Prévia dos feriados · Umuarama-PR" })).toHaveCount(0);
     expect(sent.map(command => command.action)).toEqual(["PREVIEW", "PREVIEW", "APPLY", "PREVIEW", "APPLY"]);
     expect(sent.at(-1)).toMatchObject({ impactToken: preview.impactToken, expectedRevision: workspace.revision });
+    held = false;
+    answer = { json: { ...preview, conflicts: [{ date: "2027-01-20", reason: "Existe trabalho bloqueado no teste." }] } };
+    await consult.click();
+    await expect(panel).toContainText("Existe trabalho bloqueado no teste.");
+    await expect(apply).toHaveCount(0);
+    answer = { json: { ...preview, dates: [], changedAssignments: 0 } };
+    await consult.click();
+    await expect(panel).toContainText("O rascunho já segue o calendário deste período.");
+    await expect(apply).toHaveCount(0);
   } finally {
     await page.unroute("**/api/escalas/feriados/rascunho");
     await removeOwnedWorkspace(page, workspace);
@@ -237,15 +247,24 @@ test("municipal calendars keep local adjustments until the impact is reviewed an
   await page.getByRole("button", { name: "Conferir impacto", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Impacto das alterações" })).toBeFocused();
   await expect(page.getByText("bloquear lançamento de trabalho")).toBeVisible();
+  const save = page.getByRole("button", { name: "Salvar calendários da empresa", exact: true });
+  // A further edit invalidates the reviewed impact.
+  await permit.check();
+  await expect(save).toHaveCount(0);
+  await permit.uncheck();
+  await page.getByRole("button", { name: "Conferir impacto", exact: true }).click();
+  await expect(save).toBeVisible();
+  const reviews = sent.length;
   const updated = { ...settings, ICARAIMA: { holidayDates: ["2027-07-24"], closedDates: ["2027-07-24"] } };
   answer = { json: { revision: 9, settings: updated, writesEnabled: true, holidayWorkDenials: { ...denials, ICARAIMA: ["2027-07-24"] } } };
   await page.getByRole("button", { name: "Salvar calendários da empresa", exact: true }).dblclick();
   await expect(page.getByRole("status").filter({ hasText: "Calendários atualizados." })).toBeVisible();
   const command = { expectedRevision: 8, settings: updated, holidayWorkChanges: [{ municipality: "ICARAIMA", date: "2027-07-24", allowed: false }] };
   const writes = sent.slice(opening);
-  expect(writes.map(item => item.method)).toEqual(["GET", "POST", "PUT"]);
+  expect(writes.map(item => item.method)).toEqual(["GET", "POST", "POST", "PUT"]);
+  expect(sent.length).toBe(reviews + 1);
   expect(writes[1].body).toEqual(command);
-  expect(writes[2].body).toEqual(command);
+  expect(writes[3].body).toEqual(command);
 
   await date.fill("2027-07-26");
   await add.click();
@@ -254,6 +273,8 @@ test("municipal calendars keep local adjustments until the impact is reviewed an
   await page.getByRole("button", { name: "Conferir impacto", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "A revisão mudou no teste." })).toBeVisible();
   await expect(page.getByText("26/07/2027").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Conferir impacto", exact: true })).toBeDisabled();
+  await expect(save).toHaveCount(0);
   const reload = page.getByRole("button", { name: "Recarregar configuração e descartar edição local", exact: true });
   answer = view(9, updated);
   await reload.click();
@@ -261,4 +282,14 @@ test("municipal calendars keep local adjustments until the impact is reviewed an
   await expect(page.getByText("26/07/2027")).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: "A revisão mudou no teste." })).toHaveCount(0);
   await expect(year).toHaveValue("2027");
+
+  answer = { json: { revision: 9, settings: updated, writesEnabled: false, holidayWorkDenials: denials } };
+  await page.reload();
+  await expect(page.getByText(/Somente consulta/).first()).toBeVisible();
+  await page.getByLabel("Município do calendário", { exact: true }).selectOption("ICARAIMA");
+  await year.fill("2027");
+  await expect(page.getByText("24/07/2027").first()).toBeVisible();
+  for (const name of ["Adicionar data", "Remover ajuste", "Conferir impacto", "Salvar calendários da empresa"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
 });

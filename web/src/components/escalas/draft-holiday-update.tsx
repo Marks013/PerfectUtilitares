@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { z } from "zod";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, primaryClass } from "./controls";
@@ -20,7 +21,6 @@ const previewSchema = z.object({
   calendar: z.array(z.object({ date: z.iso.date(), name: z.string().min(1), state: z.enum(["OPEN", "CLOSED"]) })).optional(),
   impactToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
-type Preview = z.infer<typeof previewSchema>;
 const stateLabel: Record<z.infer<typeof holidayState>, string> = {
   NONE: "Sem feriado", OPEN: "Feriado · loja aberta", CLOSED: "Feriado · loja fechada",
 };
@@ -39,58 +39,71 @@ export function DraftHolidayUpdate(props: Props) {
     applyDisabledReason={props.applyDisabledReason ?? (workspace.canEdit ? undefined : "Rascunho disponível apenas para consulta.")} />;
 }
 
+async function requestHolidayUpdate(workspace: EscalaWorkspace, command: { action: "PREVIEW" } | { action: "APPLY"; impactToken: string }, signal: AbortSignal) {
+  const result = await requestWorkspaceJson<unknown>(endpoint, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    body: JSON.stringify({ action: command.action, workspaceId: workspace.id, expectedRevision: workspace.revision,
+      ...(command.action === "APPLY" ? { impactToken: command.impactToken } : {}) }),
+  });
+  signal.throwIfAborted();
+  return result;
+}
+
+const serverReason = (cause: unknown) => cause instanceof EscalaRequestError && cause.code !== "INVALID_RESPONSE" ? cause.message : undefined;
+
 function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props) {
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [pending, setPending] = useState<"PREVIEW" | "APPLY" | null>(null);
-  const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const errorMessage = useRef<HTMLParagraphElement>(null);
+  const consulting = useMutation({
+    gcTime: 0,
+    mutationFn: async (signal: AbortSignal) => {
+      const checked = previewSchema.safeParse(await requestHolidayUpdate(workspace, { action: "PREVIEW" }, signal));
+      if (!checked.success) throw new EscalaRequestError("INCOMPLETE_PREVIEW", 200, "A prévia dos feriados veio incompleta. Confira novamente.");
+      return checked.data;
+    },
+  });
+  /** Devolve se a tela adotou a revisão gravada. */
+  const applying = useMutation({
+    gcTime: 0,
+    mutationFn: async ({ impactToken, signal }: { impactToken: string; signal: AbortSignal }) => {
+      const result = await requestHolidayUpdate(workspace, { action: "APPLY", impactToken }, signal);
+      return onApplied(workspace, parseSavedWorkspace((result as { workspace?: unknown } | null)?.workspace));
+    },
+  });
+  // Uma gravação encerrada (aceita ou recusada) consome a prévia: o token não é reaproveitado.
+  const preview = applying.isIdle || applying.isPending ? consulting.data : undefined;
+  const pending = consulting.isPending ? "PREVIEW" : applying.isPending ? "APPLY" : null;
+  const error = consulting.error ? serverReason(consulting.error) ?? "Não foi possível conferir os feriados agora. Tente novamente."
+    : applying.error ? serverReason(applying.error) ?? "Não foi possível confirmar o salvamento. Confira a última revisão antes de tentar novamente."
+    : applying.data === false ? "A revisão em tela mudou durante a gravação. Reabra o rascunho após resolver as edições locais para conferir o resultado." : "";
   const calendarNames = new Map(preview?.calendar?.map(day => [day.date, day.name]));
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
   useEffect(() => { if (error) errorMessage.current?.focus(); }, [error]);
 
-  async function review(action: "PREVIEW" | "APPLY") {
-    const token = preview?.impactToken;
-    if (request.current || (action === "APPLY" && (!token || !preview?.dates.length || preview.conflicts.length || applyDisabledReason))) return;
+  /** Uma consulta ou gravação por vez, cancelada se o painel sair da tela. */
+  async function run(operation: (signal: AbortSignal) => Promise<unknown>) {
+    if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setPending(action);
-    setError("");
-    if (action === "PREVIEW") setPreview(null);
-    try {
-      const result = await requestWorkspaceJson<unknown>(endpoint, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
-        body: JSON.stringify({ action, workspaceId: workspace.id, expectedRevision: workspace.revision,
-          ...(action === "APPLY" ? { impactToken: token } : {}) }),
-      });
-      if (controller.signal.aborted || request.current !== controller) return;
-      if (action === "PREVIEW") {
-        const checked = previewSchema.safeParse(result);
-        if (checked.success) setPreview(checked.data);
-        else setError("A prévia dos feriados veio incompleta. Confira novamente.");
-      } else {
-        const saved = parseSavedWorkspace((result as { workspace?: unknown } | null)?.workspace);
-        setPreview(null);
-        if (!onApplied(workspace, saved)) {
-          setError("A revisão em tela mudou durante a gravação. Reabra o rascunho após resolver as edições locais para conferir o resultado.");
-        }
-      }
-    } catch (cause) {
-      if (controller.signal.aborted || request.current !== controller) return;
-      if (action === "APPLY") setPreview(null);
-      const serverReason = cause instanceof EscalaRequestError && cause.code !== "INVALID_RESPONSE" ? cause.message : undefined;
-      setError(serverReason ?? (action === "APPLY"
-        ? "Não foi possível confirmar o salvamento. Confira a última revisão antes de tentar novamente."
-        : "Não foi possível conferir os feriados agora. Tente novamente."));
-    } finally {
-      if (request.current === controller) {
-        request.current = null;
-        if (!controller.signal.aborted) setPending(null);
-      }
-    }
+    try { await operation(controller.signal); }
+    catch { /* A falha fica na própria mutação e é mostrada no painel. */ }
+    finally { if (request.current === controller) request.current = null; }
+  }
+
+  function consult() {
+    void run(signal => {
+      applying.reset();
+      return consulting.mutateAsync(signal);
+    });
+  }
+
+  function apply() {
+    const impactToken = preview?.impactToken;
+    if (!impactToken || !preview.dates.length || preview.conflicts.length || applyDisabledReason) return;
+    void run(signal => applying.mutateAsync({ impactToken, signal }));
   }
 
   return <section className={styles.secondaryPanel} aria-label="Feriados do rascunho" aria-busy={Boolean(pending)}>
@@ -100,7 +113,7 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
         <p className={styles.muted}>Compare o calendário da filial com a revisão salva. Conferir não muda a escala.</p>
       </div>
       <div className={styles.actions}>
-        <button type="button" className={buttonClass} disabled={Boolean(pending)} onClick={() => void review("PREVIEW")}>
+        <button type="button" className={buttonClass} disabled={Boolean(pending)} onClick={consult}>
           {pending === "PREVIEW" ? "Conferindo feriados…" : "Conferir feriados"}
         </button>
       </div>
@@ -132,7 +145,7 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
         {preview.dates.length > 0 && !preview.conflicts.length && (applyDisabledReason
           ? <p className={styles.muted}>{applyDisabledReason}</p>
           : preview.impactToken && <div className={styles.actions}><button type="button" className={primaryClass}
-            disabled={Boolean(pending)} onClick={() => void review("APPLY")}>{pending === "APPLY" ? "Atualizando feriados…" : "Atualizar só os feriados"}</button></div>)}
+            disabled={Boolean(pending)} onClick={apply}>{pending === "APPLY" ? "Atualizando feriados…" : "Atualizar só os feriados"}</button></div>)}
       </div>}
     </div>
   </section>;

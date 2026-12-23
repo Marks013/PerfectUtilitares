@@ -5,6 +5,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { adminNavGroups } from "@/components/admin/admin-nav-groups";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { EscalaAccessProvider } from "../access-context";
+import { renderWithQueries } from "../access-test-support";
 import { ScheduleReports } from "../shift-catalog/schedule-reports";
 import type { WorkspaceSummary } from "../use-escalas-workspace";
 import { EscalasAdmin, type EscalasAdminSection } from "./escalas-admin";
@@ -15,7 +16,7 @@ const administrator: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Admi
 const operator: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
   branches: [{ code: "02", label: "Icaraíma", capabilities: ["workspace.read"] }] };
 const as = (access: EscalaClientAccess, children: ReactNode) =>
-  renderToStaticMarkup(<EscalaAccessProvider value={access}>{children}</EscalaAccessProvider>);
+  renderWithQueries(<EscalaAccessProvider value={access}>{children}</EscalaAccessProvider>);
 const section = (name: EscalasAdminSection, access = administrator) => as(access, <EscalasAdmin section={name} />);
 
 describe("Administração do Escalas", () => {
