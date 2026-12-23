@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/escalas/route";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
+import { dbFake } from "@/test/db-fake";
 import { EscalaError } from "./access/access";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
 import { dateRange, dayOfWeek } from "./dates";
@@ -35,61 +36,49 @@ vi.mock("./solver/solver-transport", async original => {
     candidateReferenceSignature: (payload: string) => createHmac("sha256", "synthetic-december-key").update(payload).digest("hex"),
   };
 });
-vi.mock("@/lib/prisma", () => {
-  const workspace = {
-    findFirst: vi.fn(async ({ where }: { where: { id: string; tenantId: string; revision?: number } }) => {
-      const row = db.rows.get(where.id);
-      if (!row || row.tenantId !== where.tenantId || (where.revision !== undefined && (db.stale || row.revision !== where.revision))) return null;
-      return row;
-    }),
-    findMany: db.published,
-    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-      db.inserts(data);
-      const row = { ...data, id: "new-draft", revision: 1, status: "DRAFT", updatedAt: new Date("2026-11-18T00:00:00Z") };
-      db.rows.set(row.id, row);
-      return row;
-    }),
-    updateMany: vi.fn(async ({ where, data }: { where: { id: string; revision: number }; data: Record<string, unknown> }) => {
-      const row = db.rows.get(where.id);
-      if (!row || row.revision !== where.revision) return { count: 0 };
-      db.updates(data);
-      db.rows.set(where.id, { ...row, ...data });
-      return { count: 1 };
-    }),
-  };
-  const revision = {
-    findUnique: vi.fn(async ({ where }: { where: { tenantId_workspaceId_revision: { tenantId: string; workspaceId: string; revision: number } } }) => {
-      const key = where.tenantId_workspaceId_revision;
-      return db.versions.get(JSON.stringify([key.tenantId, key.workspaceId, key.revision])) ?? null;
-    }),
-    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-      const value = { ...data, createdAt: new Date("2026-11-18T00:00:00Z") };
-      db.versions.set(JSON.stringify([data.tenantId, data.workspaceId, data.revision]), value);
-      return value;
-    }),
-  };
-  const access = {
-    escalaModuleAccessPolicy: { findUnique: vi.fn(async () => ({ tenantId: "synthetic-company", mode: "SCOPED", version: 1 })) },
-    escalaModuleSession: { findFirst: db.session },
-    escalaBranchPolicyVersion: { findFirst: db.approval },
-    user: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; tenantId: string } }) =>
-        where.id === "synthetic-user" && where.tenantId === "synthetic-company" ? { ...where, status: "ACTIVE", role: "ADMIN", securityVersion: 1 } : null,
-      ),
-    },
-  };
-  const tables = {
-    ...access,
-    escalaWorkspace: workspace,
-    escalaRevision: revision,
-    escalaMunicipalHolidaySettings: { findUnique: async () => null },
-    escalaBranchProfile: { findUnique: vi.fn(async () => null) },
-    auditLog: { create: db.audits, findFirst: db.deletion },
-  };
-  const workforce = { escalaWorkforce: { findUnique: async () => null } };
-  const tx = { ...tables, ...workforce, $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => []) };
-  return { prisma: { ...tables, ...workforce, $transaction: async (callback: (connection: typeof tx) => unknown) => callback(tx) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+type Where = { id: string; tenantId: string; revision?: number };
+type Data = { data: Record<string, unknown> };
+/** Banco em memória: as operações do dublê leem e gravam as mesmas linhas. */
+function useMemoryDatabase() {
+  const { models } = dbFake;
+  models.EscalaWorkspace.first.mockImplementation(async ({ where }: { where: Where }) => {
+    const row = db.rows.get(where.id);
+    if (!row || row.tenantId !== where.tenantId || (where.revision !== undefined && (db.stale || row.revision !== where.revision))) return null;
+    return row;
+  });
+  models.EscalaWorkspace.all.mockImplementation(db.published);
+  models.EscalaWorkspace.create.mockImplementation(async ({ data }: Data) => {
+    db.inserts(data);
+    const row = { ...data, id: "new-draft", revision: 1, status: "DRAFT", updatedAt: new Date("2026-11-18T00:00:00Z") };
+    db.rows.set(row.id, row);
+    return row;
+  });
+  models.EscalaWorkspace.updateAndCount.mockImplementation(async ({ where, data }: { where: { id: string; revision: number } } & Data) => {
+    const row = db.rows.get(where.id);
+    if (!row || row.revision !== where.revision) return 0;
+    db.updates(data);
+    db.rows.set(where.id, { ...row, ...data });
+    return 1;
+  });
+  models.EscalaRevision.first.mockImplementation(async ({ where }: { where: { tenantId: string; workspaceId: string; revision: number } }) => {
+    return db.versions.get(JSON.stringify([where.tenantId, where.workspaceId, where.revision])) ?? null;
+  });
+  models.EscalaRevision.create.mockImplementation(async ({ data }: Data) => {
+    const value = { ...data, createdAt: new Date("2026-11-18T00:00:00Z") };
+    db.versions.set(JSON.stringify([data.tenantId, data.workspaceId, data.revision]), value);
+    return value;
+  });
+  models.EscalaModuleAccessPolicy.first.mockResolvedValue({ tenantId: "synthetic-company", mode: "SCOPED", version: 1 });
+  models.EscalaModuleSession.first.mockImplementation(db.session);
+  models.EscalaBranchPolicyVersion.first.mockImplementation(db.approval);
+  models.User.first.mockImplementation(async ({ where }: { where: Where }) =>
+    where.id === "synthetic-user" && where.tenantId === "synthetic-company" ? { ...where, status: "ACTIVE", role: "ADMIN", securityVersion: 1 } : null,
+  );
+  models.AuditLog.create.mockImplementation(db.audits);
+  models.AuditLog.first.mockImplementation(db.deletion);
+}
 
 const actor = { userId: "synthetic-user", tenantId: "synthetic-company", admin: true, accountSessionId: "synthetic-session" };
 const nominal = { userId: null, tenantId: actor.tenantId, admin: false, moduleSessionId: "nominal-session" };
@@ -109,6 +98,8 @@ function source(): EscalaInput {
 }
 
 beforeEach(() => {
+  dbFake.reset();
+  useMemoryDatabase();
   db.deletion.mockReset().mockResolvedValue(null);
   db.published.mockReset().mockResolvedValue([]);
   db.solve.mockReset().mockResolvedValue({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.1, message: "Processador simulado" });
@@ -291,7 +282,13 @@ describe("December origin ruler", () => {
     expect(await response.json()).toMatchObject({ result: { status: "UNKNOWN" } });
     expect(db.deletion).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { entity: "EscalaWorkspace", action: "DELETE", entityId: "source", metadata: { path: ["tenantId"], equals: nominal.tenantId } },
+        where: {
+          entity: "EscalaWorkspace",
+          action: "DELETE",
+          entityId: "source",
+          RAW: "(? #> ?::text[] = ?::jsonb)",
+          values: [{ column: "metadata" }, "{tenantId}", JSON.stringify(nominal.tenantId)],
+        },
       }),
     );
     expect(db.solve).toHaveBeenCalledExactlyOnceWith(

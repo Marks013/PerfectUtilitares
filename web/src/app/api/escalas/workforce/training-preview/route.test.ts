@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { dateRange } from "@/lib/escalas/dates";
@@ -13,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   base: vi.fn(),
   workspaces: vi.fn(),
   revisions: vi.fn(),
-  transaction: vi.fn(),
   update: vi.fn(),
   create: vi.fn(),
   audit: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock("@/lib/escalas/access/access", async original => ({
   lockEscalaAccess: mocks.lock,
 }));
 vi.mock("@/lib/escalas/workforce/global-workforce-draft", () => ({ readWorkforceForDraft: mocks.base }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const admin = { admin: true, tenantId: "empresa-teste", userId: "admin-teste", accountSessionId: "sessao-teste" };
 const command = { branchCode: "06", destinationBranchCode: "11", registration: "0009", startDate: "2027-01-06", endDate: "2027-01-08" };
@@ -44,25 +44,22 @@ function request(payload: unknown = command) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
   vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "segredo-sintetico-treinamento-00000000000");
   mocks.access.mockResolvedValue({ ok: true, actor: admin });
-  mocks.update.mockResolvedValue({ count: 1 });
+  mocks.update.mockResolvedValue(1);
   mocks.publishedTraining.mockResolvedValue([]);
   mocks.catalog.mockResolvedValue([]);
-  mocks.transaction.mockImplementation(callback =>
-    callback({
-      $executeRaw: mocks.raw,
-      globalShiftCatalogEntry: { findMany: mocks.catalog },
-      escalaWorkspace: { findMany: mocks.workspaces, updateMany: mocks.update },
-      escalaBranchPolicyVersion: { findFirst: mocks.approval },
-      escalaRevision: {
-        findMany: (query: { where: { status?: string } }) => (query.where.status === "PUBLISHED" ? mocks.publishedTraining(query) : mocks.revisions(query)),
-        create: mocks.create,
-      },
-      auditLog: { create: mocks.audit },
-    }),
-  );
+  const { models } = dbFake;
+  models.GlobalShiftCatalogEntry.all.mockImplementation(mocks.catalog);
+  models.EscalaWorkspace.all.mockImplementation(mocks.workspaces);
+  models.EscalaWorkspace.updateAndCount.mockImplementation(mocks.update);
+  models.EscalaBranchPolicyVersion.first.mockImplementation(mocks.approval);
+  models.EscalaRevision.all.mockImplementation(async query => (query.where?.status === "PUBLISHED" ? mocks.publishedTraining(query) : mocks.revisions(query)));
+  models.EscalaRevision.create.mockImplementation(mocks.create);
+  models.AuditLog.create.mockImplementation(mocks.audit);
+  dbFake.execute.mockImplementation(async ({ sql, values }) => mocks.raw(sql, ...values));
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -175,12 +172,12 @@ describe("POST treinamento entre filiais", () => {
     draftFixtures();
     const { confirmationToken } = await (await POST(request())).json();
     expect(confirmationToken).toEqual(expect.any(String));
-    mocks.transaction.mockClear();
+    dbFake.transaction.mockClear();
     vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
     const blocked = await POST(request({ ...command, action: "CONFIRM", confirmationToken }));
     expect(blocked.status).toBe(409);
     expect(await blocked.json()).toMatchObject({ error: { code: "ESCALA_EXTENDED_WRITES_PAUSED" } });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.create).not.toHaveBeenCalled();
   });
@@ -402,20 +399,20 @@ describe("POST treinamento entre filiais", () => {
   it("não confirma nem audita quando a segunda atualização perde a revisão", async () => {
     draftFixtures();
     const { confirmationToken } = await (await POST(request())).json();
-    mocks.update.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    mocks.update.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
     const response = await POST(request({ ...command, action: "CONFIRM", confirmationToken }));
     expect(response.status).toBe(409);
     expect(mocks.update).toHaveBeenCalledTimes(2);
     expect(mocks.audit).not.toHaveBeenCalled();
     // The first revision was staged in the same transaction, not returned or committed independently.
-    expect(mocks.transaction).toHaveBeenCalledTimes(2);
+    expect(dbFake.transaction).toHaveBeenCalledTimes(2);
   });
 
   it("recusa operador antes de consultar qualquer filial e recusa filial idêntica", async () => {
     mocks.access.mockResolvedValueOnce({ ok: true, actor: { ...admin, admin: false } });
     expect((await POST(request())).status).toBe(403);
     expect((await POST(request({ ...command, destinationBranchCode: "06" }))).status).toBe(422);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
 
   it("abre a gestão pelo vínculo confirmado, sem gravar e sem listar turnos de outra jornada", async () => {
@@ -649,7 +646,7 @@ describe("POST treinamento entre filiais", () => {
     const change = { ...command, transferId, changes: [{ date: command.startDate, kind: "WORK", shiftId: alternateShiftId }] };
     const { updateToken } = await (await POST(request(change))).json();
     expect(updateToken).toEqual(expect.any(String));
-    mocks.update.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    mocks.update.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
     const response = await POST(request({ ...change, action: "UPDATE", confirmationToken: updateToken }));
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "ESCALA_TRAINING_STALE" } });

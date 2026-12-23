@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { addWorkbookWorkforceAbsences, applyEscalaWorkforceFphi105, escalaWorkforceSnapshotSchema } from "../workforce/global-workforce-domain";
 import { assertNoTrainingAbsenceOverlap } from "../training/training-absence-guard.server";
 import type { EscalaWorkspace } from "../types";
@@ -13,14 +14,16 @@ import {
   type WorkbookAbsenceEvent,
 } from "./workbook-workforce-absences";
 
-const db = vi.hoisted(() => ({
-  escalaWorkforce: { findUnique: vi.fn(), updateMany: vi.fn() },
-  escalaWorkspace: { findFirst: vi.fn(), findMany: vi.fn() },
-  auditLog: { create: vi.fn() },
-  $executeRaw: vi.fn(),
-}));
-vi.mock("@/lib/prisma", () => ({ prisma: db }));
-const transaction = db as unknown as Prisma.TransactionClient;
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const { models } = dbFake;
+const spies = {
+  workforce: models.EscalaWorkforce.first,
+  saveWorkforce: models.EscalaWorkforce.updateAndCount,
+  workspace: models.EscalaWorkspace.first,
+  workspaces: models.EscalaWorkspace.all,
+  audit: models.AuditLog.create,
+};
+const transaction = dbFake.db as unknown as Transaction;
 const actor = { tenantId: "tenant", userId: "operator", admin: false };
 const first = "2026-12-24",
   holiday = "2026-12-25",
@@ -58,7 +61,7 @@ function fixture() {
     catalogs: [{ branchCode: "02", shifts: [shift] }],
     absences: [],
   });
-  db.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot });
+  spies.workforce.mockResolvedValue({ revision: 6, snapshot });
   return { workspace, snapshot };
 }
 
@@ -87,9 +90,10 @@ function trainingPeer(overnight = false) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  db.escalaWorkspace.findFirst.mockResolvedValue({ workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
-  db.escalaWorkspace.findMany.mockResolvedValue([]);
-  db.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+  dbFake.reset();
+  spies.workspace.mockResolvedValue({ workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
+  spies.workspaces.mockResolvedValue([]);
+  spies.saveWorkforce.mockResolvedValue(1);
 });
 
 describe("lançamento XLSX vinculado à Base Global", () => {
@@ -104,8 +108,8 @@ describe("lançamento XLSX vinculado à Base Global", () => {
       { employeeId: "local", date: "2026-12-27", kind: "OFF", locked: false },
     ]);
     expect(workspace.input).toEqual(before);
-    expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
-    expect(db.escalaWorkforce.findUnique).toHaveBeenCalledWith({ where: { tenantId: "tenant" }, select: { revision: true, snapshot: true } });
+    expect(spies.saveWorkforce).not.toHaveBeenCalled();
+    expect(spies.workforce).toHaveBeenCalledWith({ where: { tenantId: "tenant" }, select: { revision: true, snapshot: true } });
     const candidate = { ...preview.input, scheduleWorkbookDates: dates };
     if (!preview.intent) throw new Error("A prévia precisa da intenção da Base Global.");
     const checked = await verifyWorkbookWorkforceAbsences(transaction, actor, workspace, candidate, preview.intent);
@@ -119,11 +123,11 @@ describe("lançamento XLSX vinculado à Base Global", () => {
     });
     expect(checked.snapshot.absences).toEqual([{ registration: "0007", startDate: first, endDate: null, reason: "VACATION", source: "MANUAL" }]);
     await persistWorkbookWorkforceAbsences(transaction, actor, "02", checked);
-    expect(db.escalaWorkforce.updateMany).toHaveBeenCalledWith({
+    expect(spies.saveWorkforce).toHaveBeenCalledWith({
       where: { tenantId: "tenant", revision: 6 },
       data: { revision: 7, snapshot: checked.snapshot },
     });
-    expect(db.auditLog.create).toHaveBeenCalledWith({
+    expect(spies.audit).toHaveBeenCalledWith({
       data: {
         userId: "operator",
         action: "IMPORT_WORKBOOK_ABSENCES",
@@ -139,20 +143,20 @@ describe("lançamento XLSX vinculado à Base Global", () => {
     const updated = structuredClone(workspace);
     updated.input.assignments[0].locked = true;
     await expect(prepareWorkbookWorkforceAbsences(actor, updated, [event], dates)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT" });
-    db.escalaWorkforce.findUnique.mockResolvedValueOnce({
+    spies.workforce.mockResolvedValueOnce({
       revision: 6,
       snapshot: { ...snapshot, absences: [{ registration: "0007", startDate: last, endDate: last, source: "FPHI105" }] },
     });
     await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_CONFLICTING_ABSENCE" });
-    db.escalaWorkspace.findMany.mockResolvedValueOnce([{ revisions: [{ input: workspace.input }] }]);
+    spies.workspaces.mockResolvedValueOnce([{ revisions: [{ input: workspace.input }] }]);
     await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT" });
-    expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+    expect(spies.saveWorkforce).not.toHaveBeenCalled();
   });
 
   it("não deixa uma vizinha reaberta como rascunho continuar bloqueando o afastamento", async () => {
     const { workspace } = fixture();
     // The old publication stays in the history; only the workspace status says it was reopened.
-    db.escalaWorkspace.findMany.mockImplementation(async ({ where }: { where: { status?: string; revisions?: { some: { status?: string } } } }) =>
+    spies.workspaces.mockImplementation(async ({ where }: { where: { status?: string; revisions?: { some: { status?: string } } } }) =>
       where.revisions?.some.status === "PUBLISHED" && where.status !== "PUBLISHED" ? [{ revisions: [{ input: workspace.input }] }] : [],
     );
     await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).resolves.toBeDefined();
@@ -209,7 +213,7 @@ describe("lançamento XLSX vinculado à Base Global", () => {
   it("checks the full absence in preview and transaction, including training outside all XLSX columns", async () => {
     const { workspace } = fixture();
     const range = { ...event, endDate: "2027-01-05" };
-    db.escalaWorkspace.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([trainingPeer()]);
+    spies.workspaces.mockResolvedValueOnce([]).mockResolvedValueOnce([trainingPeer()]);
     await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [range], dates)).rejects.toMatchObject({
       code: "ESCALA_TRAINING_ABSENCE_OVERLAP",
       message: expect.stringContaining("05/01/2027"),
@@ -217,7 +221,7 @@ describe("lançamento XLSX vinculado à Base Global", () => {
 
     const preview = await prepareWorkbookWorkforceAbsences(actor, workspace, [range], dates);
     if (!preview.intent) throw new Error("A prévia precisa da intenção da Base Global.");
-    db.escalaWorkspace.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([trainingPeer()]);
+    spies.workspaces.mockResolvedValueOnce([]).mockResolvedValueOnce([trainingPeer()]);
     await expect(
       verifyWorkbookWorkforceAbsences(
         transaction,
@@ -230,27 +234,27 @@ describe("lançamento XLSX vinculado à Base Global", () => {
         preview.intent,
       ),
     ).rejects.toMatchObject({ code: "ESCALA_TRAINING_ABSENCE_OVERLAP" });
-    expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+    expect(spies.saveWorkforce).not.toHaveBeenCalled();
   });
 
   it("uses a current draft and exact registration and ignores non-working days unless occupied after midnight", async () => {
     const same = { registration: "0007", startDate: "2027-01-06", endDate: "2027-01-07" };
-    db.escalaWorkspace.findMany.mockResolvedValueOnce([trainingPeer()]);
+    spies.workspaces.mockResolvedValueOnce([trainingPeer()]);
     await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [same])).resolves.toBeUndefined();
-    expect(db.escalaWorkspace.findMany).toHaveBeenLastCalledWith(
+    expect(spies.workspaces).toHaveBeenLastCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ tenantId: "tenant", status: "DRAFT", startDate: { lte: "2027-01-07" } }),
       }),
     );
     const night = trainingPeer(true);
-    db.escalaWorkspace.findMany.mockResolvedValueOnce([night]);
+    spies.workspaces.mockResolvedValueOnce([night]);
     await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [same])).rejects.toMatchObject({
       code: "ESCALA_TRAINING_ABSENCE_OVERLAP",
       message: expect.stringContaining("06/01/2027"),
     });
-    db.escalaWorkspace.findMany.mockResolvedValueOnce([night]);
+    spies.workspaces.mockResolvedValueOnce([night]);
     await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [{ ...same, registration: "7" }])).resolves.toBeUndefined();
-    db.escalaWorkspace.findMany.mockResolvedValueOnce([
+    spies.workspaces.mockResolvedValueOnce([
       { ...night, revisions: [{ ...night.revisions[0], input: { ...night.revisions[0].input, trainingTransfers: undefined } }] },
     ]);
     await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [same])).resolves.toBeUndefined();
@@ -265,15 +269,15 @@ describe("lançamento XLSX vinculado à Base Global", () => {
     await expect(verifyWorkbookWorkforceAbsences(transaction, actor, workspace, forged, preview.intent)).rejects.toMatchObject({
       code: "ESCALA_PROTECTED_INPUT",
     });
-    db.escalaWorkforce.findUnique.mockResolvedValueOnce({ revision: 7, snapshot });
-    db.escalaWorkspace.findFirst.mockResolvedValueOnce({ workforceState: { baseRevision: 7, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
+    spies.workforce.mockResolvedValueOnce({ revision: 7, snapshot });
+    spies.workspace.mockResolvedValueOnce({ workforceState: { baseRevision: 7, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
     await expect(verifyWorkbookWorkforceAbsences(transaction, actor, workspace, candidate, preview.intent)).rejects.toMatchObject({
       code: "ESCALA_WORKBOOK_STALE",
     });
     const checked = await verifyWorkbookWorkforceAbsences(transaction, actor, workspace, candidate, preview.intent);
-    db.escalaWorkforce.updateMany.mockResolvedValueOnce({ count: 0 });
+    spies.saveWorkforce.mockResolvedValueOnce(0);
     await expect(persistWorkbookWorkforceAbsences(transaction, actor, "02", checked)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_STALE" });
-    expect(db.auditLog.create).not.toHaveBeenCalled();
+    expect(spies.audit).not.toHaveBeenCalled();
   });
 
   it("retains previous reason and accepts a legacy snapshot without reasons", () => {
@@ -292,7 +296,7 @@ describe("lançamento XLSX vinculado à Base Global", () => {
 
   it("requires a linked base for open absence and supports bounded local changes", async () => {
     const { workspace } = fixture();
-    db.escalaWorkforce.findUnique.mockResolvedValue(null);
+    spies.workforce.mockResolvedValue(null);
     await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({
       code: "ESCALA_WORKBOOK_ABSENCE_REQUIRES_WORKFORCE",
     });

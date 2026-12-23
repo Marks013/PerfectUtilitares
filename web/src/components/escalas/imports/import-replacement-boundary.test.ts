@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import type { EscalaActor } from "@/lib/escalas/access/access";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { POST } from "@/app/api/escalas/import/route";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "@/lib/escalas/imports/import-sync-contracts";
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),
-  transaction: vi.fn(),
   workspace: vi.fn(),
   update: vi.fn(),
   revision: vi.fn(),
@@ -17,25 +17,7 @@ const mocks = vi.hoisted(() => ({
   approval: vi.fn(),
   catalog: vi.fn(),
 }));
-// The client/route fixture has no workspaces other than w1.
-const workspaceDb = vi.hoisted(() => ({ findFirst: mocks.workspace, updateMany: mocks.update, findMany: async () => [] }));
-const legacy = vi.hoisted(() => ({
-  escalaWorkforce: { findUnique: async () => null },
-  globalShiftCatalogEntry: { findMany: mocks.catalog },
-  escalaPayrollShiftReference: { findMany: async () => [] },
-}));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    ...legacy,
-    user: { findFirst: mocks.user },
-    escalaModuleAccessPolicy: { findUnique: mocks.policy },
-    escalaWorkspace: workspaceDb,
-    escalaRevision: { findUnique: mocks.revisionRead, create: mocks.revision },
-    auditLog: { create: mocks.audit },
-    $transaction: mocks.transaction,
-    escalaBranchPolicyVersion: { findFirst: mocks.approval },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: async () => null }));
@@ -144,6 +126,7 @@ let approvalId: string | null, workspaceStatus: "DRAFT" | "PUBLISHED";
 const user = () => ({ id: "admin", tenantId: "tenant", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   actor.accountSecurityVersion = 0;
   value = initial();
   revision = 1;
@@ -181,9 +164,9 @@ beforeEach(() => {
     createdAt: new Date("2026-11-01"),
   }));
   mocks.update.mockImplementation(async ({ where, data }) => {
-    if (where.revision !== revision || where.tenantId !== "tenant" || where.id !== "w1") return { count: 0 };
+    if (where.revision !== revision || where.tenantId !== "tenant" || where.id !== "w1") return 0;
     revision = data.revision;
-    return { count: 1 };
+    return 1;
   });
   mocks.revision.mockImplementation(async ({ data }) => {
     if (fail === "revision") throw new Error("revision failed");
@@ -196,22 +179,25 @@ beforeEach(() => {
     audits.push(structuredClone(data));
     return data;
   });
-  mocks.transaction.mockImplementation(async callback => {
+  const { models } = dbFake;
+  models.User.first.mockImplementation(mocks.user);
+  models.EscalaModuleAccessPolicy.first.mockImplementation(mocks.policy);
+  // O cenário não tem outro planejamento além de w1.
+  models.EscalaWorkspace.first.mockImplementation(mocks.workspace);
+  models.EscalaWorkspace.updateAndCount.mockImplementation(mocks.update);
+  models.EscalaRevision.first.mockImplementation(mocks.revisionRead);
+  models.EscalaRevision.create.mockImplementation(mocks.revision);
+  models.AuditLog.create.mockImplementation(mocks.audit);
+  models.EscalaImportedTeam.upsert.mockImplementation(mocks.importSeed);
+  models.EscalaBranchPolicyVersion.first.mockImplementation(mocks.approval);
+  models.GlobalShiftCatalogEntry.all.mockImplementation(mocks.catalog);
+  dbFake.execute.mockResolvedValue({ affectedRows: 1 });
+  const run = dbFake.transaction.getMockImplementation() as NonNullable<ReturnType<typeof dbFake.transaction.getMockImplementation>>;
+  dbFake.transaction.mockImplementation(async (callback, options) => {
     beforeTransaction?.();
     const snapshot = structuredClone({ value, revision, revisions, audits });
-    const tx = {
-      user: { findFirst: mocks.user },
-      escalaModuleAccessPolicy: { findUnique: mocks.policy },
-      escalaWorkspace: workspaceDb,
-      escalaRevision: { create: mocks.revision },
-      auditLog: { create: mocks.audit },
-      escalaImportedTeam: { upsert: mocks.importSeed },
-      escalaBranchPolicyVersion: { findFirst: mocks.approval },
-      $executeRaw: async () => 1,
-      $queryRaw: async () => [],
-    };
     try {
-      const result = await callback({ ...tx, ...legacy });
+      const result = await run(callback, options);
       afterTransaction?.();
       return result;
     } catch (error) {
@@ -364,7 +350,7 @@ describe("real import client to real route/service boundary", () => {
     expect(preview?.blockers.some(problem => problem.code === "SOURCE_PARTIAL")).toBe(true);
     expect(calls.map(call => call.status)).toEqual([200, 422]);
     expect(applyError).toBeInstanceOf(Error);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     expect(revision).toBe(1);
   });
   it.each(["PREVIEW_REPLACE", "APPLY_REPLACE"] as const)("accepts the real ABSENCES %s response with preserved days outside its narrow scope", async action => {
@@ -409,7 +395,7 @@ describe("real import client to real route/service boundary", () => {
       expect(mocks.update).toHaveBeenCalledTimes(1);
       expect(revisions).toHaveLength(1);
       expect(audits).toHaveLength(1);
-    } else expect(mocks.transaction).not.toHaveBeenCalled();
+    } else expect(dbFake.transaction).not.toHaveBeenCalled();
     expect(previewError).toBeUndefined();
     expect(error).toBeUndefined();
     expect(result).toBeDefined();
@@ -468,7 +454,7 @@ describe("real import client to real route/service boundary", () => {
       ),
     ).rejects.toThrow();
     expect(calls.map(call => call.status)).toEqual([200, 422]);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     expect(revision).toBe(1);
   });
 });

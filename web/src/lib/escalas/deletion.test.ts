@@ -1,44 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
+import { dbFake } from "@/test/db-fake";
 import { deleteEscala } from "./service";
 import type { EscalaTrainingTransfer } from "./types";
 
-const mocks = vi.hoisted(() => ({
-  row: vi.fn(),
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const { models } = dbFake;
+const mocks = {
+  row: models.EscalaWorkspace.first,
   revisions: vi.fn(),
   currentRevision: vi.fn(),
-  peers: vi.fn(),
-  deleteVersions: vi.fn(),
-  deleteWorkspace: vi.fn(),
-  publishedInputs: vi.fn(),
-  holidayWork: vi.fn(),
-  audit: vi.fn(),
-  transaction: vi.fn(),
-  grants: vi.fn(),
-  lock: vi.fn(),
-  accountLock: vi.fn(),
-  approvalOrigins: vi.fn(),
-  approvalRows: vi.fn(),
-  activePolicy: vi.fn(),
-  unlinkApprovals: vi.fn(),
-  deleteApprovals: vi.fn(),
-  solveOperation: vi.fn(),
-  user: vi.fn(),
-  policy: vi.fn(),
-  importedTeam: vi.fn(),
-}));
-const accessTables = vi.hoisted(() => ({
-  escalaModuleAccessPolicy: { findUnique: mocks.policy },
-  user: { findFirst: mocks.user },
-  escalaBranchAccess: { findMany: mocks.grants },
-}));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    ...accessTables,
-    escalaWorkspace: { findFirst: mocks.row },
-    $transaction: mocks.transaction,
-  },
-}));
+  deleteVersions: models.EscalaRevision.deleteAndCount,
+  deleteWorkspace: models.EscalaWorkspace.deleteAndCount,
+  publishedInputs: models.EscalaRevision.all,
+  holidayWork: models.EscalaHolidayWorkHours.all,
+  audit: models.AuditLog.create,
+  grants: models.EscalaBranchAccess.all,
+  approvalOrigins: models.EscalaBranchPolicyVersion.aggregate,
+  approvalRows: models.EscalaBranchPolicyVersion.all,
+  activePolicy: models.EscalaBranchPolicyVersion.first,
+  unlinkApprovals: models.EscalaRevision.updateAndCount,
+  deleteApprovals: models.EscalaBranchPolicyVersion.deleteAndCount,
+  solveOperation: models.EscalaSolveOperation.first,
+  user: models.User.first,
+  policy: models.EscalaModuleAccessPolicy.first,
+  importedTeam: models.EscalaImportedTeam.first,
+};
+/** Chave de cada bloqueio consultivo, na ordem em que foi pedido. */
+const advisoryKeys = () => dbFake.execute.mock.calls.filter(([statement]) => statement.sql.includes("pg_advisory")).map(([statement]) => statement.values[0]);
 const actor = { tenantId: "tenant-a", userId: "actor-a", admin: true };
 const operator = { ...actor, userId: "operator-a", admin: false };
 const row = {
@@ -53,6 +42,9 @@ const row = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
+  // A revisão corrente é lida pela chave composta; as demais buscas não têm `revision`.
+  models.EscalaRevision.first.mockImplementation(async args => ("revision" in args.where ? mocks.currentRevision(args) : mocks.revisions(args)));
   mocks.policy.mockResolvedValue({ mode: "SCOPED" });
   mocks.user.mockImplementation(async ({ where }: { where: { id: string; tenantId: string } }) => {
     if (where.tenantId !== actor.tenantId || ![actor.userId, operator.userId].includes(where.id)) return null;
@@ -62,38 +54,12 @@ beforeEach(() => {
   mocks.row.mockResolvedValue(row);
   mocks.revisions.mockResolvedValue(null);
   mocks.currentRevision.mockResolvedValue({ input: { schemaVersion: 1 } });
-  mocks.peers.mockResolvedValue([]);
   mocks.publishedInputs.mockResolvedValue([]);
   mocks.holidayWork.mockResolvedValue([]);
-  mocks.approvalOrigins.mockResolvedValue(0);
+  mocks.approvalOrigins.mockResolvedValue({ n: 0 });
   mocks.importedTeam.mockResolvedValue(null);
-  mocks.deleteVersions.mockResolvedValue({ count: 2 });
-  mocks.deleteWorkspace.mockResolvedValue({ count: 1 });
-  mocks.transaction.mockImplementation(callback =>
-    callback({
-      ...accessTables,
-      $executeRaw: mocks.lock,
-      $queryRaw: mocks.accountLock,
-      escalaWorkspace: { findFirst: mocks.row, findMany: mocks.peers, deleteMany: mocks.deleteWorkspace },
-      escalaRevision: {
-        findFirst: mocks.revisions,
-        findUnique: mocks.currentRevision,
-        findMany: mocks.publishedInputs,
-        updateMany: mocks.unlinkApprovals,
-        deleteMany: mocks.deleteVersions,
-      },
-      escalaHolidayWorkHours: { findMany: mocks.holidayWork },
-      auditLog: { create: mocks.audit },
-      escalaBranchPolicyVersion: {
-        count: mocks.approvalOrigins,
-        findMany: mocks.approvalRows,
-        findFirst: mocks.activePolicy,
-        deleteMany: mocks.deleteApprovals,
-      },
-      escalaImportedTeam: { findUnique: mocks.importedTeam },
-      escalaSolveOperation: { findFirst: mocks.solveOperation },
-    }),
-  );
+  mocks.deleteVersions.mockResolvedValue(2);
+  mocks.deleteWorkspace.mockResolvedValue(1);
 });
 function januaryAndDecember() {
   const january = newInput("16", "Filial sintética", "2027-01", 42);
@@ -128,13 +94,13 @@ describe("safe planning deletion", () => {
     expect(mocks.deleteVersions).toHaveBeenCalledWith({ where: { tenantId: "tenant-a", workspaceId: "w" } });
     expect(mocks.deleteWorkspace).toHaveBeenCalledWith({ where: { tenantId: "tenant-a", id: "w", revision: 2 } });
     expect(mocks.deleteVersions.mock.invocationCallOrder[0]).toBeLessThan(mocks.deleteWorkspace.mock.invocationCallOrder[0]);
-    expect(mocks.importedTeam).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId_branchCode: { tenantId: "tenant-a", branchCode: "08" } } }));
+    expect(mocks.importedTeam).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-a", branchCode: "08" } }));
     expect(mocks.importedTeam.mock.invocationCallOrder[0]).toBeLessThan(mocks.deleteVersions.mock.invocationCallOrder[0]);
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ action: "DELETE", entity: "EscalaWorkspace", entityId: "w" }) }),
     );
-    expect(mocks.lock.mock.calls.map(([, key]) => key)).toEqual(["escala-access:tenant-a", 'escalas-publication:["tenant-a","08"]']);
-    expect(mocks.accountLock).toHaveBeenCalledOnce();
+    expect(advisoryKeys()).toEqual(["escala-access:tenant-a", 'escalas-publication:["tenant-a","08"]']);
+    expect(dbFake.execute.mock.calls.filter(([statement]) => statement.sql.includes("FOR SHARE"))).toHaveLength(1);
   });
   it.each(["OUTBOUND", "INBOUND"] as const)("protects a draft with %s training before any write", async direction => {
     const transfer: EscalaTrainingTransfer = {
@@ -154,7 +120,7 @@ describe("safe planning deletion", () => {
     await expect(deleteEscala(actor, row.id, row.revision)).rejects.toMatchObject({ code: "ESCALA_TRAINING_PROTECTED", status: 409 });
 
     expect(mocks.currentRevision).toHaveBeenCalledExactlyOnceWith({
-      where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: row.id, revision: row.revision } },
+      where: { tenantId: actor.tenantId, workspaceId: row.id, revision: row.revision },
       select: { input: true },
     });
     for (const write of [mocks.unlinkApprovals, mocks.deleteApprovals, mocks.deleteVersions, mocks.deleteWorkspace, mocks.audit]) {
@@ -167,7 +133,7 @@ describe("safe planning deletion", () => {
     mocks.grants.mockResolvedValue([{ tenantId: actor.tenantId, userId: operator.userId, branchCode: row.branchCode, role: "VIEWER" }]);
     await expect(deleteEscala(operator, "w", 2)).rejects.toMatchObject({ code: "ESCALA_ACTION_FORBIDDEN", status: 403 });
     await expect(deleteEscala(actor, "w", 1)).rejects.toMatchObject({ status: 409 });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     expect(mocks.deleteVersions).not.toHaveBeenCalled();
   });
   it.each(["PUBLISHED", "DRAFT"])("allows admin %s deletion with a nearby publication and no surviving dependency", async status => {
@@ -183,7 +149,7 @@ describe("safe planning deletion", () => {
           workspaceId: { not: "w" },
           tenantId: "tenant-a",
           status: "PUBLISHED",
-          workspace: expect.objectContaining({ branchCode: "16", tenantId: "tenant-a" }),
+          workspace: { some: expect.objectContaining({ branchCode: "16", tenantId: "tenant-a" }) },
         }),
       }),
     );
@@ -271,9 +237,9 @@ describe("safe planning deletion", () => {
     expect(await deleteEscala(actor, "w", 2)).toEqual({ deletedId: "w" });
   });
   it("retains the origin of an approved policy even when it was never published", async () => {
-    mocks.approvalOrigins.mockResolvedValue(1);
+    mocks.approvalOrigins.mockResolvedValue({ n: 1 });
     await expect(deleteEscala(actor, "w", 2)).rejects.toMatchObject({ code: "ESCALA_DELETE_DEPENDENCY", status: 409 });
-    expect(mocks.approvalOrigins).toHaveBeenCalledWith({ where: { tenantId: actor.tenantId, originWorkspaceId: "w" } });
+    expect(mocks.approvalOrigins).toHaveBeenCalledWith({ where: { tenantId: actor.tenantId, originWorkspaceId: "w" }, aggregate: { n: "count" } });
     expect(mocks.deleteVersions).not.toHaveBeenCalled();
     expect(mocks.deleteWorkspace).not.toHaveBeenCalled();
   });
@@ -282,9 +248,9 @@ describe("safe planning deletion", () => {
     beforeEach(() => {
       mocks.row.mockResolvedValueOnce(legacy).mockResolvedValueOnce(legacy);
       mocks.row.mockResolvedValueOnce({ id: "current-december" });
-      mocks.approvalOrigins.mockResolvedValue(1);
+      mocks.approvalOrigins.mockResolvedValue({ n: 1 });
       mocks.approvalRows.mockResolvedValue([{ ...legacy, id: "revoked", revokedAt: new Date("2026-11-24") }]);
-      mocks.deleteApprovals.mockResolvedValue({ count: 1 });
+      mocks.deleteApprovals.mockResolvedValue(1);
     });
     it("removes only the revoked origin and its internal links before deleting the old revisions", async () => {
       await expect(deleteEscala(actor, "w", 2)).resolves.toEqual({ deletedId: "w" });

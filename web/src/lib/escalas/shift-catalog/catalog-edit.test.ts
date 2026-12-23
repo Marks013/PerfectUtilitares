@@ -20,8 +20,6 @@ const db = vi.hoisted(() => ({
   nextCode: 1502,
   guard: 0,
 }));
-// catalog.ts reaches the planning service, which still imports the previous client.
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 type Where = { where: Record<string, unknown> };

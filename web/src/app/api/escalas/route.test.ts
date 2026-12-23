@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake, uniqueViolation } from "@/test/db-fake";
 import type { AppSession } from "@/auth";
 import { EscalaError } from "@/lib/escalas/access/access";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
@@ -30,33 +31,28 @@ const candidateDb = vi.hoisted(() => ({
   countOperation: vi.fn(),
   holidayWork: vi.fn(),
 }));
-vi.mock("@/lib/prisma", () => {
-  const db = {
-    escalaWorkspace: { findFirst: candidateDb.row, findMany: candidateDb.peers, updateMany: candidateDb.updateWorkspace },
-    escalaRevision: { findUnique: candidateDb.revision, create: candidateDb.appendRevision },
-    auditLog: { create: candidateDb.appendAudit },
-    escalaBranchAccess: { findMany: candidateDb.grants },
-    escalaWorkforce: { findUnique: candidateDb.workforce },
-    user: { findFirst: candidateDb.user },
-    escalaModuleAccessPolicy: { findUnique: candidateDb.policy },
-    escalaBranchPolicyVersion: { findFirst: candidateDb.approval },
-    escalaModuleSession: { findFirst: candidateDb.moduleSession },
-    escalaMunicipalHolidaySettings: { findUnique: vi.fn(async () => null) },
-    escalaHolidayWorkHours: { findFirst: candidateDb.holidayWork, findMany: vi.fn(async () => []) },
-    escalaSolveOperation: {
-      findFirst: candidateDb.findOperation,
-      findUniqueOrThrow: candidateDb.findOperation,
-      updateMany: candidateDb.updateOperation,
-      create: candidateDb.createOperation,
-      count: candidateDb.countOperation,
-      findMany: vi.fn(async () => []),
-      deleteMany: vi.fn(),
-    },
-    $executeRaw: vi.fn(),
-    $queryRaw: vi.fn(),
-  };
-  return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+/** Liga os espiões do cenário às operações do dublê do banco. */
+function routeCandidateDb() {
+  const { models } = dbFake;
+  models.EscalaWorkspace.first.mockImplementation(candidateDb.row);
+  models.EscalaWorkspace.all.mockImplementation(candidateDb.peers);
+  models.EscalaWorkspace.updateAndCount.mockImplementation(candidateDb.updateWorkspace);
+  models.EscalaRevision.first.mockImplementation(candidateDb.revision);
+  models.EscalaRevision.create.mockImplementation(candidateDb.appendRevision);
+  models.AuditLog.create.mockImplementation(candidateDb.appendAudit);
+  models.EscalaBranchAccess.all.mockImplementation(candidateDb.grants);
+  models.EscalaWorkforce.first.mockImplementation(candidateDb.workforce);
+  models.User.first.mockImplementation(candidateDb.user);
+  models.EscalaModuleAccessPolicy.first.mockImplementation(candidateDb.policy);
+  models.EscalaBranchPolicyVersion.first.mockImplementation(candidateDb.approval);
+  models.EscalaModuleSession.first.mockImplementation(candidateDb.moduleSession);
+  models.EscalaHolidayWorkHours.first.mockImplementation(candidateDb.holidayWork);
+  models.EscalaSolveOperation.first.mockImplementation(candidateDb.findOperation);
+  models.EscalaSolveOperation.updateAndCount.mockImplementation(candidateDb.updateOperation);
+  models.EscalaSolveOperation.create.mockImplementation(candidateDb.createOperation);
+  models.EscalaSolveOperation.aggregate.mockImplementation(async query => ({ n: (await candidateDb.countOperation(query)) ?? 0 }));
+}
 vi.mock("@/lib/escalas/solver/solver-client", async original => ({
   ...(await original<typeof import("@/lib/escalas/solver/solver-client")>()),
   solveEscala: candidateDb.solver,
@@ -159,6 +155,8 @@ const command = (body: unknown, headers: HeadersInit = { origin: "http://localho
 afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
+  routeCandidateDb();
   mocks.recheck.mockReset();
   mocks.addEmployee.mockReset();
   mocks.createScope = null;
@@ -267,7 +265,7 @@ describe("/api/escalas", () => {
     candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: now, approvedPolicyVersionId: null });
     candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" });
     candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
-    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    candidateDb.updateWorkspace.mockResolvedValue(1);
     candidateDb.holidayWork.mockResolvedValue(null);
     const edit = { action: "SET_CLOSED_HOLIDAY_REST", id: current.id, expectedRevision: 1, employeeId: "one", date, approved: true };
     try {
@@ -336,7 +334,7 @@ describe("/api/escalas", () => {
     candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: now, approvedPolicyVersionId: null });
     candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" });
     candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
-    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    candidateDb.updateWorkspace.mockResolvedValue(1);
     candidateDb.holidayWork.mockResolvedValue(null);
     const actor = { userId: "u1", tenantId: "t1", admin: true };
     const commands = [
@@ -403,7 +401,7 @@ describe("/api/escalas", () => {
     candidateDb.peers.mockResolvedValue([]);
     candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: now, approvedPolicyVersionId: approval.id });
     candidateDb.approval.mockResolvedValue(approval);
-    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    candidateDb.updateWorkspace.mockResolvedValue(1);
     mocks.addEmployee.mockImplementation(real.addEscalaEmployee);
 
     const add = { action: "ADD_EMPLOYEE", id: current.id, expectedRevision: 1, regimeModelId: "model", name: "Nova pessoa", registration: "0034" };
@@ -510,7 +508,7 @@ describe("/api/escalas", () => {
         ? latest
         : null,
     );
-    candidateDb.revision.mockImplementation(async ({ where }) => revisions.get(where.tenantId_workspaceId_revision.revision));
+    candidateDb.revision.mockImplementation(async ({ where }) => revisions.get(where.revision));
     candidateDb.peers.mockResolvedValue([]);
     const workforce = {
       revision: 5,
@@ -539,9 +537,9 @@ describe("/api/escalas", () => {
     };
     candidateDb.workforce.mockResolvedValue(workforce);
     candidateDb.updateWorkspace.mockImplementation(async ({ where, data }) => {
-      if (where.revision !== latest.revision || where.status !== latest.status) return { count: 0 };
+      if (where.revision !== latest.revision || where.status !== latest.status) return 0;
       latest = { ...latest, ...data };
-      return { count: 1 };
+      return 1;
     });
     candidateDb.appendRevision.mockImplementation(async ({ data }) => {
       revisions.set(data.revision, { ...data, createdAt: first.createdAt });
@@ -692,7 +690,7 @@ describe("/api/escalas", () => {
         ? latest
         : null,
     );
-    candidateDb.revision.mockImplementation(async ({ where }) => revisions.get(where.tenantId_workspaceId_revision.revision));
+    candidateDb.revision.mockImplementation(async ({ where }) => revisions.get(where.revision));
     candidateDb.peers.mockResolvedValue([]);
     candidateDb.workforce.mockResolvedValue({
       revision: 5,
@@ -707,9 +705,9 @@ describe("/api/escalas", () => {
       },
     });
     candidateDb.updateWorkspace.mockImplementation(async ({ where, data }) => {
-      if (where.revision !== latest.revision || where.status !== latest.status) return { count: 0 };
+      if (where.revision !== latest.revision || where.status !== latest.status) return 0;
       latest = { ...latest, ...data };
-      return { count: 1 };
+      return 1;
     });
     candidateDb.appendRevision.mockImplementation(async ({ data }) => {
       revisions.set(data.revision, { ...data, createdAt: first.createdAt });
@@ -772,7 +770,7 @@ describe("/api/escalas", () => {
     mocks.get.mockResolvedValue({ ...workspace, input: publishedInput, status: "PUBLISHED", revision: 3, approvedPolicyVersionId: null });
     candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "ADMIN", securityVersion: 1 });
     candidateDb.revision.mockResolvedValue(snapshot);
-    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    candidateDb.updateWorkspace.mockResolvedValue(1);
     const data = { action: "REOPEN_PUBLICATION", id: "w1", expectedRevision: 3 };
     const denied = await POST(command({ ...data, input: { branchCode: "07" } }));
     expect(denied.status).toBe(400);
@@ -782,7 +780,7 @@ describe("/api/escalas", () => {
     expect(await response.json()).toMatchObject({ status: "DRAFT", revision: 4, input: publishedInput });
     expect(candidateDb.revision).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { tenantId_workspaceId_revision: { tenantId: "t1", workspaceId: "w1", revision: 3 } },
+        where: { tenantId: "t1", workspaceId: "w1", revision: 3 },
       }),
     );
     expect(candidateDb.updateWorkspace).toHaveBeenCalledWith(
@@ -945,7 +943,7 @@ describe("/api/escalas", () => {
       entries.forEach(item => {
         Object.assign(item, data);
       });
-      return { count: entries.length };
+      return entries.length;
     });
     candidateDb.countOperation.mockImplementation(async ({ where }) => operations.filter(item => matches(item, where)).length);
     const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
@@ -1049,7 +1047,7 @@ describe("/api/escalas", () => {
     candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
     candidateDb.row.mockResolvedValue(current);
     candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: current.updatedAt });
-    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    candidateDb.updateWorkspace.mockResolvedValue(1);
     candidateDb.peers.mockResolvedValue([]);
     mocks.save.mockImplementation(saveEscala);
 
@@ -1304,7 +1302,7 @@ describe("/api/escalas", () => {
     const oversized = await POST(command({ action: "GENERATE", id: "w1", expectedRevision: 1 }));
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ error: { code: "SOLVER_INPUT_TOO_LARGE" } });
-    mocks.create.mockRejectedValue({ code: "P2002" });
+    mocks.create.mockRejectedValue(uniqueViolation("EscalaWorkspace_tenantId_branchCode_startDate_endDate_key"));
     expect((await POST(command({ action: "CREATE", input }))).status).toBe(409);
   });
   it("honors limits and method contracts", async () => {

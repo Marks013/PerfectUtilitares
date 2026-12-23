@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { listTurnoCatalogOptions } from "@/lib/escalas/shift-catalog/catalog-options";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { escalaInputSchema } from "@/lib/escalas/schema";
@@ -23,19 +24,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: state.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: state.limit }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    escalaWorkspace: { findFirst: state.workspace },
-    escalaRevision: { findUnique: state.revision },
-    escalaWorkforce: { findUnique: state.workforce },
-    escalaModuleAccessPolicy: { findUnique: state.policy },
-    escalaModuleSession: { findFirst: state.session },
-    user: { findFirst: state.user },
-    escalaBranchPolicyVersion: { findFirst: state.approval },
-    $queryRaw: state.catalog,
-    escalaPayrollShiftReference: { findMany: state.validator },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 function fixture(): EscalaInput {
   return {
     schemaVersion: 1,
@@ -133,6 +122,17 @@ async function reducedRevision(start: number, first: string, last: string) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
+  const { models } = dbFake;
+  models.EscalaWorkspace.first.mockImplementation(state.workspace);
+  models.EscalaRevision.first.mockImplementation(state.revision);
+  models.EscalaWorkforce.first.mockImplementation(state.workforce);
+  models.EscalaModuleAccessPolicy.first.mockImplementation(state.policy);
+  models.EscalaModuleSession.first.mockImplementation(state.session);
+  models.User.first.mockImplementation(state.user);
+  models.EscalaBranchPolicyVersion.first.mockImplementation(state.approval);
+  models.EscalaPayrollShiftReference.all.mockImplementation(state.validator);
+  dbFake.query.mockImplementation(async ({ sql, values }) => state.catalog(sql, ...values));
   state.actor = { userId: null, tenantId: "t", admin: false, moduleSessionId: "session" };
   state.limit.mockResolvedValue(null);
   state.guard.mockImplementation(async () => ({ ok: true, actor: state.actor }));
@@ -193,8 +193,8 @@ describe("contextual catalog options with real access and services", () => {
     });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     const [sql, ...args] = state.catalog.mock.calls[0];
-    expect(sql.join(" ")).toContain('"GlobalShiftCatalogEntry"');
-    expect(sql.join(" ")).not.toContain('"tenantId"');
+    expect(sql).toContain('"GlobalShiftCatalogEntry"');
+    expect(sql).not.toContain('"tenantId"');
     expect(args).toEqual([0, true, "", "%%", "%%", 2]);
     expect(POST().status).toBe(405);
   });

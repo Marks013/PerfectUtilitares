@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readSheet } from "read-excel-file/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { addDays, dateRange, dayOfWeek } from "@/lib/escalas/dates";
@@ -68,15 +69,25 @@ vi.mock("next/headers", async original => ({
   headers: async () => new Headers(),
 }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/prisma", () => {
-  const db = {
-    ...workbookDb,
-    escalaBranchAccess: { findUnique: mocks.grant },
-    globalShiftCatalogEntry: { findUnique: mocks.catalog, findMany: mocks.catalogBatch },
-    escalaPayrollShiftReference: { findMany: mocks.payrollBatch },
-  };
-  return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+/** Liga os espiões do cenário às operações do dublê do banco. */
+function routeWorkbookDb() {
+  const { models } = dbFake;
+  models.EscalaWorkspace.first.mockImplementation(workbookDb.escalaWorkspace.findFirst);
+  models.EscalaWorkspace.all.mockImplementation(workbookDb.escalaWorkspace.findMany);
+  models.EscalaWorkspace.updateAndCount.mockImplementation(workbookDb.escalaWorkspace.updateMany);
+  models.EscalaRevision.first.mockImplementation(workbookDb.escalaRevision.findUnique);
+  models.EscalaRevision.create.mockImplementation(workbookDb.escalaRevision.create);
+  models.EscalaWorkforce.first.mockImplementation(workbookDb.escalaWorkforce.findUnique);
+  models.EscalaWorkforce.updateAndCount.mockImplementation(workbookDb.escalaWorkforce.updateMany);
+  models.EscalaMunicipalHolidaySettings.first.mockImplementation(workbookDb.escalaMunicipalHolidaySettings.findUnique);
+  models.AuditLog.create.mockImplementation(workbookDb.auditLog.create);
+  models.EscalaBranchAccess.first.mockImplementation(mocks.grant);
+  models.GlobalShiftCatalogEntry.first.mockImplementation(mocks.catalog);
+  models.GlobalShiftCatalogEntry.all.mockImplementation(mocks.catalogBatch);
+  models.EscalaPayrollShiftReference.all.mockImplementation(mocks.payrollBatch);
+  dbFake.execute.mockImplementation(async ({ sql, values }) => (sql.includes("pg_advisory") ? workbookDb.$executeRaw(sql, ...values) : 1));
+}
 vi.mock("@/lib/escalas/service", async original => ({
   ...(await original<typeof import("@/lib/escalas/service")>()),
   getEscala: mocks.workspace,
@@ -97,6 +108,8 @@ function upload(
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
+  routeWorkbookDb();
   workbookDb.escalaWorkspace.findMany.mockResolvedValue([]);
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.rate.mockResolvedValue(null);
@@ -237,7 +250,7 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
     status: current.status,
     updatedAt: createdAt,
   });
-  workbookDb.escalaWorkspace.updateMany.mockResolvedValue({ count: 1 });
+  workbookDb.escalaWorkspace.updateMany.mockResolvedValue(1);
   workbookDb.escalaWorkspace.findMany.mockResolvedValue([]);
   workbookDb.escalaRevision.findUnique.mockResolvedValue({
     input: current.input,
@@ -1288,7 +1301,7 @@ describe("multipart SCHEDULE_XLSX", () => {
         absences: [],
       },
     });
-    workbookDb.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+    workbookDb.escalaWorkforce.updateMany.mockResolvedValue(1);
     const rows = [5, 6].map(line => ({ line, markedStartDate: dates[0], startDate: dates[0], returnDate: "2027-01-06", reason: "VACATION" as const }));
     const request = { ...command, absenceConfirmations: rows };
 
@@ -1362,7 +1375,7 @@ describe("multipart SCHEDULE_XLSX", () => {
         absences: [],
       },
     });
-    workbookDb.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+    workbookDb.escalaWorkforce.updateMany.mockResolvedValue(1);
     mocks.session = { user: { id: "u1", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
 
     const details = [{ line: 5, markedStartDate: dates[0], startDate: "2026-12-13", returnDate: null, reason: "MEDICAL_CERTIFICATE" as const }];
@@ -1552,7 +1565,7 @@ describe("multipart SCHEDULE_XLSX", () => {
           absences: [],
         },
       });
-      workbookDb.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+      workbookDb.escalaWorkforce.updateMany.mockResolvedValue(1);
       const reviewed = await POST(scheduleUpload(file, command));
       expect(reviewed.status, await reviewed.clone().text()).toBe(200);
       const { preview } = await reviewed.json();
@@ -2485,16 +2498,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
       ...current,
       revision: revision + 1,
-      input: await options.scheduleWorkbook.bind(
-        {
-          $executeRaw: lock,
-          globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
-          escalaPayrollShiftReference: { findMany: mocks.payrollBatch },
-          escalaWorkspace: workbookDb.escalaWorkspace,
-          escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
-        },
-        input,
-      ),
+      input: await options.scheduleWorkbook.bind({ ...dbFake.db, execute: lock }, input),
     }));
     const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: registered.previewId, confirmNewShifts: false }));
     expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
@@ -2551,16 +2555,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
       ...current,
       revision: revision + 1,
-      input: await options.scheduleWorkbook.bind(
-        {
-          $executeRaw: lock,
-          globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
-          escalaPayrollShiftReference: { findMany: mocks.payrollBatch },
-          escalaWorkspace: workbookDb.escalaWorkspace,
-          escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
-        },
-        input,
-      ),
+      input: await options.scheduleWorkbook.bind({ ...dbFake.db, execute: lock }, input),
     }));
     const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: ready.previewId, confirmNewShifts: false }));
     expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);

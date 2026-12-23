@@ -203,8 +203,6 @@ const workspaceWrite = () => db.execute.mock.calls.findIndex(([statement]) => st
 beforeEach(() => {
   vi.resetAllMocks();
   dbFake.reset();
-  // O guarda de treinamento ainda usa o cliente anterior: a transação leva também o delegado que ele lê.
-  dbFake.transaction.mockImplementation(async run => run({ ...dbFake.db, escalaWorkspace: { findMany: db.trainingPeers } }));
   db.sequenceUpdate.mockResolvedValue({ id: "global" });
   delete admin.accountSecurityVersion;
   db.policy.mockResolvedValue({ tenantId: "empresa", mode: "SCOPED", version: 1 });

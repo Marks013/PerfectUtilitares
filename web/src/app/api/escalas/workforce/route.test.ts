@@ -83,8 +83,6 @@ function nominalSession(capabilities = ["employee.manage"]) {
 beforeEach(() => {
   vi.resetAllMocks();
   dbFake.reset();
-  // O guarda de treinamento ainda usa o cliente anterior: a transação leva também o delegado que ele lê.
-  dbFake.transaction.mockImplementation(async run => run({ ...dbFake.db, escalaWorkspace: { findMany: async () => [] } }));
   models.GlobalShiftCatalogSequence.first.mockResolvedValue({ nextCode: 1510 });
   models.GlobalShiftCatalogSequence.updateFirst.mockResolvedValue({ id: "global" });
   calls.guard.mockResolvedValue({ ok: true, actor: admin });

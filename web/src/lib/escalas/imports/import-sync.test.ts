@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import type { EscalaActor } from "../access/access";
 import type { EscalaInput } from "../types";
 import { applyAdminImport, previewAdminImport } from "./import-sync";
@@ -9,7 +10,6 @@ import { buildEscalaApprovedPolicy } from "../approved-policy";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "./import-sync-contracts";
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),
-  transaction: vi.fn(),
   workspace: vi.fn(),
   update: vi.fn(),
   revision: vi.fn(),
@@ -20,24 +20,10 @@ const mocks = vi.hoisted(() => ({
   revisionRead: vi.fn(),
   approval: vi.fn(),
 }));
-// These scenarios seed only w1, so queries for neighboring workspaces are empty.
-const workspaceDb = vi.hoisted(() => ({ findFirst: mocks.workspace, updateMany: mocks.update, findMany: async () => [] }));
-const legacy = vi.hoisted(() => ({ escalaWorkforce: { findUnique: async () => null } }));
+// Os espiões dos catálogos e da trava são ligados ao dublê do banco no `beforeEach`.
 const catalogs = vi.hoisted(() => ({ escalaPayrollShiftReference: { findMany: vi.fn() }, globalShiftCatalogEntry: { findMany: vi.fn() } }));
 const acquire = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    ...legacy,
-    ...catalogs,
-    user: { findFirst: mocks.user },
-    escalaModuleAccessPolicy: { findUnique: mocks.policy },
-    escalaWorkspace: workspaceDb,
-    escalaRevision: { findUnique: mocks.revisionRead, create: mocks.revision },
-    auditLog: { create: mocks.audit },
-    $transaction: mocks.transaction,
-    escalaBranchPolicyVersion: { findFirst: mocks.approval },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("../access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: async () => null }));
@@ -169,6 +155,7 @@ let approvalId: string | null, workspaceStatus: "DRAFT" | "PUBLISHED";
 const user = () => ({ id: "admin", tenantId: "tenant", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   actor.accountSecurityVersion = 0;
   value = initial();
   revision = 1;
@@ -212,11 +199,10 @@ beforeEach(() => {
     createdAt: new Date("2026-11-01"),
   }));
   mocks.update.mockImplementation(async ({ where, data }) => {
-    if (where.revision !== revision || where.tenantId !== "tenant" || where.id !== "w1" || (where.status && where.status !== workspaceStatus))
-      return { count: 0 };
+    if (where.revision !== revision || where.tenantId !== "tenant" || where.id !== "w1" || (where.status && where.status !== workspaceStatus)) return 0;
     revision = data.revision;
     workspaceStatus = data.status;
-    return { count: 1 };
+    return 1;
   });
   mocks.revision.mockImplementation(async ({ data }) => {
     if (fail === "revision") throw new Error("revision failed");
@@ -229,22 +215,27 @@ beforeEach(() => {
     audits.push(structuredClone(data));
     return data;
   });
-  mocks.transaction.mockImplementation(async callback => {
+  const { models } = dbFake;
+  models.User.first.mockImplementation(mocks.user);
+  models.EscalaModuleAccessPolicy.first.mockImplementation(mocks.policy);
+  // O cenário só tem w1: as consultas das semanas vizinhas voltam vazias.
+  models.EscalaWorkspace.first.mockImplementation(mocks.workspace);
+  models.EscalaWorkspace.updateAndCount.mockImplementation(mocks.update);
+  models.EscalaRevision.first.mockImplementation(mocks.revisionRead);
+  models.EscalaRevision.create.mockImplementation(mocks.revision);
+  models.AuditLog.create.mockImplementation(mocks.audit);
+  models.EscalaImportedTeam.upsert.mockImplementation(mocks.importSeed);
+  models.EscalaBranchPolicyVersion.first.mockImplementation(mocks.approval);
+  models.EscalaPayrollShiftReference.all.mockImplementation(catalogs.escalaPayrollShiftReference.findMany);
+  models.GlobalShiftCatalogEntry.all.mockImplementation(catalogs.globalShiftCatalogEntry.findMany);
+  // Só a trava consultiva interessa ao cenário; a leitura FOR SHARE do usuário não conta como trava.
+  dbFake.execute.mockImplementation(async ({ sql, values }) => (sql.includes("pg_advisory") ? acquire(sql, ...values) : 1));
+  const run = dbFake.transaction.getMockImplementation() as NonNullable<ReturnType<typeof dbFake.transaction.getMockImplementation>>;
+  dbFake.transaction.mockImplementation(async (callback, options) => {
     beforeTransaction?.();
     const snapshot = structuredClone({ value, revision, revisions, audits, workspaceStatus });
-    const tx = {
-      user: { findFirst: mocks.user },
-      escalaModuleAccessPolicy: { findUnique: mocks.policy },
-      escalaWorkspace: workspaceDb,
-      escalaRevision: { create: mocks.revision, findUnique: mocks.revisionRead },
-      auditLog: { create: mocks.audit },
-      escalaImportedTeam: { upsert: mocks.importSeed },
-      escalaBranchPolicyVersion: { findFirst: mocks.approval },
-      $executeRaw: acquire,
-      $queryRaw: async () => [],
-    };
     try {
-      const result = await callback({ ...tx, ...legacy, ...catalogs });
+      const result = await run(callback, options);
       afterTransaction?.();
       return result;
     } catch (error) {
@@ -282,7 +273,7 @@ describe("administrative replacement with real service and authorization", () =>
     const denied = await http({ ...settings, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
     expect(denied.status).toBe(422);
     expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_IMPORT_BLOCKED" } });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     expect(acquire).not.toHaveBeenCalled();
     expect(value).toEqual(before);
     expect(revisions).toEqual([]);
@@ -337,7 +328,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(withoutDetails.blockers).toContainEqual(expect.objectContaining({ code: "EMPLOYEE_DETAILS" }));
     expect(withoutDetails.missingEmployeeDetails).toEqual([{ registration: "0003", name: "Pessoa", needsSex: true, needsAdmission: true }]);
     await expect(apply(correction, source, withoutDetails)).rejects.toMatchObject({ code: "ESCALA_IMPORT_BLOCKED" });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     const employeeDetails = [{ registration: "0003", sex: "M" as const, activeFrom: "2026-11-18" }];
     const completed = { ...correction, employeeDetails };
     const reviewedResponse = await http(completed, source);
@@ -349,7 +340,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(reviewed.impact.people.added.map(person => person.registration)).toEqual(["0003"]);
     const approval = { ...completed, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: reviewed.expectedImpactHash };
     expect((await http({ ...approval, registrationCorrections: [{ line: 12, registration: "0004" }] }, source)).status).toBe(409);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     expect((await http(approval, source)).status).toBe(200);
     expect(value.employees.map(person => person.registration).sort()).toEqual(["0002", "0003"]);
     expect(value.employees.find(person => person.registration === "0003")).toMatchObject({ sex: "M", activeFrom: "2026-11-18" });
@@ -373,7 +364,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(revision).toBe(2);
     expect(audits).toHaveLength(1);
     expect(mocks.importSeed).toHaveBeenCalledTimes(1);
-    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(dbFake.transaction).toHaveBeenCalledTimes(1);
   });
   it("fills a blank template matrícula but protects a filled row, duplicates and an existing matrícula with another name", async () => {
     value = december();
@@ -419,7 +410,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(reviewed.blockers).toEqual([expect.objectContaining({ code: "AMBIGUOUS_REGISTRATION", line: 3 })]);
     expect(reviewed.impact.people.removed).toEqual([]);
     await expect(apply(settings, source, reviewed)).rejects.toMatchObject({ status: 422 });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it.each([
     ["0002", "1"],
@@ -433,7 +424,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(reviewed.blockers).toEqual([expect.objectContaining({ code: "SOURCE_IDENTITY", line: 3, message: expect.stringContaining("matrícula completa") })]);
     expect(reviewed.impact.people.removed).toEqual([]);
     expect(reviewed.impact.people.added.map(person => person.registration)).not.toContain(incomplete);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("reuses the existing identity and keeps a no-op when a missing matrícula is restored from the official record", async () => {
     value = december();
@@ -448,7 +439,7 @@ describe("administrative replacement with real service and authorization", () =>
     ]);
     await expect(apply(settings, source, reviewed)).rejects.toMatchObject({ code: "ESCALA_IMPORT_NO_CHANGES" });
     expect(value).toEqual(baseline);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("blocks FPRE136 duplicates before replacing the existing registration or its editable work", async () => {
     revision = 7;
@@ -489,7 +480,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(revision).toBe(7);
     expect(revisions).toEqual([]);
     expect(audits).toEqual([]);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.revision).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
@@ -523,7 +514,7 @@ describe("administrative replacement with real service and authorization", () =>
       expect(confirmed.status).toBe(422);
       expect(value).toEqual(baseline);
       expect(revision).toBe(1);
-      expect(mocks.transaction).not.toHaveBeenCalled();
+      expect(dbFake.transaction).not.toHaveBeenCalled();
       expect(mocks.update).not.toHaveBeenCalled();
       expect(mocks.revision).not.toHaveBeenCalled();
       expect(mocks.audit).not.toHaveBeenCalled();
@@ -658,7 +649,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(response.status).toBe(200);
     const { preview } = (await response.json()) as { preview: ImportSyncPreview };
     expect(preview.canApply).toBe(true);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
     const repeated = await previewAdminImport(actor, settings, source);
     expect(repeated.expectedImpactHash).toBe(preview.expectedImpactHash);
     const committed = await http(
@@ -734,7 +725,7 @@ describe("administrative replacement with real service and authorization", () =>
     if (kind === "header") expect(preview.layout).toBe("ESCALA_TEMPLATE");
     if (kind === "wrong-layout") expect(preview.layout).toBe("UNRECOGNIZED");
     await expect(apply(command(), source, preview)).rejects.toMatchObject({ status: 422 });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("preserves textual identity and rejects ambiguous bindings and protected removals", async () => {
     value.employees[1].activeUntil = "2026-12-10";
@@ -825,7 +816,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(preview.blockers).toEqual([expect.objectContaining({ code: "PROTECTED_ASSIGNMENT", employeeId: "e1", date: day.date })]);
     await expect(apply(settings, source, preview)).rejects.toMatchObject({ status: 422 });
     expect(value.assignments).toEqual([day]);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("keeps ordinary legacy work for a retained person while refreshing the reference", async () => {
     value = december();
@@ -861,7 +852,7 @@ describe("administrative replacement with real service and authorization", () =>
     const preview = await previewAdminImport(actor, settings, source);
     expect(preview.blockers).toEqual([expect.objectContaining({ code: "PROTECTED_ASSIGNMENT", date: "2026-12-03" })]);
     await expect(apply(settings, source, preview)).rejects.toMatchObject({ status: 422 });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("replaces unlocked work of a hand-picked clock with FPHI105 and keeps the choice", async () => {
     value = december();
@@ -901,7 +892,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(preview.blockers).toEqual([expect.objectContaining({ code: "EMPTY_SOURCE" })]);
     expect(preview.impact.absences.removed).toEqual([]);
     await expect(apply(settings, source, preview)).rejects.toMatchObject({ status: 422 });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("shows invalid or unmatched FPHI105 lines once, as blockers and without personal data", async () => {
     value = december();
@@ -938,7 +929,7 @@ describe("administrative replacement with real service and authorization", () =>
     expect(preview.layout).toBe("FPHI105");
     expect(preview.blockers.some(problem => problem.code === "EMPTY_SOURCE")).toBe(true);
     await expect(apply(command("ABSENCES"), empty, preview)).rejects.toMatchObject({ status: 422 });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("removes only the reviewed ABSENCE delta and retains identical locked absence objects", async () => {
     value.assignments = [
@@ -1018,7 +1009,7 @@ describe("administrative replacement with real service and authorization", () =>
   it("does not permit absence removal through ordinary SAVE", async () => {
     value.assignments = [{ employeeId: "e2", date: "2026-12-02", kind: "ABSENCE", locked: true }];
     await expect(saveEscala(actor, "w1", 1, { ...value, assignments: [] })).rejects.toMatchObject({ code: "ESCALA_LOCKED_ASSIGNMENT" });
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it.each(["work", "outside-scope"])("rejects an internal absence exception targeting %s", async kind => {
     value.assignments = [
@@ -1046,7 +1037,7 @@ describe("administrative replacement with real service and authorization", () =>
       }),
     ).rejects.toMatchObject({ code: "ESCALA_IMPORT_INTENT_INVALID" });
     expect(verify).not.toHaveBeenCalled();
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
   it("strictly rejects forged authority, duplicate metadata and false confirmation through HTTP", async () => {
     const response = await http({ ...command(), tenantId: "other" });

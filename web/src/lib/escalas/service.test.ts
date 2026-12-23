@@ -1,3 +1,4 @@
+import { dbFake, uniqueViolation } from "@/test/db-fake";
 import { editDraftAbsences } from "./manual-absence";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -69,22 +70,43 @@ const mocks = vi.hoisted(() => ({
   solverSecretPath: undefined as string | undefined,
   solverSecretDescriptor: undefined as number | undefined,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    escalaBranchProfile: { findUnique: vi.fn() },
-    escalaWorkspace: mocks.workspace,
-    escalaRevision: mocks.revision,
-    escalaBranchAccess: mocks.grants,
-    auditLog: mocks.audit,
-    $transaction: mocks.transaction,
-    escalaModuleAccessPolicy: { findUnique: mocks.policy },
-    escalaWorkforce: { findUnique: mocks.workforce },
-    escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays },
-    user: { findFirst: mocks.user },
-    escalaModuleSession: { findFirst: mocks.session },
-    escalaBranchPolicyVersion: { findFirst: mocks.approval, findMany: mocks.periodApprovals },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+// Cada espião é o do dublê do banco; os que continuam `vi.fn()` recebem a chamada encaminhada no `beforeEach`.
+const { models } = dbFake;
+Object.assign(mocks.workspace, {
+  findFirst: models.EscalaWorkspace.first,
+  create: models.EscalaWorkspace.create,
+  updateMany: models.EscalaWorkspace.updateAndCount,
+});
+Object.assign(mocks.revision, { findMany: models.EscalaRevision.all, create: models.EscalaRevision.create });
+Object.assign(mocks.grants, { findMany: models.EscalaBranchAccess.all });
+Object.assign(mocks.audit, { create: models.AuditLog.create, findFirst: models.AuditLog.first });
+Object.assign(mocks.importedTeam, { findUnique: models.EscalaImportedTeam.first, upsert: models.EscalaImportedTeam.upsert });
+Object.assign(mocks, {
+  transaction: dbFake.transaction,
+  policy: models.EscalaModuleAccessPolicy.first,
+  user: models.User.first,
+  session: models.EscalaModuleSession.first,
+  approval: models.EscalaBranchPolicyVersion.first,
+  createApproval: models.EscalaBranchPolicyVersion.create,
+  periodApprovals: models.EscalaBranchPolicyVersion.all,
+  workforce: models.EscalaWorkforce.first,
+  municipalHolidays: models.EscalaMunicipalHolidaySettings.first,
+});
+/** Roteia o que o Prisma 8 lê pela mesma operação: a semana vizinha dentro da transação e a revisão pela chave. */
+function routeSharedOperations() {
+  const findPeers = (query: { where?: { branchCode?: string | { not?: string } } }) =>
+    typeof query.where?.branchCode === "object" && query.where.branchCode.not ? mocks.interbranchPeers(query) : mocks.peers(query);
+  // A relação incluída vem sempre como lista no Prisma 8.
+  models.EscalaWorkspace.all.mockImplementation(async query => {
+    const rows: object[] = await (dbFake.calls.at(-1)?.inTransaction ? findPeers(query) : mocks.workspace.findMany(query));
+    return rows?.map(found => ({ revisions: [], ...found }));
+  });
+  models.EscalaRevision.first.mockImplementation(async query =>
+    typeof query.where?.revision === "number" ? mocks.revision.findUnique(query) : mocks.revision.findFirst(query),
+  );
+  dbFake.execute.mockImplementation(async ({ sql, values }) => (sql.includes("pg_advisory") ? mocks.advisory(sql, ...values) : 1));
+}
 vi.mock("node:fs", async original => {
   const fs = await original<typeof import("node:fs")>();
   return {
@@ -274,10 +296,12 @@ function useCurrent(value: EscalaInput, status = "DRAFT") {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
+  routeSharedOperations();
   mocks.workspace.findFirst.mockResolvedValue(row());
   mocks.workspace.findMany.mockResolvedValue([row()]);
   mocks.workspace.create.mockResolvedValue(row());
-  mocks.workspace.updateMany.mockResolvedValue({ count: 1 });
+  mocks.workspace.updateMany.mockResolvedValue(1);
   mocks.revision.findUnique.mockResolvedValue(version());
   mocks.revision.findMany.mockResolvedValue([]);
   mocks.grants.findMany.mockResolvedValue([]);
@@ -295,26 +319,6 @@ beforeEach(() => {
   mocks.workforce.mockResolvedValue(null);
   mocks.municipalHolidays.mockResolvedValue(null);
   mocks.advisory.mockResolvedValue(1);
-  const findPeers = (query: { where?: { branchCode?: string | { not?: string } } }) =>
-    typeof query.where?.branchCode === "object" && query.where.branchCode.not ? mocks.interbranchPeers(query) : mocks.peers(query);
-  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) =>
-    callback({
-      escalaBranchProfile: { findUnique: vi.fn() },
-      escalaWorkspace: { ...mocks.workspace, findMany: findPeers },
-      escalaRevision: mocks.revision,
-      auditLog: mocks.audit,
-      escalaImportedTeam: mocks.importedTeam,
-      $executeRaw: mocks.advisory,
-      escalaModuleAccessPolicy: { findUnique: mocks.policy },
-      escalaWorkforce: { findUnique: mocks.workforce },
-      escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays },
-      user: { findFirst: mocks.user },
-      escalaBranchAccess: mocks.grants,
-      escalaModuleSession: { findFirst: mocks.session },
-      escalaBranchPolicyVersion: { findFirst: mocks.approval, create: mocks.createApproval },
-      $queryRaw: vi.fn(),
-    }),
-  );
   mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -448,7 +452,7 @@ describe("canonical scheduling branch service", () => {
   it("cannot reopen again after a concurrent change or accept an already open draft", async () => {
     useCurrent(input(), "PUBLISHED");
     const identity = { ...actor };
-    mocks.workspace.updateMany.mockResolvedValue({ count: 0 });
+    mocks.workspace.updateMany.mockResolvedValue(0);
     await expect(reopenEscalaPublication(identity, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_STALE_REVISION", status: 409 });
     expect(mocks.revision.create).not.toHaveBeenCalled();
     expect(mocks.audit.create).not.toHaveBeenCalled();
@@ -595,7 +599,7 @@ describe("canonical scheduling branch service", () => {
     });
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["07:00", "11:00", "12:00", "16:24"], name: "Synthetic" });
     const saved = await saveEscala(actor, "w1", 1, next);
-    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500, expect.objectContaining({ escalaRevision: expect.any(Object) }));
+    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500, expect.objectContaining({ orm: expect.any(Object) }));
     const lockIndex = mocks.advisory.mock.calls.findIndex(([, key]) => key === "escalas-shift-catalog:global");
     expect(lockIndex).toBeGreaterThanOrEqual(0);
     expect(mocks.advisory.mock.invocationCallOrder[lockIndex]).toBeLessThan(mocks.catalogEntry.mock.invocationCallOrder[0]);
@@ -1227,7 +1231,7 @@ describe("canonical scheduling branch service", () => {
     expect(mocks.grants.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: actor.tenantId, userId: operator.userId } }));
   });
   it("reports a concurrent duplicate canonical workspace as a recoverable conflict", async () => {
-    mocks.workspace.create.mockRejectedValue({ code: "P2002", meta: { target: ["tenantId", "branchCode", "startDate", "endDate"] } });
+    mocks.workspace.create.mockRejectedValue(uniqueViolation("EscalaWorkspace_tenantId_branchCode_startDate_endDate_key"));
     const value = input();
     value.branchCode = "8";
     await expect(createEscala(actor, value)).rejects.toMatchObject({ status: 409, code: "ESCALA_ALREADY_EXISTS" });
@@ -1675,7 +1679,7 @@ describe("Escalas publication continuity", () => {
     });
     mocks.workspace.updateMany.mockImplementation(async () => {
       events.push("update");
-      return { count: 1 };
+      return 1;
     });
     mocks.interbranchPeers.mockImplementation(async () => {
       events.push("read-other-branch");
@@ -1684,9 +1688,9 @@ describe("Escalas publication continuity", () => {
     await saveEscala(actor, "w1", 1, input(), true);
     expect(events).toEqual(["lock", "lock", "read", "read", "read-other-branch", "read-other-branch", "update"]);
     const [sql, key] = mocks.advisory.mock.calls[1];
-    expect(Array.from(sql as TemplateStringsArray).join("?")).toBe("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))");
+    expect(sql).toBe("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))");
     expect(key).toBe('escalas-publication:["company-a","02"]');
-    expect(mocks.transaction.mock.calls[0][1]).toEqual({ isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
+    expect(mocks.transaction.mock.calls[0][1]).toEqual({ isolationLevel: "ReadCommitted", timeout: 15000 });
     expect(mocks.workspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "w1", tenantId: "company-a", revision: 1 } }));
   });
 
@@ -1697,7 +1701,13 @@ describe("Escalas publication continuity", () => {
     expect(mocks.peers).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          revisions: { some: { tenantId: actor.tenantId, input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } } },
+          revisions: {
+            some: expect.objectContaining({
+              tenantId: actor.tenantId,
+              RAW: expect.stringContaining("@>"),
+              values: expect.arrayContaining(["{trainingTransfers}", '[{"direction":"OUTBOUND"}]']),
+            }),
+          },
         }),
       }),
     );
@@ -1823,7 +1833,7 @@ describe("Escalas revision service", () => {
         status: "DRAFT",
         revisions: {
           some: { policyOrigins: { some: { revokedAt: { not: null } } } },
-          none: { OR: [{ status: "PUBLISHED" }, { policyOrigins: { some: { revokedAt: null } } }, { approvedPolicyVersion: { is: { revokedAt: null } } }] },
+          none: { OR: [{ status: "PUBLISHED" }, { policyOrigins: { some: { revokedAt: null } } }, { approvedPolicyVersion: { some: { revokedAt: null } } }] },
         },
       },
       select: { id: true },
@@ -1845,7 +1855,7 @@ describe("Escalas revision service", () => {
     );
     mocks.revision.findMany.mockResolvedValue([{ workspaceId: approved.id }]);
     mocks.revision.findUnique.mockImplementation(async ({ where }) => {
-      const { workspaceId, revision } = where.tenantId_workspaceId_revision;
+      const { workspaceId, revision } = where;
       const match = visibleRows.find(item => item.id === workspaceId);
       return { ...version(baseline, revision, match?.status), approvedPolicyVersionId: workspaceId === approved.id || revision === 1 ? "approval" : null };
     });
@@ -1881,7 +1891,7 @@ describe("Escalas revision service", () => {
     const { scoped, baseline, session } = scopedSavedFixture();
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 3, status: "DRAFT" }));
     mocks.revision.findUnique.mockImplementation(async ({ where }) => {
-      const { revision } = where.tenantId_workspaceId_revision;
+      const { revision } = where;
       return revision > 3
         ? null
         : { ...version(baseline, revision, revision === 2 ? "PUBLISHED" : "DRAFT"), approvedPolicyVersionId: revision === 2 ? null : "approval" };
@@ -1914,7 +1924,7 @@ describe("Escalas revision service", () => {
     const result = await getEscala(actor, "w1", 1);
     expect(result.input).toEqual(input());
     expect(mocks.revision.findUnique).toHaveBeenCalledWith({
-      where: { tenantId_workspaceId_revision: { tenantId: "company-a", workspaceId: "w1", revision: 1 } },
+      where: { tenantId: "company-a", workspaceId: "w1", revision: 1 },
     });
     mocks.revision.findUnique.mockResolvedValue(null);
     await expect(getEscala(actor, "w1", 9)).rejects.toMatchObject({ status: 404 });
@@ -1973,7 +1983,7 @@ describe("Escalas revision service", () => {
   it("rejects stale revisions before writes and enforces the transactional compare-and-swap", async () => {
     await expect(saveEscala(actor, "w1", 2, input())).rejects.toMatchObject({ code: "ESCALA_STALE_REVISION" });
     expect(mocks.transaction).not.toHaveBeenCalled();
-    mocks.workspace.updateMany.mockResolvedValue({ count: 0 });
+    mocks.workspace.updateMany.mockResolvedValue(0);
     await expect(saveEscala(actor, "w1", 1, input())).rejects.toMatchObject({ code: "ESCALA_STALE_REVISION" });
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
@@ -2083,7 +2093,7 @@ describe("Escalas revision service", () => {
     const draftInput = { ...source, needsRegeneration: state === "stale", assignments: state === "empty" ? [] : source.assignments };
     mocks.workspace.findMany.mockImplementation(async ({ select }) => (select?.revision ? [draft, december] : []));
     mocks.revision.findUnique.mockImplementation(async ({ where }) => {
-      const id = where.tenantId_workspaceId_revision.workspaceId;
+      const id = where.workspaceId;
       return id === draft.id ? version(draftInput, 5) : id === december.id ? version(source, 4, "PUBLISHED") : version(target);
     });
     mocks.solve.mockResolvedValueOnce({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.01, message: "Synthetic calculation" });
@@ -2733,7 +2743,13 @@ describe("Shared operational provenance", () => {
         startDate,
         endDate,
         visibleMonth: payroll ? null : month,
-        ...(payroll ? { id: selected.approvedPolicyVersionId, snapshot: { path: ["configuration", "periodMode"], equals: periodMode } } : {}),
+        ...(payroll
+          ? {
+              id: selected.approvedPolicyVersionId,
+              RAW: expect.any(String),
+              values: [{ column: "snapshot" }, "{configuration,periodMode}", JSON.stringify(periodMode)],
+            }
+          : {}),
       },
       orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { version: "desc" }],
       select: { id: true, revokedAt: true },
@@ -2867,7 +2883,7 @@ describe("Shared operational provenance", () => {
       ...(source === "PUBLISHED" ? [{ id: "dec-published", revision: 7, status: "PUBLISHED" }] : []),
     ]);
     mocks.revision.findUnique.mockImplementation(async ({ where }) => {
-      const current = where.tenantId_workspaceId_revision.workspaceId === "dec-draft";
+      const current = where.workspaceId === "dec-draft";
       const draftInput = source === "PUBLISHED" ? draft : { ...published, needsRegeneration: source === "STALE_DRAFT" };
       return { ...(current ? version(draftInput, 8) : version(published, 7, "PUBLISHED")), approvedPolicyVersionId: null };
     });
@@ -3123,7 +3139,7 @@ describe("Shared operational provenance", () => {
       { id: "dec-published", revision: 7, status: "PUBLISHED" },
     ]);
     mocks.revision.findUnique.mockImplementation(async ({ where }) => ({
-      input: where.tenantId_workspaceId_revision.workspaceId === "dec-draft" ? staleDraft : december,
+      input: where.workspaceId === "dec-draft" ? staleDraft : december,
       approvedPolicyVersionId: parent.id,
     }));
     const created = await createEscalaMonth(shared, "02", "2027-01");
@@ -3149,10 +3165,11 @@ describe("Shared operational provenance", () => {
         originRevision: 8,
         approvedAt: parent.approvedAt,
       }),
+      select: { id: true },
     });
     mocks.peers.mockResolvedValueOnce([{ id: "jan-draft", revision: 1, status: "DRAFT" }]);
     mocks.revision.findUnique.mockImplementation(async ({ where }) =>
-      where.tenantId_workspaceId_revision.workspaceId === "jan-draft"
+      where.workspaceId === "jan-draft"
         ? { input: created.input, approvedPolicyVersionId: "jan-derived" }
         : { input: december, approvedPolicyVersionId: parent.id },
     );
@@ -3173,13 +3190,14 @@ describe("Shared operational provenance", () => {
         originRevision: 1,
         approvedAt: parent.approvedAt,
       }),
+      select: { id: true },
     });
     parent.revokedAt = new Date();
     await expect(loadEscalaApproval(shared, "jan-derived", undefined, created.input)).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED" });
     await expect(loadEscalaApproval(shared, "feb-derived", undefined, february.input)).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED" });
     mocks.workspace.findFirst.mockResolvedValue(row({ branchCode: "02", startDate: created.input.startDate, endDate: created.input.endDate }));
     mocks.revision.findUnique.mockImplementation(async ({ where }) =>
-      where.tenantId_workspaceId_revision.workspaceId === "dec-draft"
+      where.workspaceId === "dec-draft"
         ? { input: december, approvedPolicyVersionId: parent.id }
         : { ...version(created.input), approvedPolicyVersionId: "jan-derived" },
     );
@@ -3640,7 +3658,7 @@ describe("revisioned manual absences", () => {
 
     mocks.workspace.findFirst.mockResolvedValue(row({ ...identity, revision: 2 }));
     mocks.revision.findUnique.mockImplementation(async ({ where }) =>
-      where.tenantId_workspaceId_revision.revision === 1 ? first : { ...version(reopened.input, 2), approvedPolicyVersionId: "approval" },
+      where.revision === 1 ? first : { ...version(reopened.input, 2), approvedPolicyVersionId: "approval" },
     );
     mocks.peers.mockImplementation(async ({ where }) => (where.id?.not === "w1" ? [] : [{ revisions: [{ input: first.input }] }]));
     const adjusted = await changeEscalaAbsence(scoped, "w1", 2, command);

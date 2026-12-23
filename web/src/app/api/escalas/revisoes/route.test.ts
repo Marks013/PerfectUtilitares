@@ -1,23 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import type { EscalaInput } from "@/lib/escalas/types";
+import { dbFake } from "@/test/db-fake";
 import { GET, POST, PUT } from "./route";
 
 const mocks = vi.hoisted(() => ({
   guard: vi.fn(),
   limit: vi.fn(),
   getEscala: vi.fn(),
-  policy: vi.fn(),
-  user: vi.fn(),
-  execute: vi.fn(),
-  query: vi.fn(),
-  revision: vi.fn(),
-  revisions: vi.fn(),
-  users: vi.fn(),
-  events: vi.fn(),
-  audit: vi.fn(),
-  updateWorkspace: vi.fn(),
-  createRevision: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
@@ -29,18 +19,19 @@ vi.mock("@/lib/escalas/service", async original => ({
   ...(await original<typeof import("@/lib/escalas/service")>()),
   getEscala: mocks.getEscala,
 }));
-vi.mock("@/lib/prisma", () => {
-  const database = {
-    escalaModuleAccessPolicy: { findUnique: mocks.policy },
-    user: { findFirst: mocks.user, findMany: mocks.users },
-    $executeRaw: mocks.execute,
-    $queryRaw: mocks.query,
-    escalaRevision: { findUnique: mocks.revision, findMany: mocks.revisions, create: mocks.createRevision },
-    escalaWorkspace: { updateMany: mocks.updateWorkspace },
-    auditLog: { findMany: mocks.events, create: mocks.audit },
-  };
-  return { prisma: { ...database, $transaction: (run: (tx: typeof database) => unknown) => run(database) } };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const { models } = dbFake;
+const database = {
+  policy: models.EscalaModuleAccessPolicy.first,
+  user: models.User.first,
+  users: models.User.all,
+  revision: models.EscalaRevision.first,
+  revisions: models.EscalaRevision.all,
+  events: models.AuditLog.all,
+  audit: models.AuditLog.create,
+  updateWorkspace: models.EscalaWorkspace.updateAndCount,
+  createRevision: models.EscalaRevision.create,
+};
 
 const tenantId = "tenant-a";
 const address = "http://localhost/api/escalas/revisoes";
@@ -70,25 +61,24 @@ function inputs() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   mocks.guard.mockImplementation(async () => ({ ok: true, actor: { ...admin } }));
   mocks.limit.mockResolvedValue(null);
-  mocks.policy.mockResolvedValue({ tenantId, mode: "SCOPED", version: 1 });
-  mocks.user.mockImplementation(async ({ where }) => ({ ...where, status: "ACTIVE", role: "ADMIN", securityVersion: 1 }));
-  mocks.execute.mockResolvedValue(1);
-  mocks.query.mockResolvedValue([]);
+  database.policy.mockResolvedValue({ tenantId, mode: "SCOPED", version: 1 });
+  database.user.mockImplementation(async ({ where }) => ({ ...where, status: "ACTIVE", role: "ADMIN", securityVersion: 1 }));
 });
 
 describe("histórico e restauração de revisões", () => {
   it("lista as revisões da mais nova para a mais antiga, com autor e tipo de alteração", async () => {
     const { now } = inputs();
     mocks.getEscala.mockResolvedValue({ id: "w", revision: 4, status: "DRAFT", input: now });
-    mocks.revisions.mockResolvedValue([
+    database.revisions.mockResolvedValue([
       { revision: 4, status: "DRAFT", createdAt: new Date("2026-12-16T12:04:00Z"), autosave: true, createdById: "admin" },
       { revision: 3, status: "PUBLISHED", createdAt: new Date("2026-12-16T12:03:00Z"), autosave: false, createdById: "admin" },
       { revision: 1, status: "DRAFT", createdAt: new Date("2026-12-16T12:00:00Z"), autosave: false, createdById: null },
     ]);
-    mocks.users.mockResolvedValue([{ id: "admin", name: "Administração" }]);
-    mocks.events.mockResolvedValue([{ action: "PUBLISH", metadata: { tenantId, revision: 3 } }]);
+    database.users.mockResolvedValue([{ id: "admin", name: "Administração" }]);
+    database.events.mockResolvedValue([{ action: "PUBLISH", metadata: { tenantId, revision: 3 } }]);
     const response = await GET(new Request(`${address}?id=w`));
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -101,8 +91,8 @@ describe("histórico e restauração de revisões", () => {
         expect.objectContaining({ revision: 1, action: "Criação", author: null }),
       ],
     });
-    expect(mocks.revisions).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId, workspaceId: "w" }, orderBy: { revision: "desc" } }));
-    expect(mocks.users).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId, id: { in: ["admin"] } } }));
+    expect(database.revisions).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId, workspaceId: "w" }, orderBy: { revision: "desc" } }));
+    expect(database.users).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId, id: { in: ["admin"] } } }));
   });
 
   it("restaura a revisão escolhida como novo rascunho, mantendo os afastamentos atuais e registrando auditoria", async () => {
@@ -110,21 +100,21 @@ describe("histórico e restauração de revisões", () => {
     mocks.getEscala
       .mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
       .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
-    mocks.revision.mockImplementation(async ({ where }) => {
-      const revision = where.tenantId_workspaceId_revision.revision;
+    database.revision.mockImplementation(async ({ where }) => {
+      const revision = where.revision;
       return revision === 4 ? { input: now, approvedPolicyVersionId: "policy" } : revision === 2 ? { input: old, approvedPolicyVersionId: "policy" } : null;
     });
-    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    database.updateWorkspace.mockResolvedValue(1);
     const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(expect.objectContaining({ revision: 5, restoredFrom: 2 }));
-    expect(mocks.updateWorkspace).toHaveBeenCalledWith(
+    expect(database.updateWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "w", tenantId, branchCode: "08", revision: 4, status: "DRAFT" },
         data: expect.objectContaining({ revision: 5 }),
       }),
     );
-    const created = mocks.createRevision.mock.calls[0][0].data;
+    const created = database.createRevision.mock.calls[0][0].data;
     expect(created).toEqual(
       expect.objectContaining({ tenantId, workspaceId: "w", revision: 5, status: "DRAFT", approvedPolicyVersionId: "policy", createdById: "admin" }),
     );
@@ -133,7 +123,7 @@ describe("histórico e restauração de revisões", () => {
       { employeeId: "p1", date: "2027-01-04", kind: "OFF" },
       expect.objectContaining({ employeeId: "p1", date: "2027-01-05", kind: "ABSENCE" }),
     ]);
-    expect(mocks.audit).toHaveBeenCalledWith({
+    expect(database.audit).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: "RESTORE_REVISION",
         entity: "EscalaWorkspace",
@@ -157,14 +147,14 @@ describe("histórico e restauração de revisões", () => {
     mocks.getEscala
       .mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
       .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
-    mocks.revision.mockImplementation(async ({ where }) => ({
-      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old,
+    database.revision.mockImplementation(async ({ where }) => ({
+      input: where.revision === 4 ? now : old,
       approvedPolicyVersionId: null,
     }));
-    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    database.updateWorkspace.mockResolvedValue(1);
     const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
     expect(response.status).toBe(200);
-    const { input } = mocks.createRevision.mock.calls[0][0].data;
+    const { input } = database.createRevision.mock.calls[0][0].data;
     expect(input.employees[0]).toEqual(
       expect.objectContaining({
         sector: "Depósito",
@@ -186,14 +176,14 @@ describe("histórico e restauração de revisões", () => {
     mocks.getEscala
       .mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
       .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
-    mocks.revision.mockImplementation(async ({ where }) => ({
-      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old,
+    database.revision.mockImplementation(async ({ where }) => ({
+      input: where.revision === 4 ? now : old,
       approvedPolicyVersionId: null,
     }));
-    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    database.updateWorkspace.mockResolvedValue(1);
     const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
     expect(response.status).toBe(200);
-    expect(mocks.createRevision.mock.calls[0][0].data.input.movementPriorities).toBeUndefined();
+    expect(database.createRevision.mock.calls[0][0].data.input.movementPriorities).toBeUndefined();
   });
 
   it("não exige nova proposta quando só o nome cadastral mudou", async () => {
@@ -202,14 +192,14 @@ describe("histórico e restauração de revisões", () => {
     mocks.getEscala
       .mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
       .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
-    mocks.revision.mockImplementation(async ({ where }) => ({
-      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old,
+    database.revision.mockImplementation(async ({ where }) => ({
+      input: where.revision === 4 ? now : old,
       approvedPolicyVersionId: null,
     }));
-    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    database.updateWorkspace.mockResolvedValue(1);
     const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
     expect(response.status).toBe(200);
-    const { input } = mocks.createRevision.mock.calls[0][0].data;
+    const { input } = database.createRevision.mock.calls[0][0].data;
     expect(input.employees[0].name).toBe("Pessoa renomeada");
     expect(input.needsRegeneration).toBeFalsy();
   });
@@ -221,16 +211,14 @@ describe("histórico e restauração de revisões", () => {
     mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "PUBLISHED", input: now });
     expect((await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }))).status).toBe(409);
     mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now });
-    mocks.revision.mockImplementation(async ({ where }) =>
-      where.tenantId_workspaceId_revision.revision === 4 ? { input: now, approvedPolicyVersionId: null } : null,
-    );
+    database.revision.mockImplementation(async ({ where }) => (where.revision === 4 ? { input: now, approvedPolicyVersionId: null } : null));
     const missing = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
     expect(missing.status).toBe(404);
     const other = structuredClone(old);
     other.employees = [...other.employees, { ...other.employees[0], id: "p2", registration: "0002" }];
     mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now, workforce: { needsSync: false } });
-    mocks.revision.mockImplementation(async ({ where }) =>
-      where.tenantId_workspaceId_revision.revision === 4 ? { input: now, approvedPolicyVersionId: null } : { input: other, approvedPolicyVersionId: null },
+    database.revision.mockImplementation(async ({ where }) =>
+      where.revision === 4 ? { input: now, approvedPolicyVersionId: null } : { input: other, approvedPolicyVersionId: null },
     );
     const team = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
     expect(team.status).toBe(409);
@@ -239,7 +227,7 @@ describe("histórico e restauração de revisões", () => {
     expect((await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 4 }))).status).toBe(422);
     expect((await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4 }))).status).toBe(400);
     expect(PUT().status).toBe(405);
-    expect(mocks.createRevision).not.toHaveBeenCalled();
-    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(database.createRevision).not.toHaveBeenCalled();
+    expect(database.audit).not.toHaveBeenCalled();
   });
 });
