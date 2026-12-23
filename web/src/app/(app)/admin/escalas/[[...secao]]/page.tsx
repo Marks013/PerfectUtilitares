@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { Providers } from "@/app/providers";
 import { EscalasAdmin, type EscalasAdminSection } from "@/components/escalas/admin/escalas-admin";
 import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
@@ -20,7 +21,7 @@ export default async function EscalasAdminPage({ params }: { params: Promise<{ s
   if (!context?.administrator) redirect("/escala");
   return (
     <EscalaAccessBoundary initialAccess="ACCOUNT" initialContext={context}>
-      <EscalasAdmin section={section} />
+      <Providers><EscalasAdmin section={section} /></Providers>
     </EscalaAccessBoundary>
   );
 }

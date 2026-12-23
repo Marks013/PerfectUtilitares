@@ -3,6 +3,8 @@
 import { SidePanel } from "@/components/admin/side-panel";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm, useWatch } from "react-hook-form";
 import type { EscalaAdministrationView, EscalaOperatorAdminHttpCommand, EscalaOperatorView } from "@/lib/escalas/access/access-contracts";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { resolveEscalaPermissionScope } from "@/lib/escalas/access/permission-scope";
@@ -107,6 +109,8 @@ export function operatorBranchGrantsForCommand(
   }));
 }
 
+type EditorValues = { username: string; displayName: string; active: boolean; grants: (BranchGrant & { key: string })[] };
+
 function OperatorEditor({
   operator,
   mode,
@@ -120,12 +124,16 @@ function OperatorEditor({
   submit: (command: EscalaOperatorAdminHttpCommand) => void;
   onDirty: (value: boolean) => void;
 }) {
-  const [username, setUsername] = useState(operator?.username ?? "");
-  const [displayName, setDisplayName] = useState(operator?.displayName ?? "");
-  const [active, setActive] = useState(operator?.active ?? true);
-  const [grants, setGrants] = useState<(EscalaOperatorView["branchGrants"][number] & { key: string })[]>(
-    operator?.branchGrants.map((grant) => ({ ...grant, capabilities: [...grant.capabilities], key: grant.branchCode })) ?? [],
-  );
+  const { register, handleSubmit, setValue, getValues, control } = useForm<EditorValues>({
+    defaultValues: {
+      username: operator?.username ?? "",
+      displayName: operator?.displayName ?? "",
+      active: operator?.active ?? true,
+      grants: operator?.branchGrants.map((grant) => ({ ...grant, capabilities: [...grant.capabilities], key: grant.branchCode })) ?? [],
+    },
+  });
+  const { username, displayName, active, grants } = useWatch({ control }) as EditorValues;
+  const setGrants = (next: (previous: EditorValues["grants"]) => EditorValues["grants"]) => setValue("grants", next(getValues("grants")));
   const branchGrants = grants.map(({ key: _key, ...grant }) => grant);
   const accessPreview = previewOperatorBranchAccess(branchGrants, active, mode);
   const profileDirty = Boolean(operator && (username !== operator.username || displayName !== operator.displayName || active !== operator.active));
@@ -163,36 +171,27 @@ function OperatorEditor({
     <div className={styles.stackSmall}>
       <form
         className={styles.stackSmall}
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={handleSubmit(() => {
           if (busy || grantsDirty || !validateProfile()) return;
           if (operator && version) submit({ action: "UPDATE_OPERATOR", ...version, username: username.trim(), displayName: displayName.trim(), active });
           else {
             const validated = validatedGrants();
             if (validated) submit({ action: "CREATE_OPERATOR", username: username.trim(), displayName: displayName.trim(), active, branchGrants: validated });
           }
-        }}
+        })}
       >
         <fieldset disabled={busy || grantsDirty} className={styles.formGrid}>
           <Field label="Nome usado para entrar">
             {(id) => (
-              <input
-                id={id}
-                className={controlClass}
-                required
-                maxLength={160}
-                autoComplete="off"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-              />
+              <input id={id} {...register("username")} className={controlClass} required maxLength={160} autoComplete="off" />
             )}
           </Field>
           <Field label="Nome de exibição">
             {(id) => (
-              <input id={id} className={controlClass} required maxLength={120} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+              <input id={id} {...register("displayName")} className={controlClass} required maxLength={120} />
             )}
           </Field>
-          <Check label="Acesso ativo" checked={active} onChange={setActive} />
+          <Check label="Acesso ativo" checked={active} onChange={(value) => setValue("active", value)} />
         </fieldset>
         {error && (
           <p role="alert" className={styles.errorText}>
@@ -330,53 +329,71 @@ function OperatorEditor({
   );
 }
 
+const adminEndpoint = "/api/escalas/access/admin";
+const adminKey = ["escalas", "access-admin"];
+
+async function requestAdministration(command: EscalaOperatorAdminHttpCommand | undefined, signal: AbortSignal) {
+  const result = await accessRequest<EscalaAdministrationView>(adminEndpoint, command, signal);
+  if (!result.policy || !Array.isArray(result.operators)) throw new Error("A lista de acessos não foi confirmada. Consulte novamente.");
+  return result;
+}
+
+const describeAccessError = (cause: unknown) => clientErrorMessage(cause, "Não foi possível consultar os acessos.");
+
 function Administration() {
-  const [view, setView] = useState<EscalaAdministrationView | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [editingDirty, setEditingDirty] = useState(false);
   const [editorReset, setEditorReset] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const active = useRef<AbortController | null>(null);
   const running = useRef(false);
-  async function request(command?: EscalaOperatorAdminHttpCommand) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    const abort = new AbortController();
-    active.current = abort;
-    try {
-      const result = await accessRequest<EscalaAdministrationView>("/api/escalas/access/admin", command, abort.signal);
-      if (abort.signal.aborted) return;
-      if (!result.policy || !Array.isArray(result.operators)) throw new Error("A lista de acessos não foi confirmada. Consulte novamente.");
-      if (command?.action === "CREATE_OPERATOR") {
-        const previousIds = new Set(view?.operators.map((item) => item.id));
+  const lifetime = useRef(new AbortController());
+  const queryClient = useQueryClient();
+  // Só consulta ao abrir e a pedido: a versão lida é a que autoriza a próxima alteração.
+  const list = useQuery({
+    queryKey: adminKey,
+    queryFn: ({ signal }) => requestAdministration(undefined, signal),
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
+  const change = useMutation({
+    gcTime: 0,
+    mutationFn: (command: EscalaOperatorAdminHttpCommand) => requestAdministration(command, lifetime.current.signal),
+    onSuccess: (result, command) => {
+      if (command.action === "CREATE_OPERATOR") {
+        const previousIds = new Set(queryClient.getQueryData<EscalaAdministrationView>(adminKey)?.operators.map((item) => item.id));
         const created = result.operators.find((item) => !previousIds.has(item.id));
         if (created) setSelected(created.id);
       }
-      setView(result);
-      setNotice(command ? "Alteração confirmada. Confira a lista atualizada abaixo." : "Acessos carregados.");
-    } catch (cause) {
-      if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível consultar os acessos."));
-    } finally {
-      if (active.current === abort && !abort.signal.aborted) {
-        running.current = false;
-        setBusy(false);
-      }
-    }
-  }
-  // Carrega ao abrir a tela; a limpeza cancela a consulta se a tela for fechada antes da resposta.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: uma única carga por montagem.
-  useEffect(() => {
-    void request();
-    return () => {
-      active.current?.abort();
+      queryClient.setQueryData(adminKey, result);
+    },
+    onSettled: () => {
       running.current = false;
-    };
+    },
+  });
+  useEffect(() => {
+    if (lifetime.current.signal.aborted) lifetime.current = new AbortController();
+    return () => lifetime.current.abort();
   }, []);
+  const view = list.data;
+  const busy = list.isFetching || change.isPending;
+  const failure = change.isError ? change.error : !busy && list.isError ? list.error : null;
+  const error = failure ? describeAccessError(failure) : "";
+  const notice = busy || failure ? "" : change.isSuccess ? "Alteração confirmada. Confira a lista atualizada abaixo." : list.isSuccess ? "Acessos carregados." : "";
+
+  function send(command: EscalaOperatorAdminHttpCommand) {
+    if (running.current || list.isFetching) return;
+    running.current = true;
+    change.mutate(command);
+  }
+
+  function reload() {
+    if (running.current) return;
+    change.reset();
+    void list.refetch();
+  }
+
   const operator = view?.operators.find((item) => item.id === selected);
   const open = selected !== null && Boolean(view) && (selected === NEW || Boolean(operator));
   const close = () => {
@@ -413,7 +430,7 @@ function Administration() {
       </header>
       {!open && feedback}
       <div className={styles.actions}>
-        <button type="button" className={buttonClass} disabled={busy} onClick={() => void request()}>
+        <button type="button" className={buttonClass} disabled={busy} onClick={reload}>
           Consultar acessos novamente
         </button>
       </div>
@@ -429,7 +446,7 @@ function Administration() {
                 type="button"
                 className={buttonClass}
                 disabled={busy}
-                onClick={() => void request({ action: "SET_ACCESS_MODE", mode: scoped ? "ADMIN_ONLY" : "SCOPED", expectedVersion: view.policy.version })}
+                onClick={() => send({ action: "SET_ACCESS_MODE", mode: scoped ? "ADMIN_ONLY" : "SCOPED", expectedVersion: view.policy.version })}
               >
                 {scoped ? "Restringir entrada à administração" : "Permitir entrada por nome nas filiais liberadas"}
               </button>
@@ -476,7 +493,7 @@ function Administration() {
                             className={buttonClass}
                             aria-label={`Encerrar sessões de ${item.displayName}`}
                             disabled={busy}
-                            onClick={() => void request({ action: "REVOKE_SESSIONS", operatorId: item.id, expectedPermissionVersion: item.permissionVersion })}
+                            onClick={() => send({ action: "REVOKE_SESSIONS", operatorId: item.id, expectedPermissionVersion: item.permissionVersion })}
                           >
                             Encerrar sessões
                           </button>
@@ -508,7 +525,7 @@ function Administration() {
             operator={operator}
             mode={view.policy.mode}
             busy={busy}
-            submit={(command) => void request(command)}
+            submit={send}
             onDirty={setEditingDirty}
           />
         </SidePanel>
