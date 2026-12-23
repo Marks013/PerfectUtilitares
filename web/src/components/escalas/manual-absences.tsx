@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, useRef, useState, type SubmitEvent } from "react";
+import { useId, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useForm, useWatch } from "react-hook-form";
 import { operationalDates } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels, type EscalaWorkspace } from "@/lib/escalas/types";
 import { absencePeriods } from "./absence-import";
@@ -11,6 +13,7 @@ import type { AbsenceCommand } from "./workspace-team-actions";
 import { displayDate } from "./workspace-model";
 
 type Range = Omit<AbsenceCommand, "action">;
+const emptyRange = { employeeId: "", startDate: "", endDate: "" };
 
 export function ManualAbsences({
   workspace,
@@ -25,12 +28,14 @@ export function ManualAbsences({
   changeAbsence: (command: AbsenceCommand) => Promise<boolean>;
   legacyOnly?: boolean;
 }) {
-  const [employeeId, selectEmployee] = useState("");
-  const [startDate, setStart] = useState("");
-  const [endDate, setEnd] = useState("");
+  const { register, handleSubmit, setValue, control } = useForm({ defaultValues: emptyRange });
+  const { employeeId, startDate, endDate } = useWatch({ control, defaultValue: emptyRange }) as typeof emptyRange;
+  const setStart = (value: string) => setValue("startDate", value);
+  const setEnd = (value: string) => setValue("endDate", value);
   const [confirmation, confirmRemoval] = useState<Range | null>(null);
   const [editing, setEditing] = useState<Range | null>(null);
-  const [removing, setRemoving] = useState(false);
+  const removal = useMutation({ gcTime: 0, mutationFn: changeAbsence, onSettled: () => dialog.current?.close() });
+  const removing = removal.isPending;
   const [submitted, setSubmitted] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const confirmationTitle = useId();
@@ -66,8 +71,14 @@ export function ManualAbsences({
     }
   }
 
-  async function add(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function clearRange() {
+    setEditing(null);
+    setStart("");
+    setEnd("");
+    setSubmitted(false);
+  }
+
+  const add = handleSubmit(async () => {
     if (legacyOnly || disabled || confirmation) return;
     setSubmitted(true);
     if (
@@ -79,22 +90,13 @@ export function ManualAbsences({
           : { action: "ADD_ABSENCE", employeeId, startDate, endDate },
       ))
     ) {
-      setEditing(null);
-      setStart("");
-      setEnd("");
-      setSubmitted(false);
+      clearRange();
     }
-  }
+  });
 
-  async function remove() {
+  function remove() {
     if (!confirmation || disabled || removing) return;
-    setRemoving(true);
-    try {
-      await changeAbsence({ action: "REMOVE_ABSENCE", ...confirmation });
-      dialog.current?.close();
-    } finally {
-      setRemoving(false);
-    }
+    removal.mutate({ action: "REMOVE_ABSENCE", ...confirmation });
   }
 
   return (
@@ -136,8 +138,7 @@ export function ManualAbsences({
                     required
                     className={controlClass}
                     disabled={disabled || Boolean(confirmation || editing)}
-                    value={employeeId}
-                    onChange={(event) => selectEmployee(event.target.value)}
+                    {...register("employeeId")}
                   >
                     <option value="">Selecione</option>
                     {people.map((entry) => (
@@ -179,12 +180,7 @@ export function ManualAbsences({
                 <button
                   type="button"
                   className={buttonClass}
-                  onClick={() => {
-                    setEditing(null);
-                    setStart("");
-                    setEnd("");
-                    setSubmitted(false);
-                  }}
+                  onClick={clearRange}
                 >
                   Cancelar edição
                 </button>
@@ -222,7 +218,7 @@ export function ManualAbsences({
                                   disabled={disabled}
                                   onClick={() => {
                                     setEditing(range);
-                                    selectEmployee(range.employeeId);
+                                    setValue("employeeId", range.employeeId);
                                     setStart(range.startDate);
                                     setEnd(range.endDate);
                                     setSubmitted(false);
@@ -286,7 +282,7 @@ export function ManualAbsences({
               type="button"
               className={`${buttonClass} border-app-coral text-app-danger-text`}
               disabled={disabled || removing || !confirmation}
-              onClick={() => void remove()}
+              onClick={remove}
             >
               Confirmar exclusão
             </button>

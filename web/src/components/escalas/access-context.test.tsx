@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithQueries as renderToStaticMarkup } from "./access-test-support";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";

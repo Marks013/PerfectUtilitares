@@ -1,8 +1,10 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { useEffect, useRef, useState } from "react";
-import type { EscalaApprovedPolicyView, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
+import { useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useForm, useWatch } from "react-hook-form";
+import type { EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -15,6 +17,8 @@ import { PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-
 import type { CreateMonth } from "./workspace-team-actions";
 import styles from "./escalas.module.css";
 
+const emptyEnrollment = { modelId: "", name: "", registration: "", sex: "", activeFrom: "" };
+
 export function useApprovedPolicies(
   branchCode: string,
   startDate: string,
@@ -23,33 +27,23 @@ export function useApprovedPolicies(
   revision = 0,
   periodMode: EscalaPeriodMode = "CALENDAR_MONTH",
 ) {
-  const [retry, setRetry] = useState(0);
-  const key = `${branchCode}:${startDate}:${endDate}:${periodMode}:${revision}:${retry}`;
-  const [state, setState] = useState<{ key: string; policies: EscalaApprovedPolicyView[]; loading: boolean; error: string }>({
-    key: "",
-    policies: [],
-    loading: enabled,
-    error: "",
+  const wanted = enabled && Boolean(branchCode && startDate && endDate);
+  const query = useQuery({
+    queryKey: ["escalas", "approved-policies", branchCode, startDate, endDate, periodMode, revision],
+    queryFn: ({ signal }) => approvedPoliciesFor({ branchCode, startDate, endDate, periodMode }, signal),
+    enabled: wanted,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
   });
-  useEffect(() => {
-    if (!enabled || !branchCode || !startDate || !endDate) return;
-    const abort = new AbortController();
-    setState({ key, policies: [], loading: true, error: "" });
-    void approvedPoliciesFor({ branchCode, startDate, endDate, periodMode }, abort.signal)
-      .then((policies) => {
-        if (!abort.signal.aborted) setState({ key, policies, loading: false, error: "" });
-      })
-      .catch((cause) => {
-        if (!abort.signal.aborted)
-          setState({ key, policies: [], loading: false, error: clientErrorMessage(cause, "Não foi possível consultar as configurações. Tente novamente.") });
-      });
-    return () => abort.abort();
-  }, [branchCode, startDate, endDate, periodMode, enabled, key]);
+  const loading = enabled && (!wanted || query.isFetching);
   return {
-    policies: state.key === key ? state.policies : [],
-    loading: enabled && (state.key !== key || state.loading),
-    error: state.key === key ? state.error : "",
-    refresh: () => setRetry((value) => value + 1),
+    policies: !loading && !query.isError ? (query.data ?? []) : [],
+    loading,
+    error: !loading && query.isError ? clientErrorMessage(query.error, "Não foi possível consultar as configurações. Tente novamente.") : "",
+    refresh: () => void query.refetch(),
   };
 }
 
@@ -182,54 +176,46 @@ export function ApprovedEmployeeForm({
   const input = workspace.input;
   const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, Boolean(approvalId), workspace.revision, input.periodMode);
   const approval = policies.policies.find((policy) => policy.id === approvalId);
-  const [modelId, setModelId] = useState("");
-  const [name, setName] = useState("");
-  const [registration, setRegistration] = useState("");
-  const [sex, setSex] = useState<Required<EscalaEmployeeEnrollment>["sex"] | "">("");
-  const [activeFrom, setActiveFrom] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState("");
-  const submittingRef = useRef(false);
+  const { register, handleSubmit, reset: resetFields, setValue, control } = useForm({ defaultValues: emptyEnrollment });
+  const { modelId, name, registration, sex, activeFrom } = useWatch({ control, defaultValue: emptyEnrollment }) as typeof emptyEnrollment;
+  const enrollment = useMutation({ gcTime: 0, mutationFn: add });
+  const sending = useRef(false);
+  const submitting = enrollment.isPending;
+  const submitError = enrollment.isError
+    ? "Não foi possível confirmar o cadastro. O preenchimento foi mantido; confira a conexão e tente novamente."
+    : enrollment.data === false
+      ? "O cadastro não foi confirmado. O preenchimento foi mantido; confira a orientação do planejamento antes de repetir."
+      : "";
   const model = approval?.regimeModels.find((item) => item.id === modelId);
   const duplicate = Boolean(registration.trim() && input.employees.some((person) => person.registration === registration.trim()));
   const ready = Boolean(model && name.trim() && registration.trim() && sex && isDate(activeFrom) && !duplicate);
   const reset = () => {
-    setName("");
-    setRegistration("");
-    setSex("");
-    setActiveFrom("");
-    setModelId("");
-    setSubmitError("");
+    resetFields(emptyEnrollment);
+    enrollment.reset();
   };
+  const submit = handleSubmit(async () => {
+    if (disabled || sending.current || !model || (sex !== "M" && sex !== "F") || !ready) return;
+    sending.current = true;
+    try {
+      if (await enrollment.mutateAsync({ regimeModelId: model.id, name: name.trim(), registration: registration.trim(), sex, activeFrom }))
+        resetFields(emptyEnrollment);
+    } catch {
+      // A falha fica em enrollment.isError e o preenchimento é mantido.
+    } finally {
+      sending.current = false;
+    }
+  });
   return (
     <details className={styles.disclosure}>
       <summary className={styles.disclosureTrigger}>Adicionar colaborador por modelo aprovado</summary>
-      <form
-        className={styles.stackSmall}
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (disabled || submittingRef.current || !model || !sex || !ready) return;
-          submittingRef.current = true;
-          setSubmitting(true);
-          setSubmitError("");
-          try {
-            if (await add({ regimeModelId: model.id, name: name.trim(), registration: registration.trim(), sex, activeFrom })) reset();
-            else setSubmitError("O cadastro não foi confirmado. O preenchimento foi mantido; confira a orientação do planejamento antes de repetir.");
-          } catch {
-            setSubmitError("Não foi possível confirmar o cadastro. O preenchimento foi mantido; confira a conexão e tente novamente.");
-          } finally {
-            submittingRef.current = false;
-            setSubmitting(false);
-          }
-        }}
-      >
+      <form className={styles.stackSmall} onSubmit={submit}>
         <p className={styles.muted}>
           O cadastro usa a jornada e as regras do modelo aprovado. A próxima importação completa da equipe pode atualizar ou retirar este cadastro do
           planejamento.
         </p>
         <fieldset disabled={disabled || submitting || policies.loading || !approval} className={styles.formGrid}>
           <Field label="Nome completo">
-            {(id) => <input id={id} className={controlClass} value={name} required maxLength={160} onChange={(event) => setName(event.target.value)} />}
+            {(id) => <input id={id} {...register("name")} className={controlClass} required maxLength={160} />}
           </Field>
           <Field
             label="Matrícula"
@@ -237,21 +223,12 @@ export function ApprovedEmployeeForm({
             error={duplicate ? "Esta matrícula já está cadastrada na filial. Confira o cadastro existente." : undefined}
           >
             {(id) => (
-              <input id={id} className={controlClass} value={registration} required maxLength={50} onChange={(event) => setRegistration(event.target.value)} />
+              <input id={id} {...register("registration")} className={controlClass} required maxLength={50} />
             )}
           </Field>
           <Field label="Sexo cadastral">
             {(id) => (
-              <select
-                id={id}
-                className={controlClass}
-                value={sex}
-                required
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setSex(value === "M" || value === "F" ? value : "");
-                }}
-              >
+              <select id={id} {...register("sex")} className={controlClass} required>
                 <option value="">Selecione</option>
                 <option value="F">Feminino</option>
                 <option value="M">Masculino</option>
@@ -260,21 +237,12 @@ export function ApprovedEmployeeForm({
           </Field>
           <Field label="Data real de admissão">
             {(id) => (
-              <input
-                id={id}
-                type="date"
-                min="1900-01-01"
-                max="2099-12-31"
-                className={controlClass}
-                value={activeFrom}
-                required
-                onChange={(event) => setActiveFrom(event.target.value)}
-              />
+              <input id={id} {...register("activeFrom")} type="date" min="1900-01-01" max="2099-12-31" className={controlClass} required />
             )}
           </Field>
           <Field label="Modelo de jornada aprovado">
             {(id) => (
-              <select id={id} required className={controlClass} value={model?.id ?? ""} onChange={(event) => setModelId(event.target.value)}>
+              <select id={id} required className={controlClass} value={model?.id ?? ""} onChange={(event) => setValue("modelId", event.target.value)}>
                 <option value="">Escolha o modelo</option>
                 {approval?.regimeModels.map((item) => (
                   <option key={item.id} value={item.id}>
