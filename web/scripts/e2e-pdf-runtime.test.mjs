@@ -5,19 +5,20 @@ import path from "node:path";
 import test from "node:test";
 import {
   assertE2ePdfRuntimeProfile, assertPdfWorkerImageRevision, createOfficeSandboxVolume,
-  linkPdfWorkerHeartbeat, officeSandboxContainerArguments, pdfWorkerContainerArguments,
-  pdfWorkerPreflightArguments, removeOfficeSandboxVolume, resolveE2ePdfRuntimeImage,
-  unlinkPdfWorkerHeartbeat,
+  createPdfProcessorVolume, linkPdfWorkerHeartbeat, officeSandboxContainerArguments, pdfProcessorContainerArguments,
+  pdfWorkerContainerArguments, pdfWorkerPreflightArguments, removeOfficeSandboxVolume, resolveE2ePdfRuntimeImage,
+  unlinkPdfWorkerHeartbeat, withoutCredentials,
 } from "./e2e-pdf-runtime.mjs";
 
 const run = "perfectutilitares_e2e_general_unique";
 const officeVolume = run + "-office-socket";
+const processorVolume = run + "-processor-socket";
 
-test("the E2E PDF worker mounts temporary storage, heartbeat and a read-only Office socket", () => {
+test("the E2E PDF worker mounts temporary storage, heartbeat and a read-only processor socket", () => {
   const args = pdfWorkerContainerArguments({
     image: "e2e-pdf-worker", name: "e2e-unique", storageDirectory: "/tmp/task/storage",
     recoverySecretPath: "/tmp/task/recovery.secret",
-    heartbeatDirectory: "/tmp/task/worker/data/pdf-jobs", officeVolume, uid: 1001, gid: 1001,
+    heartbeatDirectory: "/tmp/task/worker/data/pdf-jobs", processorVolume, uid: 1001, gid: 1001,
   });
   const values = flag => args.flatMap((item, index) => item === flag ? [args[index + 1]] : []);
   assert.deepEqual(values("--volume"), [
@@ -36,9 +37,9 @@ test("the E2E PDF worker mounts temporary storage, heartbeat and a read-only Off
     "STORAGE_BLOCK_USED_PERCENT", "STORAGE_MIN_FREE_BYTES",
   ]);
   assert.ok(!values("--env").includes("AUTH_SECRET"));
-  assert.deepEqual(values("--env").filter(value => value.includes("=")), ["PDF_OFFICE_SOCKET=/run/pdf-office/convert.sock"]);
+  assert.deepEqual(values("--env").filter(value => value.includes("=")), ["PDF_PROCESSOR_SOCKET=/run/pdf-processor/process.sock"]);
   assert.deepEqual(values("--mount"), [
-    `type=volume,src=${officeVolume},dst=/run/pdf-office,volume-nocopy,readonly`,
+    `type=volume,src=${processorVolume},dst=/run/pdf-processor,volume-nocopy,readonly`,
   ]);
   assert.deepEqual(args.slice(-3), ["e2e-pdf-worker", "node", "/app/dist/pdf-worker.mjs"]);
   assert.throws(() => pdfWorkerContainerArguments({
@@ -49,6 +50,26 @@ test("the E2E PDF worker mounts temporary storage, heartbeat and a read-only Off
     image: "e2e", name: "test", storageDirectory: "/tmp/storage", heartbeatDirectory: "/tmp/task", uid: 0, gid: 0,
     recoverySecretPath: "/tmp/task/recovery.secret",
   }), /non-root/);
+});
+
+test("the E2E PDF processor has no network and receives no credential", () => {
+  const args = pdfProcessorContainerArguments({
+    image: "e2e-pdf-worker", name: "e2e-unique", storageDirectory: "/tmp/task/storage",
+    officeVolume, processorVolume, uid: 1001, gid: 1001,
+  });
+  const values = flag => args.flatMap((item, index) => item === flag ? [args[index + 1]] : []);
+  assert.deepEqual(values("--network"), ["none"]);
+  assert.deepEqual(values("--volume"), ["/tmp/task/storage:/tmp/task/storage"]);
+  assert.deepEqual(values("--mount"), [
+    `type=volume,src=${processorVolume},dst=/run/pdf-processor,volume-nocopy`,
+    `type=volume,src=${officeVolume},dst=/run/pdf-office,volume-nocopy,readonly`,
+  ]);
+  assert.ok(args.includes("--read-only"));
+  assert.ok(!values("--env").some(name => /DATABASE|RESEND|SECRET|TOKEN|KEY/.test(name)));
+  assert.deepEqual(args.slice(-3), ["e2e-pdf-worker", "node", "/app/dist/pdf-processor.mjs"]);
+  assert.deepEqual(withoutCredentials({ DATABASE_URL: "x", RESEND_API_KEY: "x", AUTH_SECRET: "x",
+    PASSWORD_RECOVERY_SECRET_FILE: "x", PDF_STORAGE_DIR: "/tmp", PATH: "/usr/bin" }), { PDF_STORAGE_DIR: "/tmp", PATH: "/usr/bin" });
+  assert.throws(() => createPdfProcessorVolume(() => "", "other-run", 1001, 1001), /owned E2E/);
 });
 
 test("preflight requires both exact images, checks non-root tools, and refuses local LibreOffice", () => {

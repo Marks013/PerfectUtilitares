@@ -179,10 +179,11 @@ COPY --from=pdf-worker-builder --chown=1001:1001 /app/dist ./dist
 COPY --chmod=0444 src/lib/pdf/mono-xobject-resample.py ./mono-xobject-resample.py
 COPY --chmod=0444 src/lib/pdf/jpeg-xobject-resample.py ./jpeg-xobject-resample.py
 COPY ops/container-health/pdf-worker-healthcheck /usr/local/bin/pdf-worker-healthcheck
+COPY ops/container-health/pdf-processor-healthcheck /usr/local/bin/pdf-processor-healthcheck
 COPY --chmod=0444 ops/pdf-office-sandbox/healthcheck.mjs /app/pdf-office-healthcheck.mjs
 # BuildKit applies COPY --chmod to the new directory too. Allow traversal
 # without making the bundled Office scripts writable or executable.
-RUN chmod 0555 /app/pdf-office /usr/local/bin/pdf-worker-healthcheck \
+RUN chmod 0555 /app/pdf-office /usr/local/bin/pdf-worker-healthcheck /usr/local/bin/pdf-processor-healthcheck \
     && command -v pngquant \
     && command -v unpaper \
     && test "$(command -v python3)" = "/opt/pdf-runtime/bin/python3" \

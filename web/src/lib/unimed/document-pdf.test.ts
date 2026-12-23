@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   writeOfficeUpload: vi.fn(),
 }));
 
-vi.mock("node:fs/promises", () => ({ readFile: mocks.readFile }));
 
 vi.mock("pdf-lib", () => ({
   PDFDocument: { load: mocks.loadPdf },
@@ -40,7 +39,7 @@ vi.mock("@/lib/pdf/queue", () => ({
 
 vi.mock("@/lib/pdf/storage", () => ({
   removePdfJobFiles: mocks.removeJobFiles,
-  resolvePdfStorageKey: (key: string) => `/data/pdf-jobs/${key}`,
+  readPdfStorageFile: mocks.readFile,
   writeOfficeUpload: mocks.writeOfficeUpload,
 }));
 

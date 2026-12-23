@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import type { UnimedDocumentKind } from "@/generated/prisma/client";
 import { PDFDocument } from "pdf-lib";
 import {
@@ -10,7 +9,7 @@ import { getPdfJobExpiry } from "@/lib/pdf/constants";
 import { createPdfQueuePublisher, PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import {
   removePdfJobFiles,
-  resolvePdfStorageKey,
+  readPdfStorageFile,
   writeOfficeUpload,
 } from "@/lib/pdf/storage";
 import { prisma } from "@/lib/prisma";
@@ -284,7 +283,7 @@ export async function getUnimedDocumentPdf(
 
   try {
     const bytes = new Uint8Array(
-      await readFile(resolvePdfStorageKey(output.storageKey)),
+      await readPdfStorageFile(output.storageKey),
     );
     const digest = createHash("sha256").update(bytes).digest("hex");
     if (

@@ -3,9 +3,8 @@ import {
   pdfManifestSchema,
   type PdfManifest,
 } from "@/lib/pdf/schema";
-import { prisma } from "@/lib/prisma";
 
-export const STRUCTURAL_OPERATIONS = new Set([
+const structuralOperations = [
   "MERGE",
   "SPLIT",
   "ROTATE",
@@ -16,16 +15,20 @@ export const STRUCTURAL_OPERATIONS = new Set([
   "EDIT",
   "ANNOTATE",
   "PDF_TO_JPG",
-]);
+] as const;
 
-export const NON_STRUCTURAL_OPERATIONS = new Set([
+const nonStructuralOperations = [
   "COMPRESS",
   "JPG_TO_PDF",
   "PDF_TO_WORD",
   "PDF_TO_EXCEL",
   "WORD_TO_PDF",
   "EXCEL_TO_PDF",
-]);
+] as const;
+
+export const STRUCTURAL_OPERATIONS = new Set<string>(structuralOperations);
+export const NON_STRUCTURAL_OPERATIONS = new Set<string>(nonStructuralOperations);
+export const PDF_PROCESSOR_OPERATIONS = [...structuralOperations, ...nonStructuralOperations] as const;
 
 export class PdfProcessingError extends Error {
   constructor(
@@ -119,14 +122,3 @@ export function createOutputName(inputName: string, operation: string) {
 }
 
 export type PdfExecution = { id: string; startedAt: Date; recoveryAttempt: number };
-
-export async function updateProgress(
-  execution: PdfExecution & { status: "RUNNING" },
-  progress: number,
-) {
-  await prisma.pdfJob.updateMany({
-    where: execution,
-    data: { progress: Math.max(1, Math.min(99, Math.round(progress))) },
-  });
-}
-

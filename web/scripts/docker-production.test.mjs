@@ -10,6 +10,8 @@ const imageId = "sha256:" + "d".repeat(64);
 const databaseImage = "sha256:" + "f".repeat(64);
 const office = "pdf-office-sandbox";
 const coreServices = ["app", "pdf-worker", "escalas-solver"];
+const processor = "pdf-processor";
+const deployedServices = ["app", processor, "pdf-worker", "escalas-solver"];
 const imageVariables = {
   migrate: "RELEASE_MIGRATE_IMAGE",
   app: "RELEASE_APP_IMAGE",
@@ -35,6 +37,7 @@ test("the release migrator defaults to schema migrations and leaves seed opt-in"
 });
 
 function resolvedCompose(environment) {
+  const processorSocket = { type: "volume", target: "/run/pdf-processor", source: "pdf-processor-socket", volume: { nocopy: true } };
   const socket = { type: "volume", target: "/run/pdf-office", source: "pdf-office-socket", volume: { nocopy: true } };
   return {
     services: {
@@ -44,9 +47,15 @@ function resolvedCompose(environment) {
       [office]: { image: environment.PDF_OFFICE_RUNTIME_IMAGE, network_mode: "none", read_only: true, pull_policy: "never",
         user: "1001:1001", cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"], volumes: [socket] },
       "pdf-worker": { image: environment.RELEASE_PDF_WORKER_IMAGE || "web-pdf-worker",
-        volumes: [{ ...socket, read_only: true }], environment: { PDF_OFFICE_SOCKET: "/run/pdf-office/convert.sock" } },
+        volumes: [{ ...processorSocket, read_only: true }], environment: { PDF_PROCESSOR_SOCKET: "/run/pdf-processor/process.sock" } },
+      [processor]: { image: environment.RELEASE_PDF_WORKER_IMAGE || "web-pdf-worker", network_mode: "none", read_only: true,
+        cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"], volumes: [processorSocket, { ...socket, read_only: true }],
+        environment: { PDF_PROCESSOR_SOCKET: "/run/pdf-processor/process.sock", PDF_OFFICE_SOCKET: "/run/pdf-office/convert.sock" } },
     },
-    volumes: { "pdf-office-socket": { driver: "local", driver_opts: { type: "tmpfs", device: "tmpfs" } } },
+    volumes: {
+      "pdf-office-socket": { driver: "local", driver_opts: { type: "tmpfs", device: "tmpfs" } },
+      "pdf-processor-socket": { driver: "local", driver_opts: { type: "tmpfs", device: "tmpfs" } },
+    },
   };
 }
 
@@ -65,7 +74,7 @@ function executor(ids, states, calls = []) {
 }
 
 test("every built and deployed service, including Solver, must match its revision", () => {
-  assert.deepEqual(productionServices, [...coreServices, office]);
+  assert.deepEqual(productionServices, [...deployedServices, office]);
   for (const service of productionServices) {
     const calls = [];
     assertRunningRevision(service, revision, env, executor("one\ntwo", `true ${revision}\ntrue ${revision}`, calls));
@@ -119,7 +128,7 @@ function releaseFixture() {
       if (args.at(-1) === "db") return state.database;
       if (args.at(-1) === office) return `true ${state.health} ${state.officeRevision} ${state.officeImage}`;
       if (args.at(-1) === "migrate") return `exited 0 ${revision} ${state.runningIds.migrate}`;
-      return `true ${revision} ${state.runningIds[args.at(-1)]}`;
+      return `true ${revision} ${state.runningIds[args.at(-1) === processor ? "pdf-worker" : args.at(-1)]}`;
     }
     if (args[0] === "compose" && args[1] === "ps" && args.includes("--quiet")) return args.at(-1);
     return "";
@@ -407,11 +416,30 @@ test("normal deploy refuses unsafe Office topology before doing a build", () => 
     config => { config.services[office].env_file = ["private.env"]; },
     config => { config.services[office].pull_policy = "always"; },
     config => { config.services[office].volumes.push({ type: "bind", source: "/private", target: "/data" }); },
-    config => { config.services["pdf-worker"].volumes[0].read_only = false; },
+    config => { config.services[processor].volumes[1].read_only = false; },
     config => { config.volumes["pdf-office-socket"].external = true; },
   ]) {
     const f = releaseFixture(); f.state.tuneConfig = tune;
     assert.throws(() => releaseProduction("deploy", f), /Composição Office/);
+    assert.equal(f.events.some(event => event[2] === "build" || event[2] === "up"), false);
+  }
+});
+
+test("normal deploy refuses a PDF processor with credentials, network or another image", () => {
+  for (const tune of [
+    config => { delete config.services[processor]; },
+    config => { config.services[processor].network_mode = "bridge"; },
+    config => { config.services[processor].env_file = ["runtime-database.env"]; },
+    config => { config.services[processor].secrets = ["password_recovery_secret"]; },
+    config => { config.services[processor].environment.DATABASE_URL = "postgresql://example"; },
+    config => { config.services[processor].environment.RESEND_API_KEY = "example"; },
+    config => { config.services[processor].image = "another-image"; },
+    config => { config.services[processor].read_only = false; },
+    config => { config.services["pdf-worker"].volumes[0].read_only = false; },
+    config => { delete config.services["pdf-worker"].environment.PDF_PROCESSOR_SOCKET; },
+  ]) {
+    const f = releaseFixture(); f.state.tuneConfig = tune;
+    assert.throws(() => releaseProduction("deploy", f), /processador de PDF/);
     assert.equal(f.events.some(event => event[2] === "build" || event[2] === "up"), false);
   }
 });
@@ -490,7 +518,8 @@ function emergencyFixture() {
         if (args.includes(state.database)) return state.health;
         if (args.at(-1) === state.officeContainer) return `true ${state.officeHealth} ${"b".repeat(40)} ${imageId}`;
         if (!args[4].startsWith("{{.State.Running}}")) return state.deployed;
-         return args.includes(state.runtimeService) ? state.runtimeState : `true ${revision} ${imageIds[args.at(-1)]}`;
+         return args.includes(state.runtimeService) ? state.runtimeState
+           : `true ${revision} ${imageIds[args.at(-1) === processor ? "pdf-worker" : args.at(-1)]}`;
       }
       if (args[1] === "ps" && args.includes("--quiet")) {
         if (args.at(-1) === "db") return state.database;
@@ -511,11 +540,11 @@ test("emergency release deploys only app, PDF and solver, without dependencies o
   assert.deepEqual(f.calls.at(-1), ["record-retention", revision]);
   assert.deepEqual(f.calls.filter(call => call[2] === "build"), [["docker", "compose", "build", ...coreServices]]);
   assert.deepEqual(f.calls.filter(call => call[2] === "up"), [[
-    "docker", "compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...coreServices,
+    "docker", "compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...deployedServices,
   ]]);
   assert.deepEqual(f.calls.find(call => call[0] === "node"),
     ["node", "scripts/audit-container-images.mjs", ...coreServices.map(service => imageIds[service])]);
-  assert.equal(f.calls.filter(call => call[1] === "inspect" && call[5].startsWith("{{.State.Running}} {{index")).length, 3);
+  assert.equal(f.calls.filter(call => call[1] === "inspect" && call[5].startsWith("{{.State.Running}} {{index")).length, 4);
   assert.equal(f.calls.filter(call => call[1] === "inspect" && call.at(-1) === "db-1").length, 3);
   assert.equal(f.calls.some(call => call[1] === "builder" || call.includes("migrate")), false);
   assert.match(f.messages[0], /Falha de Escalas.*Sem suíte nem emissão de comprovante/);

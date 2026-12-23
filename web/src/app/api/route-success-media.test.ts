@@ -145,7 +145,7 @@ vi.mock("@/lib/pdf/storage", async () => {
     },
     PdfStorageError,
     removePdfStorageKey: vi.fn(async () => undefined),
-    resolvePdfStorageKey: () => "/tmp/perfectutilitares-route-test",
+    readPdfStorageFile: async () => Buffer.from("image"),
     sanitizeImageFileName: () => "image.jpg",
     sanitizeOfficeFileName: () => "document.docx",
     writeImageUpload: vi.fn(async () => ({

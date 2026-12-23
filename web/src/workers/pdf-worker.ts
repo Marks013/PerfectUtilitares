@@ -5,6 +5,7 @@ import type { JobWithMetadata } from "pg-boss";
 import { prisma } from "@/lib/prisma";
 import { registerPasswordRecoveryWorker } from "@/lib/auth/password-recovery-worker";
 import { processPdfJob } from "@/lib/pdf/processor";
+import { pdfProcessorSocket, readPdfProcessorHealth } from "@/lib/pdf/processor-client";
 import { runWithPdfAbortSignal } from "@/lib/pdf/execution-abort";
 import { guardPdfExecution } from "@/lib/pdf/execution-guard";
 import { isNonRetryablePdfError } from "@/lib/pdf/retry-policy";
@@ -56,6 +57,12 @@ Sentry.init({
   tracesSampleRate: sentrySampleRate(process.env.SENTRY_TRACES_SAMPLE_RATE, 0.1),
   beforeSend: beforeSendScrubber,
 });
+
+const processorSocket = pdfProcessorSocket();
+if (!processorSocket && process.env.NODE_ENV === "production") {
+  // Uploaded files are only opened by the pdf-processor, which has no credentials.
+  throw new Error("PDF_PROCESSOR_SOCKET ausente: o worker não abre arquivos em produção.");
+}
 
 const boss = await getPdfQueue();
 const readWorkerLimit = (value: string | undefined, fallback: number) => {
@@ -257,6 +264,7 @@ function refreshWorkerHeartbeat() {
       process.env.PDF_STORAGE_DIR ?? "/data/pdf-jobs",
       fsConstants.R_OK | fsConstants.W_OK,
     );
+    if (processorSocket) await assertPdfProcessorReady(processorSocket);
     const temporaryPath = `${heartbeatPath}.${process.pid}.tmp`;
     await writeFile(
       temporaryPath,
@@ -280,6 +288,16 @@ function refreshWorkerHeartbeat() {
       heartbeatPromise = null;
     });
   return heartbeatPromise;
+}
+
+// The app only queues work while this heartbeat is fresh, so it also has to
+// mean that the processor answers and runs the same revision.
+async function assertPdfProcessorReady(socketPath: string) {
+  const processor = await readPdfProcessorHealth(socketPath);
+  if (processor?.revision !== currentPdfCompressionRevision()
+    || processor.protocolRevision !== currentPdfCompressionProtocolRevision()) {
+    throw new Error("PDF_PROCESSOR_UNAVAILABLE");
+  }
 }
 
 let reconciliationCursor: string | undefined;

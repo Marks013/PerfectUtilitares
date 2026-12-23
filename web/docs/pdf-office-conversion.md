@@ -27,6 +27,7 @@ O editor salva rascunhos em sequência e aguarda a última gravação antes de p
 - `ops/pdf-worker/office-requirements.txt` fixa 13 dependências diretas e transitivas com SHA256 dos wheels da plataforma atual: ARM64, musl e Python 3.14. Outra plataforma exige regenerar e verificar o lock.
 - `/opt/pdf-office` é uma venv isolada, sem pacotes Python do sistema. O OCR existente usa o runtime do sistema e não é atualizado por essa instalação.
 - O estágio Docker `pdf-office-deps` instala e verifica as dependências antes da cópia do código. O cache BuildKit de pip é exclusivo da plataforma e usa `sharing=locked`; não integra a imagem final.
+- A conversão roda no `pdf-processor`, que usa a imagem do worker e não tem banco, segredos nem rede.
 - O worker copia somente a venv e os três módulos Python de produção. Testes e ferramentas de instalação adicionais não são copiados para o runtime final.
 - Cada conversão usa diretório privado em `job/work/UUID`; cache de fontes e temporários ficam nesse diretório e são removidos ao concluir ou falhar.
 - Limites Office: 5 PDFs por lote, 100 páginas por arquivo, 100.000 caracteres por página, 40 megapixels na análise gráfica, 1,5 GiB de espaço de endereçamento do subprocesso e até 8 minutos por lote. OCR usa um processo, até 45 segundos por página e 240 segundos no total. Saída máxima: 100 MB.

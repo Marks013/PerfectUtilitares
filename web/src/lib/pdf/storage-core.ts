@@ -86,7 +86,7 @@ export class PdfStorageError extends Error {
   }
 }
 
-function getPdfStorageRoot() {
+export function getPdfStorageRoot() {
   const configuredRoot = process.env.PDF_STORAGE_DIR;
 
   if (configuredRoot) {

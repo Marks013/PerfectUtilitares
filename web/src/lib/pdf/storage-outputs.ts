@@ -3,7 +3,6 @@ import { createReadStream } from "node:fs";
 import {
   mkdir,
   open,
-  readFile,
   rename,
   rm,
   stat,
@@ -19,6 +18,7 @@ import {
   validateGeneratedPdf,
   validateOfficeArchive,
 } from "./storage-core";
+import { openStoredPdfFile } from "./storage-open";
 
 export async function writePdfOutput(
   jobId: string,
@@ -197,11 +197,9 @@ export async function discardPdfOutput(
 }
 
 export async function openPdfStorageDownload(storageKey: string) {
-  const handle = await open(resolveInsideStorage(storageKey), "r");
+  const handle = await openStoredPdfFile(storageKey);
   try {
-    const stats = await handle.stat();
-    if (!stats.isFile()) throw new Error("Artefato não é um arquivo.");
-    return { handle, stats };
+    return { handle, stats: await handle.stat() };
   } catch (error) {
     await handle.close().catch(() => undefined);
     throw error;
@@ -209,7 +207,12 @@ export async function openPdfStorageDownload(storageKey: string) {
 }
 
 export async function readPdfStorageFile(storageKey: string) {
-  return readFile(resolveInsideStorage(storageKey));
+  const handle = await openStoredPdfFile(storageKey);
+  try {
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function removePdfJobFiles(jobId: string) {

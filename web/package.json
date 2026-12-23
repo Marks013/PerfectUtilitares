@@ -32,7 +32,7 @@
     "prebuild": "npm run setup:env && npm run sync:check && npm run sync:pdfjs && npm run prisma:generate && npm run build:ferias-worker && npm run build:unimed-worker",
     "build": "next build",
     "build:ferias-worker": "node scripts/build-ferias-worker.mjs",
-    "build:pdf-worker": "esbuild src/workers/pdf-worker.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:@sentry/nextjs=@sentry/node --outfile=dist/pdf-worker.mjs",
+    "build:pdf-worker": "esbuild src/workers/pdf-worker.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:@sentry/nextjs=@sentry/node --outfile=dist/pdf-worker.mjs && esbuild src/workers/pdf-processor.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:@sentry/nextjs=@sentry/node --outfile=dist/pdf-processor.mjs",
     "build:unimed-worker": "node scripts/build-unimed-worker.mjs",
     "docker:build": "node scripts/docker-production.mjs build",
     "docker:deploy": "node scripts/docker-production.mjs deploy",

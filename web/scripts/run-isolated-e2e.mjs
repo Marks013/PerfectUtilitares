@@ -11,9 +11,10 @@ import dotenv from "dotenv";
 import pg from "pg";
 import { cleanupPhase, listedCases, parseSuiteArguments, phaseEnvironment, selectedPhases, suitePhases } from "./e2e-suite-plan.mjs";
 import {
-  assertE2ePdfRuntimeProfile, createOfficeSandboxVolume, linkPdfWorkerHeartbeat,
-  officeSandboxContainerArguments, pdfWorkerContainerArguments, pdfWorkerPreflightArguments,
-  removeOfficeSandboxVolume, resolveE2ePdfRuntimeImage, unlinkPdfWorkerHeartbeat,
+  assertE2ePdfRuntimeProfile, createOfficeSandboxVolume, createPdfProcessorVolume, linkPdfWorkerHeartbeat,
+  officeSandboxContainerArguments, pdfProcessorContainerArguments, pdfProcessorContainerSocket,
+  pdfWorkerContainerArguments, pdfWorkerPreflightArguments, removeOfficeSandboxVolume,
+  removePdfProcessorVolume, resolveE2ePdfRuntimeImage, unlinkPdfWorkerHeartbeat, withoutCredentials,
 } from "./e2e-pdf-runtime.mjs";
 
 import { releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
@@ -340,6 +341,9 @@ let solverId;
 let pdfWorkerId;
 let officeSandboxId;
 let officeSocketVolume;
+let processor;
+let pdfProcessorId;
+let processorSocketVolume;
 let pdfHeartbeatLink;
 let created = false;
 
@@ -434,6 +438,8 @@ try {
     REAJUSTE_SALARIAL_ENABLED: "true",
     PDF_STORAGE_DIR: path.join(temp, "pdf-storage"),
     PDF_WORKER_HEARTBEAT_PATH: pdfWorkerHeartbeatPath,
+    // Unix socket paths are limited to about 100 bytes, so keep this one short.
+    PDF_PROCESSOR_SOCKET: pdfWorkerImage ? pdfProcessorContainerSocket : path.join(temp, "processor.sock"),
     SENTRY_DSN: "",
     SENTRY_AUTH_TOKEN: "",
   };
@@ -460,6 +466,7 @@ try {
     const standalone = standaloneCwd;
     await access(path.join(standalone, "server.js"));
     await access(path.join(cwd, "dist", "pdf-worker.mjs"));
+    await access(path.join(cwd, "dist", "pdf-processor.mjs"));
     for (const relative of [
       "public", ".next/static", "dist/ferias-workbook-worker.cjs",
       "dist/unimed-workbook-worker.cjs",
@@ -475,13 +482,19 @@ try {
       ...env, PORT: String(port), HOSTNAME: "127.0.0.1",
     });
     // Both runtimes resolve the heartbeat relative to their cwd, as in Docker.
-    if (!pdfWorkerImage) worker = start("node", [path.join(cwd, "dist", "pdf-worker.mjs")], env, runtimeCwd);
+    if (!pdfWorkerImage) {
+      processor = start("node", [path.join(cwd, "dist", "pdf-processor.mjs")], withoutCredentials(env), runtimeCwd);
+      worker = start("node", [path.join(cwd, "dist", "pdf-worker.mjs")], env, runtimeCwd);
+    }
   } else {
     // Direct next dev does not invoke npm's lifecycle hooks. Fresh checkouts need
     // the same generated browser assets and workers as the documented dev command.
     await run("npm", ["run", "predev"], env);
     app = start("npx", ["next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], env);
-    if (!pdfWorkerImage) worker = start("npx", ["tsx", "src/workers/pdf-worker.ts"], env);
+    if (!pdfWorkerImage) {
+      processor = start("npx", ["tsx", "src/workers/pdf-processor.ts"], withoutCredentials(env));
+      worker = start("npx", ["tsx", "src/workers/pdf-worker.ts"], env);
+    }
   }
   if (pdfWorkerImage) {
     pdfHeartbeatLink = await linkPdfWorkerHeartbeat(pdfWorkerHeartbeatPath, path.join(temp, "worker"));
@@ -489,10 +502,17 @@ try {
       ...env, NEXT_PUBLIC_SENTRY_DSN: "", SENTRY_DSN: "", SENTRY_AUTH_TOKEN: "",
       PASSWORD_RECOVERY_SECRET_FILE: "/run/secrets/password_recovery_secret",
     };
+    processorSocketVolume = createPdfProcessorVolume(capture, name, process.getuid(), process.getgid());
+    pdfProcessorId = capture("docker", pdfProcessorContainerArguments({
+      image: workerImageId, name: name + "-pdf-processor", storageDirectory: env.PDF_STORAGE_DIR,
+      officeVolume: officeSocketVolume, processorVolume: processorSocketVolume,
+      uid: process.getuid(), gid: process.getgid(),
+    }), workerEnv);
+    processor = start("docker", ["start", "--attach", pdfProcessorId], workerEnv);
     pdfWorkerId = capture("docker", pdfWorkerContainerArguments({
       image: workerImageId, name: name + "-pdf-worker",
       storageDirectory: env.PDF_STORAGE_DIR, heartbeatDirectory: pdfHeartbeatLink.directory,
-      recoverySecretPath, officeVolume: officeSocketVolume,
+      recoverySecretPath, processorVolume: processorSocketVolume,
       uid: process.getuid(), gid: process.getgid(),
     }), workerEnv);
     worker = start("docker", ["start", "--attach", pdfWorkerId], workerEnv);
@@ -505,6 +525,7 @@ try {
   executionError = error;
   if (app?.output?.length) console.error(app.output.join("").split(/\r?\n/).slice(-30).join("\n"));
   if (worker?.output?.length) console.error(worker.output.join("").split(/\r?\n/).slice(-30).join("\n"));
+  if (processor?.output?.length) console.error(processor.output.join("").split(/\r?\n/).slice(-30).join("\n"));
 } finally {
   let cleanupFailed = false;
   try {
@@ -520,6 +541,13 @@ try {
     }],
     ["application", () => stop(app)],
     ["worker", () => stop(worker)],
+    ["PDF processor", async () => {
+      if (pdfProcessorId) capture("docker", ["rm", "--force", pdfProcessorId]);
+      await stop(processor);
+    }],
+    ["PDF processor socket volume", async () => {
+      if (processorSocketVolume) removePdfProcessorVolume(capture, name, processorSocketVolume);
+    }],
     ["solver", async () => { if (solverId) capture("docker", ["stop", "--time", "3", solverId]); }],
     ["HTTPS proxy", async () => { await secureProxy?.close(); }],
     ["mail capture", async () => { await mail?.close(); }],

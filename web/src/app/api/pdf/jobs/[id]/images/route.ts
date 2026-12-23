@@ -13,7 +13,7 @@ import { MAX_PDF_IMAGE_BYTES, MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
 import { receivePdfInput } from "@/lib/pdf/input-upload";
 import {
   PdfStorageError,
-  resolvePdfStorageKey,
+  readPdfStorageFile,
   sanitizeImageFileName,
   writeImageUpload,
 } from "@/lib/pdf/storage";
@@ -33,7 +33,7 @@ const EXPECTED_FORMATS = {
 async function verifyStoredImage(storageKey: string, mimeType: ImageMimeType) {
   let metadata: Metadata | null = null;
   try {
-    metadata = await sharp(resolvePdfStorageKey(storageKey), {
+    metadata = await sharp(await readPdfStorageFile(storageKey), {
       limitInputPixels: 100_000_000,
     }).metadata();
   } catch {
