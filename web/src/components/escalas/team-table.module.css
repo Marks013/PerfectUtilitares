@@ -1,10 +1,17 @@
-.table { inline-size: 100%; min-inline-size: 0; border-collapse: collapse; font-size: .875rem; line-height: 1.5; text-align: start; }
-.table th, .table td { padding: .625rem .5rem; border-block-end: 1px solid var(--app-border); text-align: start; vertical-align: middle; font-weight: 400; overflow-wrap: anywhere; }
+/* A lista se ajusta à largura que tem, não à largura da janela. */
+.frame { min-inline-size: 0; container-type: inline-size; }
+/* Larguras fixas: um motivo comprido em Situação não pode espremer as outras colunas. */
+.table { inline-size: 100%; min-inline-size: 0; table-layout: fixed; border-collapse: collapse; font-size: .875rem; line-height: 1.5; text-align: start; }
+.table th, .table td { padding: .625rem .5rem; border-block-end: 1px solid var(--app-border); text-align: start; vertical-align: middle; font-weight: 400; overflow-wrap: break-word; }
+.table thead th:nth-child(3) { inline-size: 8.5rem; }
+.table thead th:nth-child(4) { inline-size: 14rem; }
+.table thead th:nth-child(5) { inline-size: 28rem; }
 .table thead th { font-size: .8125rem; font-weight: 650; color: var(--app-muted); }
 /* A segunda linha de cada coluna tem o mesmo tamanho e cor da primeira. */
 .table tbody span { display: block; font-variant-numeric: tabular-nums; }
 .name { font-weight: 650; }
 .person { display: flex; align-items: center; gap: .25rem; }
+.person > div { min-inline-size: 0; }
 .pick { display: grid; place-items: center; flex: none; inline-size: 2.75rem; block-size: 2.75rem; cursor: pointer; }
 .pick input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--app-action-blue); }
 .batch { display: grid; gap: .75rem; }
@@ -18,11 +25,22 @@
 .filters button[aria-pressed="true"] { border-color: var(--app-action-blue); background: var(--app-input); box-shadow: inset 0 -2px 0 var(--app-action-blue); }
 .toolbar { display: grid; gap: .75rem; }
 @media (min-width: 48rem) { .toolbar { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
-@media (max-width: 63.999rem) {
-  .table, .table tbody, .table tr, .table th, .table td { display: block; min-inline-size: 0; }
-  .table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding-block: .75rem; border-block-end: 1px solid var(--app-border); }
+/* Sem largura para uma linha só: os dados ficam numa faixa e os botões na faixa de baixo. */
+@container (max-width: 71.999rem) {
+  .table, .table thead, .table tbody { display: block; }
+  .table tr { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 8.5rem minmax(0, 1.5fr); padding-block: .625rem; border-block-end: 1px solid var(--app-border); }
   /* Dois ".table" para vencer a borda padrão das tabelas do Escalas. */
-  .table.table tbody > tr > th, .table.table tbody > tr > td { padding: 0; border: 0; }
-  .table tbody th, .table tbody td[data-label="Ações"] { grid-column: 1 / -1; }
+  .table.table thead > tr > th, .table.table tbody > tr > th, .table.table tbody > tr > td { inline-size: auto; min-inline-size: 0; padding: 0 .5rem; border: 0; }
+  .table thead th:last-child { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table.table tbody > tr > td[data-label="Ações"] { grid-column: 1 / -1; padding-block-start: .5rem; }
+  /* Os botões começam alinhados ao nome, depois da caixa de seleção. */
+  .table.table tbody > tr:has(.pick) > td[data-label="Ações"] { padding-inline-start: 3.5rem; }
+}
+/* Celular: cada pessoa vira um cartão, sem rolagem lateral. */
+@container (max-width: 39.999rem) {
+  .table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tr { grid-template-columns: minmax(0, 1fr) minmax(0, 8.5rem); gap: .5rem; padding-block: .75rem; }
+  .table.table tbody > tr > th, .table.table tbody > tr > td, .table.table tbody > tr:has(.pick) > td[data-label="Ações"] { padding: 0; }
+  .table tbody th, .table tbody td[data-label="Situação"], .table tbody td[data-label="Ações"] { grid-column: 1 / -1; }
+  .table .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
 }
