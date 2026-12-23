@@ -1,4 +1,4 @@
-import type { Transaction } from "@/lib/db";
+import type { DatabaseExecutor, Transaction } from "@/lib/db";
 import type { EscalaAbsenceCommand } from "../access/access-contracts";
 import { canonicalBranchCode } from "../branch-code";
 import { applyLocalHolidayCalendar } from "../calendar";
@@ -75,8 +75,13 @@ function removableLegacyDays(
     .map(day => [day.employeeId, day.date]);
 }
 
-export async function workforceDraftInfo(tx: Transaction, tenantId: string, input: EscalaInput, stored: unknown): Promise<EscalaWorkspace["workforce"]> {
-  const base = await readWorkforceForDraft(tx, tenantId, input.branchCode);
+export async function workforceDraftInfo(
+  executor: DatabaseExecutor,
+  tenantId: string,
+  input: EscalaInput,
+  stored: unknown,
+): Promise<EscalaWorkspace["workforce"]> {
+  const base = await readWorkforceForDraft(executor, tenantId, input.branchCode);
   if (!base) return undefined;
   const state = parseWorkforceDraftState(stored);
   if (state?.baseRevision !== base.revision) return { needsSync: true };

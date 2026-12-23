@@ -58,7 +58,7 @@ async function loadEscala(
     unavailable || (version.status === "PUBLISHED" && version.revision !== row.revision) ? { canEdit: false, canPublish: false } : permission;
   let workforce: EscalaWorkspace["workforce"];
   if (version.status === "DRAFT" && version.revision === row.revision) {
-    workforce = await db.transaction(tx => workforceDraftInfo(tx, actor.tenantId, input, row.workforceState));
+    workforce = await workforceDraftInfo(db, actor.tenantId, input, row.workforceState);
   } else if (version.status === "PUBLISHED" && Array.isArray(version.restHiddenEmployeeIds)) {
     const ids = new Set(input.employees.map(person => person.id));
     const hidden = version.restHiddenEmployeeIds.filter((id): id is string => typeof id === "string" && ids.has(id));

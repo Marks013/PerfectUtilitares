@@ -267,11 +267,11 @@ function projectManaged(
   };
 }
 
-async function context(tx: Transaction, actor: EscalaActor, workspace: Draft) {
+async function context(executor: DatabaseExecutor, actor: EscalaActor, workspace: Draft) {
   if (workspace.status !== "DRAFT") throw stale();
-  const base = await readWorkforceForDraft(tx, actor.tenantId, workspace.input.branchCode);
+  const base = await readWorkforceForDraft(executor, actor.tenantId, workspace.input.branchCode);
   if (!base) return undefined;
-  const row = await tx.orm.public.EscalaWorkspace.select("workforceState").first({
+  const row = await executor.orm.public.EscalaWorkspace.select("workforceState").first({
     id: workspace.id,
     tenantId: actor.tenantId,
     revision: workspace.revision,
@@ -350,7 +350,7 @@ export async function prepareWorkbookWorkforceAbsences(
   identity: readonly WorkbookIdentityTarget[] = [],
 ): Promise<{ input: EscalaInput; intent?: WorkbookWorkforceAbsenceIntent }> {
   if (!events.length && !registeredDays.length && !identity.length) return { input: workspace.input };
-  const source = await db.transaction(tx => context(tx, actor, workspace));
+  const source = await context(db, actor, workspace);
   if (!source) {
     if (registeredDays.length) throw stale();
     if (events.some(event => event.endDate === null)) throw unmanagedOpen();
