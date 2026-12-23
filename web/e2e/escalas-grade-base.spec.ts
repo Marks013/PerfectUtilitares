@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { ensureSyntheticFpre136Clock, removeOwnedWorkspace, responseWorkspace } from "./escalas-access-fixtures";
@@ -310,6 +310,34 @@ test("a clock change from a date is searched, previewed and applied once for the
     const option = swap.getByRole("radio", { name: new RegExp(`^${added.code} · `) });
     const preview = swap.getByRole("button", { name: "Conferir troca de turno", exact: true });
     await expect(preview).toBeDisabled();
+    // Further pages are appended only when they continue the same list.
+    let repeated = true;
+    const options = /\/api\/escalas\/turnos\/opcoes/;
+    const paginate = async (route: Route) => {
+      const url = new URL(route.request().url());
+      const next = url.searchParams.get("cursor") !== "0";
+      url.searchParams.set("cursor", "0");
+      const current = await route.fetch({ url: url.toString() });
+      const body = await current.json() as { entries: { code: number }[]; validatorEntries?: unknown[] };
+      const [first] = body.entries;
+      await route.fulfill({ response: current, json: { ...body, nextCursor: next ? null : "1", ...(next
+        ? { validatorEntries: [], entries: [repeated ? first : { ...first, code: 9999 }] } : {}) } });
+    };
+    await page.route(options, paginate);
+    const byCode = String(added.code);
+    await search.fill(byCode);
+    await option.check();
+    const more = swap.getByRole("button", { name: "Carregar mais turnos", exact: true });
+    await more.click();
+    await expect(swap.getByRole("alert")).toContainText("A lista mudou durante a paginação.");
+    await expect(option).toBeChecked();
+    repeated = false;
+    await more.click();
+    await expect(swap.getByRole("radio", { name: /^9999 · / })).toBeVisible();
+    await expect(swap.getByRole("alert")).toHaveCount(0);
+    await expect(option).toBeChecked();
+    await expect(more).toHaveCount(0);
+    await page.unroute(options, paginate);
     await search.fill("99999999");
     await expect(swap.getByRole("status").filter({ hasText: "Nenhum turno encontrado." })).toBeVisible();
     await search.fill(String(added.code));
@@ -360,8 +388,29 @@ test("a clock change from a date is searched, previewed and applied once for the
     // The saved change can be reviewed and removed, returning to the reference clock.
     await page.getByRole("button", { name: /^Pessoa da troca, 06\/01\/2027:/ }).click();
     await page.getByRole("button", { name: "Alterar horário a partir deste dia", exact: true }).click();
-    await swap.getByRole("button", { name: /^Conferir remoção de 08\/01\/2027/ }).click();
-    await expect(swap.getByRole("heading", { name: "Conferir remoção da alteração manual", exact: true })).toBeFocused();
+    const restore = swap.getByRole("button", { name: /^Conferir remoção de 08\/01\/2027/ });
+    const removal = swap.getByRole("heading", { name: "Conferir remoção da alteração manual", exact: true });
+    // A review of another period is never offered for confirmation.
+    const otherPeriod = async (route: Route) => {
+      const current = await route.fetch();
+      await route.fulfill({ response: current, json: { ...await current.json(), effectiveFrom: "2027-01-09" } });
+    };
+    await page.route(/\/api\/escalas\/turnos$/, otherPeriod);
+    await restore.click();
+    await expect(alert).toContainText("A prévia não corresponde à alteração manual escolhida.");
+    await expect(removal).toHaveCount(0);
+    await page.unroute(/\/api\/escalas\/turnos$/, otherPeriod);
+    // A refused removal has to be reviewed again.
+    await restore.click();
+    await expect(removal).toBeFocused();
+    refusePreview = true;
+    await swap.getByRole("button", { name: "Confirmar remoção da alteração manual", exact: true }).click();
+    await expect(alert).toContainText("Revisão recusada no teste. Atualize a revisão e confira novamente.");
+    await expect(removal).toHaveCount(0);
+    refusePreview = false;
+    await restore.click();
+    await expect(removal).toBeFocused();
+    await expect(alert).toHaveCount(0);
     await swap.getByRole("button", { name: "Confirmar remoção da alteração manual", exact: true }).click();
     await expect(swap).toHaveCount(0);
     expect((await responseWorkspace(await page.request.get(`/api/escalas?id=${workspace.id}`))).input.employees[0].manualShiftOverrides ?? []).toEqual([]);
