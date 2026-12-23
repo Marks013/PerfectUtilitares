@@ -481,6 +481,29 @@ a.pdf-tool-item:hover {
   color: var(--app-action-green);
 }
 
+.pdf-output-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  border: 1px solid var(--app-warning-border);
+  border-radius: 6px;
+  background: var(--app-warning-soft);
+  padding: 0.6rem 0.75rem;
+  color: var(--app-warning-text);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.pdf-output-notice > svg {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+}
+
+.pdf-output-notice ul {
+  margin-top: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
 .pdf-output-list {
   display: grid;
   gap: 0.4rem;

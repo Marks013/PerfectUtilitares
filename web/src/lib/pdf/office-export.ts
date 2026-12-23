@@ -20,19 +20,26 @@ const EXPORT_MESSAGES: Record<string, string> = {
 };
 const MAX_PROTOCOL_LINE_LENGTH = 4096;
 
+function isPageNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 100;
+}
+
 export async function convertPdfToOffice({
-  jobId, storageKey, extension, onProgress, timeoutMs = 480_000,
+  jobId, storageKey, extension, onProgress, onImagePages, timeoutMs = 480_000,
 }: {
   jobId: string;
   storageKey: string;
   extension: "docx" | "xlsx";
   onProgress?: (progress: number) => Promise<void> | void;
+  /** Pages kept as pictures because their scan could not be read. */
+  onImagePages?: (pages: number[]) => void;
   timeoutMs?: number;
 }) {
   const workDirectory = resolvePdfStorageKey(`${jobId}/work/${randomUUID()}`);
   await mkdir(workDirectory, { recursive: true, mode: 0o700 });
   const outputPath = path.join(workDirectory, `converted.${extension}`);
   let progressTask = Promise.resolve();
+  let imagePages: number[] = [];
   try {
     await new Promise<void>((resolve, reject) => {
       throwIfPdfExecutionAborted();
@@ -90,7 +97,8 @@ export async function convertPdfToOffice({
           start = newline + 1;
           if (!line) continue;
           try {
-            const event = JSON.parse(line) as { progress?: number; error?: string };
+            const event = JSON.parse(line) as { progress?: number; error?: string; imagePages?: unknown };
+            if (Array.isArray(event.imagePages)) imagePages = event.imagePages.filter(isPageNumber);
             if (event.error && Object.hasOwn(EXPORT_MESSAGES, event.error)) errorCode = event.error;
             if (typeof event.progress === "number" && Number.isFinite(event.progress)) {
               const progress = Math.max(0, Math.min(95, event.progress));
@@ -121,6 +129,7 @@ export async function convertPdfToOffice({
     if (!outputStat.size || outputStat.size > 100 * 1024 * 1024) {
       throw new PdfOfficeError("PDF_OFFICE_OUTPUT_TOO_LARGE", EXPORT_MESSAGES.PDF_OFFICE_OUTPUT_TOO_LARGE);
     }
+    if (imagePages.length) onImagePages?.(imagePages);
     return new Uint8Array(await readFile(outputPath));
   } finally {
     await progressTask;

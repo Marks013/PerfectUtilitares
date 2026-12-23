@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { getPdfInputFileLimit } from "@/lib/pdf/constants";
+import { PdfImagePagesNotice } from "./pdf-image-pages-notice";
 import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
@@ -47,6 +48,7 @@ type OutputArtifact = {
   kind: "OUTPUT";
   originalName: string;
   sizeBytes: string;
+  metadata?: { officeExport?: { imagePages?: number[] } } | null;
 };
 type OfficeArtifact = { id: string; kind: string };
 
@@ -487,6 +489,7 @@ function PdfOfficeConvertWorkspaceSession({
               <span>Baixe individualmente ou reúna tudo em ZIP.</span>
             </div>
           </div>
+          <PdfImagePagesNotice outputs={outputs} />
           <div className="pdf-output-list">
             {outputs.map((output) => (
               <button

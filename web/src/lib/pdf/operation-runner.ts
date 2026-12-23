@@ -176,14 +176,20 @@ export async function runPdfOperation(
       const outputs: PdfOperationOutput[] = [];
       const deadline = Date.now() + 480_000;
       for (const [index, input] of inputArtifacts.entries()) {
+        let imagePages: number[] = [];
         const bytes = await convertPdfToOffice({
           jobId: job.id, storageKey: input.storageKey, extension,
           timeoutMs: deadline - Date.now(),
+          onImagePages: (pages) => { imagePages = pages; },
           onProgress: (progress) => reportProgress(5 + ((index + progress / 100) / inputArtifacts.length) * 90),
         });
         const baseName = input.originalName.replace(/\.pdf$/i, "") || "documento";
         const output = written(await writeOfficeOutput(job.id, `${baseName}.${extension}`, extension, bytes));
-        outputs.push({ ...output, mimeType });
+        outputs.push({
+          ...output,
+          mimeType,
+          ...(imagePages.length ? { metadata: { officeExport: { imagePages } } } : {}),
+        });
       }
       return finished(outputs);
     }

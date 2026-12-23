@@ -23,6 +23,16 @@ function invalid(): never {
   throw new PdfProcessingError("PDF_OUTPUT_INVALID", "O processamento não gerou um resultado válido.");
 }
 
+// Only the page numbers of pages kept as pictures survive, for the warning.
+function officeExportMetadata(operation: string, metadata: Record<string, unknown> | undefined) {
+  if (operation !== "PDF_TO_WORD" && operation !== "PDF_TO_EXCEL") return undefined;
+  const pages = (metadata?.officeExport as { imagePages?: unknown } | undefined)?.imagePages;
+  if (pages === undefined) return undefined;
+  if (!Array.isArray(pages) || pages.length > 100
+    || !pages.every((page) => Number.isInteger(page) && page >= 1 && page <= 100)) invalid();
+  return { officeExport: { imagePages: pages as number[] } };
+}
+
 async function assertStoredFile(storageKey: string, sizeBytes: bigint, sha256: string) {
   const { handle, stats } = await openPdfStorageDownload(storageKey).catch(invalid);
   try {
@@ -66,7 +76,7 @@ export async function checkPdfProcessorResult(
 
     const compression = output.metadata?.compression;
     if (job.operation !== "COMPRESS") {
-      outputs.push({ ...output, metadata: undefined });
+      outputs.push({ ...output, metadata: officeExportMetadata(job.operation, output.metadata) });
       continue;
     }
     if (!compression || typeof compression !== "object") invalid();
