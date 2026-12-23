@@ -20,13 +20,12 @@ describe("último horário do período", () => {
     expect(latestClockChange([day(2, "A", "T8h"), day(3, "B", "T9h")])).toBeUndefined();
   });
 
-  it("mantém o sábado próprio junto do horário atual de quem mudou", () => {
+  it("traz só o horário atual de quem mudou, sem o do sábado", () => {
     const cells = [day(6, "A"), day(7, "S"), day(9, "B"), day(14, "S"), day(16, "B")];
     const proposedVariants = ["A", "B", "S"].map(shiftId => ({ shiftId, schedule: shiftId,
       dates: cells.filter(cell => cell.shiftId === shiftId).map(cell => cell.date) }));
     expect(latestVariants({ cells, proposedVariants })).toEqual([
       { shiftId: "B", schedule: "B", dates: ["2026-11-09", "2026-11-16"], changedOn: "2026-11-09" },
-      { shiftId: "S", schedule: "S", dates: ["2026-11-14"], changedOn: undefined },
     ]);
   });
 });

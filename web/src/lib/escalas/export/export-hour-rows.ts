@@ -1,7 +1,7 @@
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { addDays } from "../dates";
 import { isHoursReferenceOnly } from "../hours-reference";
-import { lastChangeLine, latestVariants } from "../imports/latest-clock";
+import { lastChangeLine, latestVariants, withoutSaturdayClock } from "../imports/latest-clock";
 import { mixedWeeklyApplication } from "../reports/mixed-week-report";
 import { sortScheduleEntries } from "../order";
 import { type buildEscalaPresentation, escalaDuration } from "../presentation";
@@ -52,7 +52,9 @@ export function appliedDates(dates: string[]): string {
 export function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: EscalaInput, format: "pdf" | "xlsx", rank?: ReadonlyMap<string, number>, draftForReview = false) {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const rows = model.hoursPeople.flatMap(person => {
-    const variants = proposedRows(person, format, draftForReview);
+    const all = proposedRows(person, format, draftForReview);
+    // Nas semanas 8h/9h a reimportação precisa de cada dia, inclusive o sábado.
+    const variants = mixedWeeklyApplication(input, person.employee, all.flatMap(row => row.dates)) ? all : withoutSaturdayClock(all);
     const hasAppliedVariants = variants.filter(row => row.dates.length).length > 1;
     return variants.map(row => {
       const application = isHoursReferenceOnly(input) ? "" : mixedWeeklyApplication(input, person.employee, row.dates);

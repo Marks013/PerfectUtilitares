@@ -12,12 +12,19 @@ import type { OperationalCoverageMap } from "../staffing/operational-coverage-ma
 import { HOLIDAY_WORK_CATEGORY_LABELS, holidayWorkDurationLabel, type HolidayWorkReportRow } from "../export/export";
 import { coverageObservation, coverageReportRows, type OperationalReportModel, type OperationalPresenceRow } from "./operational-report";
 import { OPERATIONAL_REPORT_SECTION_LABELS } from "./operational-report-contracts";
-import { lastChangeLine, latestVariants } from "../imports/latest-clock";
+import { lastChangeLine, latestVariants, withoutSaturdayClock } from "../imports/latest-clock";
 
 /** Quem mudou de horário entra só com o atual. */
 function currentVariants(person: OperationalReportModel["people"][number]) {
   const current = latestVariants(person);
-  return current.length ? current : person.proposedVariants.map(variant => ({ ...variant, changedOn: undefined }));
+  return current.length ? current : withoutSaturdayClock(person.proposedVariants).map(variant => ({ ...variant, changedOn: undefined }));
+}
+
+/** O sábado sem horário à vista continua contando entre os dias previstos da pessoa. */
+function journeyVariants(person: OperationalReportModel["people"][number]) {
+  const rows = currentVariants(person);
+  return rows.length === 1 && !rows[0].changedOn
+    ? [{ ...rows[0], dates: [...new Set(person.proposedVariants.flatMap(variant => variant.dates))].sort() }] : rows;
 }
 
 type PeriodPdfHeader = { period: string; sources: string; encOnly: boolean };
@@ -455,7 +462,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
       }
       if (section === "journeys") {
         paragraph("Horários previstos para cada colaborador. Quando o horário mudou no período, aparece o atual e o dia da última alteração.");
-        const rows = people.flatMap(person => person.proposedVariants.length ? currentVariants(person).map(variant => [
+        const rows = people.flatMap(person => person.proposedVariants.length ? journeyVariants(person).map(variant => [
           `${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nSetor: ${person.employee.sector}`, variant.code, variant.schedule, variant.interval, variant.daily,
           variant.changedOn ? lastChangeLine(variant.changedOn) : variant.dates.length ? variant.dates.map(date => `${date.slice(8)}/${date.slice(5, 7)}`).join(", ") : "Referência sem datas",
         ]) : [[`${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nSetor: ${person.employee.sector}`, period?.encOnly ? "ENC" : "—", stateText(person.proposedSchedule), "Não se aplica", "Não apurada", model.referencesOnly ? "Sem datas" : "Sem trabalho com horário definido"]]);

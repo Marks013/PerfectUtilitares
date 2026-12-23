@@ -65,11 +65,14 @@ export const spreadsheetText = (cell: SpreadsheetCell): string => typeof cell !=
     : cell.format === "date" ? reportPeriod(new Date((cell.value - 25569) * 86400000).toISOString().slice(0, 10))
       : cell.value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** Largura aproximada em Calibri, medida em dígitos (a unidade da largura de coluna). */
+const characterUnits = (character: string) => /[\s.,:;|/()'·\-IJijlft]/u.test(character) ? 0.6 : /[MWmw@%]/u.test(character) ? 1.7
+  : /[A-ZÀ-Þ]/u.test(character) ? 1.15 : /[^\u0020-\u00ff]/u.test(character) ? 2 : 1;
+
+// Folga pequena de propósito: superestimar dobra a altura de linhas que cabem em uma só.
 function spreadsheetLines(text: string, width: number): number {
-  // Horário e "última alteração" são curtos e cabem na coluna: contar as linhas reais não aumenta a linha.
-  if (text.includes("\nÚltima alteração dia ")) return text.split("\n").length;
-  return text.split("\n").reduce((count, line) => count + Math.max(1, Math.ceil([...line].reduce((units, character) =>
-    units + (/\s/u.test(character) ? 0.75 : /[MWmw@%]/u.test(character) ? 2 : /[A-ZÀ-Þ]/u.test(character) ? 1.5 : /[^\u0020-\u00ff]/u.test(character) ? 2 : 1.2), 0) / Math.max(1, width - 1))), 0);
+  return text.split("\n").reduce((count, line) => count
+    + Math.max(1, Math.ceil([...line].reduce((units, character) => units + characterUnits(character), 0) / Math.max(1, width - 0.5))), 0);
 }
 
 function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length, hiddenLastColumn }: Worksheet) {
