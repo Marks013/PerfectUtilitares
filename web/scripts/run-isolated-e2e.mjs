@@ -533,6 +533,11 @@ try {
     ["PDF container", async () => {
       if (pdfWorkerId) capture("docker", ["rm", "--force", pdfWorkerId]);
     }],
+    // O processador monta o volume do Office: ele sai antes do volume.
+    ["PDF processor", async () => {
+      if (pdfProcessorId) capture("docker", ["rm", "--force", pdfProcessorId]);
+      await stop(processor);
+    }],
     ["Office sandbox", async () => {
       if (officeSandboxId) capture("docker", ["rm", "--force", officeSandboxId]);
     }],
@@ -541,10 +546,6 @@ try {
     }],
     ["application", () => stop(app)],
     ["worker", () => stop(worker)],
-    ["PDF processor", async () => {
-      if (pdfProcessorId) capture("docker", ["rm", "--force", pdfProcessorId]);
-      await stop(processor);
-    }],
     ["PDF processor socket volume", async () => {
       if (processorSocketVolume) removePdfProcessorVolume(capture, name, processorSocketVolume);
     }],
