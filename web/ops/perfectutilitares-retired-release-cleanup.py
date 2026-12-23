@@ -34,7 +34,7 @@ NEXT_E2E_DEV_DIRECTORIES = ("build", "cache", "node_modules", "server", "static"
 VETO = re.compile(
     r"(?:^|[ /\\])(?:"
     r"(?P<security_scan>trivy(?:\.exe)?)|"
-    r"(?P<validation>(?:run-)?quality(?:[.:-][^ ]*)?|"
+    r"(?P<validation>(?:run-)?quality(?!(?:[.:-][^\s]*?)?\.(?:log|exit|lock|json)(?:\s|$))(?:[.:-][^ ]*)?|"
     r"release-quality\.mjs|run-isolated-e2e\.mjs|qualify(?:-[^\s/\\]+)?\.sh)|"
     r"(?P<image_build>docker-production\.mjs\s+(?:build|deploy(?:-emergency)?)|"
     r"docker(?:-compose|\s+compose)?\s+build|"
@@ -792,7 +792,7 @@ def remove_tree(target, expected):
         os.rmdir(name, dir_fd=parent)
 
 
-def snapshot(base, target_run=None, target_tag=None, *, retained=None, completed_only=False):
+def snapshot(base, target_run=None, target_tag=None, *, retained=None, completed_only=False, skip_images=False):
     if sys.platform == "linux":
         preflight = Inventory()
         collect_processes(preflight, include_refs=False)
@@ -818,11 +818,12 @@ def snapshot(base, target_run=None, target_tag=None, *, retained=None, completed
         if not release.eligible or release.exit_code in (None, 0) or release.has_receipt
     }
     revisions = {release.revision for release in releases} - protected
-    inventory = collect_inventory(base, revisions, target_tag, confirm_tags=target_tag is not None)
+    inventory = collect_inventory(base, set() if skip_images else revisions, target_tag,
+                                  confirm_tags=target_tag is not None)
     if inventory.blocking_activity:
         return [], [], inventory.blocking_activity
     paths = plan_paths(releases, inventory, retained) if target_tag is None else []
-    images = plan_images(releases, inventory, retained)
+    images = [] if skip_images else plan_images(releases, inventory, retained)
     # A full plan with no targets cannot authorize a mutation.
     if target_tag is None and (paths or images):
         confirm_tag_list(inventory.image_tags)
@@ -883,6 +884,8 @@ def main(argv=None):
     parser.add_argument("--lock-fd", type=int, required=True)
     parser.add_argument("--completed-paths-only", action="store_true")
     args = parser.parse_args(argv)
+    # The dedicated policy owns the historical E2E image slots.
+    managed_images = Path('/usr/local/libexec/perfectutilitares-release-retention/recovery.py').is_file()
     started = time.monotonic()
     deadline = started + APPLY_WINDOW
     result = {
@@ -920,7 +923,7 @@ def main(argv=None):
                 arguments = selection or {"retained": retained}
                 if args.completed_paths_only:
                     arguments["completed_only"] = True
-                plan = snapshot(BASE, **arguments)
+                plan = snapshot(BASE, skip_images=managed_images, **arguments)
             except DockerInventoryChanged:
                 if retrying:
                     return [], [], "docker_inventory_changed"
