@@ -4,9 +4,7 @@ import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { CalendarDays } from "lucide-react";
 import styles from "./escalas.module.css";
-import { useEffect, useRef, useState } from "react";
-import { operationalDates } from "@/lib/escalas/dates";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
+import { useEffect, useRef } from "react";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { isCivilMonthPeriod } from "@/lib/escalas/planning-calendar";
 import type { EscalaEmployee } from "@/lib/escalas/types";
@@ -16,35 +14,21 @@ import { GenerateArea } from "./areas/generate-area";
 import { PlanningBar } from "./areas/planning-bar";
 import { StepNavigation } from "./areas/step-navigation";
 import { TeamArea } from "./areas/team-area";
-import type { Adjustment, Area } from "./areas/types";
+import type { Area } from "./areas/types";
 import { WorkforceSyncPanel } from "./areas/workforce-sync-panel";
-import type { FilesTab } from "./reports/files-area";
 import { AdjustmentsArea, FilesSection, ReviewArea, RosterArea, ShiftSwap } from "./shared/lazy-areas";
-import { LAZY_PANEL_LOADING_ID } from "./shared/lazy-panels";
-import { buttonClass, panelClass } from "./controls";
-import { recoveryArea, revealRecoveryTarget, type EscalaRecoveryContext, type EscalaRecoveryRequest } from "./workspace/recovery-navigation";
-import type { ReviewSection } from "./review/results";
+import { buttonClass } from "./controls";
+import type { EscalaRecoveryContext } from "./workspace/recovery-navigation";
 import { WorkspacePlanPicker } from "./plan/workspace-plan-picker";
-import type { WorkforceTrainingStatus } from "./workforce/workforce-training-preview";
 import { useEscalasWorkspace } from "./workspace/use-escalas-workspace";
-import type { ReviewTarget } from "./review/validation-guidance";
 import { EscalasStatus } from "./workspace/escalas-status";
 import { MissingClockPanel } from "./roster/missing-clock-prompt";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaRecoveryAction } from "./workspace/workspace-feedback-model";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import { WorkforcePendingPeople } from "./workforce/workforce-skipped-people";
-
-const AREAS: { id: Area; label: string }[] = [
-  { id: "team", label: "Equipe" },
-  { id: "generate", label: "Montar escala" },
-  { id: "roster", label: "Grade" },
-  { id: "review", label: "Conferência" },
-  { id: "files", label: "Arquivos" },
-];
-// Só para quem pode mudar as regras deste planejamento.
-const ADJUSTMENTS_AREA = { id: "adjustments" as const, label: "Ajustes desta escala" };
+import { AutomaticPreviewActions, CalendarUpgradePanel, TrainingStatusNotice, WorkforceSyncReminder } from "./areas/screen-notices";
+import { useWorkspaceScreen } from "./areas/use-workspace-screen";
 
 export function EscalasWorkspace() {
   const model = useEscalasWorkspace();
@@ -93,143 +77,78 @@ export function EscalasWorkspace() {
   const workforceBranches = [...new Set([...(access?.branches.map(branch => branch.code) ?? []), ...allowedPlans.map(plan => plan.input.branchCode)])]
     .filter(code => canDisplayEscalaAction(access, "employee.manage", code))
     .sort();
-  const [workforceBranch, setWorkforceBranch] = useState<string | null>(null);
-  const [workforceOpen, setWorkforceOpen] = useState(false);
-  const [clockPromptEpoch, setClockPromptEpoch] = useState(0);
-  const [workforceRefresh, setWorkforceRefresh] = useState(0);
-  const [teamRefresh, setTeamRefresh] = useState(0);
-  const desiredWorkforceBranch = workforceBranch ?? (editTeam ? input?.branchCode : undefined);
-  const effectiveWorkforceBranch =
-    desiredWorkforceBranch !== undefined && workforceBranches.includes(desiredWorkforceBranch) ? desiredWorkforceBranch : (workforceBranches[0] ?? "");
-  const fixedBranch = !unrestricted && access?.branches.filter(branch => canDisplayEscalaAction(access, "workspace.read", branch.code)).length === 1;
-  const showEmptySelection = fixedBranch && allowedPlans.length === 0 && !model.error;
-  const canCreate =
-    model.canCreate &&
-    (unrestricted ||
-      access?.branches.some(
-        ({ code }) => canDisplayEscalaAction(access, "workspace.read", code) && canDisplayEscalaAction(access, "workspace.create", code),
-      ) === true);
-  const [area, setArea] = useState<Area>("team");
-  const [filesTab, setFilesTab] = useState<FilesTab>("download");
-  const [lastGradeArea, setLastGradeArea] = useState<"roster" | "hours">("roster");
-  const [periodPanelOpen, setPeriodPanelOpen] = useState(false);
-  const [periodAction, setPeriodAction] = useState<"open" | "create">();
-  const [activeExports, setActiveExports] = useState(new Map<symbol, string>());
-  const [trainingStatus, setTrainingStatus] = useState<WorkforceTrainingStatus>();
-  const [order, setOrder] = useState<EscalaDisplayOrder>("schedule");
-  const rosterActive = area === "roster" || area === "hours";
-  const [visited, setVisited] = useState<Set<Area>>(() => new Set(["team"]));
-  const [adjustment, setAdjustment] = useState<Adjustment>("rules");
-  const [swap, setSwap] = useState<{ id: string; date?: string } | null>(null);
-  const [hoursConsultation, setHoursConsultation] = useState<{ workspaceId: string; date: string } | null>(null);
-  const planPicker = useRef<HTMLElement>(null);
-  const periodTrigger = useRef<HTMLButtonElement>(null);
-  const scenarioTitle = useRef<HTMLHeadingElement>(null);
-  const requestedPlan = useRef<string | null>(null);
-  const generateAction = useRef<HTMLButtonElement>(null);
-  const generateTitle = useRef<HTMLHeadingElement>(null);
-  const focusAfterModeSelection = useRef(false);
-  const [discardTarget, setDiscardTarget] = useState<{ id: string; revision: number } | null>(null);
-  const discardButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    setVisited(previous => (previous.has(area) ? previous : new Set([...previous, area])));
-  }, [area]);
-  useEffect(() => {
-    if (area === "roster" || area === "hours") setLastGradeArea(area);
-  }, [area]);
-  useEffect(() => {
-    if (importedHoursOnly || !focusAfterModeSelection.current) return;
-    focusAfterModeSelection.current = false;
-    const button = generateAction.current;
-    if (button && !button.disabled) button.focus();
-    else generateTitle.current?.focus();
-  }, [importedHoursOnly]);
-  const [reviewSection, setReviewSection] = useState<ReviewSection>();
-  const [coverageVisited, setCoverageVisited] = useState(false);
-  const generationMode = input?.generationMode ?? "DAYS_AND_HOURS";
-  const hoursOnly = generationMode === "HOURS_ONLY";
-  const activeDates = input ? operationalDates(input) : [];
-  const scopeDates = input?.scheduleWorkbookDates ? new Set(activeDates) : null;
-  const visibleAssignments = input?.assignments.filter(day => !scopeDates || scopeDates.has(day.date));
-  const referencesOnly = Boolean(input && isHoursReferenceOnly(input));
-  const steps = readable && manageSettings ? [...AREAS, ADJUSTMENTS_AREA] : AREAS;
-  const adjustments: { id: Adjustment; label: string }[] = [
-    { id: "rules", label: "Regras e calendário" },
-    ...(canReadReports && !referencesOnly ? [{ id: "coverage" as const, label: "Cobertura" }] : []),
-    { id: "shifts", label: "Turnos desta escala" },
-    ...(unrestricted ? [{ id: "approval" as const, label: "Liberar para a filial" }] : []),
-  ];
-  const shownAdjustment = adjustments.some(item => item.id === adjustment) ? adjustment : "rules";
-  const selectedArea = area === "hours" ? "roster" : area === "coverage" ? "review" : area;
-  const currentPeriodAction = canCreate ? (periodAction ?? (allowedPlans.length ? "open" : "create")) : "open";
-  const confirmingSwitch = readable && Boolean(model.pendingOpen);
-  const showPeriodPanel = !readable || periodPanelOpen || confirmingSwitch;
-  const [reviewContext, setReviewContext] = useState<EscalaRecoveryRequest | null>(null);
-  const [pendingReview, setPendingReview] = useState<EscalaRecoveryRequest | null>(null);
-  const reviewSequence = useRef(0);
-  const errorRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (model.error || model.problem) errorRef.current?.focus();
-  }, [model.error, model.problem]);
-  const openedWorkspace = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (openedWorkspace.current === workspace?.id) return;
-    openedWorkspace.current = workspace?.id;
-    if (readable && requestedPlan.current === workspace?.id) {
-      requestedPlan.current = null;
-      scenarioTitle.current?.focus();
-    }
-    setSwap(null);
-    setAdjustment("rules");
-    setDiscardTarget(null);
-    setReviewContext(null);
-    setPendingReview(null);
-    setReviewSection(undefined);
-    setCoverageVisited(false);
-    setPeriodPanelOpen(false);
-    setPeriodAction(undefined);
-    setOrder("schedule");
-    setLastGradeArea(workspace?.input.generationMode === "HOURS_ONLY" ? "hours" : "roster");
-    setArea(
-      workspace?.input.assignments.length
-        ? workspace.input.generationMode === "HOURS_ONLY"
-          ? "hours"
-          : "roster"
-        : workspace?.input.employees.length
-          ? "generate"
-          : "team",
-    );
-  }, [readable, workspace?.id, workspace?.input.assignments.length, workspace?.input.employees.length, workspace?.input.generationMode]);
-  useEffect(() => {
-    if (model.generated && !model.generated.automatic) setArea(hoursOnly ? "hours" : "roster");
-  }, [model.generated, hoursOnly]);
-  useEffect(() => {
-    if (!pendingReview || !visited.has(area) || area !== recoveryArea(pendingReview.target, pendingReview)) return;
-    let frame = 0;
-    let attempts = 0;
-    const reveal = () => {
-      if (revealRecoveryTarget(pendingReview.target, document, pendingReview)) {
-        setPendingReview(current => (current?.request === pendingReview.request ? null : current));
-        // A área ainda está sendo baixada: as tentativas só contam depois que ela aparece.
-      } else if (document.getElementById(LAZY_PANEL_LOADING_ID) || ++attempts < 8) frame = window.requestAnimationFrame(reveal);
-      // Sem o editor do dia (só consulta, treinamento), a tela ainda vai até a grade filtrada.
-      else if (pendingReview.target === "roster") revealRecoveryTarget("roster", document);
-    };
-    reveal();
-    return () => window.cancelAnimationFrame(frame);
-  }, [area, pendingReview, visited]);
-  function resolve(target: ReviewTarget, context: EscalaRecoveryContext = {}) {
-    if (((target === "intervals" || target === "rules") && !manageSettings) || (target === "coverage" && !canReadReports)) {
-      setArea("review");
-      return;
-    }
-    const coverageView = target === "coverage" ? (context.coverageView === "minima" && manageSettings && model.canEdit ? "minima" : "timeline") : undefined;
-    const review = { ...context, coverageView, target, request: ++reviewSequence.current } satisfies EscalaRecoveryRequest;
-    setReviewContext(review);
-    setPendingReview(review);
-    setAdjustment(target === "coverage" ? "coverage" : "rules");
-    setArea(recoveryArea(target, review));
-  }
+  const {
+    order,
+    setOrder,
+    area,
+    setArea,
+    filesTab,
+    setFilesTab,
+    lastGradeArea,
+    setPeriodPanelOpen,
+    setPeriodAction,
+    activeExports,
+    setActiveExports,
+    trainingStatus,
+    setTrainingStatus,
+    rosterActive,
+    visited,
+    setAdjustment,
+    swap,
+    setSwap,
+    hoursConsultation,
+    setHoursConsultation,
+    planPicker,
+    periodTrigger,
+    scenarioTitle,
+    requestedPlan,
+    generateAction,
+    generateTitle,
+    focusAfterModeSelection,
+    discardTarget,
+    setDiscardTarget,
+    discardButton,
+    reviewSection,
+    setReviewSection,
+    coverageVisited,
+    setCoverageVisited,
+    hoursOnly,
+    visibleAssignments,
+    referencesOnly,
+    steps,
+    adjustments,
+    shownAdjustment,
+    selectedArea,
+    currentPeriodAction,
+    confirmingSwitch,
+    showPeriodPanel,
+    reviewContext,
+    errorRef,
+    resolve,
+    effectiveWorkforceBranch,
+    setWorkforceBranch,
+    workforceOpen,
+    setWorkforceOpen,
+    clockPromptEpoch,
+    setClockPromptEpoch,
+    workforceRefresh,
+    setWorkforceRefresh,
+    teamRefresh,
+    setTeamRefresh,
+    showEmptySelection,
+    canCreate,
+  } = useWorkspaceScreen({
+    model,
+    access,
+    editTeam,
+    unrestricted,
+    workforceBranches,
+    allowedPlans,
+    readable,
+    importedHoursOnly,
+    manageSettings,
+    canReadReports,
+  });
   function recover(action: EscalaRecoveryAction, context?: EscalaRecoveryContext) {
     if (model.busy) return;
     if (action === "reload") {
@@ -393,16 +312,7 @@ export function EscalasWorkspace() {
         </div>
         {access?.roleLabel && access.channel !== "USERNAME" && <span className={styles.workflowTag}>{access.roleLabel}</span>}
       </header>
-      {trainingStatus && (
-        <div className={styles.feedback} role={trainingStatus.phase === "error" ? "alert" : "status"}>
-          <p>{trainingStatus.message}</p>
-          {trainingStatus.phase !== "pending" && (
-            <button type="button" className={buttonClass} onClick={() => setTrainingStatus(undefined)}>
-              Fechar aviso de treinamento
-            </button>
-          )}
-        </div>
-      )}
+      {trainingStatus && <TrainingStatusNotice status={trainingStatus} onClose={() => setTrainingStatus(undefined)} />}
 
       {readable && workspace && input && (
         <PlanningBar
@@ -477,28 +387,12 @@ export function EscalasWorkspace() {
         )}
       </div>
       {readable && model.generated?.automatic && !rosterActive && (
-        <section aria-label="Prévia automática do planejamento" className={styles.nextStep}>
-          <button type="button" className={buttonClass} onClick={() => setArea(hoursOnly ? "hours" : "roster")}>
-            Ver prévia na Grade
-          </button>
-          <button type="button" className={buttonClass} disabled={Boolean(model.busy)} onClick={model.dismissProposals}>
-            Descartar sugestão
-          </button>
-        </section>
+        <AutomaticPreviewActions busy={Boolean(model.busy)} onShow={() => setArea(hoursOnly ? "hours" : "roster")} onDismiss={model.dismissProposals} />
       )}
 
       {input && workspace && can("workspace.read") && (
         <div key={workspace.id} className={styles.stack}>
-          {needsWorkforceSync && area !== "team" && (
-            <div className={styles.nextStep}>
-              <p>{canSaveDraft ? "A equipe deste rascunho precisa de atualização." : WORKFORCE_UPDATE_REQUIRES_ACCESS}</p>
-              {canSaveDraft && (
-                <button type="button" className={buttonClass} onClick={openWorkforceUpdate}>
-                  Conferir atualização da equipe
-                </button>
-              )}
-            </div>
-          )}
+          {needsWorkforceSync && area !== "team" && <WorkforceSyncReminder canSaveDraft={canSaveDraft} onOpen={openWorkforceUpdate} />}
           {needsWorkforceSync && (
             <WorkforceSyncPanel
               model={model}
@@ -510,16 +404,11 @@ export function EscalasWorkspace() {
             />
           )}
           {!input.periodMode && canUpgradePlanningCalendar(input) && unrestricted && workspace.canEdit && model.canCreate && (
-            <section className={panelClass} aria-label={needsCivilMonth ? "Limitar escala ao mês" : "Atualizar semana do planejamento"}>
-              <p className={styles.muted}>
-                {needsCivilMonth
-                  ? "Crie um rascunho do dia 1º ao último dia do mês. A escala original, os afastamentos e os bloqueios serão preservados."
-                  : "Para usar domingo como primeiro dia da semana, crie um novo rascunho a partir deste. O original, seus afastamentos e bloqueios serão preservados."}
-              </p>
-              <button type="button" className={buttonClass} disabled={!model.canEdit || model.saveState === "saving"} onClick={model.upgradeCalendar}>
-                {needsCivilMonth ? "Criar rascunho só deste mês" : "Usar semana de domingo a sábado"}
-              </button>
-            </section>
+            <CalendarUpgradePanel
+              needsCivilMonth={needsCivilMonth}
+              disabled={!model.canEdit || model.saveState === "saving"}
+              onUpgrade={model.upgradeCalendar}
+            />
           )}
           <GenerateArea
             model={model}
