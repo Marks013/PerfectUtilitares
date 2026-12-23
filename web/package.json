@@ -120,7 +120,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.11",
     "@playwright/test": "1.62.1",
-    "@tailwindcss/postcss": "4.3.5",
+    "@tailwindcss/postcss": "4.3.3",
     "@types/archiver": "8.0.0",
     "@types/node": "24.19.4",
     "@types/nodemailer": "8.0.2",
@@ -132,7 +132,7 @@
     "esbuild": "0.28.2",
     "knip": "6.57.0",
     "prisma": "7.10.1",
-    "tailwindcss": "4.3.5",
+    "tailwindcss": "4.3.3",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "vite": "8.4.5",
