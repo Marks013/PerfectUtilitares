@@ -4,7 +4,8 @@ import type { EscalaEmployee, EscalaManualShiftOverride, EscalaWorkspace } from 
 import { EscalaAccessProvider } from "../access-context";
 import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
 import { newEmployee, newInput } from "../workspace-model";
-import { ShiftSwap, ShiftSwapReviewFeedback, ShiftSwapSearchFeedback } from "./shift-swap";
+import { ShiftSwap } from "./shift-swap";
+import { ShiftSwapReviewFeedback, ShiftSwapSearchFeedback } from "./shift-swap-feedback";
 
 const administrator: EscalaClientAccess = {
   channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [],

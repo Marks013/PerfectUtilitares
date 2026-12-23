@@ -22,10 +22,10 @@ import local from "./flow.module.css";
 import { catalogError, catalogPost, catalogRequest } from "./client";
 import { CatalogScope, revealCatalogError } from "./use-catalog-task";
 import { validCatalogEntry } from "./catalog-entry";
+import { ShiftSwapReviewFeedback, ShiftSwapSearchFeedback, shiftTimeLabel, type CurrentPayrollReference } from "./shift-swap-feedback";
 
 type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; initialDate?: string; disabled: boolean; onApplied: (saved: EscalaWorkspace, date: string) => void; onClose: () => void };
 type ShiftChoice = TurnoCatalogOptionsDto["entries"][number];
-type CurrentPayrollReference = { code: string; markings: TurnoClockMarks };
 type RestoreRange = Pick<EscalaManualShiftOverride, "effectiveFrom" | "effectiveUntil">;
 type RestorePreview = TurnoSwapPreviewDto & { restoresReference: true };
 type SwapReview =
@@ -78,11 +78,6 @@ function validCurrentPayrollReference(reference: unknown): reference is CurrentP
     && Boolean(readTurnoClockMarks(reference.markings.join(" ")));
 }
 
-function shiftTimeLabel([start, firstEnd, secondStart, end]: TurnoClockMarks) {
-  const first = `${start}–${firstEnd}`;
-  return secondStart === "00:00" && end === "00:00" ? first : `${first} / ${secondStart}–${end}`;
-}
-
 function shiftTimeDetails(markings: TurnoClockMarks) {
   const [start, firstEnd, secondStart, end] = markings.map(clockMinutes);
   if (start === null || firstEnd === null || secondStart === null || end === null || firstEnd <= start
@@ -90,48 +85,6 @@ function shiftTimeDetails(markings: TurnoClockMarks) {
   const separated = end !== 0;
   return { total: clock(firstEnd - start + (separated ? end - secondStart : 0)),
     interval: separated && secondStart > firstEnd ? `${markings[1]}–${markings[2]}` : null };
-}
-
-export function ShiftSwapReviewFeedback({ validationIssues, canApply, hasRemainingPlanErrors }: Pick<
-  TurnoSwapPreviewDto, "validationIssues" | "canApply" | "hasRemainingPlanErrors"
->) {
-  const reasons = new Map<string, Set<string>>();
-  for (const issue of validationIssues) {
-    const dates = reasons.get(issue.message) ?? new Set<string>();
-    if (issue.date) dates.add(issue.date);
-    reasons.set(issue.message, dates);
-  }
-  return <>
-    {!canApply && <div role="alert" className={styles.errorText}>
-      <p><strong>A troca precisa de ajuste antes de salvar.</strong></p>
-      {reasons.size ? <ul>{[...reasons].map(([message, dates]) => <li key={message}>
-        {message}
-        {dates.size === 1 && <> · {displayDate([...dates][0])}</>}
-        {dates.size > 1 && <details>
-          <summary className={styles.disclosureTrigger}>Conferir {dates.size} datas</summary>
-          <p>{[...dates].sort().map(displayDate).join(", ")}</p>
-        </details>}
-      </li>)}</ul> : <p>Confira os dias ou escolha outro horário.</p>}
-    </div>}
-    {hasRemainingPlanErrors && <p className={styles.muted}>O planejamento ainda tem pendências anteriores à troca. Consulte a conferência da escala para ver os detalhes.</p>}
-  </>;
-}
-
-export function ShiftSwapSearchFeedback({ validatorSearchAvailable, empty, searching, currentPayrollReference, quiet = false }: {
-  validatorSearchAvailable?: boolean; empty: boolean; searching: boolean;
-  currentPayrollReference?: CurrentPayrollReference; quiet?: boolean;
-}) {
-  return <>
-    {currentPayrollReference && <p className={styles.workflowTag} role="status">
-      <strong>Código da folha do horário atual:</strong> {currentPayrollReference.code} · {shiftTimeLabel(currentPayrollReference.markings)}
-      <span className="block">Apenas para consulta. Nenhum horário foi alterado.{empty && " Para trocar, busque outro turno."}</span>
-    </p>}
-    {!quiet && validatorSearchAvailable === false && <p className={styles.muted}>Novas escolhas de códigos da folha estão pausadas. A busca consulta os turnos próprios de Escalas.</p>}
-    {!quiet && validatorSearchAvailable === true && <p className={styles.muted}>A busca também mostra horários da folha salvos em Escalas que têm a mesma duração da jornada.</p>}
-    {!quiet && empty && !currentPayrollReference && <p role="status">{searching ? "Nenhum turno encontrado. Tente outro código ou horário."
-      : validatorSearchAvailable ? "Escalas não tem turnos ativos nem horários da folha com essa duração."
-        : "Não há turnos ativos no catálogo global."}</p>}
-  </>;
 }
 
 /** Uma página seguinte só entra na lista quando continua a mesma consulta que a primeira. */

@@ -10,25 +10,22 @@ import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { isCivilMonthPeriod } from "@/lib/escalas/planning-calendar";
 import type { EscalaEmployee } from "@/lib/escalas/types";
-import { AdjustmentsArea } from "./areas/adjustments-area";
 import { BranchWorkforce } from "./areas/branch-workforce";
 import { DraftNotices } from "./areas/draft-notices";
-import { FilesSection } from "./areas/files-section";
 import { GenerateArea } from "./areas/generate-area";
 import { PlanningBar } from "./areas/planning-bar";
-import { ReviewArea } from "./areas/review-area";
-import { RosterArea } from "./areas/roster-area";
 import { StepNavigation } from "./areas/step-navigation";
 import { TeamArea } from "./areas/team-area";
 import type { Adjustment, Area } from "./areas/types";
 import { WorkforceSyncPanel } from "./areas/workforce-sync-panel";
 import type { FilesTab } from "./files-area";
+import { AdjustmentsArea, FilesSection, ReviewArea, RosterArea, ShiftSwap } from "./lazy-areas";
+import { LAZY_PANEL_LOADING_ID } from "./lazy-panels";
 import { buttonClass, panelClass } from "./controls";
 import { recoveryArea, revealRecoveryTarget, type EscalaRecoveryContext, type EscalaRecoveryRequest } from "./recovery-navigation";
 import type { ReviewSection } from "./results";
 import { WorkspacePlanPicker } from "./workspace-plan-picker";
 import type { WorkforceTrainingStatus } from "./workforce-training-preview";
-import { ShiftSwap } from "./shift-catalog/shift-swap";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import type { ReviewTarget } from "./validation-guidance";
 import { EscalasStatus } from "./escalas-status";
@@ -191,7 +188,8 @@ export function EscalasWorkspace() {
     const reveal = () => {
       if (revealRecoveryTarget(pendingReview.target, document, pendingReview)) {
         setPendingReview(current => current?.request === pendingReview.request ? null : current);
-      } else if (++attempts < 8) frame = window.requestAnimationFrame(reveal);
+      // A área ainda está sendo baixada: as tentativas só contam depois que ela aparece.
+      } else if (document.getElementById(LAZY_PANEL_LOADING_ID) || ++attempts < 8) frame = window.requestAnimationFrame(reveal);
       // Sem o editor do dia (só consulta, treinamento), a tela ainda vai até a grade filtrada.
       else if (pendingReview.target === "roster") revealRecoveryTarget("roster", document);
     };

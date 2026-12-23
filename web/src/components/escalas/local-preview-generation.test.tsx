@@ -16,6 +16,15 @@ vi.mock("./lazy-panels", async () => ({
   ...await import("./revision-history"),
   ...await import("./schedule-workbook-import"),
   ...await import("./vacation-report-download"),
+  panelLoading: () => null,
+  LAZY_PANEL_LOADING_ID: "escala-panel-loading",
+}));
+vi.mock("./lazy-areas", async () => ({
+  ...await import("./areas/adjustments-area"),
+  ...await import("./areas/files-section"),
+  ...await import("./areas/review-area"),
+  ...await import("./areas/roster-area"),
+  ShiftSwap: (await import("./shift-catalog/shift-swap")).ShiftSwap,
 }));
 vi.mock("./workforce-panel", () => ({
   EscalaWorkforcePanel({ onChanged }: { onChanged?: () => void }) {

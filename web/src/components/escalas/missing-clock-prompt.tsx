@@ -9,7 +9,7 @@ import { planningMealContext } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { catalogPost, catalogRequest } from "./shift-catalog/client";
-import { ShiftSwapReviewFeedback } from "./shift-catalog/shift-swap";
+import { ShiftSwapReviewFeedback } from "./shift-catalog/shift-swap-feedback";
 import { CatalogScope, useCatalogTask } from "./shift-catalog/use-catalog-task";
 import { saveTypedClock, type TypedClockOutcome } from "./missing-clock-flow";
 import { checkTypedClock, clockStartDate, missingClockPeople, visibleMissingClock, type MissingClockPerson } from "./missing-clock-model";
