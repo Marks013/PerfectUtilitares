@@ -90,6 +90,20 @@ describe("importação da planilha com a matrícula numérica", () => {
 });
 
 describe("colaborador ausente da planilha", () => {
+  it("identifica o afastado sem data de retorno e o lista depois dos demais", async () => {
+    const { input, bytes } = fixture(["0017", "0023", "0031"]);
+    const rows = await readScheduleWorkbook(Buffer.from(bytes), input);
+    const onlyLast = rows.filter(row => row.registration === "0031");
+    const review = reviewWorkbookAbsences(input, onlyLast, undefined, [
+      { registration: "0017", startDate: "2020-03-02", endDate: null, reason: "VACATION" },
+      { registration: "0023", startDate: "2020-03-02", endDate: "2020-03-09", reason: "VACATION" },
+    ]);
+    expect(review.missingPeopleWarnings?.general?.map(item => item.title)).toEqual([
+      "0023 - Pessoa 1", "0017 - Pessoa 0 (Afastado, sem data de retorno informada)",
+    ]);
+    expect(review.missingPeopleWarnings?.general?.[1].message).toContain("Afastado desde 02/03/2020");
+  });
+
   it("só gera aviso e não bloqueia a importação das outras linhas", async () => {
     const { input, bytes } = fixture(["0017", "0023"]);
     const rows = await readScheduleWorkbook(Buffer.from(bytes), input);
