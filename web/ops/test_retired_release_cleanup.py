@@ -27,6 +27,7 @@ installer = load_script("retired_cleanup_installer", "install-retired-release-cl
 REVISION = "a" * 40
 OTHER_REVISION = "b" * 40
 IMAGE_ID = "sha256:" + "1" * 64
+MANAGED_RECOVERY = Path("/usr/local/libexec/perfectutilitares-release-retention/recovery.py")
 TAG = f"web-pdf-worker-e2e:{REVISION}"
 
 
@@ -70,6 +71,15 @@ class CleanerTests(unittest.TestCase):
         )
         self.addCleanup(tracked_files.stop)
         self.git = tracked_files.start()
+        # The host running the tests may have the retention policy installed.
+        self.retention_installed = False
+        is_file = Path.is_file
+        policy = patch.object(
+            Path, "is_file", autospec=True,
+            side_effect=lambda path: self.retention_installed if path == MANAGED_RECOVERY else is_file(path),
+        )
+        self.addCleanup(policy.stop)
+        policy.start()
 
     def releases(self, now=None):
         return cleaner.discover_releases(self.base, self.now if now is None else now)
@@ -291,6 +301,42 @@ class CleanerTests(unittest.TestCase):
             self.assertEqual(cleaner.snapshot(self.base, target_run=self.run), ([], [], None))
         inventory.assert_called_once_with(self.base, set())
         images.assert_not_called()
+
+    def test_installed_retention_policy_keeps_every_e2e_image(self):
+        inventory = self.image_inventory()
+        with (
+            patch.object(cleaner, "collect_inventory", return_value=inventory) as collected,
+            patch.object(cleaner, "plan_images") as images,
+            patch.object(cleaner, "confirm_tag_list"),
+            patch.object(cleaner.sys, "platform", "test"),
+            patch.object(cleaner.time, "time", return_value=self.now),
+        ):
+            paths, planned, activity = cleaner.snapshot(self.base, retained=cleaner.Counter(), skip_images=True)
+        self.assertEqual((planned, activity), ([], None))
+        self.assertIn(self.node, paths)
+        self.assertEqual(collected.call_args.args[1], set())
+        images.assert_not_called()
+
+    def test_main_skips_images_only_when_retention_policy_is_installed(self):
+        for installed in (False, True):
+            with self.subTest(installed=installed):
+                self.retention_installed = installed
+                with (
+                    patch.object(cleaner, "require_lock"),
+                    patch.object(cleaner, "snapshot", return_value=([], [], None)) as snapshot,
+                    contextlib.redirect_stdout(io.StringIO()) as output,
+                ):
+                    self.assertEqual(cleaner.main(["--dry-run", "--lock-file", "unused", "--lock-fd", "9"]), 0)
+                self.assertEqual(snapshot.call_args.kwargs["skip_images"], installed)
+                self.assertEqual(summary(output.getvalue())["status"], "preview")
+
+    def test_quality_result_files_are_not_active_validation(self):
+        for name in ("quality.log", "quality.exit", "quality.lock", "quality.json", "run-quality.final.log"):
+            with self.subTest(name=name):
+                self.assertIsNone(cleaner.VETO.search(f"/usr/bin/tail -f /releases/run/{name}"))
+        for command in ("npm run quality", "npm run quality:code", "node run-quality.mjs", "bash quality.sh"):
+            with self.subTest(command=command):
+                self.assertEqual(cleaner.VETO.search(command).lastgroup, "validation")
 
     def test_recent_or_missing_result_protects_entire_run(self):
         self.assertEqual(cleaner.plan_paths(self.releases(time.time()), cleaner.Inventory()), [])
@@ -623,7 +669,7 @@ class CleanerTests(unittest.TestCase):
         out = io.StringIO()
         counters = []
 
-        def read_plan(_base, *, retained):
+        def read_plan(_base, *, retained, skip_images):
             counters.append(retained)
             if len(counters) == 1:
                 retained["stale"] = 1
