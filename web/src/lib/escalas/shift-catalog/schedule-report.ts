@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { and, db, or } from "@/lib/db";
 import { getEscala } from "../service";
 import { requireEscalaCapability, type EscalaActor } from "../access/access";
 import { EscalaError } from "../errors";
@@ -102,11 +102,17 @@ async function readCodes(shifts: readonly EscalaShift[]): Promise<Codes> {
     return { firstIn, firstOut, secondIn, secondOut };
   });
   for (let offset = 0; offset < predicates.length; offset += 250) {
-    const rows = await prisma.globalShiftCatalogEntry.findMany({
-      where: { OR: predicates.slice(offset, offset + 250) },
-      select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true },
-      orderBy: { code: "asc" },
-    });
+    const batch = predicates.slice(offset, offset + 250);
+    const rows = await db.orm.public.GlobalShiftCatalogEntry.where(entry =>
+      or(
+        ...batch.map(clock =>
+          and(entry.firstIn.eq(clock.firstIn), entry.firstOut.eq(clock.firstOut), entry.secondIn.eq(clock.secondIn), entry.secondOut.eq(clock.secondOut)),
+        ),
+      ),
+    )
+      .select("code", "firstIn", "firstOut", "secondIn", "secondOut")
+      .orderBy(entry => entry.code.asc())
+      .all();
     for (const row of rows) {
       const marks = [row.firstIn, row.firstOut, row.secondIn, row.secondOut].map(minutesClock);
       if (marks.every(mark => mark !== null)) catalog.set(marks.join("|"), row.code);
@@ -217,7 +223,7 @@ export async function buildScheduleReport(actor: EscalaActor, month: string, sou
     currentTurnoWorkforce(actor),
     readLatestFpre113Confirmation(actor.tenantId),
     readCodes(workspaces.flatMap(workspace => workspace.input.shifts)),
-    readShiftCodeHistory(prisma),
+    readShiftCodeHistory(db),
   ]);
   const payrollClocks = new Set<string>(codes.payroll.keys());
   // Every clock payroll informed for anyone is already registered there.

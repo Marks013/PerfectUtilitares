@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor, type Transaction } from "@/lib/db";
+import { isLockUnavailable } from "@/lib/db-errors";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { EscalaError } from "../errors";
 import { lockGlobalTurnoCatalog } from "./catalog";
@@ -14,18 +14,17 @@ import { planFpre113References, planPayrollReferences } from "./payroll-referenc
 const maximumSourceRows = 5000;
 const maximumEscalaClocks = 10_000;
 
-async function requireAdministrator(actor: EscalaActor, tx?: Prisma.TransactionClient) {
+async function requireAdministrator(actor: EscalaActor, tx?: Transaction) {
   if (!actor.admin || !actor.userId) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem copiar os códigos da folha.");
   await requireEscalaCapability(actor, "settings.manage", undefined, tx);
   return actor.userId;
 }
 
-async function lockValidatorSource(tx: Prisma.TransactionClient) {
+async function lockValidatorSource(tx: Transaction) {
   try {
-    await tx.$executeRaw`LOCK TABLE "CodigoJornada" IN SHARE MODE NOWAIT`;
+    await tx.execute(tx.raw.sql`LOCK TABLE "CodigoJornada" IN SHARE MODE NOWAIT`.affectedCount().build());
   } catch (error) {
-    const reason = error as { code?: unknown; meta?: { code?: unknown } } | null;
-    if (reason?.code === "55P03" || reason?.meta?.code === "55P03") {
+    if (isLockUnavailable(error)) {
       throw new EscalaError(409, "TURNO_VALIDATOR_BUSY", "O Validador está sendo atualizado. Confira novamente em instantes.");
     }
     throw error;
@@ -36,21 +35,24 @@ async function buildPreview(
   actor: EscalaActor,
   supplements: readonly PayrollReferenceSupplement[],
   includeValidator: boolean,
-  db: Prisma.TransactionClient,
+  executor: DatabaseExecutor,
   fpre113?: string,
 ) {
+  const orm = executor.orm.public;
   const file = fpre113 === undefined ? undefined : readFpre113(fpre113);
   if (file && supplements.length) throw new EscalaError(422, "TURNO_FPRE113_FORMAT", "Confira os códigos adicionais separadamente do FPRE113.");
   const [source, own, internal, latestObservation] = await Promise.all([
     includeValidator && !file
-      ? db.codigoJornada.findMany({ take: maximumSourceRows + 1, orderBy: { id: "asc" }, select: { codigo: true, horariosNormalizado: true } })
+      ? orm.CodigoJornada.orderBy(row => row.id.asc())
+          .limit(maximumSourceRows + 1)
+          .select("codigo", "horariosNormalizado")
+          .all()
       : [],
-    db.escalaPayrollShiftReference.findMany({ orderBy: { code: "asc" } }),
-    db.globalShiftCatalogEntry.findMany({
-      take: maximumEscalaClocks + 1,
-      select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true },
-    }),
-    file ? findLatestFpre113Observation(actor.tenantId, db) : undefined,
+    orm.EscalaPayrollShiftReference.orderBy(row => row.code.asc()).all(),
+    orm.GlobalShiftCatalogEntry.limit(maximumEscalaClocks + 1)
+      .select("code", "firstIn", "firstOut", "secondIn", "secondOut")
+      .all(),
+    file ? findLatestFpre113Observation(actor.tenantId, executor) : undefined,
   ]);
   if (source.length > maximumSourceRows || internal.length > maximumEscalaClocks) {
     throw new EscalaError(409, "TURNO_PAYROLL_COPY_LIMIT", "O catálogo excede a capacidade da prévia. Nenhum código foi gravado.");
@@ -88,7 +90,7 @@ export async function previewPayrollReferences(
   fpre113?: string,
 ) {
   await requireAdministrator(actor);
-  return (await buildPreview(actor, supplements, includeValidator, prisma, fpre113)).preview;
+  return (await buildPreview(actor, supplements, includeValidator, db, fpre113)).preview;
 }
 
 export async function applyPayrollReferences(
@@ -99,7 +101,7 @@ export async function applyPayrollReferences(
   fpre113?: string,
 ) {
   await requireAdministrator(actor);
-  return prisma.$transaction(async tx => {
+  return db.transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
     const userId = await requireAdministrator(actor, tx);
     await lockGlobalTurnoCatalog(tx);
@@ -113,8 +115,8 @@ export async function applyPayrollReferences(
       throw new EscalaError(422, "TURNO_FPRE113_REJECTED", "Nenhuma linha do FPRE113 pôde ser aproveitada. Corrija as pendências e envie o arquivo de novo.");
     }
     if (preview.additions.length) {
-      const result = await tx.escalaPayrollShiftReference.createMany({ data: preview.additions });
-      if (result.count !== preview.additions.length)
+      const copied = await tx.orm.public.EscalaPayrollShiftReference.createAndCount(preview.additions);
+      if (copied !== preview.additions.length)
         throw new EscalaError(409, "TURNO_PAYROLL_COPY_STALE", "Nem todos os códigos puderam ser copiados. Confira novamente.");
     }
     const metadata = {
@@ -130,17 +132,15 @@ export async function applyPayrollReferences(
           return [code, markings];
         }),
       );
-      await tx.auditLog.create({
-        data: {
-          userId,
-          action: "CREATE",
-          entity: FPRE113_CONFIRMATION_ENTITY,
-          entityId: preview.previewId,
-          metadata: { ...metadata, tenantId: actor.tenantId, confirmedCodes, confirmedMarkings },
-        },
+      await tx.orm.public.AuditLog.create({
+        userId,
+        action: "CREATE",
+        entity: FPRE113_CONFIRMATION_ENTITY,
+        entityId: preview.previewId,
+        metadata: { ...metadata, tenantId: actor.tenantId, confirmedCodes, confirmedMarkings },
       });
     } else if (preview.additions.length) {
-      await tx.auditLog.create({ data: { userId, action: "CREATE", entity: "EscalaPayrollShiftReference", entityId: preview.previewId, metadata } });
+      await tx.orm.public.AuditLog.create({ userId, action: "CREATE", entity: "EscalaPayrollShiftReference", entityId: preview.previewId, metadata });
     }
     return { copied: preview.additions.length, skipped: preview.rejected.length, ...(confirmedCodes ? { confirmed: confirmedCodes.length } : {}) };
   });

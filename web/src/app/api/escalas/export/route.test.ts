@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { PDFDocument } from "pdf-lib";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { unzipSync, strFromU8 } from "fflate";
@@ -14,41 +15,37 @@ import { validateEscala, validateSavedEscala } from "@/lib/escalas/validation/va
 import { exportedDurationMinutes } from "@/lib/escalas/export/export-test-utils";
 import { GET, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({
+const hoisted = vi.hoisted(() => ({
   session: null as AppSession | null,
   get: vi.fn(),
   limit: vi.fn(),
   capacity: vi.fn(),
-  user: vi.fn(),
-  policy: vi.fn(),
-  grants: vi.fn(),
-  jornada: vi.fn(),
   cache: null as unknown as ReturnType<typeof createEscalaExportCache>,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    user: { findFirst: mocks.user },
-    escalaModuleAccessPolicy: { findUnique: mocks.policy },
-    escalaBranchAccess: { findMany: mocks.grants },
-    escalaPayrollShiftReference: { findMany: mocks.jornada },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/escalas/access/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
-vi.mock("@/auth", () => ({ auth: vi.fn(async () => mocks.session) }));
+vi.mock("@/auth", () => ({ auth: vi.fn(async () => hoisted.session) }));
 vi.mock("next/headers", async original => ({
   ...(await original<typeof import("next/headers")>()),
   headers: async () => new Headers(),
 }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
-vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.limit }));
+vi.mock("@/lib/escalas/service", () => ({ getEscala: hoisted.get }));
+vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: hoisted.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({
   ...(await original<typeof import("@/lib/system/resource-capacity")>()),
-  assertResourceCapacity: mocks.capacity,
+  assertResourceCapacity: hoisted.capacity,
 }));
 vi.mock("@/lib/escalas/export/export-cache", async original => ({
   ...(await original<typeof import("@/lib/escalas/export/export-cache")>()),
-  escalaExportCache: { get: (key: string, generate: () => Promise<Uint8Array>) => mocks.cache.get(key, generate) },
+  escalaExportCache: { get: (key: string, generate: () => Promise<Uint8Array>) => hoisted.cache.get(key, generate) },
 }));
+const models = dbFake.models;
+const mocks = Object.assign(hoisted, {
+  user: models.User.first,
+  policy: models.EscalaModuleAccessPolicy.first,
+  grants: models.EscalaBranchAccess.all,
+  jornada: models.EscalaPayrollShiftReference.all,
+});
 function workspace(): EscalaWorkspace {
   const employee = {
     id: "e1",
@@ -127,6 +124,7 @@ function workspace(): EscalaWorkspace {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.get.mockResolvedValue(workspace());
   mocks.limit.mockResolvedValue(null);

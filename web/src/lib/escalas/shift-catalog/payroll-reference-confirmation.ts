@@ -1,33 +1,32 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import { EscalaError } from "../errors";
 import { readTurnoClockMarks } from "./domain";
 
 export const FPRE113_CONFIRMATION_ENTITY = "EscalaFpre113Confirmation";
 const invalidConfirmation = () =>
   new EscalaError(409, "TURNO_FPRE113_CONFIRMATION_INVALID", "A última conferência do FPRE113 precisa ser importada novamente.");
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-export function findLatestFpre113Observation(tenantId: string, db: Pick<Prisma.TransactionClient, "auditLog">) {
-  return db.auditLog.findFirst({
-    where: { action: "CREATE", entity: FPRE113_CONFIRMATION_ENTITY, metadata: { path: ["tenantId"], equals: tenantId } },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, metadata: true },
-  });
+export function findLatestFpre113Observation(tenantId: string, executor: DatabaseExecutor) {
+  return executor.orm.public.AuditLog.where({ action: "CREATE", entity: FPRE113_CONFIRMATION_ENTITY })
+    .where((row, { fns }) => jsonPathEquals(fns, row.metadata, ["tenantId"], tenantId))
+    .orderBy([row => row.createdAt.desc(), row => row.id.desc()])
+    .select("id", "metadata")
+    .first();
 }
 
 export async function readLatestFpre113Confirmation(
   tenantId: string,
-  db: Pick<Prisma.TransactionClient, "auditLog"> = prisma,
+  executor: DatabaseExecutor = db,
 ): Promise<{ id: string; confirmedCodes: ReadonlySet<number>; markingsByCode: ReadonlyMap<number, string> } | undefined> {
-  const row = await findLatestFpre113Observation(tenantId, db);
+  const row = await findLatestFpre113Observation(tenantId, executor);
   if (!row) return;
-  const data = row.metadata;
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw invalidConfirmation();
+  const data: unknown = row.metadata;
+  if (!isRecord(data)) throw invalidConfirmation();
   const { confirmedCodes: confirmed, confirmedMarkings } = data;
   if (
-    !confirmedMarkings ||
-    typeof confirmedMarkings !== "object" ||
-    Array.isArray(confirmedMarkings) ||
+    !isRecord(confirmedMarkings) ||
     !Array.isArray(confirmed) ||
     !confirmed.every((code): code is number => typeof code === "number" && Number.isInteger(code) && code >= 1500 && code <= 2_147_483_647)
   )

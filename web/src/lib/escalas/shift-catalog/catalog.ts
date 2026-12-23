@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { and, db, or, type DatabaseExecutor, type Transaction } from "@/lib/db";
+import { isWriteConflict, requireRecord } from "@/lib/db-errors";
+import { textArray } from "@/lib/db-sql";
 import { getEscala, parseEscalaInput } from "../service";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { isAdministrativeEscalaSector } from "../eligibility";
@@ -31,13 +32,13 @@ type CatalogRow = {
   archivedAt?: Date | null;
 };
 
-const clockColumns = { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true, archivedAt: true } as const;
+const clockColumns = ["code", "firstIn", "firstOut", "secondIn", "secondOut", "archivedAt"] as const;
 const sequenceId = "global";
 
 /** Tenant writes take the access lock first, then serialize shared catalog changes here. */
-export async function lockGlobalTurnoCatalog(tx: Prisma.TransactionClient) {
+export async function lockGlobalTurnoCatalog(tx: Transaction) {
   const key = "escalas-shift-catalog:global";
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  await tx.execute(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.affectedCount().build());
 }
 
 function rowMarkings(row: CatalogRow) {
@@ -55,16 +56,12 @@ function toMinutes(markings: TurnoCatalogEntryDto["markings"]) {
   return markings.map(value => clockMinutes(value) as number) as [number, number, number, number];
 }
 
-function retryableTransaction(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error && ["P2034", "40001", "40P01"].includes(String(error.code)));
-}
-
 async function withTransactionRetry<T>(operation: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
-      if (attempt >= 2 || !retryableTransaction(error)) throw error;
+      if (attempt >= 2 || !isWriteConflict(error)) throw error;
     }
   }
 }
@@ -81,7 +78,8 @@ export async function listTurnoCatalog(
   const normalized = /^\d{2}:\d{2}[\s/–—-]/u.test(typed) ? typed.replace(/\s*[/–—-]\s*|\s+/gu, " ") : typed;
   const query = normalized.replace(/[\\%_]/g, "\\$&");
   const pattern = `%${query}%`;
-  const rows = await prisma.$queryRaw<CatalogRow[]>`
+  const rows = await db.query(
+    db.raw.sql`
     SELECT "code", "firstIn", "firstOut", "secondIn", "secondOut", "archivedAt"
     FROM "GlobalShiftCatalogEntry"
     WHERE "code" > ${cursor}
@@ -98,54 +96,52 @@ export async function listTurnoCatalog(
       )
     ORDER BY "code" ASC
     LIMIT ${pageSize + 1}
-  `;
+  `
+      .returnsRow({
+        code: "pg/int4@1",
+        firstIn: "pg/int4@1",
+        firstOut: "pg/int4@1",
+        secondIn: "pg/int4@1",
+        secondOut: "pg/int4@1",
+        archivedAt: { codecId: "pg/timestamp-date@1", nullable: true },
+      })
+      .build(),
+  );
   const hasMore = rows.length > pageSize;
   const entries = rows.slice(0, pageSize).map(toEntry);
   return { entries, nextCursor: hasMore ? String(entries.at(-1)?.code ?? "") : null, pageSize };
 }
 
-export async function getTurnoCatalogEntry(
-  _actor: EscalaActor,
-  code: number,
-  db: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry"> = prisma,
-): Promise<TurnoCatalogEntryDto> {
-  const row = await db.globalShiftCatalogEntry.findUnique({
-    where: { code },
-    select: clockColumns,
-  });
+export async function getTurnoCatalogEntry(_actor: EscalaActor, code: number, executor: DatabaseExecutor = db): Promise<TurnoCatalogEntryDto> {
+  const row = await executor.orm.public.GlobalShiftCatalogEntry.select(...clockColumns).first({ code });
   if (!row) throw new EscalaError(404, "TURNO_NOT_FOUND", "O código de turno não existe no catálogo global.");
   return toEntry(row);
 }
 
-export async function getActiveTurnoCatalogEntry(actor: EscalaActor, code: number, db?: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry">) {
-  const entry = await getTurnoCatalogEntry(actor, code, db);
+export async function getActiveTurnoCatalogEntry(actor: EscalaActor, code: number, executor?: DatabaseExecutor) {
+  const entry = await getTurnoCatalogEntry(actor, code, executor);
   if (entry.archived) throw new EscalaError(409, "TURNO_ARCHIVED", "Este turno está arquivado. Restaure o mesmo código antes de uma nova atribuição.");
   return entry;
 }
 
 /** Small ordered lookup for an administrator editing an existing training link. */
-export async function listTrainingCatalogClocks(db: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry">, codes?: number[]) {
+export async function listTrainingCatalogClocks(executor: DatabaseExecutor, codes?: number[]) {
   if (codes && !codes.length) return [];
-  const rows = await db.globalShiftCatalogEntry.findMany({
-    where: { archivedAt: null, ...(codes ? { code: { in: codes } } : {}) },
-    // Without codes the editor needs every active clock: a fixed cap would hide the newest ones.
-    select: clockColumns,
-    orderBy: { code: "asc" },
-    ...(codes ? { take: codes.length } : {}),
-  });
+  const active = executor.orm.public.GlobalShiftCatalogEntry.where({ archivedAt: null })
+    .select(...clockColumns)
+    .orderBy(entry => entry.code.asc());
+  // Without codes the editor needs every active clock: a fixed cap would hide the newest ones.
+  const rows = await (codes ? active.where(entry => entry.code.in(codes)).limit(codes.length) : active).all();
   return rows.map(toEntry);
 }
 
 export async function findTurnoCatalogMarkings(
   _actor: EscalaActor,
   markings: TurnoCatalogEntryDto["markings"],
-  db: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry"> = prisma,
+  executor: DatabaseExecutor = db,
 ): Promise<{ code: number; archived: boolean } | null> {
   const [firstIn, firstOut, secondIn, secondOut] = toMinutes(markings);
-  const row = await db.globalShiftCatalogEntry.findUnique({
-    where: { firstIn_firstOut_secondIn_secondOut: { firstIn, firstOut, secondIn, secondOut } },
-    select: { code: true, archivedAt: true },
-  });
+  const row = await executor.orm.public.GlobalShiftCatalogEntry.select("code", "archivedAt").first({ firstIn, firstOut, secondIn, secondOut });
   return row ? { code: row.code, archived: Boolean(row.archivedAt) } : null;
 }
 
@@ -154,7 +150,7 @@ export async function findTurnoCatalogCode(actor: EscalaActor, markings: TurnoCa
 }
 
 async function writeCatalogMarkings(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   markings: readonly TurnoCatalogEntryDto["markings"][],
   options: { rejectExisting?: true; sourceMonths?: string[]; sourceCount?: number; payrollSource?: boolean } = {},
@@ -163,20 +159,16 @@ async function writeCatalogMarkings(
   if (candidates.size === 0 || [...candidates.values()].some(value => !readTurnoClockMarks(value.join(" ")))) {
     throw new EscalaError(422, "TURNO_INVALID_MARKINGS", "Informe marcações válidas na ordem: entrada, saída, retorno e saída final.");
   }
+  const orm = tx.orm.public;
   await lockGlobalTurnoCatalog(tx);
-  await tx.globalShiftCatalogSequence.upsert({
-    where: { id: sequenceId },
-    update: {},
-    create: { id: sequenceId, nextCode: 1500 },
-  });
+  await orm.GlobalShiftCatalogSequence.createAndCount([{ id: sequenceId, nextCode: 1500 }], { onConflict: "skip" });
 
   const existing = (
-    await tx.globalShiftCatalogEntry.findMany({
-      orderBy: { code: "asc" },
-      select: clockColumns,
-    })
+    await orm.GlobalShiftCatalogEntry.select(...clockColumns)
+      .orderBy(entry => entry.code.asc())
+      .all()
   ).map(toEntry);
-  const sequence = await tx.globalShiftCatalogSequence.findUnique({ where: { id: sequenceId }, select: { nextCode: true } });
+  const sequence = await orm.GlobalShiftCatalogSequence.select("nextCode").first({ id: sequenceId });
   const nextCode = Math.max(
     sequence?.nextCode ?? 1500,
     existing.reduce((max, row) => Math.max(max, row.code + 1), 1500),
@@ -196,10 +188,9 @@ async function writeCatalogMarkings(
   const newMarkings = [...candidates].filter(([key]) => !existingByKey.has(key)).map(([, value]) => value.join(" "));
   if (newMarkings.length) {
     requirePayrollReferenceCutoverComplete();
-    const existingPayrollReference = await tx.escalaPayrollShiftReference.findFirst({
-      where: { markings: { in: newMarkings } },
-      select: { code: true },
-    });
+    const existingPayrollReference = await orm.EscalaPayrollShiftReference.where(reference => reference.markings.in(newMarkings))
+      .select("code")
+      .first();
     if (existingPayrollReference)
       throw new EscalaError(
         409,
@@ -223,32 +214,25 @@ async function writeCatalogMarkings(
   if (nextSequence > 2_000_000_001) throw new EscalaError(409, "TURNO_CODE_LIMIT", "O catálogo atingiu o limite de códigos de turno.");
   for (const entry of created) {
     const [firstIn, firstOut, secondIn, secondOut] = toMinutes(entry.markings);
-    await tx.globalShiftCatalogEntry.create({
-      data: {
-        id: randomUUID(),
-        code: entry.code,
-        firstIn,
-        firstOut,
-        secondIn,
-        secondOut,
-      },
+    await orm.GlobalShiftCatalogEntry.create({
+      id: randomUUID(),
+      code: entry.code,
+      firstIn,
+      firstOut,
+      secondIn,
+      secondOut,
     });
   }
   if (created.length > 0) {
-    await tx.auditLog.create({
-      data: {
-        userId: actor.userId,
-        action: "UPDATE",
-        entity: "EscalaShiftCatalog",
-        entityId: sequenceId,
-        metadata: { tenantId: actor.tenantId, createdCodes: created.map(entry => entry.code), sourceCount: options.sourceCount ?? 0 },
-      },
+    await orm.AuditLog.create({
+      userId: actor.userId,
+      action: "UPDATE",
+      entity: "EscalaShiftCatalog",
+      entityId: sequenceId,
+      metadata: { tenantId: actor.tenantId, createdCodes: created.map(entry => entry.code), sourceCount: options.sourceCount ?? 0 },
     });
   }
-  await tx.globalShiftCatalogSequence.update({
-    where: { id: sequenceId },
-    data: { nextCode: nextSequence, updatedAt: new Date() },
-  });
+  requireRecord(await orm.GlobalShiftCatalogSequence.where({ id: sequenceId }).updateFirst({ nextCode: nextSequence, updatedAt: new Date() }));
   return {
     entries: all.filter(entry => candidates.has(markingKey(entry.markings))).sort((a, b) => a.code - b.code),
     createdCount: created.length,
@@ -258,7 +242,7 @@ async function writeCatalogMarkings(
 
 /** Import caller holds the company access lock and verifies the draft revision before registering approved clocks. */
 export async function ensureTurnoCatalogMarkings(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   markings: readonly TurnoCatalogEntryDto["markings"][],
 ): Promise<TurnoCatalogSyncResult> {
@@ -267,13 +251,9 @@ export async function ensureTurnoCatalogMarkings(
 }
 
 /** `authorize` replaces the administrator check for a caller that proved its own, narrower right (a branch clock for one person). */
-export async function createTurnoCatalogEntry(
-  actor: EscalaActor,
-  markings: TurnoCatalogEntryDto["markings"],
-  authorize?: (tx: Prisma.TransactionClient) => Promise<void>,
-) {
+export async function createTurnoCatalogEntry(actor: EscalaActor, markings: TurnoCatalogEntryDto["markings"], authorize?: (tx: Transaction) => Promise<void>) {
   return withTransactionRetry(() =>
-    prisma.$transaction(async tx => {
+    db.transaction(async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       if (authorize) await authorize(tx);
       else await requireEscalaCapability(actor, "settings.manage", undefined, tx);
@@ -284,25 +264,22 @@ export async function createTurnoCatalogEntry(
 
 export async function setTurnoCatalogArchived(actor: EscalaActor, code: number, archived: boolean) {
   return withTransactionRetry(() =>
-    prisma.$transaction(async tx => {
+    db.transaction(async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       await requireEscalaCapability(actor, "settings.manage", undefined, tx);
       await lockGlobalTurnoCatalog(tx);
       const entry = await getTurnoCatalogEntry(actor, code, tx);
       if (Boolean(entry.archived) === archived) return entry;
-      const row = await tx.globalShiftCatalogEntry.update({
-        where: { code },
-        data: { archivedAt: archived ? new Date() : null },
-        select: clockColumns,
-      });
-      await tx.auditLog.create({
-        data: {
-          userId: actor.userId,
-          action: "UPDATE",
-          entity: "EscalaShiftCatalog",
-          entityId: sequenceId,
-          metadata: { tenantId: actor.tenantId, code, archived },
-        },
+      const [updated] = await tx.orm.public.GlobalShiftCatalogEntry.where({ code })
+        .select(...clockColumns)
+        .updateAll({ archivedAt: archived ? new Date() : null });
+      const row = requireRecord(updated);
+      await tx.orm.public.AuditLog.create({
+        userId: actor.userId,
+        action: "UPDATE",
+        entity: "EscalaShiftCatalog",
+        entityId: sequenceId,
+        metadata: { tenantId: actor.tenantId, code, archived },
       });
       return toEntry(row);
     }),
@@ -352,25 +329,33 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
   }
 
   return withTransactionRetry(() =>
-    prisma.$transaction(async tx => {
+    db.transaction(async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       await requireEscalaCapability(actor, "settings.manage", undefined, tx);
-      const lockedWorkspaces = await tx.$queryRaw<{ id: string; revision: number }[]>`
+      const lockedWorkspaces = await tx.query(
+        tx.raw.sql`
       SELECT "id", "revision"
       FROM "EscalaWorkspace"
-      WHERE "tenantId" = ${actor.tenantId} AND "id" IN (${Prisma.join(workspaceIds)})
+      WHERE "tenantId" = ${actor.tenantId} AND "id" = ANY(${textArray(workspaceIds)}::text[])
       ORDER BY "id" ASC
       FOR UPDATE
-    `;
+    `
+          .returnsRow({ id: "pg/text@1", revision: "pg/int4@1" })
+          .build(),
+      );
       const revisionByWorkspace = new Map(lockedWorkspaces.map(row => [row.id, row.revision]));
       if (workspaceIds.some(id => !revisionByWorkspace.has(id))) {
         throw new EscalaError(404, "ESCALA_NOT_FOUND", "Uma das referências selecionadas não existe nesta empresa.");
       }
 
-      const versions = await tx.escalaRevision.findMany({
-        where: { tenantId: actor.tenantId, OR: request.sources.map(source => ({ workspaceId: source.workspaceId, revision: source.expectedRevision })) },
-        select: { workspaceId: true, revision: true, input: true },
-      });
+      const versions = await tx.orm.public.EscalaRevision.where(version =>
+        and(
+          version.tenantId.eq(actor.tenantId),
+          or(...request.sources.map(source => and(version.workspaceId.eq(source.workspaceId), version.revision.eq(source.expectedRevision)))),
+        ),
+      )
+        .select("workspaceId", "revision", "input")
+        .all();
       const inputByRevision = new Map(versions.map(version => [`${version.workspaceId}:${version.revision}`, version.input]));
 
       const candidates = new Map<string, TurnoCatalogEntryDto["markings"]>();

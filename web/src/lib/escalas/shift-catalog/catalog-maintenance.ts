@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { and, db, type ModelFields, type Transaction } from "@/lib/db";
+import { isLockUnavailable, requireRecord } from "@/lib/db-errors";
+import { textArray } from "@/lib/db-sql";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "../access/access";
 import { readEscalaApprovedPolicy } from "../approved-policy";
 import { EscalaError } from "../errors";
@@ -27,7 +28,7 @@ const validatedPins = new Map<string, Pins>();
 const MAX_REFERENCE_BATCH_BYTES = 128 * 1024 * 1024;
 const MAX_CHANGES = 250;
 const UNVERIFIED = "Não foi possível conferir todos os vínculos e históricos do catálogo. Nenhum horário pode ser alterado.";
-const ACTIVE_SOLVES = ["CREATED", "RUNNING", "CANCEL_REQUESTED"] as const;
+const ACTIVE_SOLVES = ["CREATED", "RUNNING", "CANCEL_REQUESTED"] as const satisfies readonly ModelFields["EscalaSolveOperation"]["state"][];
 const importedTeam = z.strictObject({ version: z.literal(1), employees: escalaInputSchema.shape.employees, shifts: escalaInputSchema.shape.shifts });
 
 type CatalogRow = { id: string; code: number; markings: TurnoClockMarks; archivedAt: string | null };
@@ -35,7 +36,7 @@ type Pins = { codes: Set<number>; markings: Set<string> };
 type ReferencePins = Pins & { publishedMarkings: Set<string> };
 type Change = CatalogMaintenancePreview["changes"][number] & { id: string };
 
-async function requireAdministrator(actor: EscalaActor, tx: Prisma.TransactionClient) {
+async function requireAdministrator(actor: EscalaActor, tx: Transaction) {
   if (!actor.admin || !actor.userId) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente a administração pode manter o catálogo de horários.");
   await requireEscalaCapability(actor, "settings.manage", undefined, tx);
 }
@@ -126,24 +127,14 @@ function maintenancePlan(rows: readonly CatalogRow[], pins: ReferencePins, opera
   return { changes, protectedCount: reserved.size };
 }
 
-type RevisionPageRow = {
-  id: string;
-  workspaceId: string;
-  revision: number;
-  status: string;
-  approvedPolicyVersionId: string | null;
-  fingerprint: string;
-  bytes: number;
-  input: unknown;
-};
-
-async function scanRevisions(tx: Prisma.TransactionClient, digest: ReturnType<typeof createHash>, pins: ReferencePins, keys: Set<string>) {
+async function scanRevisions(tx: Transaction, digest: ReturnType<typeof createHash>, pins: ReferencePins, keys: Set<string>) {
   digest.update("table:revisions\n");
   let after = "";
   for (;;) {
     // Snapshot the cache for this query: another preview may evict keys while it runs.
     const known = new Map(validatedPins);
-    const rows: RevisionPageRow[] = await tx.$queryRaw<RevisionPageRow[]>`
+    const rows = await tx.query(
+      tx.raw.sql`
       WITH page AS MATERIALIZED (
         SELECT id, "workspaceId", revision, status::text AS status, "approvedPolicyVersionId", input,
           encode(sha256(convert_to(input::text, 'UTF8')), 'hex') AS fingerprint,
@@ -151,9 +142,21 @@ async function scanRevisions(tx: Prisma.TransactionClient, digest: ReturnType<ty
         FROM "EscalaRevision" WHERE id > ${after} ORDER BY id LIMIT ${REFERENCE_BATCH}
       )
       SELECT id, "workspaceId", revision, status, "approvedPolicyVersionId", fingerprint, bytes,
-        CASE WHEN fingerprint = ANY(${[...known.keys()]}::text[]) OR sum(bytes) OVER () > ${MAX_REFERENCE_BATCH_BYTES}
+        CASE WHEN fingerprint = ANY(${textArray([...known.keys()])}::text[]) OR sum(bytes) OVER () > ${MAX_REFERENCE_BATCH_BYTES}
           THEN NULL ELSE input END AS input
-      FROM page ORDER BY id`;
+      FROM page ORDER BY id`
+        .returnsRow({
+          id: "pg/text@1",
+          workspaceId: "pg/text@1",
+          revision: "pg/int4@1",
+          status: "pg/text@1",
+          approvedPolicyVersionId: { codecId: "pg/text@1", nullable: true },
+          fingerprint: "pg/text@1",
+          bytes: "pg/int4@1",
+          input: { codecId: "pg/jsonb@1", nullable: true },
+        })
+        .build(),
+    );
     if (rows.reduce((n, row) => n + row.bytes, 0) > MAX_REFERENCE_BATCH_BYTES) {
       return "Um lote de registros do histórico é grande demais para conferir. Nenhum horário foi alterado.";
     }
@@ -186,13 +189,13 @@ async function scanRevisions(tx: Prisma.TransactionClient, digest: ReturnType<ty
   }
 }
 
-async function readReferences(tx: Prisma.TransactionClient) {
+async function readReferences(tx: Transaction) {
+  const orm = tx.orm.public;
   const now = new Date();
   if (
-    await tx.escalaSolveOperation.findFirst({
-      where: { state: { in: [...ACTIVE_SOLVES] }, expiresAt: { gt: now } },
-      select: { id: true },
-    })
+    await orm.EscalaSolveOperation.where(operation => and(operation.state.in([...ACTIVE_SOLVES]), operation.expiresAt.gt(now)))
+      .select("id")
+      .first()
   )
     return { blockedReason: "Há uma geração de escala em andamento. Aguarde a conclusão e confira novamente." } as const;
   // A preview manifest is not a permanent code; changing the catalog invalidates its stamp instead.
@@ -201,7 +204,7 @@ async function readReferences(tx: Prisma.TransactionClient) {
   let count = 0;
   const pins: ReferencePins = { codes: new Set(), markings: new Set(), publishedMarkings: new Set() };
   const revisionKeys = new Set<string>();
-  async function scan<Row>(source: string, load: (page: { take: number; skip: number }) => Promise<Row[]>, visit: (row: Row) => string | undefined) {
+  async function scan<Row>(source: string, load: (page: { take: number; skip: number }) => PromiseLike<Row[]>, visit: (row: Row) => string | undefined) {
     digest.update(`table:${source}\n`);
     for (let skip = 0; ; skip += REFERENCE_BATCH) {
       const rows = await load({ take: REFERENCE_BATCH, skip });
@@ -229,7 +232,12 @@ async function readReferences(tx: Prisma.TransactionClient) {
     (await scanRevisions(tx, digest, pins, revisionKeys)) ??
     (await scan(
       "workspaces",
-      page => tx.escalaWorkspace.findMany({ orderBy: { id: "asc" }, ...page, select: { id: true, revision: true, workforceState: true } }),
+      page =>
+        orm.EscalaWorkspace.orderBy(row => row.id.asc())
+          .offset(page.skip)
+          .limit(page.take)
+          .select("id", "revision", "workforceState")
+          .all(),
       row => {
         if (!revisionKeys.has(referenceKey(row.id, row.revision))) return UNVERIFIED;
         try {
@@ -242,11 +250,11 @@ async function readReferences(tx: Prisma.TransactionClient) {
     (await scan(
       "policies",
       page =>
-        tx.escalaBranchPolicyVersion.findMany({
-          orderBy: { id: "asc" },
-          ...page,
-          select: { id: true, snapshot: true, snapshotHash: true, snapshotSchemaVersion: true, revokedAt: true },
-        }),
+        orm.EscalaBranchPolicyVersion.orderBy(row => row.id.asc())
+          .offset(page.skip)
+          .limit(page.take)
+          .select("id", "snapshot", "snapshotHash", "snapshotSchemaVersion", "revokedAt")
+          .all(),
       row => {
         const parsed = readEscalaApprovedPolicy(row.snapshot, row.snapshotHash);
         if (row.snapshotSchemaVersion !== 1 || !parsed.ok) return UNVERIFIED;
@@ -263,11 +271,11 @@ async function readReferences(tx: Prisma.TransactionClient) {
     (await scan(
       "teams",
       page =>
-        tx.escalaImportedTeam.findMany({
-          orderBy: [{ tenantId: "asc" }, { branchCode: "asc" }],
-          ...page,
-          select: { branchCode: true, sourceWorkspaceId: true, sourceRevision: true, snapshot: true },
-        }),
+        orm.EscalaImportedTeam.orderBy([row => row.tenantId.asc(), row => row.branchCode.asc()])
+          .offset(page.skip)
+          .limit(page.take)
+          .select("branchCode", "sourceWorkspaceId", "sourceRevision", "snapshot")
+          .all(),
       row => {
         const parsed = importedTeam.safeParse(row.snapshot);
         if (!parsed.success) return UNVERIFIED;
@@ -276,7 +284,12 @@ async function readReferences(tx: Prisma.TransactionClient) {
     )) ??
     (await scan(
       "workforce",
-      page => tx.escalaWorkforce.findMany({ orderBy: { tenantId: "asc" }, ...page, select: { revision: true, snapshot: true } }),
+      page =>
+        orm.EscalaWorkforce.orderBy(row => row.tenantId.asc())
+          .offset(page.skip)
+          .limit(page.take)
+          .select("revision", "snapshot")
+          .all(),
       row => {
         const parsed = escalaWorkforceSnapshotSchema.safeParse(row.snapshot);
         if (!parsed.success) return UNVERIFIED;
@@ -301,16 +314,19 @@ async function readReferences(tx: Prisma.TransactionClient) {
 }
 
 /** Keeps saved references still while they are checked and changed. Does not wait behind another writer. */
-async function freezeReferences(tx: Prisma.TransactionClient, payroll = false) {
+async function freezeReferences(tx: Transaction, payroll = false) {
   try {
     // A save reads the payroll reference FOR SHARE before writing its revision: lock it out first, so they cannot deadlock.
-    if (payroll) await tx.$executeRaw`LOCK TABLE "EscalaPayrollShiftReference" IN EXCLUSIVE MODE NOWAIT`;
-    await tx.$executeRaw`LOCK TABLE "EscalaSolveOperation", "EscalaWorkspace", "EscalaRevision",
+    if (payroll) await tx.execute(tx.raw.sql`LOCK TABLE "EscalaPayrollShiftReference" IN EXCLUSIVE MODE NOWAIT`.affectedCount().build());
+    await tx.execute(
+      tx.raw.sql`LOCK TABLE "EscalaSolveOperation", "EscalaWorkspace", "EscalaRevision",
       "EscalaBranchPolicyVersion", "EscalaImportedTeam", "EscalaWorkforce", "TurnoExportManifest"
-      IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
+      IN SHARE ROW EXCLUSIVE MODE NOWAIT`
+        .affectedCount()
+        .build(),
+    );
   } catch (error) {
-    const reason = error as { code?: unknown; meta?: { code?: unknown } } | null;
-    if (reason?.code === "55P03" || reason?.meta?.code === "55P03") {
+    if (isLockUnavailable(error)) {
       throw new EscalaError(409, "TURNO_MAINTENANCE_BUSY", "Há outra alteração em andamento. Aguarde a conclusão e tente novamente.");
     }
     throw error;
@@ -318,7 +334,7 @@ async function freezeReferences(tx: Prisma.TransactionClient, payroll = false) {
 }
 
 /** Says whether a code or its clock is in any saved schedule, base or approved policy. */
-export async function readShiftCodeUsage(tx: Prisma.TransactionClient, payroll = false) {
+export async function readShiftCodeUsage(tx: Transaction, payroll = false) {
   await freezeReferences(tx, payroll);
   const references = await readReferences(tx);
   if (references.blockedReason !== null) throw new EscalaError(409, "TURNO_MAINTENANCE_BLOCKED", references.blockedReason);
@@ -326,8 +342,8 @@ export async function readShiftCodeUsage(tx: Prisma.TransactionClient, payroll =
   return (code: number, clock: TurnoClockMarks) => codes.has(code) || markings.has(markingKey(clock)) || publishedMarkings.has(markingKey(clock));
 }
 
-async function requireProvisionalSequence(tx: Prisma.TransactionClient) {
-  const sequence = await tx.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { nextCode: true, sealedAt: true } });
+async function requireProvisionalSequence(tx: Transaction) {
+  const sequence = await tx.orm.public.GlobalShiftCatalogSequence.select("nextCode", "sealedAt").first({ id: "global" });
   if (!sequence) throw new EscalaError(409, "TURNO_CATALOG_STATE_UNAVAILABLE", UNVERIFIED);
   if (sequence.sealedAt)
     throw new EscalaError(
@@ -339,16 +355,15 @@ async function requireProvisionalSequence(tx: Prisma.TransactionClient) {
 }
 
 async function snapshot(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   operation: CatalogMaintenanceOperation,
   sequence: Awaited<ReturnType<typeof requireProvisionalSequence>>,
 ) {
-  const entries = await tx.globalShiftCatalogEntry.findMany({
-    orderBy: { code: "asc" },
-    take: MAX_CATALOG_ENTRIES + 1,
-    select: { id: true, code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true, archivedAt: true },
-  });
+  const entries = await tx.orm.public.GlobalShiftCatalogEntry.orderBy(entry => entry.code.asc())
+    .limit(MAX_CATALOG_ENTRIES + 1)
+    .select("id", "code", "firstIn", "firstOut", "secondIn", "secondOut", "archivedAt")
+    .all();
   const catalog: CatalogRow[] = [];
   const blocked = (blockedReason: string, protectedCount = entries.length) => ({
     blockedReason,
@@ -384,8 +399,8 @@ async function snapshot(
   return { previewId, changes, protectedCount, blockedReason: null, nextCode: sequence.nextCode };
 }
 
-function withCatalogLock<T>(actor: EscalaActor, work: (tx: Prisma.TransactionClient) => Promise<T>) {
-  return prisma.$transaction(
+function withCatalogLock<T>(actor: EscalaActor, work: (tx: Transaction) => Promise<T>) {
+  return db.transaction(
     async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       await requireAdministrator(actor, tx);
@@ -397,7 +412,7 @@ function withCatalogLock<T>(actor: EscalaActor, work: (tx: Prisma.TransactionCli
 }
 
 export async function getTurnoCatalogSeal() {
-  const sequence = await prisma.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { sealedAt: true } });
+  const sequence = await db.orm.public.GlobalShiftCatalogSequence.select("sealedAt").first({ id: "global" });
   return sequence?.sealedAt?.toISOString() ?? null;
 }
 
@@ -424,33 +439,33 @@ export async function applyCatalogMaintenance(
 
     const { tenantId } = actor;
     if (operation === "DELETE_UNUSED") {
-      const deleted = await tx.globalShiftCatalogEntry.deleteMany({ where: { id: { in: changes.map(change => change.id) } } });
-      if (deleted.count !== changes.length) throw stale();
+      const ids = changes.map(change => change.id);
+      const deleted = await tx.orm.public.GlobalShiftCatalogEntry.where(entry => entry.id.in(ids)).deleteAndCount();
+      if (deleted !== changes.length) throw stale();
     } else {
-      await tx.$executeRaw`SET CONSTRAINTS "GlobalShiftCatalogEntry_code_key" DEFERRED`;
+      await tx.execute(tx.raw.sql`SET CONSTRAINTS "GlobalShiftCatalogEntry_code_key" DEFERRED`.affectedCount().build());
       for (const change of changes) {
         if (change.nextCode === null) throw stale();
-        await tx.globalShiftCatalogEntry.update({ where: { id: change.id, code: change.code }, data: { code: change.nextCode } });
+        requireRecord(await tx.orm.public.GlobalShiftCatalogEntry.where({ id: change.id, code: change.code }).updateFirst({ code: change.nextCode }));
       }
       const updatedNextCode = changes.reduce((max, change) => Math.max(max, (change.nextCode ?? 0) + 1), nextCode);
-      if (updatedNextCode > nextCode) await tx.globalShiftCatalogSequence.update({ where: { id: "global" }, data: { nextCode: updatedNextCode } });
+      if (updatedNextCode > nextCode)
+        requireRecord(await tx.orm.public.GlobalShiftCatalogSequence.where({ id: "global" }).updateFirst({ nextCode: updatedNextCode }));
     }
-    await tx.auditLog.create({
-      data: {
-        userId: actor.userId,
-        action: "UPDATE",
-        entity: "EscalaShiftCatalog",
-        entityId: "global",
-        metadata: {
-          tenantId,
-          operation,
-          changes: changes.map(({ id, code, nextCode, markings }) => ({
-            id,
-            code,
-            nextCode,
-            markings: [...markings],
-          })),
-        },
+    await tx.orm.public.AuditLog.create({
+      userId: actor.userId,
+      action: "UPDATE",
+      entity: "EscalaShiftCatalog",
+      entityId: "global",
+      metadata: {
+        tenantId,
+        operation,
+        changes: changes.map(({ id, code, nextCode, markings }) => ({
+          id,
+          code,
+          nextCode,
+          markings: [...markings],
+        })),
       },
     });
     return { changedCount: changes.length };

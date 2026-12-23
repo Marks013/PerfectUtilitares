@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { dbFake, uniqueViolation, writeConflict } from "@/test/db-fake";
 import {
   createTurnoCatalogEntry,
   findTurnoCatalogCode,
@@ -25,78 +27,20 @@ const state = vi.hoisted(() => ({
   entries: [] as Entry[],
   nextCode: undefined as number | undefined,
   revisions: new Map<string, { revision: number; input: unknown }>(),
-  transaction: vi.fn(),
   getEscala: vi.fn(),
 }));
-const tx = {
-  escalaPayrollShiftReference: { findFirst: vi.fn(async (): Promise<{ code: number } | null> => null) },
-  $executeRaw: vi.fn(async () => 0),
-  $queryRaw: vi.fn(async (strings?: TemplateStringsArray) => {
-    if (strings?.join("").includes('"EscalaWorkspace"')) {
-      return [...state.revisions].map(([id, row]) => ({ id, revision: row.revision }));
-    }
-    return [];
-  }),
-  escalaRevision: {
-    findMany: vi.fn(async ({ where }: { where: { OR: { workspaceId: string; revision: number }[] } }) =>
-      where.OR.flatMap(({ workspaceId, revision }) => {
-        const row = state.revisions.get(workspaceId);
-        return row?.revision === revision ? [{ workspaceId, revision, input: row.input }] : [];
-      }),
-    ),
-    findUnique: vi.fn(async ({ where }: { where: { tenantId_workspaceId_revision: { workspaceId: string; revision: number } } }) => {
-      const { workspaceId, revision } = where.tenantId_workspaceId_revision;
-      const row = state.revisions.get(workspaceId);
-      return row?.revision === revision ? { input: row.input } : null;
-    }),
-  },
-  globalShiftCatalogSequence: {
-    upsert: vi.fn(async ({ create }: { create: { nextCode: number; id: "global" } }) => {
-      state.nextCode ??= create.nextCode;
-    }),
-    findUnique: vi.fn(async () => (state.nextCode === undefined ? null : { nextCode: state.nextCode })),
-    update: vi.fn(async ({ data }: { data: { nextCode: number } }) => {
-      state.nextCode = data.nextCode;
-    }),
-  },
-  globalShiftCatalogEntry: {
-    findMany: vi.fn(async () => [...state.entries].sort((a, b) => a.code - b.code)),
-    findUnique: vi.fn(async ({ where }: { where: { code?: number; firstIn_firstOut_secondIn_secondOut?: Clock } }) => {
-      const clock = where.firstIn_firstOut_secondIn_secondOut;
-      return (
-        state.entries.find(entry =>
-          clock
-            ? entry.firstIn === clock.firstIn && entry.firstOut === clock.firstOut && entry.secondIn === clock.secondIn && entry.secondOut === clock.secondOut
-            : entry.code === where.code,
-        ) ?? null
-      );
-    }),
-    update: vi.fn(async ({ where, data }: { where: { code: number }; data: { archivedAt: Date | null } }) => {
-      const entry = state.entries.find(row => row.code === where.code);
-      if (!entry) throw new Error("Entry not found");
-      entry.archivedAt = data.archivedAt;
-      return entry;
-    }),
-    create: vi.fn(async ({ data }: { data: Entry }) => {
-      const rows = state.entries;
-      if (
-        rows.some(
-          row =>
-            row.code === data.code ||
-            (row.firstIn === data.firstIn && row.firstOut === data.firstOut && row.secondIn === data.secondIn && row.secondOut === data.secondOut),
-        )
-      )
-        throw { code: "P2002" };
-      rows.push(data);
-      return data;
-    }),
-  },
-  auditLog: { create: vi.fn(async () => undefined) },
-};
-const listRows = vi.fn(
-  async (sql: TemplateStringsArray, cursor: number, activeOnly: boolean, query: string, patternByCode: string, patternByClock: string, limit: number) => {
-    expect(sql.join(" ")).toContain('"GlobalShiftCatalogEntry"');
-    expect(sql.join(" ")).not.toContain('"tenantId"');
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const models = dbFake.models;
+const sameClock = (entry: Clock, clock: Clock) =>
+  entry.firstIn === clock.firstIn && entry.firstOut === clock.firstOut && entry.secondIn === clock.secondIn && entry.secondOut === clock.secondOut;
+
+/** In-memory catalog behind the fake database; `beforeEach` installs it again after each reset. */
+function installStore() {
+  dbFake.query.mockImplementation(async ({ sql, values }) => {
+    if (sql.includes('"EscalaWorkspace"')) return [...state.revisions].map(([id, row]) => ({ id, revision: row.revision }));
+    expect(sql).toContain('"GlobalShiftCatalogEntry"');
+    expect(sql).not.toContain('"tenantId"');
+    const [cursor, activeOnly, query, patternByCode, patternByClock, limit] = values as [number, boolean, string, string, string, number];
     expect(patternByCode).toEqual(patternByClock);
     return state.entries
       .filter(
@@ -112,17 +56,38 @@ const listRows = vi.fn(
       )
       .sort((a, b) => a.code - b.code)
       .slice(0, limit);
-  },
-);
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: (callback: (client: typeof tx) => Promise<unknown>) => state.transaction(callback),
-    $queryRaw: (...args: Parameters<typeof listRows>) => listRows(...args),
-    get globalShiftCatalogEntry() {
-      return tx.globalShiftCatalogEntry;
-    },
-  },
-}));
+  });
+  models.EscalaRevision.all.mockImplementation(async ({ where }: { where: { OR: { workspaceId: string; revision: number }[] } }) =>
+    where.OR.flatMap(({ workspaceId, revision }) => {
+      const row = state.revisions.get(workspaceId);
+      return row?.revision === revision ? [{ workspaceId, revision, input: row.input }] : [];
+    }),
+  );
+  models.GlobalShiftCatalogSequence.createAndCount.mockImplementation(async ({ data }: { data: { nextCode: number }[] }) => {
+    state.nextCode ??= data[0].nextCode;
+    return 1;
+  });
+  models.GlobalShiftCatalogSequence.first.mockImplementation(async () => (state.nextCode === undefined ? null : { nextCode: state.nextCode }));
+  models.GlobalShiftCatalogSequence.updateFirst.mockImplementation(async ({ data }: { data: { nextCode: number } }) => {
+    state.nextCode = data.nextCode;
+    return data;
+  });
+  models.GlobalShiftCatalogEntry.all.mockImplementation(async () => [...state.entries].sort((a, b) => a.code - b.code));
+  models.GlobalShiftCatalogEntry.first.mockImplementation(async ({ where }: { where: Partial<Entry> }) => {
+    return state.entries.find(entry => (where.code === undefined ? sameClock(entry, where as Clock) : entry.code === where.code)) ?? null;
+  });
+  models.GlobalShiftCatalogEntry.updateAll.mockImplementation(async ({ where, data }: { where: { code: number }; data: { archivedAt: Date | null } }) => {
+    const entry = state.entries.find(row => row.code === where.code);
+    if (!entry) return [];
+    entry.archivedAt = data.archivedAt;
+    return [entry];
+  });
+  models.GlobalShiftCatalogEntry.create.mockImplementation(async ({ data }: { data: Entry }) => {
+    if (state.entries.some(row => row.code === data.code || sameClock(row, data))) throw uniqueViolation();
+    state.entries.push(data);
+    return data;
+  });
+}
 vi.mock("../service", () => ({ getEscala: state.getEscala, parseEscalaInput: vi.fn((input: unknown) => input) }));
 
 const actor = (tenantId: string, userId: string | null = "u1", accountSessionId?: string, moduleSessionId?: string) => ({
@@ -159,6 +124,8 @@ const sync = (workspaceId: string, localShiftIds: string[]) =>
 describe("turn catalog registration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
+    installStore();
     state.entries = [];
     state.nextCode = undefined;
     state.revisions.clear();
@@ -170,7 +137,7 @@ describe("turn catalog registration", () => {
       return snapshot;
     });
     let tail = Promise.resolve();
-    state.transaction.mockImplementation(async (callback: (client: typeof tx) => Promise<unknown>) => {
+    dbFake.transaction.mockImplementation(async callback => {
       const predecessor = tail;
       let release!: () => void;
       tail = new Promise<void>(resolve => {
@@ -178,7 +145,7 @@ describe("turn catalog registration", () => {
       });
       await predecessor;
       try {
-        return await callback(tx);
+        return await callback(dbFake.db);
       } finally {
         release();
       }
@@ -262,15 +229,13 @@ describe("turn catalog registration", () => {
   });
 
   it("retries a transient transaction conflict without allocating a duplicate code", async () => {
-    const transaction = state.transaction.getMockImplementation();
-    state.transaction.mockImplementationOnce(async () => {
-      throw { code: "P2034" };
+    dbFake.transaction.mockImplementationOnce(async () => {
+      throw writeConflict();
     });
     const result = await sync("w1", ["a"]);
     expect(result.entries[0].code).toBe(1500);
     expect(state.entries).toHaveLength(1);
-    expect(state.transaction).toHaveBeenCalledTimes(2);
-    state.transaction.mockImplementation(transaction as NonNullable<typeof transaction>);
+    expect(dbFake.transaction).toHaveBeenCalledTimes(2);
   });
 
   it("reuses the same code by marking geometry across companies and allocates from one counter", async () => {
@@ -284,8 +249,8 @@ describe("turn catalog registration", () => {
     await expect(findTurnoCatalogCode(actor("t3"), first.entries[0].markings)).resolves.toBe(1500);
     await expect(createTurnoCatalogEntry(actor("t3"), ["07:00", "11:00", "13:00", "17:24"])).resolves.toMatchObject({ code: 1501 });
     expect(state.entries).toHaveLength(2);
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(3);
-    expect(tx.globalShiftCatalogSequence.upsert).toHaveBeenCalledWith({ where: { id: "global" }, update: {}, create: { id: "global", nextCode: 1500 } });
+    expect(dbFake.execute).toHaveBeenCalledTimes(3);
+    expect(models.GlobalShiftCatalogSequence.createAndCount).toHaveBeenCalledWith({ data: [{ id: "global", nextCode: 1500 }], skipDuplicates: true });
   });
 
   it("lists and paginates the shared catalog, hiding archived entries only for new selection", async () => {
@@ -297,7 +262,7 @@ describe("turn catalog registration", () => {
     await expect(listTurnoCatalog(actor("t3"), "", 0, 1)).resolves.toEqual({ entries: [{ ...first, archived: true }], pageSize: 1, nextCursor: "1500" });
     await expect(listTurnoCatalog(operator, "1501", 1500, 1, true)).resolves.toMatchObject({ entries: [second] });
     await expect(listTurnoCatalog(operator, "08:00–12:00 / 14:00–18:24", 0, 1, true)).resolves.toMatchObject({ entries: [second] });
-    expect(tx.globalShiftCatalogSequence.update).toHaveBeenCalledTimes(2);
+    expect(models.GlobalShiftCatalogSequence.updateFirst).toHaveBeenCalledTimes(2);
   });
 
   it("rejects a registration source whose revision commits after preflight and before catalog locking", async () => {
@@ -360,8 +325,8 @@ it("offers every active clock to training edits, without cutting the list at 500
     secondOut: 1020,
     archivedAt: null,
   }));
-  const findMany = vi.fn(async ({ take }: { take?: number }) => rows.slice(0, take));
-  const db = { globalShiftCatalogEntry: { findMany } } as unknown as Parameters<typeof listTrainingCatalogClocks>[0];
+  dbFake.reset();
+  models.GlobalShiftCatalogEntry.all.mockImplementation(async ({ take }: { take?: number }) => rows.slice(0, take));
 
   const clocks = await listTrainingCatalogClocks(db);
 

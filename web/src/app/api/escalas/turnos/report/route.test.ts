@@ -14,14 +14,7 @@ vi.mock("@/lib/system/resource-capacity", async original => ({
   assertResourceCapacity: vi.fn(),
 }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: state.getEscala }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    globalShiftCatalogEntry: { findMany: async () => [] },
-    escalaPayrollShiftReference: { findMany: async () => [] },
-    auditLog: { findFirst: async () => null, findMany: async () => [] },
-    escalaWorkforce: { findUnique: async () => null },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const url = (query: string) => new Request(`http://localhost/api/escalas/turnos/report?${query}`);

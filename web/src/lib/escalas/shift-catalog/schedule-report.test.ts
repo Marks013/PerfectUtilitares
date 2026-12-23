@@ -1,28 +1,22 @@
 import { PDFDocument } from "pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import type { EscalaAssignment, EscalaShift, EscalaWorkspace } from "../types";
 import { buildScheduleReport } from "./schedule-report";
 import { exportScheduleReportPdf } from "./schedule-report-pdf";
 
-const state = vi.hoisted(() => ({
-  getEscala: vi.fn(),
-  catalog: vi.fn(),
-  payroll: vi.fn(),
-  fpre113: vi.fn(),
-  workforce: vi.fn(),
-  capability: vi.fn(),
-  edits: vi.fn(),
-}));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    globalShiftCatalogEntry: { findMany: state.catalog },
-    escalaPayrollShiftReference: { findMany: state.payroll },
-    auditLog: { findFirst: state.fpre113, findMany: state.edits },
-    escalaWorkforce: { findUnique: state.workforce },
-  },
-}));
-vi.mock("../service", () => ({ getEscala: state.getEscala }));
-vi.mock("../access/access", () => ({ requireEscalaCapability: state.capability }));
+const mocked = vi.hoisted(() => ({ getEscala: vi.fn(), capability: vi.fn() }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const state = {
+  ...mocked,
+  catalog: dbFake.models.GlobalShiftCatalogEntry.all,
+  payroll: dbFake.models.EscalaPayrollShiftReference.all,
+  fpre113: dbFake.models.AuditLog.first,
+  edits: dbFake.models.AuditLog.all,
+  workforce: dbFake.models.EscalaWorkforce.first,
+};
+vi.mock("../service", () => ({ getEscala: mocked.getEscala }));
+vi.mock("../access/access", () => ({ requireEscalaCapability: mocked.capability }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const shift = (id: string, start: number, end: number, second?: [number, number]): EscalaShift => ({
@@ -90,6 +84,7 @@ const report = () => buildScheduleReport(actor, "2026-12", [{ workspaceId: "w1",
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   state.fpre113.mockResolvedValue(null);
   state.edits.mockResolvedValue([]);
   state.workforce.mockResolvedValue(null);

@@ -1,22 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { markingKey } from "./domain";
 import { getValidatorTurnoClock, listValidatorTurnoClocks, registeredReducedClockKeys, registeredValidatorClocks } from "./validator-registered-clocks";
 
-const state = vi.hoisted(() => ({
-  findMany: vi.fn(),
-  findUnique: vi.fn(),
-  legacy: vi.fn(() => {
-    throw Error("Validador indisponível");
-  }),
-}));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { escalaPayrollShiftReference: { findMany: state.findMany, findUnique: state.findUnique }, codigoJornada: { findMany: state.legacy } },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const state = { findMany: dbFake.models.EscalaPayrollShiftReference.all, findUnique: dbFake.models.EscalaPayrollShiftReference.first };
+/** The retired Validador table is never read. */
+const legacy = () => dbFake.calls.filter(call => call.model === "CodigoJornada");
 
 const morning = { code: 993, markings: "07:00 13:00 00:00 00:00" };
 const afternoon = { code: 3, markings: "13:00 19:00 00:00 00:00" };
 const short = { code: 1197, markings: "07:00 11:00 00:00 00:00" };
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  dbFake.reset();
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Escalas-owned payroll references", () => {
@@ -45,13 +43,13 @@ describe("Escalas-owned payroll references", () => {
     state.findMany.mockResolvedValueOnce([afternoon]).mockResolvedValueOnce([afternoon]);
     expect((await registeredValidatorClocks([marks])).get(markingKey(marks))).toEqual({ code: 3, validatorCodeText: "0003" });
     expect(await registeredReducedClockKeys([marks])).toEqual(new Set([markingKey(marks)]));
-    expect(state.legacy).not.toHaveBeenCalled();
+    expect(legacy()).toEqual([]);
   });
 
   it("não consulta a base antiga se o código não estiver cadastrado", async () => {
     state.findUnique.mockResolvedValue(null);
     expect(await getValidatorTurnoClock(993)).toBeNull();
-    expect(state.legacy).not.toHaveBeenCalled();
+    expect(legacy()).toEqual([]);
   });
 
   it.each([
@@ -65,7 +63,7 @@ describe("Escalas-owned payroll references", () => {
     expect(state.findMany).not.toHaveBeenCalled();
     expect((await registeredValidatorClocks([marks], "EXPORT")).get(markingKey(marks))).toEqual({ code, validatorCodeText: String(code).padStart(4, "0") });
     expect(state.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { markings: { in: [marks.join(" ")] } } }));
-    expect(state.legacy).not.toHaveBeenCalled();
+    expect(legacy()).toEqual([]);
   });
 
   it("preserva o identificador da folha só para exportação e o exclui da consulta de horários elegíveis", async () => {

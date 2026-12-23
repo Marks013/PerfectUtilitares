@@ -1,5 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor } from "@/lib/db";
 import { EscalaError } from "../errors";
 import { FORTY_HOUR_DAY_MINUTES } from "../reduced-clock";
 import type { TurnoCatalogEntryDto, TurnoClockMarks } from "./contracts";
@@ -7,8 +6,7 @@ import { isValidatorIntegrationCode, markingKey, readTurnoClockMarks, turnoClock
 import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
 
 type ValidatorClock = { code?: number; validatorCodeText?: string; conflict?: true };
-type Database = Pick<Prisma.TransactionClient, "escalaPayrollShiftReference">;
-const columns = { code: true, markings: true, linkOnly: true } as const;
+const columns = ["code", "markings", "linkOnly"] as const;
 
 /** "fromValidator" is a wire compatibility marker for pre-existing payroll codes. */
 function definition(row: { code: number; markings: string; linkOnly: boolean }): TurnoCatalogEntryDto {
@@ -27,17 +25,20 @@ function definition(row: { code: number; markings: string; linkOnly: boolean }):
   };
 }
 
-export async function getValidatorTurnoClock(code: number, db: Database = prisma): Promise<TurnoCatalogEntryDto | null> {
+export async function getValidatorTurnoClock(code: number, executor: DatabaseExecutor = db): Promise<TurnoCatalogEntryDto | null> {
   if (!isValidatorIntegrationCode(code)) return null;
   requirePayrollReferenceCutoverComplete();
-  const row = await db.escalaPayrollShiftReference.findUnique({ where: { code }, select: columns });
+  const row = await executor.orm.public.EscalaPayrollShiftReference.select(...columns).first({ code });
   return row ? definition(row) : null;
 }
 
-export async function listValidatorTurnoClocks(duration: number, db: Database = prisma): Promise<TurnoCatalogEntryDto[]> {
+export async function listValidatorTurnoClocks(duration: number, executor: DatabaseExecutor = db): Promise<TurnoCatalogEntryDto[]> {
   if (!Number.isInteger(duration) || duration < 1 || (duration > 360 && duration !== FORTY_HOUR_DAY_MINUTES)) return [];
   requirePayrollReferenceCutoverComplete();
-  const rows = await db.escalaPayrollShiftReference.findMany({ where: { linkOnly: false }, select: columns, orderBy: { code: "desc" } });
+  const rows = await executor.orm.public.EscalaPayrollShiftReference.where({ linkOnly: false })
+    .select(...columns)
+    .orderBy(row => row.code.desc())
+    .all();
   return rows.map(definition).filter(entry => turnoClockWorkMinutes(entry.markings).reduce((sum, minutes) => sum + minutes, 0) === duration);
 }
 
@@ -63,7 +64,9 @@ async function readPayrollClocks(clocks: readonly TurnoClockMarks[], context: "O
   }
   if (candidates.size === 0) return new Map();
   if (context === "REDUCED") requirePayrollReferenceCutoverComplete();
-  const entries = await prisma.escalaPayrollShiftReference.findMany({ where: { markings: { in: [...candidates] } }, select: columns });
+  const entries = await db.orm.public.EscalaPayrollShiftReference.where(row => row.markings.in([...candidates]))
+    .select(...columns)
+    .all();
   return new Map(
     entries.map(row => {
       const entry = definition(row);

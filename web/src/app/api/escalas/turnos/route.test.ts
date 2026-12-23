@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { EscalaError } from "@/lib/escalas/access/access";
@@ -6,7 +7,7 @@ import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { DELETE, GET, PATCH, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({
+const hoisted = vi.hoisted(() => ({
   session: null as AppSession | null,
   guard: vi.fn(),
   branches: vi.fn(),
@@ -28,60 +29,51 @@ const mocks = vi.hoisted(() => ({
   registry: vi.fn(),
   deleteEntry: vi.fn(),
   updateEntry: vi.fn(),
-  sourceCodes: vi.fn(),
-  ownCodes: vi.fn(),
-  normalCodes: vi.fn(),
-  createPayroll: vi.fn(),
-  payrollAudit: vi.fn(),
-  latestPayrollAudit: vi.fn(),
-  lockTable: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: hoisted.guard }));
 vi.mock("@/lib/escalas/access/access", async original => ({
   ...(await original<typeof import("@/lib/escalas/access/access")>()),
-  allowedBranches: mocks.branches,
-  requireEscalaCapability: mocks.capability,
+  allowedBranches: hoisted.branches,
+  requireEscalaCapability: hoisted.capability,
 }));
-vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.rate }));
+vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: hoisted.rate }));
 vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
-  listTurnoCatalog: mocks.list,
-  syncTurnoCatalog: mocks.sync,
-  createTurnoCatalogEntry: mocks.create,
-  setTurnoCatalogArchived: mocks.archive,
-  getActiveTurnoCatalogEntry: mocks.activeClock,
+  listTurnoCatalog: hoisted.list,
+  syncTurnoCatalog: hoisted.sync,
+  createTurnoCatalogEntry: hoisted.create,
+  setTurnoCatalogArchived: hoisted.archive,
+  getActiveTurnoCatalogEntry: hoisted.activeClock,
   findTurnoCatalogCode: async () => null,
   lockGlobalTurnoCatalog: async () => undefined,
 }));
 vi.mock("@/lib/escalas/service", () => ({
-  getEscala: mocks.current,
+  getEscala: hoisted.current,
   parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input),
-  saveEscala: mocks.saveDraft,
+  saveEscala: hoisted.saveDraft,
 }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-edit", () => ({
-  listShiftRegistry: mocks.registry,
-  deleteTurnoCatalogEntry: mocks.deleteEntry,
-  updateTurnoCatalogEntry: mocks.updateEntry,
+  listShiftRegistry: hoisted.registry,
+  deleteTurnoCatalogEntry: hoisted.deleteEntry,
+  updateTurnoCatalogEntry: hoisted.updateEntry,
 }));
-vi.mock("@/lib/escalas/shift-catalog/catalog-for-clock", () => ({ createTurnoCatalogEntryForClock: mocks.createClock }));
-vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
+vi.mock("@/lib/escalas/shift-catalog/catalog-for-clock", () => ({ createTurnoCatalogEntryForClock: hoisted.createClock }));
+vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: hoisted.preview, applyTurnoSwap: hoisted.apply }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
-  previewCatalogMaintenance: mocks.previewMaintenance,
-  applyCatalogMaintenance: mocks.applyMaintenance,
-  getTurnoCatalogSeal: mocks.seal,
+  previewCatalogMaintenance: hoisted.previewMaintenance,
+  applyCatalogMaintenance: hoisted.applyMaintenance,
+  getTurnoCatalogSeal: hoisted.seal,
 }));
-vi.mock("@/lib/prisma", () => {
-  const tx = {
-    codigoJornada: { findMany: mocks.sourceCodes },
-    escalaPayrollShiftReference: {
-      findMany: mocks.ownCodes,
-      createMany: mocks.createPayroll,
-    },
-    globalShiftCatalogEntry: { findMany: mocks.normalCodes },
-    auditLog: { create: mocks.payrollAudit, findFirst: mocks.latestPayrollAudit },
-    $executeRaw: mocks.lockTable,
-  };
-  return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+const models = dbFake.models;
+const mocks = Object.assign(hoisted, {
+  sourceCodes: models.CodigoJornada.all,
+  ownCodes: models.EscalaPayrollShiftReference.all,
+  normalCodes: models.GlobalShiftCatalogEntry.all,
+  createPayroll: models.EscalaPayrollShiftReference.createAndCount,
+  payrollAudit: models.AuditLog.create,
+  latestPayrollAudit: models.AuditLog.first,
+  lockTable: dbFake.execute,
 });
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
@@ -93,6 +85,7 @@ const post = (body: unknown, origin = "http://localhost") =>
   });
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.guard.mockResolvedValue({ ok: true, actor });
   mocks.branches.mockResolvedValue(null);
@@ -122,7 +115,7 @@ beforeEach(() => {
   mocks.sourceCodes.mockResolvedValue([]);
   mocks.ownCodes.mockResolvedValue([]);
   mocks.normalCodes.mockResolvedValue([]);
-  mocks.createPayroll.mockResolvedValue({ count: 2 });
+  mocks.createPayroll.mockResolvedValue(2);
   mocks.latestPayrollAudit.mockResolvedValue(null);
 });
 
@@ -162,7 +155,7 @@ describe("/api/escalas/turnos", () => {
 
   it("aceita prévia e cadastro manual sem o Validador disponível", async () => {
     mocks.sourceCodes.mockRejectedValue(new Error("Validador indisponível"));
-    mocks.createPayroll.mockResolvedValueOnce({ count: 1 });
+    mocks.createPayroll.mockResolvedValueOnce(1);
     const fields = { includeValidator: false, supplements: [{ code: "0003", markings: "13:00 19:00" }] };
     const first = await POST(post({ ...fields, action: "PREVIEW_PAYROLL_REFERENCES" }));
     expect(first.status).toBe(200);
@@ -171,14 +164,14 @@ describe("/api/escalas/turnos", () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({ copied: 1, skipped: 0 });
     expect(mocks.sourceCodes).not.toHaveBeenCalled();
-    expect(mocks.lockTable.mock.calls.flatMap(([sql]) => [...sql]).join(" ")).not.toContain("CodigoJornada");
+    expect(mocks.lockTable.mock.calls.map(([statement]) => statement.sql).join(" ")).not.toContain("CodigoJornada");
   });
   it("copia 1299, 1300 e 1499 do FPRE113 e confirma 1500 pelo horário exato", async () => {
     mocks.normalCodes.mockResolvedValue([
       { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
       { code: 1501, firstIn: 420, firstOut: 780, secondIn: 0, secondOut: 0 },
     ]);
-    mocks.createPayroll.mockResolvedValueOnce({ count: 3 });
+    mocks.createPayroll.mockResolvedValueOnce(3);
     const fpre113 = "FPRE113\r\nCódigo;Horários\r\n1299;06:00 12:00\r\n1300;13:00 19:00\r\n1499;07:00 13:00\r\n1500;08:00 12:00 13:00 17:00\r\n";
     const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
     expect(before.status).toBe(200);
@@ -207,7 +200,7 @@ describe("/api/escalas/turnos", () => {
   });
   it("aproveita as linhas válidas do FPRE113 e deixa de fora as divergentes", async () => {
     mocks.normalCodes.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
-    mocks.createPayroll.mockResolvedValueOnce({ count: 1 });
+    mocks.createPayroll.mockResolvedValueOnce(1);
     const fpre113 = "Código;Entrada 1;Saída 1;Entrada 2;Saída 2\n1499;06:00;12:00;;\n1500;08:00;12:00;13:00;18:00\n1501;06:00;12:00;;";
     const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
     expect(before.status).toBe(200);

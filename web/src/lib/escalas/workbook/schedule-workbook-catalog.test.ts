@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { readWorkbookCatalog } from "./schedule-workbook-catalog";
 import type { TurnoClockMarks } from "../shift-catalog/contracts";
 import { markingKey, minutesClock } from "../shift-catalog/domain";
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
 function catalog() {
-  const findMany = vi.fn().mockResolvedValue([]);
-  const payroll = vi.fn().mockResolvedValue([]);
-  const db = { globalShiftCatalogEntry: { findMany }, escalaPayrollShiftReference: { findMany: payroll } } as unknown as NonNullable<
-    Parameters<typeof readWorkbookCatalog>[1]
-  >;
-  return { findMany, payroll, db };
+  dbFake.reset();
+  return { findMany: dbFake.models.GlobalShiftCatalogEntry.all, payroll: dbFake.models.EscalaPayrollShiftReference.all, db };
 }
 
 describe("conferência de códigos do XLSX em lotes", () => {

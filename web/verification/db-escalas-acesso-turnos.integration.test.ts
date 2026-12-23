@@ -29,8 +29,8 @@ import { buildScheduleReport } from "@/lib/escalas/shift-catalog/schedule-report
 import { getValidatorTurnoClock, listValidatorTurnoClocks, registeredValidatorClocks } from "@/lib/escalas/shift-catalog/validator-registered-clocks";
 import { verifyValidatorShiftIntent } from "@/lib/escalas/shift-catalog/validator-swap";
 import { readWorkbookCatalog } from "@/lib/escalas/workbook/schedule-workbook-catalog";
+import { db, type Transaction } from "@/lib/db";
 import { isWriteConflict } from "@/lib/db-errors";
-import { prisma } from "@/lib/prisma";
 import { openSql } from "./db-test-support";
 import { advisoryLock, decemberInput, escalasTenant, expectToWaitForLock, insertWorkspace, seedTenant } from "./db-escalas-support";
 
@@ -42,11 +42,10 @@ const catalogLock = advisoryLock("escalas-shift-catalog:global");
 const CODIGOS = ["0901", "0902"];
 let sql: Awaited<ReturnType<typeof openSql>>;
 
-type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
-const inTransaction = <T>(run: (tx: Tx) => Promise<T>) => prisma.$transaction(run);
+const inTransaction = <T>(run: (tx: Transaction) => Promise<T>) => db.transaction(run);
 
-// PRÉ-CONVERSÃO: o Prisma 7 devolve P2010 nos bloqueios NOWAIT.
-const expectBusy = (pending: Promise<unknown>, _code: string) => expect(pending).rejects.toMatchObject({ code: "P2010" });
+// Com o Prisma 7 o adaptador devolvia P2010 aqui e o 409 previsto nunca acontecia.
+const expectBusy = (pending: Promise<unknown>, code: string) => expect(pending).rejects.toMatchObject({ status: 409, code });
 
 /** Faz as `failures` primeiras inclusões falharem com conflito de serialização de verdade. A sequência conta apesar do rollback. */
 async function withInsertConflicts<T>(failures: number, run: () => Promise<T>) {
@@ -67,7 +66,7 @@ async function withInsertConflicts<T>(failures: number, run: () => Promise<T>) {
   }
 }
 
-const marks = (text: string) => text.split(" ") as TurnoClockMarks;
+const marks = (text: string) => text.split(" ") as unknown as TurnoClockMarks;
 
 async function resetCatalog() {
   await sql.rows("BEGIN");
@@ -96,11 +95,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await resetCatalog();
   await sql.close();
+  await db.close();
 });
 
 describe("cadastro global de horários", () => {
   const sync = (expectedRevision = 1, actor = admin) =>
-    syncTurnoCatalog(actor, { confirm: true, sources: [{ workspaceId: uid("ws"), expectedRevision, localShiftIds: ["s"] }] });
+    syncTurnoCatalog(actor, { action: "SYNC", confirm: true, sources: [{ workspaceId: uid("ws"), expectedRevision, localShiftIds: ["s"] }] });
 
   it("registra a partir de uma revisão conferida e bloqueada", async () => {
     await expect(sync(2)).rejects.toMatchObject({ status: 409, code: "TURNO_REVISION_CONFLICT" });
