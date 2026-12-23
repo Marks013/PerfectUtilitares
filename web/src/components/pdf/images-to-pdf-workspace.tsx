@@ -29,8 +29,9 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { useDropzone } from "react-dropzone";
+import { useEffect, useState } from "react";
+import { type FileRejection, useDropzone } from "react-dropzone";
+import { useForm, useWatch } from "react-hook-form";
 import { JPG_TO_PDF_PRINT_DPI, type JpgToPdfImageMode } from "@/lib/pdf/constants";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
@@ -41,12 +42,22 @@ import {
 } from "./images-to-pdf-workspace-model";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { readApiError, triggerDownload } from "./pdf-client";
+import { usePdfRun } from "./use-pdf-run";
 
 type ImageItem = {
   id: string;
   file: File;
   url: string;
 };
+
+type ImagesForm = {
+  items: ImageItem[];
+  pageSize: "A4" | "IMAGE";
+  imageMode: JpgToPdfImageMode;
+  margin: number;
+};
+
+const emptyForm: ImagesForm = { items: [], pageSize: "A4", imageMode: "PRESERVE", margin: 24 };
 
 type ApiError = { error?: { message?: string } };
 type JobOutput = { id: string; kind: "OUTPUT"; originalName: string };
@@ -116,12 +127,9 @@ function ImagesToPdfWorkspaceSession({
 }: {
   reportActivity: PdfWorkspaceActivityReporter;
 }) {
-  const processingAbort = useRef<AbortController | null>(null);
-  const [items, setItems] = useState<ImageItem[]>([]);
-  const itemsRef = useRef<ImageItem[]>([]);
-  const [pageSize, setPageSize] = useState<"A4" | "IMAGE">("A4");
-  const [imageMode, setImageMode] = useState<JpgToPdfImageMode>("PRESERVE");
-  const [margin, setMargin] = useState(24);
+  const run = usePdfRun();
+  const form = useForm<ImagesForm>({ defaultValues: emptyForm });
+  const { items, pageSize, imageMode, margin } = useWatch({ control: form.control }) as ImagesForm;
   const [jobId, setJobId] = useState<string | null>(null);
   const [output, setOutput] = useState<JobOutput | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,10 +152,6 @@ function ImagesToPdfWorkspaceSession({
   );
 
   useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
-
-  useEffect(() => {
     reportActivity({
       hasWork: Boolean(items.length || jobId || output),
       processing: busy,
@@ -156,37 +160,41 @@ function ImagesToPdfWorkspaceSession({
 
   useEffect(
     () => () => {
-      processingAbort.current?.abort();
-      itemsRef.current.forEach((item) => {
+      form.getValues("items").forEach((item) => {
         URL.revokeObjectURL(item.url);
       });
     },
-    [],
+    [form],
   );
 
-  const onDrop = (files: File[]) => {
-    const capacityError = getImageBatchCapacityError(itemsRef.current.length, files.length);
-    if (capacityError) {
-      setError(capacityError);
-      return;
-    }
-    setError(null);
-    setOutput(null);
-    setJobId(null);
-    setPhase("IDLE");
-    setItems((current) => {
-      return [
+  function onDrop(files: File[], rejections: FileRejection[]) {
+    const current = form.getValues("items");
+    const capacityError = getImageBatchCapacityError(current.length, files.length);
+    if (!capacityError) {
+      setOutput(null);
+      setJobId(null);
+      setPhase("IDLE");
+      form.setValue("items", [
         ...current,
         ...files.map((file) => ({
           file,
           id: crypto.randomUUID(),
           url: URL.createObjectURL(file),
         })),
-      ];
-    });
-  };
+      ]);
+    }
+    const rejection = rejections[0]?.errors[0]?.code;
+    if (!rejection) setError(capacityError);
+    else {
+      setError(
+        rejection === "file-too-large"
+          ? "Cada imagem pode ter no máximo 25 MB."
+          : "Selecione imagens JPG, PNG ou WEBP válidas.",
+      );
+    }
+  }
 
-  const { fileRejections, getInputProps, getRootProps, isDragActive } =
+  const { getInputProps, getRootProps, isDragActive } =
     useDropzone({
       accept: {
         "image/jpeg": [".jpg", ".jpeg"],
@@ -198,42 +206,25 @@ function ImagesToPdfWorkspaceSession({
       onDrop,
     });
 
-  useEffect(() => {
-    if (!fileRejections.length) return;
-    setError(
-      fileRejections[0]?.errors[0]?.code === "file-too-large"
-        ? "Cada imagem pode ter no máximo 25 MB."
-        : "Selecione imagens JPG, PNG ou WEBP válidas.",
-    );
-  }, [fileRejections]);
-
   function removeItem(id: string) {
-    setItems((current) => {
-      const removed = current.find((item) => item.id === id);
-      if (removed) URL.revokeObjectURL(removed.url);
-      return current.filter((item) => item.id !== id);
-    });
+    const current = form.getValues("items");
+    const removed = current.find((item) => item.id === id);
+    if (removed) URL.revokeObjectURL(removed.url);
+    form.setValue("items", current.filter((item) => item.id !== id));
   }
 
   function handleDragEnd(event: DragEndEvent) {
     const overId = event.over?.id;
     if (overId === undefined || event.active.id === overId) return;
 
-    setItems((current) => {
-      const from = current.findIndex((item) => item.id === event.active.id);
-      const to = current.findIndex((item) => item.id === overId);
-      return from < 0 || to < 0 ? current : arrayMove(current, from, to);
-    });
+    const current = form.getValues("items");
+    const from = current.findIndex((item) => item.id === event.active.id);
+    const to = current.findIndex((item) => item.id === overId);
+    if (from >= 0 && to >= 0) form.setValue("items", arrayMove(current, from, to));
   }
 
-  async function createPdf() {
-    // React state alone cannot stop two clicks before the next render.
-    if (!items.length || busy || processingAbort.current) return;
-    const controller = new AbortController();
-    processingAbort.current = controller;
-    const { signal } = controller;
+  async function sendImages({ items, pageSize, imageMode, margin }: ImagesForm, signal: AbortSignal) {
     let unusedDraft: string | null = null;
-    setError(null);
 
     try {
       const createResponse = await fetch("/api/pdf/jobs", {
@@ -260,7 +251,6 @@ function ImagesToPdfWorkspaceSession({
 
       const claimedArtifactIds = new Set<string>();
       for (const [index, item] of items.entries()) {
-        setPhase("UPLOADING");
         setDetail(`Enviando ${item.file.name}`);
         await uploadPdfInput({
           claimedArtifactIds,
@@ -335,9 +325,19 @@ function ImagesToPdfWorkspaceSession({
           ? caught.message
           : "Não foi possível criar o PDF.",
       );
-    } finally {
-      if (processingAbort.current === controller) processingAbort.current = null;
     }
+  }
+
+  function createPdf() {
+    const values = form.getValues();
+    // React state alone cannot stop two clicks before the next render.
+    if (!values.items.length || run.isRunning()) return;
+    // Locked from the click: a later change would not reach the job being created.
+    setError(null);
+    setPhase("UPLOADING");
+    setProgress(0);
+    setDetail("Preparando o envio das imagens");
+    run.start(({ signal }) => sendImages(values, signal));
   }
 
   return (
@@ -364,7 +364,7 @@ function ImagesToPdfWorkspaceSession({
               data-active={pageSize === "A4"}
               aria-pressed={pageSize === "A4"}
               disabled={locked}
-              onClick={() => setPageSize("A4")}
+              onClick={() => form.setValue("pageSize", "A4")}
             >
               A4
             </button>
@@ -373,7 +373,7 @@ function ImagesToPdfWorkspaceSession({
               data-active={pageSize === "IMAGE"}
               aria-pressed={pageSize === "IMAGE"}
               disabled={locked}
-              onClick={() => setPageSize("IMAGE")}
+              onClick={() => form.setValue("pageSize", "IMAGE")}
             >
               Ajustar à imagem
             </button>
@@ -384,12 +384,12 @@ function ImagesToPdfWorkspaceSession({
           <div className="pdf-segmented-control">
             <button type="button" data-active={imageMode === "PRESERVE"}
               aria-pressed={imageMode === "PRESERVE"} disabled={locked}
-              onClick={() => setImageMode("PRESERVE")}>
+              onClick={() => form.setValue("imageMode", "PRESERVE")}>
               Original
             </button>
             <button type="button" data-active={imageMode === "PRINT"}
               aria-pressed={imageMode === "PRINT"} disabled={locked}
-              onClick={() => setImageMode("PRINT")}>
+              onClick={() => form.setValue("imageMode", "PRINT")}>
               Otimizar para impressão
             </button>
           </div>
@@ -404,9 +404,9 @@ function ImagesToPdfWorkspaceSession({
             min={0}
             max={72}
             step={4}
-            value={margin}
+            defaultValue={emptyForm.margin}
             disabled={locked}
-            onChange={(event) => setMargin(Number(event.target.value))}
+            {...form.register("margin", { valueAsNumber: true })}
           />
         </label>
       </section>
@@ -444,7 +444,7 @@ function ImagesToPdfWorkspaceSession({
               type="button"
               className="pdf-primary-button"
               disabled={locked}
-              onClick={() => void createPdf()}
+              onClick={createPdf}
             >
               {busy ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
