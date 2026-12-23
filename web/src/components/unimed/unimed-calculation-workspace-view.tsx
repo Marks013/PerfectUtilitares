@@ -1,10 +1,26 @@
 "use client";
 
+import { ArrowRight, Calculator, ChevronDown, FileText, Loader2, Mail, Printer, RotateCcw } from "lucide-react";
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import type { useUnimedCalculationWorkspaceController } from "./unimed-calculation-workspace";
 import { UnimedCalculationFeedback } from "./unimed-calculation-feedback";
+import { ResultMetric } from "./unimed-calculation-fields";
+import { UnimedCalculationIdentificationSection } from "./unimed-calculation-identification-section";
+import { UnimedCalculationMovementSection } from "./unimed-calculation-movement-section";
+import { formatCompetencyResult, formatMoneyResult } from "./unimed-calculation-utils";
+import { UnimedCalculationValuesSection } from "./unimed-calculation-values-section";
 import { UnimedEmailFeedback } from "./unimed-email-feedback";
+import { UnimedPrintSummary } from "./unimed-print-summary";
 import styles from "./unimed.module.css";
 
 type Model = ReturnType<typeof useUnimedCalculationWorkspaceController>;
@@ -12,26 +28,6 @@ type Model = ReturnType<typeof useUnimedCalculationWorkspaceController>;
 export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
   const [focusRequest, setFocusRequest] = useState(0);
   const {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    ArrowRight,
-    Calculator,
-    FileText,
-    Loader2,
-    Mail,
-    Printer,
-    ResultMetric,
-    RotateCcw,
-    UnimedCalculationIdentificationSection,
-    UnimedCalculationMovementSection,
-    UnimedCalculationValuesSection,
-    UnimedPrintSummary,
     apiError,
     blurDependentMoney,
     blurMoney,
@@ -49,8 +45,6 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
     errors,
     form,
     formId,
-    formatCompetencyResult,
-    formatMoneyResult,
     generateDocument,
     includePayrollLoans,
     isCalculating,

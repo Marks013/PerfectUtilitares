@@ -1,0 +1,53 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import type { UnimedEmailFeedbackError } from "@/lib/unimed/email-feedback";
+import { sendUnimedCoparticipationEmail, type UnimedEmailFailure } from "./unimed-calculation-requests";
+
+export function useUnimedEmail() {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState<UnimedEmailFeedbackError | null>(null);
+  // The same key is repeated until the server answers for this person, so a retry never sends twice.
+  const lastRequest = useRef<{ beneficiaryId: string; idempotencyKey: string } | null>(null);
+  const mutation = useMutation({
+    mutationFn: sendUnimedCoparticipationEmail,
+    onSuccess: (sent) => {
+      setError(
+        sent.rejectedRecipients > 0
+          ? {
+              message: `Envio parcial. O servidor aceitou ${sent.recipients} destinatário(s) e recusou ${sent.rejectedRecipients}. Confira os destinatários antes de iniciar um novo envio.`,
+            }
+          : null,
+      );
+      setConfirmed(true);
+      setDialogOpen(false);
+    },
+    onError: (failure) => {
+      setConfirmed(false);
+      setError((failure as UnimedEmailFailure).feedback);
+    },
+  });
+
+  return {
+    dialogOpen,
+    setDialogOpen,
+    confirmed,
+    error,
+    isSending: mutation.isPending,
+    send(beneficiaryId: string) {
+      if (mutation.isPending || confirmed) return;
+      setError(null);
+      if (lastRequest.current?.beneficiaryId !== beneficiaryId) {
+        lastRequest.current = { beneficiaryId, idempotencyKey: globalThis.crypto.randomUUID() };
+      }
+      mutation.mutate(lastRequest.current);
+    },
+    /** The form changed: what was said about the previous send no longer applies to it. */
+    clearOutcome() {
+      setConfirmed(false);
+      setError(null);
+    },
+  };
+}

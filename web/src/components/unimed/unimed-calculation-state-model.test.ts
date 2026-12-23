@@ -5,6 +5,8 @@ import {
   AUTOMATIC_CALCULATION_DEBOUNCE_MS,
   buildAutomaticCalculationFingerprint,
   buildUnimedCalculationRequest,
+  errorsAfterDependentEdit,
+  errorsAfterFormEdit,
   mergeOfficialCalculationInput,
 } from "./unimed-calculation-state-model";
 
@@ -182,5 +184,32 @@ describe("Unimed automatic calculation state model", () => {
       addonAmount: "6,12",
     });
     expect(merged.dependents[2]).toBe(current.dependents[2]);
+  });
+});
+
+describe("errors left after an edit", () => {
+  const errors = {
+    dependents: "Selecione um dependente",
+    "dependent-a": "Informe o nome",
+    "dependent-b": "Informe o nascimento",
+    exclusionDate: "Informe a data",
+  } as const;
+
+  it("drops the edited field and the errors of removed dependents", () => {
+    expect(errorsAfterFormEdit(errors, "dependents", [{ id: "b" } as never])).toEqual({
+      "dependent-b": "Informe o nascimento",
+      exclusionDate: "Informe a data",
+    });
+    expect(errorsAfterFormEdit(errors, "exclusionDate", "2026-08-20")).not.toHaveProperty("exclusionDate");
+    expect(errorsAfterFormEdit(errors, "reasonCode", "3")).not.toHaveProperty("dependents");
+  });
+
+  it("only drops the selection error when a dependent is checked or unchecked", () => {
+    expect(errorsAfterDependentEdit(errors, "a", "name")).toEqual({
+      dependents: "Selecione um dependente",
+      "dependent-b": "Informe o nascimento",
+      exclusionDate: "Informe a data",
+    });
+    expect(errorsAfterDependentEdit(errors, "a", "selected")).not.toHaveProperty("dependents");
   });
 });
