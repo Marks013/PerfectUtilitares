@@ -1,6 +1,7 @@
 "use client";
 import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
 import { useId, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { compareSectors } from "@/lib/escalas/order";
 import { visibleDates } from "@/lib/escalas/dates";
@@ -12,12 +13,10 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
   const visible = visibleDates(input),
     first = visible[0] ?? input.startDate,
     last = visible.at(-1) ?? input.endDate;
-  const [startDate, setStart] = useState(first),
-    [endDate, setEnd] = useState(first);
-  const [sector, setSector] = useState("");
-  const [level, setLevel] = useState<"LOW" | "NORMAL" | "HIGH">("HIGH");
-  const [repeat, setRepeat] = useState(false),
-    [weekdays, setWeekdays] = useState<number[]>([]);
+  const { register, control, handleSubmit, setValue, getValues } = useForm({
+    defaultValues: { startDate: first, endDate: first, sector: "", level: "HIGH" as "LOW" | "NORMAL" | "HIGH", repeat: false, weekdays: [] as number[] },
+  });
+  const [startDate, repeat, weekdays] = useWatch({ control, name: ["startDate", "repeat", "weekdays"] });
   const [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const feedbackId = useId();
@@ -34,8 +33,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
     setNotice(message);
     setError("");
   }
-  function add(event: React.SubmitEvent) {
-    event.preventDefault();
+  const add = handleSubmit(({ startDate, endDate, level, sector, repeat, weekdays }) => {
     if (disabled) return;
     const result = addMovementSelection(input, { startDate, endDate, level, ...(sector ? { sector } : {}), ...(repeat ? { weekdays } : {}) });
     if (!result.ok) {
@@ -44,7 +42,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
       return;
     }
     update(result.priorities, `Indicação incluída para ${result.dates} dia(s) no rascunho. Salve e gere novamente para aplicar ao planejamento.`);
-  }
+  });
   return (
     <details className="space-y-3">
       <summary className="min-h-11 cursor-pointer py-2 font-semibold">
@@ -59,7 +57,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Qual setor?">
               {(id) => (
-                <select id={id} className={controlClass} value={sector} onChange={(event) => setSector(event.target.value)}>
+                <select id={id} className={controlClass} {...register("sector")}>
                   <option value="">Toda a filial</option>
                   {sectors.map((item) => (
                     <option key={item} value={item}>
@@ -71,7 +69,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
             </Field>
             <Field label="Movimento esperado">
               {(id) => (
-                <select id={id} className={controlClass} value={level} onChange={(event) => setLevel(event.target.value as typeof level)}>
+                <select id={id} className={controlClass} {...register("level")}>
                   {Object.entries(labels).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
@@ -89,8 +87,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
                   required
                   min={input.startDate}
                   max={input.endDate}
-                  value={startDate}
-                  onChange={(event) => setStart(event.target.value)}
+                  {...register("startDate")}
                 />
               )}
             </Field>
@@ -103,8 +100,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
                   required
                   min={startDate}
                   max={input.endDate}
-                  value={endDate}
-                  onChange={(event) => setEnd(event.target.value)}
+                  {...register("endDate")}
                 />
               )}
             </Field>
@@ -113,8 +109,8 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
             label="Repetir em dias da semana"
             checked={repeat}
             onChange={(checked) => {
-              setRepeat(checked);
-              if (checked && startDate === endDate) setEnd(last);
+              setValue("repeat", checked);
+              if (checked && getValues("startDate") === getValues("endDate")) setValue("endDate", last);
             }}
           />
           {repeat && (
@@ -126,7 +122,10 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
                     key={label}
                     label={label}
                     checked={weekdays.includes(day)}
-                    onChange={(checked) => setWeekdays((current) => (checked ? [...current, day] : current.filter((value) => value !== day)))}
+                    onChange={(checked) => {
+                      const current = getValues("weekdays");
+                      setValue("weekdays", checked ? [...current, day] : current.filter((value) => value !== day));
+                    }}
                   />
                 ))}
               </div>

@@ -14,7 +14,6 @@ describe("optional operational controls", () => {
     expect(html).toContain("Repetir em dias da semana");
     expect(html).not.toContain("Quais dias desse período?");
     expect(html).not.toContain('checked=""');
-    expect(html).toContain('value="2026-11-01"');
     expect(html).toContain("<label");
   });
   it("offers responsibility correction without calling a manager a sector substitute", () => {

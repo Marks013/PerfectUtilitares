@@ -2,6 +2,7 @@
 
 import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
 import { useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { compareSectors } from "@/lib/escalas/order";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
@@ -31,14 +32,13 @@ export function Coverage({
   onChange: (input: EscalaInput) => void;
   review?: { sector?: string; date?: string };
 }) {
-  const [startDate, setStartDate] = useState(input.startDate);
-  const [endDate, setEndDate] = useState(input.endDate);
-  const [weekdays, setWeekdays] = useState([0, 1, 2, 3, 4, 5, 6]);
-  const [sector, setSector] = useState("");
-  const [role, setRole] = useState("");
-  const [start, setStart] = useState("08:00");
-  const [end, setEnd] = useState("18:00");
-  const [minimum, setMinimum] = useState(1);
+  const { register, control, handleSubmit, setValue, getValues } = useForm({
+    defaultValues: {
+      startDate: input.startDate, endDate: input.endDate, weekdays: [0, 1, 2, 3, 4, 5, 6],
+      sector: "", role: "", start: "08:00", end: "18:00", minimum: 1,
+    },
+  });
+  const [startDate, weekdays, minimum] = useWatch({ control, name: ["startDate", "weekdays", "minimum"] });
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
   const [filterSector, setFilterSector] = useState("");
@@ -61,13 +61,13 @@ export function Coverage({
   const currentPage = Math.min(page, pages - 1);
   const summary = summarizeAutomaticCoverage(input);
   const explicitCount = demands.filter((demand) => demand.estimated !== true).length;
-  function submit(event: React.SubmitEvent) {
-    event.preventDefault();
+  const submit = handleSubmit((values) => {
     setError("");
     try {
+      const { startDate, endDate, weekdays, sector, role, minimum } = values;
       if (isAdministrativeEscalaSector(sector)) throw new Error("Afastados não é um setor da escala. Escolha um setor de trabalho.");
-      const from = parseClock(start);
-      const until = parseClock(end);
+      const from = parseClock(values.start);
+      const until = parseClock(values.end);
       if (!sector.trim() || !weekdays.length || until <= from || from >= 1440 || until > 1440 || minimum < 0 || minimum > 250 || !Number.isInteger(minimum))
         throw new Error("Informe setor, dias, faixa dentro do dia civil e mínimo inteiro entre zero e 250. Zero deve ser uma decisão operacional explícita.");
       if (startDate < input.startDate || endDate > input.endDate || endDate < startDate)
@@ -99,7 +99,7 @@ export function Coverage({
     } catch (cause) {
       setError(errorMessage(cause));
     }
-  }
+  });
   return (
     <section className={panelClass} aria-labelledby="escala-coverage-title">
       <h2 id="escala-coverage-title" className="text-lg font-bold">
@@ -247,8 +247,7 @@ export function Coverage({
                     type="date"
                     min={input.startDate}
                     max={input.endDate}
-                    value={startDate}
-                    onChange={(event) => setStartDate(event.target.value)}
+                    {...register("startDate")}
                     className={controlClass}
                   />
                 )}
@@ -261,8 +260,7 @@ export function Coverage({
                     type="date"
                     min={startDate}
                     max={input.endDate}
-                    value={endDate}
-                    onChange={(event) => setEndDate(event.target.value)}
+                    {...register("endDate")}
                     className={controlClass}
                   />
                 )}
@@ -273,8 +271,7 @@ export function Coverage({
                     id={id}
                     required
                     maxLength={100}
-                    value={sector}
-                    onChange={(event) => setSector(event.target.value)}
+                    {...register("sector")}
                     className={controlClass}
                     list="escala-sectors"
                   />
@@ -282,7 +279,7 @@ export function Coverage({
               </Field>
               <Field label="Cargo necessário, se específico">
                 {(id) => (
-                  <input id={id} maxLength={100} value={role} onChange={(event) => setRole(event.target.value)} className={controlClass} list="escala-roles" />
+                  <input id={id} maxLength={100} {...register("role")} className={controlClass} list="escala-roles" />
                 )}
               </Field>
               <Field label="Início da faixa (HH:MM)">
@@ -292,8 +289,7 @@ export function Coverage({
                     required
                     maxLength={5}
                     inputMode="numeric"
-                    value={start}
-                    onChange={(event) => setStart(event.target.value)}
+                    {...register("start")}
                     className={controlClass}
                   />
                 )}
@@ -305,8 +301,7 @@ export function Coverage({
                     required
                     maxLength={5}
                     inputMode="numeric"
-                    value={end}
-                    onChange={(event) => setEnd(event.target.value)}
+                    {...register("end")}
                     className={controlClass}
                   />
                 )}
@@ -323,7 +318,7 @@ export function Coverage({
                     max={250}
                     required
                     value={minimum}
-                    onChange={(event) => setMinimum(Number(event.target.value))}
+                    onChange={(event) => setValue("minimum", Number(event.target.value))}
                     className={controlClass}
                   />
                 )}
@@ -351,7 +346,10 @@ export function Coverage({
                     key={day}
                     label={day}
                     checked={weekdays.includes(index)}
-                    onChange={(checked) => setWeekdays((previous) => (checked ? [...previous, index] : previous.filter((value) => value !== index)))}
+                    onChange={(checked) => {
+                      const previous = getValues("weekdays");
+                      setValue("weekdays", checked ? [...previous, index] : previous.filter((value) => value !== index));
+                    }}
                   />
                 ))}
               </div>

@@ -1,8 +1,9 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { useEffect, useId, useRef, useState } from "react";
-import { readShiftSegments, segmentsFromShiftName, type ShiftFieldError } from "./shift-editor-validation";
+import { useId, useState } from "react";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
+import { readShiftSegments, segmentsFromShiftName } from "./shift-editor-validation";
 import { useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions } from "@/lib/escalas/access/access-contracts";
 import { effectiveWorkDayLimit } from "@/lib/escalas/validation/labor-rules";
@@ -97,7 +98,6 @@ export function Rules({
 }
 
 type SegmentDraft = {
-  key: string;
   start: string;
   end: string;
   kind: EscalaShift["segments"][number]["kind"];
@@ -114,52 +114,37 @@ function ShiftEditor({
   onSave: (shift: EscalaShift) => void;
   onCancel: () => void;
 }) {
-  const form = useRef<HTMLFormElement>(null);
   const errorId = useId();
-  const [fieldError, setFieldError] = useState<ShiftFieldError | null>(null);
-  const [name, setName] = useState(shift.name);
-  const [segments, setSegments] = useState<SegmentDraft[]>(
-    shift.segments.map((segment) => ({
-      ...segment,
-      key: `${shift.id}-${segment.start}-${segment.end}`,
-      start: clock(segment.start),
-      end: clock(segment.end),
-    })),
-  );
-  const [error, setError] = useState("");
+  // Os erros só mudam numa nova conferência: digitar no campo não apaga o aviso.
+  const { register, control, handleSubmit, setError, clearErrors, formState: { errors } } = useForm<{ name: string; segments: SegmentDraft[] }>({
+    reValidateMode: "onSubmit",
+    defaultValues: {
+      name: shift.name,
+      segments: shift.segments.map((segment) => ({ kind: segment.kind, start: clock(segment.start), end: clock(segment.end) })),
+    },
+  });
+  const { fields, append, remove, replace } = useFieldArray({ control, name: "segments" });
+  const segments = useWatch({ control, name: "segments" });
   const preview = readShiftSegments(segments);
   const workBlocks = "segments" in preview ? preview.segments.filter((segment) => segment.kind === "WORK").map((segment) => segment.end - segment.start) : [];
-  useEffect(() => {
-    if (fieldError) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
-  }, [fieldError]);
-  function change(index: number, patch: Partial<SegmentDraft>) {
-    setSegments((previous) => previous.map((segment, position) => (position === index ? { ...segment, ...patch } : segment)));
-  }
+  const submit = handleSubmit((values) => {
+    try {
+      const parsed = readShiftSegments(values.segments);
+      if ("error" in parsed) {
+        setError(`segments.${parsed.error.index}.${parsed.error.field}`, { message: parsed.error.message }, { shouldFocus: true });
+        return;
+      }
+      const labels = parsed.segments.filter((segment) => segment.kind === "WORK").map((segment) => `${clock(segment.start)} ${clock(segment.end)}`);
+      const derived = labels.join(" ");
+      const autoName = derived.length <= 100 ? derived : `${labels[0]} … ${labels.at(-1)}`;
+      const label = values.name.trim() && !segmentsFromShiftName(values.name) ? values.name.trim() : autoName;
+      onSave({ ...shift, name: label, segments: parsed.segments });
+    } catch (cause) {
+      setError("root", { message: clientErrorMessage(cause, "Confira os horários.") });
+    }
+  });
   return (
-    <form
-      ref={form}
-      className="space-y-4 border-t border-app-border pt-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        try {
-          const parsed = preview;
-          if ("error" in parsed) {
-            setFieldError(parsed.error);
-            setError(parsed.error.message);
-            return;
-          }
-          setFieldError(null);
-          setError("");
-          const labels = parsed.segments.filter((segment) => segment.kind === "WORK").map((segment) => `${clock(segment.start)} ${clock(segment.end)}`);
-          const derived = labels.join(" ");
-          const autoName = derived.length <= 100 ? derived : `${labels[0]} … ${labels.at(-1)}`;
-          const label = name.trim() && !segmentsFromShiftName(name) ? name.trim() : autoName;
-          onSave({ ...shift, name: label, segments: parsed.segments });
-        } catch (cause) {
-          setError(clientErrorMessage(cause, "Confira os horários."));
-        }
-      }}
-    >
+    <form className="space-y-4 border-t border-app-border pt-4" onSubmit={submit}>
       <Field
         label="Nome do turno (opcional)"
         hint="Digite quatro marcações, como 08:00 12:00 14:00 18:24, para preencher os períodos. Se deixar em branco, o horário vira o nome."
@@ -168,17 +153,14 @@ function ShiftEditor({
           <input
             id={id}
             maxLength={100}
-            value={name}
-            onChange={(event) => {
-              const value = event.target.value;
-              setName(value);
-              const inferred = segmentsFromShiftName(value);
-              if (inferred) {
-                setSegments(inferred.map((segment, index) => ({ ...segment, key: `${shift.id}-clock-${index}` })));
-                setFieldError(null);
-                setError("");
-              }
-            }}
+            {...register("name", {
+              onChange: (event) => {
+                const inferred = segmentsFromShiftName(event.target.value);
+                if (!inferred) return;
+                replace(inferred);
+                clearErrors();
+              },
+            })}
             className={controlClass}
           />
         )}
@@ -186,91 +168,89 @@ function ShiftEditor({
       <p className={styles.muted}>
         Use HH:MM. Após a meia-noite, continue a contagem: 25:00 significa 01:00 do dia seguinte. Refeições e pausas não cobrem atendimento.
       </p>
-      {segments.map((segment, index) => (
-        <div key={segment.key} className="grid items-end gap-3 sm:grid-cols-4">
-          <Field label={`Período ${index + 1}`}>
-            {(id) => (
-              <select
-                id={id}
-                value={segment.kind}
-                onChange={(event) =>
-                  change(index, {
-                    kind: event.target.value as SegmentDraft["kind"],
-                  })
-                }
-                className={controlClass}
-              >
-                <option value="WORK">Trabalho</option>
-                <option value="BREAK">Intervalo não remunerado</option>
-                <option value="PAID_BREAK">Pausa remunerada</option>
-              </select>
+      {fields.map((item, index) => {
+        const segment = segments[index] ?? item;
+        const startError = errors.segments?.[index]?.start?.message;
+        const endError = errors.segments?.[index]?.end?.message;
+        return (
+          <div key={item.id} className="grid items-end gap-3 sm:grid-cols-4">
+            <Field label={`Período ${index + 1}`}>
+              {(id) => (
+                <select
+                  id={id}
+                  {...register(`segments.${index}.kind`)}
+                  className={controlClass}
+                >
+                  <option value="WORK">Trabalho</option>
+                  <option value="BREAK">Intervalo não remunerado</option>
+                  <option value="PAID_BREAK">Pausa remunerada</option>
+                </select>
+              )}
+            </Field>
+            <Field
+              label={
+                segment.kind === "BREAK"
+                  ? `Início do intervalo ${index + 1}`
+                  : segment.kind === "WORK" && index === 0
+                    ? "Entrada"
+                    : segment.kind === "WORK" && segments[index - 1]?.kind === "BREAK"
+                      ? "Retorno do intervalo"
+                      : `Início do período ${index + 1}`
+              }
+            >
+              {(id) => (
+                <input
+                  id={id}
+                  required
+                  inputMode="numeric"
+                  maxLength={5}
+                  {...register(`segments.${index}.start`)}
+                  aria-invalid={Boolean(startError)}
+                  aria-describedby={startError ? `${errorId}-${index}-start` : undefined}
+                  className={controlClass}
+                />
+              )}
+            </Field>
+            {startError && (
+              <p id={`${errorId}-${index}-start`} role="alert" className={styles.errorText}>
+                {startError}
+              </p>
             )}
-          </Field>
-          <Field
-            label={
-              segment.kind === "BREAK"
-                ? `Início do intervalo ${index + 1}`
-                : segment.kind === "WORK" && index === 0
-                  ? "Entrada"
-                  : segment.kind === "WORK" && segments[index - 1]?.kind === "BREAK"
-                    ? "Retorno do intervalo"
-                    : `Início do período ${index + 1}`
-            }
-          >
-            {(id) => (
-              <input
-                id={id}
-                required
-                inputMode="numeric"
-                maxLength={5}
-                value={segment.start}
-                aria-invalid={fieldError?.index === index && fieldError.field === "start"}
-                aria-describedby={fieldError?.index === index && fieldError.field === "start" ? `${errorId}-${index}-start` : undefined}
-                onChange={(event) => change(index, { start: event.target.value })}
-                className={controlClass}
-              />
+            <Field
+              label={
+                segment.kind === "BREAK"
+                  ? `Fim do intervalo ${index + 1}`
+                  : segment.kind === "WORK" && segments[index + 1]?.kind === "BREAK"
+                    ? "Saída para o intervalo"
+                    : segment.kind === "WORK" && index === segments.length - 1
+                      ? "Saída final"
+                      : `Fim do período ${index + 1}`
+              }
+            >
+              {(id) => (
+                <input
+                  id={id}
+                  required
+                  inputMode="numeric"
+                  maxLength={5}
+                  {...register(`segments.${index}.end`)}
+                  aria-invalid={Boolean(endError)}
+                  aria-describedby={endError ? `${errorId}-${index}-end` : undefined}
+                  className={controlClass}
+                />
+              )}
+            </Field>
+            {endError && (
+              <p id={`${errorId}-${index}-end`} role="alert" className={styles.errorText}>
+                {endError}
+              </p>
             )}
-          </Field>
-          {fieldError?.index === index && fieldError.field === "start" && (
-            <p id={`${errorId}-${index}-start`} role="alert" className={styles.errorText}>
-              {fieldError.message}
-            </p>
-          )}
-          <Field
-            label={
-              segment.kind === "BREAK"
-                ? `Fim do intervalo ${index + 1}`
-                : segment.kind === "WORK" && segments[index + 1]?.kind === "BREAK"
-                  ? "Saída para o intervalo"
-                  : segment.kind === "WORK" && index === segments.length - 1
-                    ? "Saída final"
-                    : `Fim do período ${index + 1}`
-            }
-          >
-            {(id) => (
-              <input
-                id={id}
-                required
-                inputMode="numeric"
-                maxLength={5}
-                value={segment.end}
-                aria-invalid={fieldError?.index === index && fieldError.field === "end"}
-                aria-describedby={fieldError?.index === index && fieldError.field === "end" ? `${errorId}-${index}-end` : undefined}
-                onChange={(event) => change(index, { end: event.target.value })}
-                className={controlClass}
-              />
-            )}
-          </Field>
-          {fieldError?.index === index && fieldError.field === "end" && (
-            <p id={`${errorId}-${index}-end`} role="alert" className={styles.errorText}>
-              {fieldError.message}
-            </p>
-          )}
-          <button type="button" className={buttonClass} onClick={() => setSegments((previous) => previous.filter((_, position) => position !== index))}>
-            Remover período {index + 1}
-          </button>
-        </div>
-      ))}
+            <button type="button" className={buttonClass} onClick={() => remove(index)}>
+              Remover período {index + 1}
+            </button>
+          </div>
+        );
+      })}
       {workBlocks.length > 0 && (
         <p role="status">
           Tempo trabalhado:{" "}
@@ -285,17 +265,17 @@ function ShiftEditor({
         <p className={styles.errorText}>Novos períodos de trabalho podem ter no máximo {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>
       )}
       {"segments" in preview && localShiftMealIssue(preview, mealContext) && <p className={styles.errorText}>{localShiftMealIssue(preview, mealContext)}</p>}
-      {error && !fieldError && (
+      {errors.root && (
         <p role="alert" className={styles.errorText}>
-          {error}
+          {errors.root.message}
         </p>
       )}
       <div className={styles.actions}>
         <button
           type="button"
           className={buttonClass}
-          disabled={segments.length >= 12}
-          onClick={() => setSegments((previous) => [...previous, { key: crypto.randomUUID(), start: "", end: "", kind: "WORK" }])}
+          disabled={fields.length >= 12}
+          onClick={() => append({ start: "", end: "", kind: "WORK" }, { shouldFocus: false })}
         >
           Adicionar período
         </button>
