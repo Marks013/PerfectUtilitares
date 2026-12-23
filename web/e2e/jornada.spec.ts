@@ -164,6 +164,8 @@ test("batch spreadsheet sends the chosen options and shows the report", async ({
   await page.unroute("**/api/jornada/validar-lote");
   await page.route("**/api/jornada/validar-lote", (route) => route.abort("connectionfailed"));
   await validate.click();
+  // The two earlier messages stay on screen for an instant after the click.
+  await expect(batch.getByRole("alert")).toHaveCount(1);
   await expect(batch.getByRole("alert")).toContainText(OFFLINE_MESSAGE);
   await report.click();
   await expect(batch.getByRole("alert")).toHaveCount(2);

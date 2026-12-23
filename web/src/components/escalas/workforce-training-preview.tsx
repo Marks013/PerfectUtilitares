@@ -3,7 +3,8 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { isDate } from "@/lib/escalas/dates";
-import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import {
@@ -141,7 +142,11 @@ export function WorkforceTrainingPreview({ allowed, branchCode, registration, di
   allowed: boolean; branchCode: string; registration: string; disabled: boolean;
   onTrainingStatus?: (status: WorkforceTrainingStatus) => void;
 }) {
-  const [fields, setFields] = useState<TrainingTransferFields>({ destinationBranchCode: "", startDate: "", endDate: "" });
+  const { control, setValue, handleSubmit } = useForm<TrainingTransferFields>({
+    defaultValues: { destinationBranchCode: "", startDate: "", endDate: "" },
+  });
+  const [destinationBranchCode, startDate, endDate] = useWatch({ control, name: ["destinationBranchCode", "startDate", "endDate"] });
+  const fields: TrainingTransferFields = { destinationBranchCode, startDate, endDate };
   const [preview, setPreview] = useState<TrainingTransferPreview>();
   const [notice, setNotice] = useState("");
   const [reviewingCancellation, setReviewingCancellation] = useState(false);
@@ -157,7 +162,7 @@ export function WorkforceTrainingPreview({ allowed, branchCode, registration, di
   useEffect(() => { if (preview) resultHeading.current?.focus(); }, [preview]);
 
   function change(field: keyof TrainingTransferFields, value: string) {
-    setFields(previous => ({ ...previous, [field]: value }));
+    setValue(field, value);
     setPreview(undefined);
     setNotice("");
     setReviewingCancellation(false);
@@ -174,8 +179,7 @@ export function WorkforceTrainingPreview({ allowed, branchCode, registration, di
     });
   }
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submit() {
     if (!allowed || disabled || request.current || !destination || sameBranch || reversedDates
       || !isDate(fields.startDate) || !isDate(fields.endDate)) return;
     setPreview(undefined);
@@ -207,7 +211,7 @@ export function WorkforceTrainingPreview({ allowed, branchCode, registration, di
   const blocked = disabled || Boolean(busy);
   return <details className={styles.disclosure}>
     <summary className={styles.disclosureTrigger}>Realocação temporária para treinamento</summary>
-    <form className={styles.stackSmall} aria-busy={Boolean(busy)} onSubmit={submit}>
+    <form className={styles.stackSmall} aria-busy={Boolean(busy)} onSubmit={handleSubmit(submit)}>
       <p className={styles.muted}>Filial de origem {branchCode} · matrícula {registration}. Esta etapa apenas confere o impacto, sem registrar a realocação.</p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Código da filial de destino" hint="Use o código exibido no seletor de filiais."

@@ -131,6 +131,20 @@ test("base person forms create, correct, keep typed values on refusal, register 
     await expect(drawer.getByText("Nenhum afastamento registrado.")).toBeVisible();
 
     await drawer.getByRole("button", { name: "Vínculo", exact: true }).click();
+    // The training reallocation only checks the impact, and sends exactly what was typed.
+    await drawer.getByText("Realocação temporária para treinamento", { exact: true }).click();
+    await drawer.getByLabel("Código da filial de destino", { exact: true }).fill(branch);
+    await expect(drawer.getByText("A filial de destino deve ser diferente da origem.")).toBeVisible();
+    const check = drawer.getByRole("button", { name: "Conferir realocação", exact: true });
+    await expect(check).toBeDisabled();
+    await drawer.getByLabel("Código da filial de destino", { exact: true }).fill("02");
+    await drawer.getByLabel("Primeiro dia do treinamento", { exact: true }).fill("2026-12-28");
+    await drawer.getByLabel("Último dia do treinamento", { exact: true }).fill("2026-12-30");
+    const previewed = page.waitForResponse(response => new URL(response.url()).pathname === `${workforce}/training-preview`);
+    await check.click();
+    expect((await previewed).request().postDataJSON()).toEqual({ branchCode: branch, registration,
+      destinationBranchCode: "02", startDate: "2026-12-28", endDate: "2026-12-30" });
+
     const dismiss = drawer.getByRole("button", { name: "Confirmar desligamento", exact: true });
     await expect(dismiss).toBeDisabled();
     await drawer.getByLabel("Primeiro dia sem vínculo", { exact: true }).fill("2027-01-04");

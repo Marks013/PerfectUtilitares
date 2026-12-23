@@ -1,6 +1,7 @@
 "use client";
 
-import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import {
@@ -14,6 +15,8 @@ import {
 
 type Mode = "shift" | "rest";
 type Phase = "lookup" | "preview" | "update" | "cancel";
+type DayForm = { mode: Mode; workDate: string; restDate: string; shiftId: string };
+const emptyDays: DayForm = { mode: "shift", workDate: "", restDate: "", shiftId: "" };
 const displayDate = (date: string) => date.split("-").reverse().join("/");
 const canChangeClock = (day: TrainingEditableDay) => day.kind === "WORK" && day.shifts.some(shift => shift.id !== day.currentShiftId);
 
@@ -38,10 +41,8 @@ export function TrainingTransferManagement({ command, employeeName, disabled = f
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const request = useRef<ReturnType<typeof startTrainingRequest> | null>(null);
   const [details, setDetails] = useState<TrainingTransferPreview>();
-  const [editingMode, setEditingMode] = useState<Mode>("shift");
-  const [workDate, setWorkDate] = useState("");
-  const [restDate, setRestDate] = useState("");
-  const [shiftId, setShiftId] = useState("");
+  const { control, setValue, reset, handleSubmit } = useForm<DayForm>({ defaultValues: emptyDays });
+  const [editingMode, workDate, restDate, shiftId] = useWatch({ control, name: ["mode", "workDate", "restDate", "shiftId"] });
   const [reviewed, setReviewed] = useState<{ preview: TrainingTransferPreview; changes: TrainingDayChange[] }>();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [error, setError] = useState("");
@@ -71,10 +72,7 @@ export function TrainingTransferManagement({ command, employeeName, disabled = f
     run("lookup", signal => lookupTrainingTransfer(command, signal), result => {
       setReviewed(undefined);
       setConfirmCancel(false);
-      setEditingMode(result.editableDays?.some(canChangeClock) ? "shift" : "rest");
-      setWorkDate("");
-      setRestDate("");
-      setShiftId("");
+      reset({ ...emptyDays, mode: result.editableDays?.some(canChangeClock) ? "shift" : "rest" });
       setDetails(result);
     });
   }
@@ -98,13 +96,12 @@ export function TrainingTransferManagement({ command, employeeName, disabled = f
   const internalCommand = details && { ...command, startDate: details.startDate, endDate: details.endDate };
 
   function clearReview() {
-    setShiftId("");
+    setValue("shiftId", "");
     setReviewed(undefined);
     setError("");
   }
 
-  function preview(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function preview() {
     if (!internalCommand || !changes.length || blocked || needsReload) return;
     setReviewed(undefined);
     run("preview", signal => previewTrainingChanges(internalCommand, changes, signal), result => setReviewed({ preview: result, changes }));
@@ -145,27 +142,27 @@ export function TrainingTransferManagement({ command, employeeName, disabled = f
       <h5 className={styles.fieldLabel} id={panelId} ref={heading} tabIndex={-1}>Gerenciar realocação de {employeeName}</h5>
       <TrainingPreviewSummary preview={details} />
       {needsReload && <button type="button" className={buttonClass} disabled={blocked} onClick={open}>Consultar a realocação novamente</button>}
-      {!needsReload && !details.conflicts.length && !confirmCancel && canEdit && <form className={styles.stackSmall} onSubmit={preview}>
+      {!needsReload && !details.conflicts.length && !confirmCancel && canEdit && <form className={styles.stackSmall} onSubmit={handleSubmit(preview)}>
         <Field label="O que deseja ajustar?">{id => <select id={id} className={controlClass}
           value={editingMode} disabled={blocked} onChange={event => {
-            setEditingMode(event.target.value === "rest" ? "rest" : "shift"); clearReview();
+            setValue("mode", event.target.value === "rest" ? "rest" : "shift"); clearReview();
           }}>
           <option value="shift" disabled={!clockDays.length}>Alterar horário de trabalho</option>
           <option value="rest" disabled={!restDays.length}>Trocar uma folga por um dia trabalhado</option>
         </select>}</Field>
         <Field label="Dia de trabalho no treinamento">{id => <select id={id} className={controlClass} required
-          value={workDate} disabled={blocked} onChange={event => { setWorkDate(event.target.value); clearReview(); }}>
+          value={workDate} disabled={blocked} onChange={event => { setValue("workDate", event.target.value); clearReview(); }}>
           <option value="">Selecione a data</option>
           {(editingMode === "rest" ? workDays : clockDays)
             .map(day => <option key={day.date} value={day.date}>{displayDate(day.date)}</option>)}
         </select>}</Field>
         {editingMode === "rest" && <Field label="Folga que passará a ser dia trabalhado">{id => <select id={id} className={controlClass} required
-          value={restDate} disabled={blocked} onChange={event => { setRestDate(event.target.value); clearReview(); }}>
+          value={restDate} disabled={blocked} onChange={event => { setValue("restDate", event.target.value); clearReview(); }}>
           <option value="">Selecione a data</option>
           {restDays.map(day => <option key={day.date} value={day.date}>{displayDate(day.date)}</option>)}
         </select>}</Field>}
         <Field label="Novo horário de trabalho">{id => <select id={id} className={controlClass} required
-          value={shiftId} disabled={blocked || !shifts.length} onChange={event => { setShiftId(event.target.value); setReviewed(undefined); }}>
+          value={shiftId} disabled={blocked || !shifts.length} onChange={event => { setValue("shiftId", event.target.value); setReviewed(undefined); }}>
           <option value="">Selecione o horário</option>
           {shifts.map(shift => <option key={shift.id} value={shift.id}>{shift.label}</option>)}
         </select>}</Field>
