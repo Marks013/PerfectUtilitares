@@ -2,7 +2,8 @@
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
-import { useEffect, useId, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import {
   OPERATIONAL_REPORT_CONTENT_TYPE,
   OPERATIONAL_REPORT_PATH,
@@ -25,6 +26,8 @@ import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
 
 const mapWithTimeline: readonly OperationalReportSection[] = [...OPERATIONAL_REPORT_PRESETS.map.sections, "presence"];
 const reportDateLabel = (day: string) => day.split("-").reverse().join("/");
+
+type ReportFields = { sections: OperationalReportSection[]; selectedSectors: string[]; mapSectors: string[] | null; date: string };
 
 export function OperationalReports({
   workspace,
@@ -69,14 +72,14 @@ export function OperationalReports({
       inFlight.current = false;
     };
   }, [context]);
-  const [sections, setSections] = useState<OperationalReportSection[]>(() =>
-    hasRoster ? [...mapWithTimeline] : [...OPERATIONAL_REPORT_PRESETS.references.sections],
-  );
-  const [selectedSectors, setSelectedSectors] = useState<string[]>([]);
-  const [mapSectors, setMapSectors] = useState<string[] | null>(null);
+  const form = useForm<ReportFields>({ defaultValues: {
+    sections: hasRoster ? [...mapWithTimeline] : [...OPERATIONAL_REPORT_PRESETS.references.sections],
+    selectedSectors: [], mapSectors: null, date: "",
+  } });
+  const [sections = [], selectedSectors = [], mapSectors = null, date] = useWatch({ control: form.control,
+    name: ["sections", "selectedSectors", "mapSectors", "date"] });
   const mapSectorId = useId();
   const sectionStatusId = useId();
-  const [date, setDate] = useState("");
   const [stage, setStage] = useState<"ready" | "processing" | "done" | "warning" | "error">("ready");
   const [message, setMessage] = useState("");
   const selected = sections.filter((section) => available.includes(section));
@@ -95,21 +98,19 @@ export function OperationalReports({
   const mapSectorsMissing = isMap && mapSectors !== null && !selectedMapSectors.length;
   const defaultDate = usesDate ? (dates.find((day) => !input.policy.closedDates.includes(day)) ?? dates[0] ?? "") : "";
   const selectedDate = dates.includes(date) ? date : defaultDate;
+  /** A new choice invalidates the outcome shown for the previous one. */
+  function choose<Field extends keyof ReportFields>(field: Field, value: ReportFields[Field]) {
+    form.setValue(field, value as never);
+    setStage("ready");
+    setMessage("");
+  }
   function preset(key: keyof typeof OPERATIONAL_REPORT_PRESETS) {
     const presetSections = key === "map" ? mapWithTimeline : OPERATIONAL_REPORT_PRESETS[key].sections;
-    setSections(presetSections.filter((section) => available.includes(section)));
-    setStage("ready");
-    setMessage("");
+    choose("sections", presetSections.filter((section) => available.includes(section)));
   }
   function toggleSection(section: OperationalReportSection, enabled: boolean) {
-    setSections((previous) => (enabled ? [...new Set([...previous, section])] : previous.filter((value) => value !== section)));
-    setStage("ready");
-    setMessage("");
-  }
-  function chooseMapSectors(next: SetStateAction<string[] | null>) {
-    setMapSectors(next);
-    setStage("ready");
-    setMessage("");
+    const previous = form.getValues("sections");
+    choose("sections", enabled ? [...new Set([...previous, section])] : previous.filter((value) => value !== section));
   }
   async function download() {
     if (inFlight.current || disabled || needsSync || !reportContext || mapSectorsMissing) return;
@@ -262,11 +263,7 @@ export function OperationalReports({
                     required={usesDate}
                     value={selectedDate}
                     disabled={!dates.length}
-                    onChange={(event) => {
-                      setDate(event.target.value);
-                      setStage("ready");
-                      setMessage("");
-                    }}
+                    onChange={(event) => choose("date", event.target.value)}
                   >
                     {!usesDate && <option value="">Todo o período disponível</option>}
                     {dates.map((day) => (
@@ -291,12 +288,12 @@ export function OperationalReports({
                       type="radio"
                       name={mapSectorId}
                       checked={mapSectors === null}
-                      onChange={() => chooseMapSectors(null)}
+                      onChange={() => choose("mapSectors", null)}
                     />{" "}
                     Todos os setores
                   </label>
                   <label className={styles.check}>
-                    <input className={styles.checkInput} type="radio" name={mapSectorId} checked={mapSectors !== null} onChange={() => chooseMapSectors([])} />{" "}
+                    <input className={styles.checkInput} type="radio" name={mapSectorId} checked={mapSectors !== null} onChange={() => choose("mapSectors", [])} />{" "}
                     Escolher setores
                   </label>
                 </div>
@@ -308,9 +305,10 @@ export function OperationalReports({
                           key={sector}
                           label={sector}
                           checked={selectedMapSectors.includes(sector)}
-                          onChange={(enabled) =>
-                            chooseMapSectors((previous) => (enabled ? [...(previous ?? []), sector] : (previous ?? []).filter((value) => value !== sector)))
-                          }
+                          onChange={(enabled) => {
+                            const previous = form.getValues("mapSectors") ?? [];
+                            choose("mapSectors", enabled ? [...previous, sector] : previous.filter((value) => value !== sector));
+                          }}
                         />
                       ))}
                     </div>
@@ -366,9 +364,8 @@ export function OperationalReports({
                         type="checkbox"
                         checked={selectedValidSectors.includes(sector)}
                         onChange={(event) => {
-                          setSelectedSectors((previous) => (event.target.checked ? [...previous, sector] : previous.filter((value) => value !== sector)));
-                          setStage("ready");
-                          setMessage("");
+                          const previous = form.getValues("selectedSectors");
+                          choose("selectedSectors", event.target.checked ? [...previous, sector] : previous.filter((value) => value !== sector));
                         }}
                       />{" "}
                       {sector}
