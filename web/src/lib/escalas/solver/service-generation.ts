@@ -1,6 +1,6 @@
 import { restoreCheckedSaturdayClocks, revertSaturdayClocks } from "../rest/saturday-clock";
 import { isEscalaPlanningParticipant } from "../eligibility";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "../access/access";
 import { EscalaSolverError, solveEscala } from "./solver-client";
 import { protectedRestFrom, validateEscala, validateEscalaProposal } from "../validation/validation";
@@ -99,7 +99,7 @@ export async function generateEscalaWith(
   if (current.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação como rascunho antes de gerar uma proposta.");
   checkWorkforceReady(current);
   if (current.approvedPolicyVersionId) {
-    await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
+    await loadEscalaApproval(actor, current.approvedPolicyVersionId, db, current.input);
   }
   const officialFpre136EmployeeIds = current.workforce?.officialFpre136EmployeeIds;
   assertGenerationRosterReady(current.input, officialFpre136EmployeeIds);
@@ -118,7 +118,7 @@ export async function generateEscalaWith(
     workspaceId: id,
     revision: expectedRevision,
   };
-  const prepared = await prepareWithWorkforceClockRecovery(prisma, scope, calendarInput, officialFpre136EmployeeIds, currentInput =>
+  const prepared = await prepareWithWorkforceClockRecovery(db, scope, calendarInput, officialFpre136EmployeeIds, currentInput =>
     prepareWithMonthlyCarry(currentInput, input => prepareGeneration(input, { officialFpre136EmployeeIds, preserveImplicitLocks: !actor.admin })),
   );
   if (isHoursReferenceOnly(prepared.input)) {
@@ -173,7 +173,7 @@ export async function generateEscalaWith(
   requireSolverSetup(prepared.input);
   const [context, prior] = await Promise.all([
     planningContext(actor, id, parseEscalaInput(prepared.input)),
-    canUseMonthlySolverHints(current.input) ? precedingSchedules(prisma, actor, current.input) : undefined,
+    canUseMonthlySolverHints(current.input) ? precedingSchedules(db, actor, current.input) : undefined,
   ]);
   const { contextual, origin } =
     usesFixedWeekendProfile(context) === usesFixedWeekendProfile(qualityReference)
@@ -340,7 +340,7 @@ export async function generateEscalaWith(
     ? restoreCheckedSaturdayClocks(saved.input, proposalInput, input => validateEscalaProposal(input, restProtection))
     : { input: proposalInput, validation };
   if (feasible) {
-    await assertTrainingBoundary(prisma, actor.tenantId, id, output.input);
+    await assertTrainingBoundary(db, actor.tenantId, id, output.input);
     result = { ...result, assignments: output.input.assignments };
   }
   const extra: EscalaCandidateResponse = { comparison };

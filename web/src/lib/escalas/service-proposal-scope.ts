@@ -1,6 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
 import { createHash } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "./access/access";
 import { logSolverRejection } from "./solver/solver-diagnostics";
 import { checkWorkforceReady } from "./workforce/global-workforce-binding";
@@ -15,13 +14,13 @@ import { getEscala } from "./service-read";
 export async function proposalScope(
   actor: EscalaActor,
   current: EscalaWorkspace & { approvedPolicyVersionId: string | null },
-  db: Prisma.TransactionClient = prisma,
+  executor: DatabaseExecutor = db,
 ): Promise<EscalaProposalScope> {
   if (!actor.moduleSessionId && !actor.accountSessionId)
     throw new EscalaError(401, "ESCALA_ACCESS_REQUIRED", "Entre novamente para obter uma proposta vinculada à sua sessão.");
-  const context = await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode, db);
-  const policy = await db.escalaModuleAccessPolicy.findUnique({ where: { tenantId: actor.tenantId }, select: { version: true } });
-  if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, db, current.input);
+  const context = await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode, executor);
+  const policy = await executor.orm.public.EscalaModuleAccessPolicy.select("version").first({ tenantId: actor.tenantId });
+  if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, executor, current.input);
   const principal = context.principal;
   return {
     tenantId: actor.tenantId,

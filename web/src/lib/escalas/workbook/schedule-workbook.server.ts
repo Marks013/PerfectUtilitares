@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { requireEscalaCapability, type EscalaActor } from "../access/access";
 import { addDays, operationalDates } from "../dates";
 import { publishedPlanningContext } from "../continuity";
@@ -39,6 +39,8 @@ import type { EscalaInput, EscalaIssue } from "../types";
 import { validateEscala, validateSavedEscala } from "../validation/validation";
 import { applyFixedWeekendProfile } from "../rest/rest-configuration";
 import { prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences } from "./workbook-workforce-absences";
+
+const readWorkforceBase = (tenantId: string, branchCode: string) => db.transaction(tx => readWorkforceForDraft(tx, tenantId, branchCode));
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const registrations = new Map(rows.map(row => [row.registration, row.line]));
@@ -225,7 +227,7 @@ async function workbookPass(
   const dates = rows[0].dates;
   await requireCurrentMunicipalHolidays(actor.tenantId, current.input, undefined, dates);
   const configured = applyFixedWeekendProfile(current.input);
-  const base = await readWorkforceForDraft(prisma, actor.tenantId, branch);
+  const base = await readWorkforceBase(actor.tenantId, branch);
   const officialDates = base && projectEscalaWorkforceDraft(base.snapshot, branch, configured.startDate, configured.endDate).absenceDates;
   const { pending, absenceRequests, registeredDays, ...absenceNotices } = reviewWorkbookAbsences(
     configured,
@@ -287,7 +289,7 @@ async function workbookPass(
   if (current.workforce && current.input.scheduleWorkbookDates) {
     const previousDates = new Set(current.input.scheduleWorkbookDates);
     if (operationalDates(next).some(date => !previousDates.has(date))) {
-      const scopeBase = base ?? (await readWorkforceForDraft(prisma, actor.tenantId, branch));
+      const scopeBase = base ?? (await readWorkforceBase(actor.tenantId, branch));
       if (scopeBase) assertWorkbookAbsenceScope(current.input, next, scopeBase.snapshot);
     }
   }

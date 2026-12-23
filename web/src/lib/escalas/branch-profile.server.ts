@@ -1,5 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type DatabaseExecutor } from "@/lib/db";
 import { branchProfileOf, branchProfileSchema, legacyBranchProfile, type BranchProfile } from "./branch-profile";
 import { applyLocalHolidayCalendar } from "./calendar";
 export { keepBranchProfile } from "./branch-profile";
@@ -9,13 +8,9 @@ import type { EscalaActor } from "./access/access";
 import type { EscalaInput } from "./types";
 
 /** Administrative parameter of one branch; absent rows keep the legacy rule so nothing changes silently. */
-export async function readBranchProfile(
-  tenantId: string,
-  branchCode: string,
-  db: Pick<Prisma.TransactionClient, "escalaBranchProfile"> = prisma,
-): Promise<BranchProfile> {
+export async function readBranchProfile(tenantId: string, branchCode: string, executor: DatabaseExecutor = db): Promise<BranchProfile> {
   const code = canonicalBranchCode(branchCode);
-  const row = await db.escalaBranchProfile.findUnique({ where: { tenantId_branchCode: { tenantId, branchCode: code } } });
+  const row = await executor.orm.public.EscalaBranchProfile.first({ tenantId, branchCode: code });
   return row ? branchProfileSchema.parse({ municipality: row.municipality, closesOnSunday: row.closesOnSunday }) : legacyBranchProfile(code);
 }
 
@@ -24,14 +19,18 @@ export async function saveBranchProfile(actor: EscalaActor, branchCode: string, 
   await requireMunicipalHolidayAdministrator(actor);
   const code = canonicalBranchCode(branchCode),
     value = branchProfileSchema.parse(profile);
-  await prisma.$transaction(async tx => {
-    await tx.escalaBranchProfile.upsert({
-      where: { tenantId_branchCode: { tenantId: actor.tenantId, branchCode: code } },
+  await db.transaction(async tx => {
+    await tx.orm.public.EscalaBranchProfile.upsert({
       create: { tenantId: actor.tenantId, branchCode: code, ...value },
       update: value,
+      conflictOn: ["tenantId", "branchCode"],
     });
-    await tx.auditLog.create({
-      data: { userId: actor.userId, action: "UPDATE", entity: "EscalaBranchProfile", entityId: `${actor.tenantId}:${code}`, metadata: value },
+    await tx.orm.public.AuditLog.create({
+      userId: actor.userId,
+      action: "UPDATE",
+      entity: "EscalaBranchProfile",
+      entityId: `${actor.tenantId}:${code}`,
+      metadata: value,
     });
   });
   return value;
@@ -42,12 +41,8 @@ export async function saveBranchProfile(actor: EscalaActor, branchCode: string, 
  * A calendar computed earlier (carried month, approval) used the city before the stamp, so a city change
  * recomputes the local calendar here. Call it before the municipal registry is applied.
  */
-export async function withBranchProfile(
-  tenantId: string,
-  input: EscalaInput,
-  db: Pick<Prisma.TransactionClient, "escalaBranchProfile"> = prisma,
-): Promise<EscalaInput> {
-  const branchProfile = await readBranchProfile(tenantId, input.branchCode, db);
+export async function withBranchProfile(tenantId: string, input: EscalaInput, executor: DatabaseExecutor = db): Promise<EscalaInput> {
+  const branchProfile = await readBranchProfile(tenantId, input.branchCode, executor);
   const stamped = { ...input, branchProfile };
   return branchProfileOf(input).municipality === branchProfile.municipality ? stamped : applyLocalHolidayCalendar(stamped);
 }

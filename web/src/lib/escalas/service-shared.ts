@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { ModelFields } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "./access/access";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput, EscalaWorkspace } from "./types";
@@ -7,8 +7,8 @@ export function actorProvenance(actor: EscalaActor) {
   return actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
 }
 
-export function snapshotJson(input: EscalaInput): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(input)) as Prisma.InputJsonValue;
+export function snapshotJson(input: EscalaInput): ModelFields["EscalaRevision"]["input"] {
+  return JSON.parse(JSON.stringify(input)) as ModelFields["EscalaRevision"]["input"];
 }
 
 export function parseEscalaInput(value: unknown): EscalaInput {

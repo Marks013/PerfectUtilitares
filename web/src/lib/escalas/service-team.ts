@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "./access/access";
 import { inputWithoutEscalaEmployee } from "./employee-removal";
 import type { EscalaInput } from "./types";
@@ -20,7 +20,7 @@ export async function addEscalaEmployee(actor: EscalaActor, id: string, expected
   assertRevision(current, expectedRevision);
   await requireEscalaCapability(actor, "employee.manage", current.input.branchCode);
   if (!current.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "Selecione uma aprovação administrativa.");
-  const approved = await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
+  const approved = await loadEscalaApproval(actor, current.approvedPolicyVersionId, db, current.input);
   const registration = enrollment.registration.trim();
   // A registration remains unique in the roster, even when its admission date is known.
   if (current.input.employees.some(person => person.registration === registration)) {

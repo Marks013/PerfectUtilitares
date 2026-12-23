@@ -1,5 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { and, db, type ModelFields } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access/access";
 import { keepBranchProfile } from "./branch-profile";
 import { withoutOrphanMovementPriorities } from "./movement";
@@ -42,25 +42,26 @@ export async function listEscalaRevisions(actor: EscalaActor, id: string): Promi
   requireRestoreAdministrator(actor);
   const current = await getEscala(actor, id);
   await requireEscalaCapability(actor, "workspace.reopen", current.input.branchCode);
-  const rows = await prisma.escalaRevision.findMany({
-    where: { tenantId: actor.tenantId, workspaceId: id },
-    orderBy: { revision: "desc" },
-    take: REVISION_LIST_LIMIT,
-    select: { revision: true, status: true, createdAt: true, autosave: true, createdById: true },
-  });
+  const rows = await db.orm.public.EscalaRevision.where({ tenantId: actor.tenantId, workspaceId: id })
+    .orderBy(row => row.revision.desc())
+    .limit(REVISION_LIST_LIMIT)
+    .select("revision", "status", "createdAt", "autosave", "createdById")
+    .all();
   const authorIds = [...new Set(rows.flatMap(row => (row.createdById ? [row.createdById] : [])))];
   const users = authorIds.length
-    ? await prisma.user.findMany({ where: { tenantId: actor.tenantId, id: { in: authorIds } }, select: { id: true, name: true } })
+    ? await db.orm.public.User.where(user => and(user.tenantId.eq(actor.tenantId), user.id.in(authorIds)))
+        .select("id", "name")
+        .all()
     : [];
   const names = new Map(users.map(user => [user.id, user.name]));
   const oldest = rows.at(-1)?.revision ?? 0;
   const events = rows.length
-    ? await prisma.auditLog.findMany({
-        where: { entity: "EscalaWorkspace", entityId: id, metadata: { path: ["tenantId"], equals: actor.tenantId } },
-        orderBy: { createdAt: "desc" },
-        take: REVISION_LIST_LIMIT * 2,
-        select: { action: true, metadata: true },
-      })
+    ? await db.orm.public.AuditLog.where({ entity: "EscalaWorkspace", entityId: id })
+        .where((row, { fns }) => jsonPathEquals(fns, row.metadata, ["tenantId"], actor.tenantId))
+        .orderBy(row => row.createdAt.desc())
+        .limit(REVISION_LIST_LIMIT * 2)
+        .select("action", "metadata")
+        .all()
     : [];
   const actions = new Map<number, { action: string; restoredFrom?: number }>();
   for (const { action, metadata } of events) {
@@ -156,20 +157,13 @@ export async function restoreEscalaRevision(actor: EscalaActor, id: string, expe
     throw new EscalaError(422, "ESCALA_REVISION_INVALID", "Escolha uma revisão anterior à atual.");
   const revision = expectedRevision + 1,
     updatedAt = new Date();
-  await prisma.$transaction(
+  await db.transaction(
     async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       await requireEscalaCapability(actor, "workspace.reopen", branchCode, tx);
-      const [latest, source] = await Promise.all([
-        tx.escalaRevision.findUnique({
-          where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: id, revision: expectedRevision } },
-          select: { input: true, approvedPolicyVersionId: true },
-        }),
-        tx.escalaRevision.findUnique({
-          where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: id, revision: sourceRevision } },
-          select: { input: true, approvedPolicyVersionId: true },
-        }),
-      ]);
+      const revisionOf = (value: number) =>
+        tx.orm.public.EscalaRevision.select("input", "approvedPolicyVersionId").first({ tenantId: actor.tenantId, workspaceId: id, revision: value });
+      const [latest, source] = await Promise.all([revisionOf(expectedRevision), revisionOf(sourceRevision)]);
       if (!latest) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou. Recarregue antes de restaurar uma revisão.");
       if (!source)
         throw new EscalaError(
@@ -200,40 +194,39 @@ export async function restoreEscalaRevision(actor: EscalaActor, id: string, expe
       // An approval certifies one configuration; it carries over only when both revisions were under the same one.
       const approvedPolicyVersionId =
         source.approvedPolicyVersionId && source.approvedPolicyVersionId === latest.approvedPolicyVersionId ? source.approvedPolicyVersionId : null;
-      const updated = await tx.escalaWorkspace.updateMany({
-        where: { id, tenantId: actor.tenantId, branchCode, revision: expectedRevision, status: "DRAFT" },
-        data: { revision, updatedAt },
+      const updated = await tx.orm.public.EscalaWorkspace.where({
+        id,
+        tenantId: actor.tenantId,
+        branchCode,
+        revision: expectedRevision,
+        status: "DRAFT",
+      }).updateAndCount({ revision, updatedAt });
+      if (updated !== 1) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou durante a restauração. Nada foi alterado.");
+      await tx.orm.public.EscalaRevision.create({
+        tenantId: actor.tenantId,
+        workspaceId: id,
+        revision,
+        status: "DRAFT",
+        input: JSON.parse(JSON.stringify(input)) as ModelFields["EscalaRevision"]["input"],
+        createdById: actor.userId,
+        approvedPolicyVersionId,
       });
-      if (updated.count !== 1) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou durante a restauração. Nada foi alterado.");
-      await tx.escalaRevision.create({
-        data: {
+      await tx.orm.public.AuditLog.create({
+        userId: actor.userId,
+        action: "RESTORE_REVISION",
+        entity: "EscalaWorkspace",
+        entityId: id,
+        metadata: {
           tenantId: actor.tenantId,
-          workspaceId: id,
           revision,
-          status: "DRAFT",
-          input: JSON.parse(JSON.stringify(input)) as Prisma.InputJsonValue,
-          createdById: actor.userId,
+          previousRevision: expectedRevision,
+          sourceRevision,
           approvedPolicyVersionId,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          userId: actor.userId,
-          action: "RESTORE_REVISION",
-          entity: "EscalaWorkspace",
-          entityId: id,
-          metadata: {
-            tenantId: actor.tenantId,
-            revision,
-            previousRevision: expectedRevision,
-            sourceRevision,
-            approvedPolicyVersionId,
-            approvalInvalidated: Boolean(latest.approvedPolicyVersionId && !approvedPolicyVersionId),
-          },
+          approvalInvalidated: Boolean(latest.approvedPolicyVersionId && !approvedPolicyVersionId),
         },
       });
     },
-    { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 },
+    { isolationLevel: "ReadCommitted", timeout: 15000 },
   );
   return { ...(await getEscala(actor, id)), restoredFrom: sourceRevision };
 }

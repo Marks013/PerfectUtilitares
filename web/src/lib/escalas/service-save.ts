@@ -1,7 +1,6 @@
 import { assignmentKey } from "./assignment-key";
 import { keepBranchProfile } from "./branch-profile.server";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type ModelFields, type Transaction } from "@/lib/db";
 import { canonicalBranchCode } from "./branch-code";
 import { EscalaError, requireEscalaPermission, type EscalaActor } from "./access/access";
 import { validateEscala, validateSavedEscala } from "./validation/validation";
@@ -87,7 +86,7 @@ const approvalView = (input: EscalaInput) => ({
   employees: input.employees.map(({ holidayRestStanding: _standing, ...person }) => person),
 });
 type ScheduleWorkbookSave = {
-  bind(tx: Prisma.TransactionClient, input: EscalaInput): Promise<EscalaInput>;
+  bind(tx: Transaction, input: EscalaInput): Promise<EscalaInput>;
   audit: {
     people: number;
     restChanges: number;
@@ -219,7 +218,7 @@ export async function saveEscala(
   if (options.rebaseId) await requireEscalaCapability(actor, "settings.manage");
   let fixedRestChanged = false;
   if (!actor.admin) {
-    if (approvalId) await loadEscalaApproval(actor, approvalId, prisma, current.input);
+    if (approvalId) await loadEscalaApproval(actor, approvalId, db, current.input);
     if (options.proposalProof) verifyEscalaProposal(options.proposalProof, await proposalScope(actor, current), input);
     if (workbook) {
       if (!managedWorkbook)
@@ -351,7 +350,7 @@ export async function saveEscala(
   let restHiddenEmployeeIds: string[] = [];
   let officialFpre136EmployeeIds: string[] | undefined;
   let workbookWorkforce: EscalaWorkspace["workforce"];
-  await prisma.$transaction(
+  await db.transaction(
     async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       await requireEscalaCapability(actor, publish ? "workspace.publish" : "workspace.save", current.input.branchCode, tx);
@@ -459,18 +458,21 @@ export async function saveEscala(
       }
       if (alreadyPublished || unchangedDraft) {
         if (unchangedDraft) await assertTrainingWritable(tx, actor.tenantId, id, current.input, input, false);
-        const latest = await tx.escalaWorkspace.findFirst({ where: { id, tenantId: actor.tenantId, revision: expectedRevision }, select: { revision: true } });
+        const latest = await tx.orm.public.EscalaWorkspace.select("revision").first({ id, tenantId: actor.tenantId, revision: expectedRevision });
         if (!latest)
           throw new EscalaError(409, "ESCALA_STALE_REVISION", "Esta escala foi alterada por outra pessoa. Recarregue a versão atual antes de continuar.");
         return;
       }
       if (projected) await persistWorkbookWorkforceAbsences(tx, actor, input.branchCode, projected);
       await assertTrainingWritable(tx, actor.tenantId, id, current.input, input, publish);
-      const updated = await tx.escalaWorkspace.updateMany({
-        where: { id, tenantId: actor.tenantId, revision: expectedRevision },
-        data: { revision, status, branchName: input.branchName, updatedAt, ...(projected ? { workforceState: projected.state as Prisma.InputJsonValue } : {}) },
+      const updated = await tx.orm.public.EscalaWorkspace.where({ id, tenantId: actor.tenantId, revision: expectedRevision }).updateAndCount({
+        revision,
+        status,
+        branchName: input.branchName,
+        updatedAt,
+        ...(projected ? { workforceState: projected.state as ModelFields["EscalaWorkspace"]["workforceState"] } : {}),
       });
-      if (updated.count !== 1)
+      if (updated !== 1)
         throw new EscalaError(409, "ESCALA_STALE_REVISION", "Esta escala foi alterada por outra pessoa. Recarregue a versão atual antes de continuar.");
       const autosave = isAutosaveCandidate({
         publish,
@@ -480,19 +482,17 @@ export async function saveEscala(
       });
       groupedAutosave =
         autosave && (await replaceGroupedAutosave(tx, { actor, workspaceId: id, previousRevision: expectedRevision, approvalId, now: updatedAt }));
-      await tx.escalaRevision.create({
-        data: {
-          tenantId: actor.tenantId,
-          workspaceId: id,
-          revision,
-          status,
-          input: snapshotJson(input),
-          createdById: actor.userId,
-          approvedPolicyVersionId: approvalId,
-          ...actorProvenance(actor),
-          ...(autosave ? { autosave: true } : {}),
-          ...(restHiddenEmployeeIds.length ? { restHiddenEmployeeIds } : {}),
-        },
+      await tx.orm.public.EscalaRevision.create({
+        tenantId: actor.tenantId,
+        workspaceId: id,
+        revision,
+        status,
+        input: snapshotJson(input),
+        createdById: actor.userId,
+        approvedPolicyVersionId: approvalId,
+        ...actorProvenance(actor),
+        ...(autosave ? { autosave: true } : {}),
+        ...(restHiddenEmployeeIds.length ? { restHiddenEmployeeIds } : {}),
       });
       const importedTeam = options.adminImport?.audit;
       if (importedTeam?.purpose === "EMPLOYEES")
@@ -504,41 +504,39 @@ export async function saveEscala(
           endDate: importedTeam.endDate,
           input,
         });
-      await tx.auditLog.create({
-        data: {
-          userId: actor.userId,
-          action: publish ? "PUBLISH" : "UPDATE",
-          entity: "EscalaWorkspace",
-          entityId: id,
-          metadata: {
-            ...actorProvenance(actor),
-            tenantId: actor.tenantId,
-            revision,
-            previousRevision: expectedRevision,
-            employeeCount: input.employees.length,
-            ...(groupedAutosave ? { groupedAutosave: true } : {}),
-            approvedPolicyVersionId: approvalId,
-            approvalInvalidated: Boolean(current.approvedPolicyVersionId && !approvalId),
-            ...(options.adminImport ? { adminImport: options.adminImport.audit } : {}),
-            ...(workbook
-              ? {
-                  importedScheduleWorkbook: {
-                    ...workbook.audit,
-                    ...(projected?.added.length ? { workforceAbsences: projected.added.length } : {}),
-                    ...(localWorkbook?.edits.length ? { localAbsences: localWorkbook.edits.length } : {}),
-                  },
-                }
-              : {}),
-            ...(absence ? { manualAbsence: { ...options.manualAbsence, changedDays: absence.changedDates.size } } : {}),
-            ...(holidayRest ? { closedHolidayRest: holidayRestAudit(holidayRest) } : {}),
-            ...(editBaseline !== current.input ? { filledClosedHolidays: editBaseline.assignments.length - current.input.assignments.length } : {}),
-            ...(removal ? { removedEmployeeId: removal.employeeId } : {}),
-            ...(options.serverEnrollment ? { employeeId: options.serverEnrollment.employeeId, regimeModelId: options.serverEnrollment.regimeModelId } : {}),
-          },
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: actor.userId,
+        action: publish ? "PUBLISH" : "UPDATE",
+        entity: "EscalaWorkspace",
+        entityId: id,
+        metadata: {
+          ...actorProvenance(actor),
+          tenantId: actor.tenantId,
+          revision,
+          previousRevision: expectedRevision,
+          employeeCount: input.employees.length,
+          ...(groupedAutosave ? { groupedAutosave: true } : {}),
+          approvedPolicyVersionId: approvalId,
+          approvalInvalidated: Boolean(current.approvedPolicyVersionId && !approvalId),
+          ...(options.adminImport ? { adminImport: options.adminImport.audit } : {}),
+          ...(workbook
+            ? {
+                importedScheduleWorkbook: {
+                  ...workbook.audit,
+                  ...(projected?.added.length ? { workforceAbsences: projected.added.length } : {}),
+                  ...(localWorkbook?.edits.length ? { localAbsences: localWorkbook.edits.length } : {}),
+                },
+              }
+            : {}),
+          ...(absence ? { manualAbsence: { ...options.manualAbsence, changedDays: absence.changedDates.size } } : {}),
+          ...(holidayRest ? { closedHolidayRest: holidayRestAudit(holidayRest) } : {}),
+          ...(editBaseline !== current.input ? { filledClosedHolidays: editBaseline.assignments.length - current.input.assignments.length } : {}),
+          ...(removal ? { removedEmployeeId: removal.employeeId } : {}),
+          ...(options.serverEnrollment ? { employeeId: options.serverEnrollment.employeeId, regimeModelId: options.serverEnrollment.regimeModelId } : {}),
+        } as ModelFields["AuditLog"]["metadata"],
       });
     },
-    { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 },
+    { isolationLevel: "ReadCommitted", timeout: 15000 },
   );
   if (alreadyPublished || unchangedDraft) return current;
   const { workforce: draftWorkforce, ...metadata } = current;

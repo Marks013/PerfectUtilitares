@@ -1,6 +1,5 @@
 import { assignmentKey } from "../assignment-key";
-import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import { and, db, type DatabaseExecutor, type ModelFields, type Transaction } from "@/lib/db";
 import type { EscalaActor } from "../access/access";
 import { fixedBoundaryReservations } from "../boundary";
 import { canonicalBranchCode } from "../branch-code";
@@ -268,20 +267,22 @@ function projectManaged(
   };
 }
 
-async function context(tx: Prisma.TransactionClient, actor: EscalaActor, workspace: Draft) {
+async function context(tx: Transaction, actor: EscalaActor, workspace: Draft) {
   if (workspace.status !== "DRAFT") throw stale();
   const base = await readWorkforceForDraft(tx, actor.tenantId, workspace.input.branchCode);
   if (!base) return undefined;
-  const row = await tx.escalaWorkspace.findFirst({
-    where: { id: workspace.id, tenantId: actor.tenantId, revision: workspace.revision, status: "DRAFT" },
-    select: { workforceState: true },
+  const row = await tx.orm.public.EscalaWorkspace.select("workforceState").first({
+    id: workspace.id,
+    tenantId: actor.tenantId,
+    revision: workspace.revision,
+    status: "DRAFT",
   });
   const state = parseWorkforceDraftState(row?.workforceState);
   if (!state || state.baseRevision !== base.revision) throw stale();
   return { base, state };
 }
 
-async function assertPublished(tx: Prisma.TransactionClient, tenantId: string, workspace: Draft, events: readonly AddedEvent[]) {
+async function assertPublished(executor: DatabaseExecutor, tenantId: string, workspace: Draft, events: readonly AddedEvent[]) {
   if (!events.length) return;
   const first = events.map(event => event.startDate).sort()[0];
   const last = events.some(event => event.endDate === null)
@@ -297,18 +298,27 @@ async function assertPublished(tx: Prisma.TransactionClient, tenantId: string, w
     personEvents.push(event);
     eventsByRegistration.set(event.registration, personEvents);
   }
-  const peers = await tx.escalaWorkspace.findMany({
-    where: {
-      tenantId,
-      branchCode,
-      id: { not: workspace.id },
-      endDate: { gte: addDays(first, -1) },
-      ...(last ? { startDate: { lte: last } } : {}),
-      status: "PUBLISHED",
-      revisions: { some: { tenantId, status: "PUBLISHED" } },
-    },
-    select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
-  });
+  let neighbors = executor.orm.public.EscalaWorkspace.where(row =>
+    and(
+      row.tenantId.eq(tenantId),
+      row.branchCode.eq(branchCode),
+      row.id.neq(workspace.id),
+      row.endDate.gte(addDays(first, -1)),
+      row.status.eq("PUBLISHED"),
+      row.revisions.some(revision => and(revision.tenantId.eq(tenantId), revision.status.eq("PUBLISHED"))),
+    ),
+  );
+  if (last) neighbors = neighbors.where(row => row.startDate.lte(last));
+  const peers = await neighbors
+    .select("id")
+    .include("revisions", revisions =>
+      revisions
+        .where({ tenantId, status: "PUBLISHED" })
+        .orderBy(revision => revision.revision.desc())
+        .limit(1)
+        .select("input"),
+    )
+    .all();
   const blocks: WorkbookAbsenceBlock[] = [];
   const unreadable = () =>
     new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", "Um planejamento publicado desta filial não pôde ser conferido. Nenhum afastamento foi alterado.");
@@ -340,7 +350,7 @@ export async function prepareWorkbookWorkforceAbsences(
   identity: readonly WorkbookIdentityTarget[] = [],
 ): Promise<{ input: EscalaInput; intent?: WorkbookWorkforceAbsenceIntent }> {
   if (!events.length && !registeredDays.length && !identity.length) return { input: workspace.input };
-  const source = await context(prisma, actor, workspace);
+  const source = await db.transaction(tx => context(tx, actor, workspace));
   if (!source) {
     if (registeredDays.length) throw stale();
     if (events.some(event => event.endDate === null)) throw unmanagedOpen();
@@ -348,8 +358,8 @@ export async function prepareWorkbookWorkforceAbsences(
   }
   const projected = projectManaged(actor, workspace.input, source.state, source.base, events, dates, registeredDays);
   workforceIdentityTargets(source.base, canonicalBranchCode(workspace.input.branchCode), identity);
-  await assertPublished(prisma, actor.tenantId, workspace, projected.added);
-  await assertNoTrainingAbsenceOverlap(prisma, actor.tenantId, projected.added);
+  await assertPublished(db, actor.tenantId, workspace, projected.added);
+  await assertNoTrainingAbsenceOverlap(db, actor.tenantId, projected.added);
   // O planejamento da planilha segue com o cadastro atual; cargo e setor confirmados só entram ao salvar.
   return {
     input: projected.input,
@@ -364,7 +374,7 @@ export async function prepareWorkbookWorkforceAbsences(
 }
 
 export async function verifyWorkbookWorkforceAbsences(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   workspace: Draft,
   candidate: EscalaInput,
@@ -379,7 +389,7 @@ export async function verifyWorkbookWorkforceAbsences(
   assertWorkbookIdentityProjection(projected.input, candidate);
   if (projected.added.length) {
     const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, workspace.input.branchCode])}`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+    await tx.execute(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.affectedCount().build());
     await assertPublished(tx, actor.tenantId, workspace, projected.added);
     await assertNoTrainingAbsenceOverlap(tx, actor.tenantId, projected.added);
   }
@@ -387,37 +397,45 @@ export async function verifyWorkbookWorkforceAbsences(
 }
 
 export async function persistWorkbookWorkforceAbsences(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   actor: EscalaActor,
   branchCode: string,
   projected: Awaited<ReturnType<typeof verifyWorkbookWorkforceAbsences>>,
 ) {
   if (!projected.changed) return;
   const revision = projected.state.baseRevision;
-  const updated = await tx.escalaWorkforce.updateMany({
-    where: { tenantId: actor.tenantId, revision: projected.baseRevision },
-    data: { revision, snapshot: projected.snapshot as Prisma.InputJsonValue },
+  const updated = await tx.orm.public.EscalaWorkforce.where({ tenantId: actor.tenantId, revision: projected.baseRevision }).updateAndCount({
+    revision,
+    snapshot: projected.snapshot as ModelFields["EscalaWorkforce"]["snapshot"],
   });
-  if (updated.count !== 1) throw stale();
+  if (updated !== 1) throw stale();
   const channel = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
   if (projected.added.length)
-    await tx.auditLog.create({
-      data: {
-        userId: actor.userId,
-        action: "IMPORT_WORKBOOK_ABSENCES",
-        entity: "EscalaWorkforce",
-        entityId: actor.tenantId,
-        metadata: { branchCode, revision, previousRevision: projected.baseRevision, count: projected.added.length, ...channel },
-      },
+    await tx.orm.public.AuditLog.create({
+      userId: actor.userId,
+      action: "IMPORT_WORKBOOK_ABSENCES",
+      entity: "EscalaWorkforce",
+      entityId: actor.tenantId,
+      metadata: {
+        branchCode,
+        revision,
+        previousRevision: projected.baseRevision,
+        count: projected.added.length,
+        ...channel,
+      } as ModelFields["AuditLog"]["metadata"],
     });
   if (projected.identityChanged)
-    await tx.auditLog.create({
-      data: {
-        userId: actor.userId,
-        action: "IMPORT_WORKBOOK_IDENTITY",
-        entity: "EscalaWorkforce",
-        entityId: actor.tenantId,
-        metadata: { branchCode, revision, previousRevision: projected.baseRevision, count: projected.identityChanged, ...channel },
-      },
+    await tx.orm.public.AuditLog.create({
+      userId: actor.userId,
+      action: "IMPORT_WORKBOOK_IDENTITY",
+      entity: "EscalaWorkforce",
+      entityId: actor.tenantId,
+      metadata: {
+        branchCode,
+        revision,
+        previousRevision: projected.baseRevision,
+        count: projected.identityChanged,
+        ...channel,
+      } as ModelFields["AuditLog"]["metadata"],
     });
 }

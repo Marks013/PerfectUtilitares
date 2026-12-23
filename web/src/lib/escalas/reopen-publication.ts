@@ -1,5 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { db, type ModelFields } from "@/lib/db";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access/access";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { workforceDraftInfo } from "./workforce/global-workforce-binding";
@@ -19,12 +18,13 @@ export async function reopenEscalaPublication(actor: EscalaActor, id: string, ex
     updatedAt = new Date();
   const validation = validateEscala(current.input);
   const provenance = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
-  const workforce = await prisma.$transaction(async tx => {
+  const workforce = await db.transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, "workspace.reopen", branchCode, tx);
-    const source = await tx.escalaRevision.findUnique({
-      where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: id, revision: expectedRevision } },
-      select: { status: true, input: true, approvedPolicyVersionId: true },
+    const source = await tx.orm.public.EscalaRevision.select("status", "input", "approvedPolicyVersionId").first({
+      tenantId: actor.tenantId,
+      workspaceId: id,
+      revision: expectedRevision,
     });
     if (source?.status !== "PUBLISHED") throw stale();
     if (!actor.admin) {
@@ -32,39 +32,38 @@ export async function reopenEscalaPublication(actor: EscalaActor, id: string, ex
         throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "O planejamento precisa de aprovação administrativa antes do acesso operacional.");
       await loadEscalaApproval(actor, source.approvedPolicyVersionId, tx, current.input);
     }
-    const updated = await tx.escalaWorkspace.updateMany({
-      where: { id, tenantId: actor.tenantId, branchCode, revision: expectedRevision, status: "PUBLISHED" },
-      data: { revision, status: "DRAFT", updatedAt },
+    const updated = await tx.orm.public.EscalaWorkspace.where({
+      id,
+      tenantId: actor.tenantId,
+      branchCode,
+      revision: expectedRevision,
+      status: "PUBLISHED",
+    }).updateAndCount({ revision, status: "DRAFT", updatedAt });
+    if (updated !== 1) throw stale();
+    await tx.orm.public.EscalaRevision.create({
+      tenantId: actor.tenantId,
+      workspaceId: id,
+      revision,
+      status: "DRAFT",
+      input: source.input,
+      createdById: actor.userId,
+      approvedPolicyVersionId: source.approvedPolicyVersionId,
+      ...provenance,
     });
-    if (updated.count !== 1) throw stale();
-    await tx.escalaRevision.create({
-      data: {
-        tenantId: actor.tenantId,
-        workspaceId: id,
-        revision,
-        status: "DRAFT",
-        input: source.input as Prisma.InputJsonValue,
-        createdById: actor.userId,
-        approvedPolicyVersionId: source.approvedPolicyVersionId,
+    await tx.orm.public.AuditLog.create({
+      userId: actor.userId,
+      action: "REOPEN_PUBLICATION",
+      entity: "EscalaWorkspace",
+      entityId: id,
+      metadata: {
         ...provenance,
-      },
+        tenantId: actor.tenantId,
+        revision,
+        previousRevision: expectedRevision,
+        approvedPolicyVersionId: source.approvedPolicyVersionId,
+      } as ModelFields["AuditLog"]["metadata"],
     });
-    await tx.auditLog.create({
-      data: {
-        userId: actor.userId,
-        action: "REOPEN_PUBLICATION",
-        entity: "EscalaWorkspace",
-        entityId: id,
-        metadata: {
-          ...provenance,
-          tenantId: actor.tenantId,
-          revision,
-          previousRevision: expectedRevision,
-          approvedPolicyVersionId: source.approvedPolicyVersionId,
-        },
-      },
-    });
-    const saved = await tx.escalaWorkspace.findFirst({ where: { tenantId: actor.tenantId, id, revision }, select: { workforceState: true } });
+    const saved = await tx.orm.public.EscalaWorkspace.select("workforceState").first({ tenantId: actor.tenantId, id, revision });
     return workforceDraftInfo(tx, actor.tenantId, current.input, saved?.workforceState);
   });
 

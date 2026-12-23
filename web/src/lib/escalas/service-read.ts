@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { branchPermission, EscalaError, type EscalaActor } from "./access/access";
 import { workforceDraftInfo } from "./workforce/global-workforce-binding";
 import type { EscalaWorkspace } from "./types";
@@ -24,14 +24,10 @@ async function loadEscala(
   revision: number | undefined,
   purpose: "STRICT" | "CONSULTATION" | "REPORT",
 ): Promise<EscalaWorkspace & EscalaWorkspaceAccessMetadata> {
-  const row = await prisma.escalaWorkspace.findFirst({ where: { id, tenantId: actor.tenantId } });
+  const row = await db.orm.public.EscalaWorkspace.first({ id, tenantId: actor.tenantId });
   if (!row) throw new EscalaError(404, "ESCALA_NOT_FOUND", "Escala não encontrada.");
   const permission = await branchPermission(actor, row.branchCode);
-  const version = await prisma.escalaRevision.findUnique({
-    where: {
-      tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: row.id, revision: revision ?? row.revision },
-    },
-  });
+  const version = await db.orm.public.EscalaRevision.first({ tenantId: actor.tenantId, workspaceId: row.id, revision: revision ?? row.revision });
   if (purpose === "REPORT" && (!version || (version.status !== "PUBLISHED" && version.revision !== row.revision))) {
     throw new EscalaError(409, "ESCALA_INVALID_OPERATIONAL_SELECTION", "A revisão selecionada mudou.");
   }
@@ -42,15 +38,15 @@ async function loadEscala(
   const input = parseEscalaInput(version.input);
   const linkedApproval =
     !actor.admin && version.status === "DRAFT" && version.approvedPolicyVersionId
-      ? await prisma.escalaBranchPolicyVersion.findFirst({
-          where: { tenantId: actor.tenantId, id: version.approvedPolicyVersionId },
-          select: { revokedAt: true, snapshot: true },
+      ? await db.orm.public.EscalaBranchPolicyVersion.select("revokedAt", "snapshot").first({
+          tenantId: actor.tenantId,
+          id: version.approvedPolicyVersionId,
         })
       : null;
   let unavailable = Boolean(linkedApproval?.revokedAt);
   if (version.approvedPolicyVersionId && linkedApproval && !unavailable && hasCarriedApproval(linkedApproval.snapshot)) {
     try {
-      await loadEscalaApproval(actor, version.approvedPolicyVersionId, prisma, input);
+      await loadEscalaApproval(actor, version.approvedPolicyVersionId, db, input);
     } catch (error) {
       if (!(error instanceof EscalaError) || (error.status !== 403 && error.status !== 409)) throw error;
       unavailable = true;
@@ -62,7 +58,7 @@ async function loadEscala(
     unavailable || (version.status === "PUBLISHED" && version.revision !== row.revision) ? { canEdit: false, canPublish: false } : permission;
   let workforce: EscalaWorkspace["workforce"];
   if (version.status === "DRAFT" && version.revision === row.revision) {
-    workforce = await workforceDraftInfo(prisma, actor.tenantId, input, row.workforceState);
+    workforce = await db.transaction(tx => workforceDraftInfo(tx, actor.tenantId, input, row.workforceState));
   } else if (version.status === "PUBLISHED" && Array.isArray(version.restHiddenEmployeeIds)) {
     const ids = new Set(input.employees.map(person => person.id));
     const hidden = version.restHiddenEmployeeIds.filter((id): id is string => typeof id === "string" && ids.has(id));

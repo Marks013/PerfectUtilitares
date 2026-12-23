@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "./access/access";
 import { validateSavedEscala } from "./validation/validation";
 import { hasSplitMonthlyWeek } from "./planning-calendar";
@@ -24,7 +24,7 @@ export async function validateEscalaOperational(actor: EscalaActor, id: string, 
   const context = await requireEscalaCapability(actor, "workspace.save", current.input.branchCode);
   preserveManualAbsences(current.input, input);
   if (!actor.admin) {
-    if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
+    if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, db, current.input);
     const baseline = current.status === "DRAFT" ? closedHolidayCompletionBaseline(current.input, input) : current.input;
     if (baseline !== current.input) await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode);
     assertEscalaOperationalInput(

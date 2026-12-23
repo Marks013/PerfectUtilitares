@@ -1,5 +1,6 @@
 import { withBranchProfile } from "./branch-profile.server";
-import { prisma } from "@/lib/prisma";
+import { db, type ModelFields } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
 import { canonicalBranchCode } from "./branch-code";
 import { branchPermission, EscalaError, requireEscalaPermission, type EscalaActor } from "./access/access";
 import { preserveCalendarSourceContext, sundayCalendarDraft } from "./calendar-upgrade";
@@ -68,26 +69,23 @@ export async function createEscala(
   input = preserveCalendarSourceContext(input, publishedPlanningContext(input, []));
   let importedFrom: { workspaceId: string; revision: number } | undefined;
   let workforce: EscalaWorkspace["workforce"];
-  const row = await prisma
-    .$transaction(async tx => {
+  const row = await db
+    .transaction(async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       const creationContext = await requireEscalaCapability(actor, "workspace.create", input.branchCode, tx);
       if (scopedMonth) {
         await requireEscalaCapability(actor, "workspace.read", input.branchCode, tx);
-        const existing = await tx.escalaWorkspace.findFirst({
-          where: {
-            tenantId: actor.tenantId,
-            branchCode: input.branchCode,
-            startDate: input.startDate,
-            endDate: input.endDate,
-          },
-          select: { id: true },
+        const existing = await tx.orm.public.EscalaWorkspace.select("id").first({
+          tenantId: actor.tenantId,
+          branchCode: input.branchCode,
+          startDate: input.startDate,
+          endDate: input.endDate,
         });
         if (existing) return { kind: "existing", id: existing.id } as const;
       }
       let originWorkforce: unknown;
       if (origin) {
-        const latest = await tx.escalaWorkspace.findFirst({ where: { id: origin.id, tenantId: actor.tenantId, revision: origin.revision } });
+        const latest = await tx.orm.public.EscalaWorkspace.first({ id: origin.id, tenantId: actor.tenantId, revision: origin.revision });
         if (!latest || latest.revision !== origin.revision)
           throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento original mudou. Recarregue antes de atualizar a semana.");
         originWorkforce = latest.workforceState;
@@ -136,15 +134,13 @@ export async function createEscala(
       }
       // An upgrade from a saved draft keeps the choices that draft already had.
       await assertManualCatalogSelections(actor, input, origin?.input, tx);
-      const created = await tx.escalaWorkspace.create({
-        data: {
-          tenantId: actor.tenantId,
-          branchCode: input.branchCode,
-          branchName: input.branchName,
-          startDate: input.startDate,
-          endDate: input.endDate,
-          ...(projection ? { workforceState: projection.state } : {}),
-        },
+      const created = await tx.orm.public.EscalaWorkspace.create({
+        tenantId: actor.tenantId,
+        branchCode: input.branchCode,
+        branchName: input.branchName,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        ...(projection ? { workforceState: projection.state as ModelFields["EscalaWorkspace"]["workforceState"] } : {}),
       });
       const inherited = await inheritMonthlyDraft(
         tx,
@@ -166,58 +162,44 @@ export async function createEscala(
           ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}),
         };
       }
-      await tx.escalaRevision.create({
-        data: {
-          tenantId: actor.tenantId,
-          workspaceId: created.id,
-          revision: 1,
-          status: "DRAFT",
-          input: snapshotJson(input),
-          createdById: actor.userId,
-          approvedPolicyVersionId: approvedPolicyVersionId ?? null,
-          ...actorProvenance(actor),
-        },
+      await tx.orm.public.EscalaRevision.create({
+        tenantId: actor.tenantId,
+        workspaceId: created.id,
+        revision: 1,
+        status: "DRAFT",
+        input: snapshotJson(input),
+        createdById: actor.userId,
+        approvedPolicyVersionId: approvedPolicyVersionId ?? null,
+        ...actorProvenance(actor),
       });
-      await tx.auditLog.create({
-        data: {
-          userId: actor.userId,
-          action: "CREATE",
-          entity: "EscalaWorkspace",
-          entityId: created.id,
-          metadata: {
-            ...actorProvenance(actor),
-            tenantId: actor.tenantId,
-            revision: 1,
-            employeeCount: input.employees.length,
-            ...(importedFrom ? { importedTeamOrigin: importedFrom } : {}),
-            ...(derived && prior ? { inheritedConfiguration: { workspaceId: prior.workspaceId, revision: prior.revision, policyId: derived.id } } : {}),
-            ...(inherited.monthlyInheritance && previous?.patternSource
-              ? {
-                  monthlyInheritance: {
-                    ...auditMonthlyInheritance(inherited.monthlyInheritance),
-                    workspaceId: previous.patternSource.workspaceId,
-                    revision: previous.patternSource.revision,
-                  },
-                }
-              : {}),
-          },
-        },
+      await tx.orm.public.AuditLog.create({
+        userId: actor.userId,
+        action: "CREATE",
+        entity: "EscalaWorkspace",
+        entityId: created.id,
+        metadata: {
+          ...actorProvenance(actor),
+          tenantId: actor.tenantId,
+          revision: 1,
+          employeeCount: input.employees.length,
+          ...(importedFrom ? { importedTeamOrigin: importedFrom } : {}),
+          ...(derived && prior ? { inheritedConfiguration: { workspaceId: prior.workspaceId, revision: prior.revision, policyId: derived.id } } : {}),
+          ...(inherited.monthlyInheritance && previous?.patternSource
+            ? {
+                monthlyInheritance: {
+                  ...auditMonthlyInheritance(inherited.monthlyInheritance),
+                  workspaceId: previous.patternSource.workspaceId,
+                  revision: previous.patternSource.revision,
+                },
+              }
+            : {}),
+        } as ModelFields["AuditLog"]["metadata"],
       });
       return { kind: "created", row: created, monthlyInheritance: inherited.monthlyInheritance } as const;
     })
     .catch((error: unknown) => {
-      if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
-        const target = "meta" in error && error.meta && typeof error.meta === "object" && "target" in error.meta ? error.meta.target : null;
-        if (
-          (Array.isArray(target) && target.includes("branchCode")) ||
-          (typeof target === "string" && target.includes("EscalaWorkspace_tenantId_branchCode_startDate_endDate"))
-        ) {
-          throw new EscalaError(
-            409,
-            "ESCALA_ALREADY_EXISTS",
-            "Já existe um planejamento desta filial e período. Abra o planejamento existente para continuar.",
-          );
-        }
+      if (isUniqueViolation(error, "EscalaWorkspace_tenantId_branchCode_startDate_endDate_key")) {
+        throw new EscalaError(409, "ESCALA_ALREADY_EXISTS", "Já existe um planejamento desta filial e período. Abra o planejamento existente para continuar.");
       }
       throw error;
     });
