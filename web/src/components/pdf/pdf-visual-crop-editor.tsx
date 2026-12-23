@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import {
   combinePageRotation,
   type CropMargins,
@@ -120,8 +121,9 @@ export function PdfVisualCropEditor({
     pointerId: number;
     start: { x: number; y: number };
   } | null>(null);
-  const draftMarginsRef = useRef(margins);
-  const [draftMargins, setDraftMargins] = useState(margins);
+  // The draft follows the pointer; the page only hears about it when the gesture ends.
+  const draft = useForm<CropMargins>({ defaultValues: margins });
+  const draftMargins = useWatch({ control: draft.control }) as CropMargins;
   const [aspectRatio, setAspectRatio] = useState(Math.SQRT1_2);
   const [renderError, setRenderError] = useState(false);
   const rect = useMemo(
@@ -130,13 +132,11 @@ export function PdfVisualCropEditor({
   );
 
   useEffect(() => {
-    draftMarginsRef.current = margins;
-    setDraftMargins(margins);
-  }, [margins]);
+    draft.reset(margins);
+  }, [draft, margins]);
 
   function updateDraft(next: CropMargins, commit = false) {
-    draftMarginsRef.current = next;
-    setDraftMargins(next);
+    draft.reset(next);
     if (commit) onChange(next);
   }
 
@@ -262,7 +262,7 @@ export function PdfVisualCropEditor({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     interaction.current = null;
-    onChange(draftMarginsRef.current);
+    onChange(draft.getValues());
   }
 
   function handleKeyboard(

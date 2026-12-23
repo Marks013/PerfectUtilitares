@@ -269,3 +269,56 @@ test("Juntar: ao passar do limite por envio, adiciona os primeiros e explica o q
   await expect(alert(page)).toContainText("Envie até 20 PDFs por vez. Os excedentes não foram adicionados.");
   expect(api.sent("POST", "/many/files")).toHaveLength(20);
 });
+
+test("Recortar: campos, teclado, arraste e troca de página mantêm a área de cada uma", async ({ page }) => {
+  const keep = draft("crop", "CROP");
+  const api = await mockPdfApi(page, (call) => {
+    if (call.path === "" && call.method === "POST") return { status: 201, json: jobBody("crop", "DRAFT") };
+    if (call.path === "/crop/files") return { status: 201, json: { artifactId: "in" } };
+    return keep(call);
+  });
+  await openPdfScreen(page, "/pdf/recortar");
+  await input(page).setInputFiles(await pdfUpload("duas.pdf", 2));
+  await expect(cards(page)).toHaveCount(2);
+  const margin = (name: string) => page.getByRole("spinbutton", { name: `${name} %`, exact: true });
+  const sides = ["Superior", "Direita", "Inferior", "Esquerda"];
+  const values = () => Promise.all(sides.map((side) => margin(side).inputValue()));
+
+  await margin("Superior").fill("10");
+  await margin("Esquerda").fill("200");
+  await expect(margin("Esquerda")).toHaveValue("95");
+  await margin("Direita").fill("20");
+  await expect(margin("Direita")).toHaveValue("0");
+  await page.getByRole("button", { name: "Redefinir área" }).click();
+  expect(await values()).toEqual(["0", "0", "0", "0"]);
+
+  await page.getByRole("button", { name: "Redimensionar borda direita" }).press("Shift+ArrowLeft");
+  await expect(margin("Direita")).toHaveValue("5");
+  // The preview is taller than the default window and the fixed header would cover the top handle.
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await page.locator(".pdf-visual-crop__stage").evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const box = await page.getByRole("button", { name: "Redimensionar canto superior esquerdo" }).boundingBox();
+  const area = await page.locator(".pdf-visual-crop__stage").boundingBox();
+  if (!box || !area) throw new Error("Área de recorte sem tamanho");
+  // The centre of a corner handle lies on the edge of the preview, so grab it just inside.
+  await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.75);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width / 2, area.y + area.height / 4, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round(Number(await margin("Esquerda").inputValue()) / 5)).toBe(10);
+  await expect.poll(async () => Math.round(Number(await margin("Superior").inputValue()) / 5)).toBe(5);
+
+  await page.getByRole("button", { name: "Selecionar página 1: duas.pdf" }).click();
+  expect(await values()).toEqual(["0", "0", "0", "0"]);
+  await margin("Inferior").fill("30");
+  await page.getByRole("button", { name: "Aplicar nas selecionadas" }).click();
+  await expect(footer(page)).toHaveText("Alterações salvas");
+  await page.getByRole("button", { name: "Selecionar página 2: duas.pdf" }).click();
+  expect(await values()).toEqual(["0", "0", "0", "0"]);
+  await page.getByRole("button", { name: "Selecionar página 1: duas.pdf" }).click();
+  await expect(margin("Inferior")).toHaveValue("30");
+  await page.getByRole("button", { name: "Girar", exact: true }).click();
+  await expect(margin("Esquerda")).toHaveValue("30");
+  const saved = () => api.sent("PATCH", "/crop").at(-1)?.body as { manifest: { pages: Array<{ crop?: unknown; rotation: number }> } };
+  await expect.poll(() => saved().manifest.pages.map((item) => [item.rotation, Boolean(item.crop)])).toEqual([[90, true], [0, false]]);
+});
