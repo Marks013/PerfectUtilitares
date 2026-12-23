@@ -10,7 +10,6 @@ import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/operational
 import type { GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
 import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, pendingAutomaticClock, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
-import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
 import { loadWorkspaceIndex } from "./workspace-index";
@@ -21,7 +20,7 @@ import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";
 import { sameWorkforceTarget, useWorkforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
-import { prepareOpenedPlanning, previewSavedPlanning, type PreviewContext, type StoredPreview } from "./workspace-opening";
+import { prepareOpenedPlanning, previewSavedPlanning, saveProposal, type PreviewContext, type StoredPreview } from "./workspace-opening";
 
 export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
   input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "periodMode" | "visibleMonth" | "planningWeekStartsOn">;
@@ -270,7 +269,8 @@ export function useEscalasWorkspace() {
     setProblem(null);
   }, [access, input, saveQueue]);
 
-  async function acceptOpenedWorkspace(result: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) {
+  /** `applySuggestion`: a planning that was just created takes its first proposal without asking. */
+  async function acceptOpenedWorkspace(result: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean, applySuggestion = false) {
     setPendingOpen(null);
     acceptWorkspace(result);
     const opened = latestWorkspace.current;
@@ -288,7 +288,7 @@ export function useEscalasWorkspace() {
       onSaved: acceptWorkspace, onContinuityProblem: setProblem,
       onPreview: saved => {
         automaticPreviews.current.set(saved.id, saved.revision);
-        return previewSaved(saved, signal, isCurrent, null, true);
+        return previewSaved(saved, signal, isCurrent, null, true, applySuggestion);
       },
       setNotice,
     });
@@ -475,12 +475,13 @@ export function useEscalasWorkspace() {
       && Boolean(latestInput.current && sameDraft(latestInput.current, value.input));
   }
 
-  async function previewSaved(saved: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean, previous: StoredPreview | null, automatic = false) {
+  async function previewSaved(saved: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean, previous: StoredPreview | null, automatic = false, apply = false) {
     const epoch = selectionEpoch.current;
     const operation = new GenerationOperation(post);
     generationOperation.current = operation;
     setBusy("Preparando o cálculo da filial…"); setCancellable(true);
-    await previewSavedPlanning({ saved, signal, isCurrent: () => isCurrent() && selectionEpoch.current === epoch,
+    const current = () => isCurrent() && selectionEpoch.current === epoch;
+    await previewSavedPlanning({ saved, signal, isCurrent: current,
       sameContext: samePreviewContext, previous, post, operation, automatic,
       onSolving: () => setBusy(saved.input.generationMode === "HOURS_ONLY" ? "Conferindo os horários da filial…" : "Gerando a prévia de folgas e conferindo a cobertura…"),
       onCandidate: (candidate, restored) => {
@@ -490,6 +491,9 @@ export function useEscalasWorkspace() {
           canDisplayEscalaAction(latestAccess.current, action, saved.input.branchCode))));
       },
       onProblem: issue => { const shown = (automatic && issue && pendingAutomaticClock(issue)) || issue; setProblem(shown); setNotice(shown?.message ?? ""); },
+      onApply: apply && (["workspace.save", "schedule.apply"] as const).every(action => canDisplayEscalaAction(latestAccess.current, action, saved.input.branchCode))
+        ? async proposal => { setCancellable(false); setBusy("Aplicando e salvando a proposta conferida…"); await saveProposal({ target: saved, proposal, signal, isCurrent: current, onSaved: acceptWorkspace, setNotice }); }
+        : undefined,
     });
   }
 
@@ -511,15 +515,9 @@ export function useEscalasWorkspace() {
     if (!generated || !input || !workspace?.canEdit || working.current || unresolvedRecovery.current || accessLocked.current || sessionLocked || recovery
       || !canDisplayEscalaAction(access, "workspace.save", input.branchCode)
       || !canDisplayEscalaAction(access, "schedule.apply", input.branchCode)) return;
-    if (generated.proposalProof && workspace) {
-      const candidate = generated;
-      const proof = generated.proposalProof;
-      const target = workspace;
-      void run("Aplicando e salvando a proposta conferida…", async (signal, isCurrent) => {
-        const result = await operationalCommand({ action: "APPLY_PROPOSAL", id: target.id, expectedRevision: target.revision,
-          input: candidate.proposalInput, proposalProof: proof }, signal);
-        if (isCurrent()) { acceptWorkspace(result); setNotice(`Proposta aplicada e salva na revisão ${result.revision}. Nenhuma publicação foi realizada.`); }
-      });
+    const { proposalProof } = generated;
+    if (proposalProof && workspace) {
+      void run("Aplicando e salvando a proposta conferida…", (signal, isCurrent) => saveProposal({ target: workspace, proposal: { ...generated, proposalProof }, signal, isCurrent, onSaved: acceptWorkspace, setNotice }));
       return;
     }
     if (access?.channel !== "ACCOUNT" || !access.administrator || !access.allBranches) {

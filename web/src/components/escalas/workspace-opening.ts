@@ -1,10 +1,12 @@
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
+import { isOperationallyReusable } from "@/lib/escalas/generation/roster-quality";
 import type { EscalaApprovedCreationMetadata } from "@/lib/escalas/access/access-contracts";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { parseSavedWorkspace } from "./draft-persistence";
 import type { GenerationOperation } from "./generation-operation";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
+import { operationalCommand } from "./operational-client";
 import { EscalaRequestError, invalidatesCandidate, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { sameWorkspacePeriod } from "./workspace-navigation";
 
@@ -78,8 +80,22 @@ export async function prepareOpenedPlanning(workspace: EscalaWorkspace, {
 export type PreviewContext = { workspaceId: string; revision: number; input: EscalaInput };
 export type StoredPreview = PreviewContext & { proposal: GeneratedProposal };
 
+type ProvedProposal = GeneratedProposal & { proposalProof: string };
+
+/** Saves a server-proved proposal; the server checks the proof and the revision again. */
+export async function saveProposal({ target, proposal, signal, isCurrent, onSaved, setNotice }: {
+  target: EscalaWorkspace; proposal: ProvedProposal; signal: AbortSignal; isCurrent: () => boolean;
+  onSaved: (workspace: EscalaWorkspace) => void; setNotice: (message: string) => void;
+}) {
+  const result = await operationalCommand({ action: "APPLY_PROPOSAL", id: target.id, expectedRevision: target.revision,
+    input: proposal.proposalInput, proposalProof: proposal.proposalProof }, signal);
+  if (!isCurrent()) return;
+  onSaved(result);
+  setNotice(`Proposta aplicada e salva na revisão ${result.revision}. Nenhuma publicação foi realizada.`);
+}
+
 /** The manual and opening flows use the same solver, cancellation, and stale-response checks. */
-export async function previewSavedPlanning({ saved, signal, isCurrent, sameContext, previous, post, operation, onSolving, onCandidate, onProblem, automatic = false }: {
+export async function previewSavedPlanning({ saved, signal, isCurrent, sameContext, previous, post, operation, onSolving, onCandidate, onProblem, onApply, automatic = false }: {
   saved: EscalaWorkspace;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -90,6 +106,8 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
   onSolving: () => void;
   onCandidate: (preview: StoredPreview, restored: boolean) => void;
   onProblem: (issue: EscalaProblem | null) => void;
+  /** Saves a fresh proposal without asking; only the creation of a planning passes it. */
+  onApply?: (proposal: ProvedProposal) => Promise<void>;
   /** Preview run right after opening a month: a clock missing for one person is reported as a notice, not thrown. */
   automatic?: boolean;
 }) {
@@ -101,12 +119,15 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
   };
   const reference = previous && sameContext(previous) && previous.proposal.candidateReceipt
     ? { input: previous.proposal.proposalInput, receipt: previous.proposal.candidateReceipt } : undefined;
+  let fresh: GeneratedProposal | undefined;
   try {
     const result = await requestMassGeneration({ workspace: saved, input: saved.input, dirty: false, comparisonReference: reference,
       signal, isCurrent: current, post, operation, onSaved: () => {}, onSolving });
     if (!result || !current()) return;
-    if (["OPTIMAL", "FEASIBLE"].includes(result.result.status)) onCandidate({ ...context, proposal: result }, false);
-    else {
+    if (["OPTIMAL", "FEASIBLE"].includes(result.result.status)) {
+      onCandidate({ ...context, proposal: result }, false);
+      fresh = result;
+    } else {
       const { status, message, conflicts, rejectionEvidence, outcome } = result.result;
       restorePrevious();
       onProblem(solverProblem(status, message, conflicts, rejectionEvidence, outcome));
@@ -120,4 +141,7 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
     }
     throw cause;
   }
+  // Same bar as the server's own completion of a new month; anything less stays on screen for review.
+  const proposalProof = fresh?.proposalProof;
+  if (onApply && fresh && proposalProof && isOperationallyReusable(fresh.validation) && current()) await onApply({ ...fresh, proposalProof });
 }

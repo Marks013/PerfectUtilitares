@@ -104,6 +104,18 @@ export function revertSaturdayClocks(input: EscalaInput): EscalaInput {
 }
 
 /**
+ * The scenario without the automatic Saturday clock. It follows the grade, so putting it on or taking it off a
+ * Saturday never makes a proposal obsolete.
+ */
+export function withoutSaturdayClocks(input: EscalaInput): EscalaInput {
+  const flat = revertSaturdayClocks(input);
+  if (!flat.shifts.some(shift => shift.id.startsWith(SATURDAY_SHIFT_PREFIX))) return flat;
+  const own = new Set(flat.employees.flatMap(person => [...allowedIds(person), ...(person.originalShiftIds ?? []),
+    ...(person.manualShiftOverrides ?? []).map(choice => choice.shiftId)]));
+  return { ...flat, shifts: flat.shifts.filter(shift => !shift.id.startsWith(SATURDAY_SHIFT_PREFIX) || own.has(shift.id)) };
+}
+
+/**
  * Bring a proposal calculated on the reverted input back to the saved one: saved Saturday days that the proposal
  * kept return exactly as they were (locks included), and the other Saturday work receives the Saturday clock.
  */
