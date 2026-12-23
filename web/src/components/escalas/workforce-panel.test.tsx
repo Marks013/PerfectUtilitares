@@ -1,5 +1,5 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderWithQueries as renderToStaticMarkup } from "./access-test-support";
 import { EscalaAccessProvider } from "./access-context";
 import { EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, type WorkforceImportPreview } from "./workforce-panel-client";

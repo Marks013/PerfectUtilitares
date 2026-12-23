@@ -6,7 +6,7 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { GenerationModeOption, hasHourReferences } from "./generation-mode-option";
 import { HoursProposal } from "./hours-proposal";
 import { HoursReferencePreview } from "./hours-reference-preview";
-import { EmployeeEditor } from "./employees";
+import { EmployeeEditor } from "./employee-editor";
 import { EscalaAccessProvider } from "./access-context";
 import { Publication } from "./publication";
 import { Roster } from "./roster";

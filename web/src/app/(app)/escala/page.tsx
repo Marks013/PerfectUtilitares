@@ -5,6 +5,7 @@ import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
 import { EscalasWorkspace } from "@/components/escalas/escalas-workspace";
 import { getEscalaScopedModuleSession, escalaScopedClientAccess } from "@/lib/escalas/access/operator-session-store";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
+import { Providers } from "@/app/providers";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, title: "Escalas 5×2" };
@@ -27,14 +28,14 @@ export default async function EscalaPage() {
       const context = await getEscalaAccountClientAccess(account.session);
       if (!context) return <AccountAccessUnavailable />;
       return <EscalaAccessBoundary initialAccess="ACCOUNT" initialContext={context}>
-        <EscalasWorkspace />
+        <Providers><EscalasWorkspace /></Providers>
       </EscalaAccessBoundary>;
     }
     if (account.response.status !== 401) return <AccountAccessUnavailable />;
 
     const session = await getEscalaScopedModuleSession();
     return <EscalaAccessBoundary initialAccess={session ? "MODULE" : null} initialContext={session ? escalaScopedClientAccess(session) : null} initialExpiresAt={session ? new Date(session.expiresAtMs).toISOString() : undefined}>
-      <EscalasWorkspace />
+      <Providers><EscalasWorkspace /></Providers>
     </EscalaAccessBoundary>;
   } catch {
     return <section aria-labelledby="escala-access-unavailable-title">

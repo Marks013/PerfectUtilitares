@@ -8,7 +8,7 @@ import { EscalaAccessBoundary } from "./operational-access";
 import { EscalasWorkspace } from "./escalas-workspace";
 import { Publication } from "./publication";
 import { CellEditor } from "./roster-editor";
-import { EmployeeEditor } from "./employees";
+import { EmployeeEditor } from "./employee-editor";
 import { newEmployee, newInput } from "./workspace-model";
 
 const mocked = vi.hoisted(() => ({ model: vi.fn() }));

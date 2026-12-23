@@ -1,7 +1,8 @@
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { EmployeeEditor, Employees } from "./employees";
+import { Employees } from "./employees";
+import { EmployeeEditor } from "./employee-editor";
 import { FixedRestFields } from "./fixed-rest-fields";
 import { newEmployee, newInput } from "./workspace-model";
 import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-rest";

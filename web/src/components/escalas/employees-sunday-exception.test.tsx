@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { EscalaAccessProvider } from "./access-context";
 import { renderAsAdministrator } from "./access-test-support";
-import { EmployeeEditor } from "./employees";
+import { EmployeeEditor } from "./employee-editor";
 import { newEmployee, newInput } from "./workspace-model";
 
 const label = "Permitir até dois domingos trabalhados seguidos para este colaborador";

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { addDays } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
@@ -11,7 +12,6 @@ import type { WorkforceAbsence, WorkforceChange, WorkforceEmployeeSex, Workforce
 
 export type Mutate = (command: WorkforceChange) => Promise<boolean>;
 const labelDate = (iso: string) => iso.split("-").reverse().join("/");
-const value = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
 export const parseSex = (value: string): WorkforceEmployeeSex | undefined => value === "M" || value === "F" ? value : undefined;
 
 export function EmployeeSexOptions() {
@@ -22,40 +22,41 @@ export function PersonForm({ person, disabled, mutate, canEditSex = false, onCre
   { person?: WorkforcePerson; disabled: boolean; mutate: Mutate; canEditSex?: boolean; onCreated?: (registration: string) => void }) {
   const current = person?.employee;
   const canSetSex = !current || canEditSex;
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const { register, handleSubmit, reset } = useForm({ defaultValues: {
+    registration: current?.registration ?? "", name: current?.name ?? "", sector: current?.sector ?? "",
+    role: current?.role ?? "", sex: current?.sex ?? "", activeFrom: current?.activeFrom ?? "",
+  } });
+  const submit = handleSubmit(async values => {
     if (disabled) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const name = value(data, "name"), sector = value(data, "sector"), role = value(data, "role"), activeFrom = value(data, "activeFrom");
-    const sex = canSetSex ? parseSex(value(data, "sex")) : undefined;
-    const registration = current?.registration ?? value(data, "registration");
+    const name = values.name.trim(), sector = values.sector.trim(), role = values.role.trim(), activeFrom = values.activeFrom;
+    const sex = canSetSex ? parseSex(values.sex) : undefined;
+    const registration = current?.registration ?? values.registration.trim();
     if (!name || !registration) return;
     if (current) {
       if (await mutate({ action: "UPDATE_PERSON", registration, name, sector, role,
-        ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) })) form.reset();
+        ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) })) reset();
     }
     else if (activeFrom && sex && await mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex })) {
-      form.reset();
+      reset();
       onCreated?.(registration);
     }
-  }
+  });
   return <form onSubmit={submit} className={styles.stackSmall}>
     {!current && <p className={styles.muted}>Depois de cadastrar, a ficha abre para você conferir os dados e definir o horário padrão.</p>}
     <div className={styles.formGrid}>
       <Field label="Matrícula" hint={current ? "A matrícula identifica o colaborador e não pode ser alterada." : undefined}>
-        {id => <input id={id} name="registration" className={controlClass} required inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} readOnly={Boolean(current)} defaultValue={current?.registration ?? ""} disabled={disabled} />}
+        {id => <input id={id} {...register("registration")} className={controlClass} required inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} readOnly={Boolean(current)} disabled={disabled} />}
       </Field>
-      <Field label="Nome">{id => <input id={id} name="name" className={controlClass} required maxLength={160} defaultValue={current?.name ?? ""} disabled={disabled} />}</Field>
-      <Field label="Setor">{id => <input id={id} name="sector" className={controlClass} maxLength={160} defaultValue={current?.sector ?? ""} disabled={disabled} />}</Field>
-      <Field label="Cargo">{id => <input id={id} name="role" className={controlClass} maxLength={160} defaultValue={current?.role ?? ""} disabled={disabled} />}</Field>
+      <Field label="Nome">{id => <input id={id} {...register("name")} className={controlClass} required maxLength={160} disabled={disabled} />}</Field>
+      <Field label="Setor">{id => <input id={id} {...register("sector")} className={controlClass} maxLength={160} disabled={disabled} />}</Field>
+      <Field label="Cargo">{id => <input id={id} {...register("role")} className={controlClass} maxLength={160} disabled={disabled} />}</Field>
       <Field label="Sexo cadastral" hint={canSetSex ? "Use a informação registrada no RH." : "A edição deste dado é reservada ao administrador."}>
-        {(id, a11y) => <select id={id} {...a11y} name="sex" className={controlClass} required={canSetSex && (!current || Boolean(current.sex))}
-          defaultValue={current?.sex ?? ""} disabled={disabled || !canSetSex}><EmployeeSexOptions /></select>}
+        {(id, a11y) => <select id={id} {...a11y} {...register("sex")} className={controlClass} required={canSetSex && (!current || Boolean(current.sex))}
+          disabled={disabled || !canSetSex}><EmployeeSexOptions /></select>}
       </Field>
       <Field label="Data de admissão">
-        {id => <input id={id} name="activeFrom" className={controlClass} type="date" min="1900-01-01" max="2099-12-31"
-          required={!current || Boolean(current.activeFrom)} defaultValue={current?.activeFrom ?? ""} disabled={disabled} />}
+        {id => <input id={id} {...register("activeFrom")} className={controlClass} type="date" min="1900-01-01" max="2099-12-31"
+          required={!current || Boolean(current.activeFrom)} disabled={disabled} />}
       </Field>
     </div>
     <div className={styles.actions}><button type="submit" className={primaryClass} disabled={disabled}>{current ? "Salvar dados do colaborador" : "Cadastrar colaborador"}</button></div>
@@ -95,18 +96,18 @@ export function PersonAbsences({ person, absences, disabled, mutate }: {
 
 export function PersonDismissal({ person, disabled, mutate }: { person: WorkforcePerson; disabled: boolean; mutate: Mutate }) {
   const { registration, name } = person.employee;
-  const [dismiss, setDismiss] = useState(false);
+  const { register, handleSubmit, setValue, control } = useForm({ defaultValues: { dismissedFrom: "", confirmed: false } });
+  const confirmed = useWatch({ control, name: "confirmed" });
+  const submit = handleSubmit(async ({ dismissedFrom }) => {
+    if (!disabled && confirmed && dismissedFrom) await mutate({ action: "DISMISS_PERSON", registration, dismissedFrom });
+  });
   return (
-    person.dismissedFrom ? <p>Primeiro dia sem vínculo: {labelDate(person.dismissedFrom)}.</p> : <form className={styles.stackSmall} onSubmit={event => {
-      event.preventDefault();
-      const dismissedFrom = value(new FormData(event.currentTarget), "dismissedFrom");
-      if (!disabled && dismiss && dismissedFrom) void mutate({ action: "DISMISS_PERSON", registration, dismissedFrom });
-    }}>
+    person.dismissedFrom ? <p>Primeiro dia sem vínculo: {labelDate(person.dismissedFrom)}.</p> : <form className={styles.stackSmall} onSubmit={submit}>
       <Field label="Primeiro dia sem vínculo" hint="O histórico e as publicações anteriores ficam preservados.">
-        {id => <input id={id} name="dismissedFrom" className={controlClass} type="date" min={person.employee.activeFrom || undefined} required disabled={disabled} />}
+        {id => <input id={id} {...register("dismissedFrom")} className={controlClass} type="date" min={person.employee.activeFrom || undefined} required disabled={disabled} />}
       </Field>
-      <Check label={`Confirmo o desligamento de ${name} na data informada.`} checked={dismiss} onChange={setDismiss} disabled={disabled} />
-      <button type="submit" className={primaryClass} disabled={disabled || !dismiss}>Confirmar desligamento</button>
+      <Check label={`Confirmo o desligamento de ${name} na data informada.`} checked={confirmed} onChange={checked => setValue("confirmed", checked)} disabled={disabled} />
+      <button type="submit" className={primaryClass} disabled={disabled || !confirmed}>Confirmar desligamento</button>
     </form>
   );
 }
@@ -114,44 +115,47 @@ export function PersonDismissal({ person, disabled, mutate }: { person: Workforc
 function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
   registration: string; absence?: WorkforceAbsence; disabled: boolean; mutate: Mutate; onCancel: () => void;
 }) {
-  const [start, setStart] = useState(absence?.startDate ?? "");
-  const [open, setOpen] = useState(absence?.endDate === null);
-  const [end, setEnd] = useState(absence?.endDate ?? "");
-  const [reason, setReason] = useState<EscalaAbsenceReason | "">(absence?.reason ?? "");
+  const { handleSubmit, setValue, reset, control } = useForm({ defaultValues: {
+    start: absence?.startDate ?? "", open: absence?.endDate === null, end: absence?.endDate ?? "",
+    reason: (absence?.reason ?? "") as EscalaAbsenceReason | "",
+  } });
+  const [start, open, end, reason] = useWatch({ control, name: ["start", "open", "end", "reason"] });
   const wrongEnd = Boolean(!open && end && start && end < start);
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const incomplete = !start || !reason || !open && (!end || wrongEnd);
+  const submit = handleSubmit(async () => {
     if (disabled || !start || !reason || !open && (!end || wrongEnd)) return;
     if (await mutate({
       action: "SET_ABSENCE", registration, startDate: start, endDate: open ? null : end, reason,
       ...(absence ? { previousStartDate: absence.startDate } : {}),
     })) {
-      setStart(""); setEnd(""); setReason(""); setOpen(false); onCancel();
+      reset({ start: "", end: "", reason: "", open: false });
+      onCancel();
     }
-  }
+  });
   return <form className={styles.stackSmall} onSubmit={submit}>
     <h3 className={styles.sectionTitle}>{absence ? `Editar afastamento de ${labelDate(absence.startDate)}` : "Novo afastamento"}</h3>
     <div className={styles.formGrid}>
-      <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} disabled={disabled} endState={open ? "hidden" : "enabled"}
+      <AbsenceDateFields start={start} end={end} onStart={value => setValue("start", value)} onEnd={value => setValue("end", value)}
+        disabled={disabled} endState={open ? "hidden" : "enabled"}
         endMin={start || undefined} endError={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined} />
     </div>
-    <AbsenceReasonField value={reason} onChange={setReason} disabled={disabled} />
-    <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={open} onChange={setOpen} disabled={disabled} />
+    <AbsenceReasonField value={reason} onChange={value => setValue("reason", value)} disabled={disabled} />
+    <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={open} onChange={value => setValue("open", value)} disabled={disabled} />
     <div className={styles.actions}>
-      <button type="submit" className={primaryClass} disabled={disabled || !start || !reason || !open && (!end || wrongEnd)}>Salvar afastamento</button>
+      <button type="submit" className={primaryClass} disabled={disabled || incomplete}>Salvar afastamento</button>
       {absence && <button type="button" className={buttonClass} disabled={disabled} onClick={onCancel}>Cancelar edição</button>}
     </div>
   </form>;
 }
 
 function ReturnForm({ absence, disabled, mutate }: { absence: WorkforceAbsence; disabled: boolean; mutate: Mutate }) {
-  return <form className={styles.stackSmall} onSubmit={event => {
-    event.preventDefault();
-    const returnDate = value(new FormData(event.currentTarget), "returnDate");
-    if (!disabled && returnDate) void mutate({ action: "SET_RETURN_DATE", registration: absence.registration, startDate: absence.startDate, returnDate });
-  }}>
+  const { register, handleSubmit } = useForm({ defaultValues: { returnDate: "" } });
+  const submit = handleSubmit(async ({ returnDate }) => {
+    if (!disabled && returnDate) await mutate({ action: "SET_RETURN_DATE", registration: absence.registration, startDate: absence.startDate, returnDate });
+  });
+  return <form className={styles.stackSmall} onSubmit={submit}>
     <Field label={`Data de retorno · afastamento de ${labelDate(absence.startDate)}`} hint="Informe o primeiro dia disponível para trabalhar.">
-      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={addDays(absence.startDate, 1)} required disabled={disabled} />}
+      {id => <input id={id} {...register("returnDate")} type="date" className={controlClass} min={addDays(absence.startDate, 1)} required disabled={disabled} />}
     </Field>
     <button type="submit" className={buttonClass} disabled={disabled}>Registrar retorno</button>
   </form>;

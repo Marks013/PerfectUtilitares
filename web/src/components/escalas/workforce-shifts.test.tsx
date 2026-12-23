@@ -1,22 +1,29 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { Field } from "./controls";
 import { EscalaWorkforcePanel } from "./workforce-panel";
 import { type BaseTeam, WorkforceRecord } from "./workforce-record";
 import { changeWorkforce, readWorkforce, type WorkforceMutation, type WorkforceSnapshot } from "./workforce-panel-client";
+import { renderWithQueries as renderToStaticMarkup } from "./access-test-support";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
-const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], scope: null as EscalaClientAccess | null }));
-vi.mock("react", async original => ({
-  ...await original<typeof import("react")>(),
-  useState<T>(initial: T) {
-    const slot = state.cursor++;
-    if (!(slot in state.slots)) state.slots[slot] = initial;
-    return [state.slots[slot] as T, (value: T) => { state.slots[slot] = value; }] as const;
-  },
-}));
+const state = vi.hoisted(() => ({ rendering: false, cursor: 0, slots: [] as unknown[], scope: null as EscalaClientAccess | null }));
+vi.mock("react", async original => {
+  const actual = await original<typeof import("react")>();
+  return {
+    ...actual,
+    useState<T>(initial: T) {
+      // Telas renderizadas pelo React usam o estado de verdade (formulários); só a chamada direta é simulada.
+      // biome-ignore lint/correctness/useHookAtTopLevel: substituto de teste; a chamada direta não tem React para atender o hook.
+      if (state.rendering) return actual.useState(initial);
+      const slot = state.cursor++;
+      if (!(slot in state.slots)) state.slots[slot] = initial;
+      return [state.slots[slot] as T, (value: T) => { state.slots[slot] = value; }] as const;
+    },
+  };
+});
 vi.mock("./access-context", async original => ({
   ...await original<typeof import("./access-context")>(), useEscalaClientAccess: () => state.scope,
 }));
@@ -51,6 +58,12 @@ function nodes(node: ReactNode): ReactElement<Props>[] {
   if (!isValidElement<Props>(node)) return [];
   const children = node.type === Field && typeof node.props.children === "function" ? node.props.children("synthetic-id") : node.props.children;
   return [node, ...nodes(typeof children === "function" ? null : children)];
+}
+/** Renderização pelo React: usa o estado de verdade, não o simulado das chamadas diretas. */
+function renderScreen(element: ReactElement, client?: QueryClient) {
+  state.rendering = true;
+  try { return renderToStaticMarkup(element, client); }
+  finally { state.rendering = false; }
 }
 beforeEach(() => { state.slots = []; state.cursor = 0; state.scope = null; mutate.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
@@ -156,7 +169,7 @@ describe("horário padrão da base global", () => {
     const record = (section: "record" | "clock") => {
       state.cursor = 0;
       state.slots = [];
-      return renderToStaticMarkup(<WorkforceRecord base={base} registration={selected.employee.registration} section={section} />);
+      return renderScreen(<WorkforceRecord base={base} registration={selected.employee.registration} section={section} />);
     };
     expect(record("record")).toMatch(/Ficha de Pessoa A.*Salvar dados do colaborador/);
     const html = record("clock");
@@ -170,10 +183,9 @@ describe("horário padrão da base global", () => {
     expect(html).toContain("Alterar horário padrão");
     expect(html).not.toContain("Editar cadastro de Pessoa A");
 
-    state.cursor = 0;
-    // snapshot, carregando, gravando, erro, aviso, horário registrado e falha de leitura (hook da base)
-    state.slots = [{ ...snapshot, people: [selected] }, false, false, "", "", undefined, false];
-    const list = renderToStaticMarkup(<EscalaWorkforcePanel branchCode="07" />);
+    const client = new QueryClient();
+    client.setQueryData(["escalas", "workforce", "07"], { ...snapshot, people: [selected] });
+    const list = renderScreen(<EscalaWorkforcePanel branchCode="07" />, client);
     expect(list).toMatch(/Pessoa A.*08:00–12:00.*14:00–18:24.*Ativo/);
     for (const label of ["Editar", "Horário", "Afastar", "Demitir"]) expect(list).toContain(`aria-label="${label} Pessoa A"`);
     expect(list).toContain("Incluir pessoa");

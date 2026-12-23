@@ -1,74 +1,64 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { absencePropagationNotice } from "./absence-propagation-notice";
-import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceMutation, type WorkforceSnapshot } from "./workforce-panel-client";
+import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceMutation } from "./workforce-panel-client";
 import type { Mutate } from "./workforce-person-forms";
 
-type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
 const describeWorkforceError = (error: unknown) => clientErrorMessage(error, "Não foi possível acessar a base de pessoal.");
 
 /** Base Global da filial: leitura, gravação com a revisão lida e aviso do resultado. */
 export function useBranchWorkforce(branchCode: string, { refreshKey, onChanged, canChangeShift, canAddBranchShifts }: {
   refreshKey?: number; onChanged?: () => void | Promise<void>; canChangeShift?: boolean; canAddBranchShifts?: boolean;
 }) {
-  const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [registeredClock, setRegisteredClock] = useState<WorkforceMutation["catalogEntry"]>();
-  const [refreshFailed, setRefreshFailed] = useState(false);
-  const reader = useRef<AbortController | null>(null);
   const writer = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const seenRefreshKey = useRef(refreshKey);
+  const queryClient = useQueryClient();
+  const queryKey = ["escalas", "workforce", branchCode];
+  // Só recarrega a pedido: a revisão lida é a que autoriza a próxima gravação.
+  const base = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => readWorkforce(branchCode, signal),
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
+  const write = useMutation({
+    gcTime: 0,
+    mutationFn: ({ command, revision, signal }: { command: WorkforceChange; revision: number; signal: AbortSignal }) =>
+      changeWorkforce(branchCode, revision, command, signal),
+  });
+  const snapshot = base.data;
+  const loading = base.isFetching;
+  const busy = write.isPending;
+  const refreshFailed = base.isError;
 
-  const refresh = useCallback(async () => {
-    reader.current?.abort();
-    const request = new AbortController();
-    reader.current = request;
-    setLoading(true);
-    setError("");
-    try {
-      const updated = await readWorkforce(branchCode, request.signal);
-      if (!request.signal.aborted) { setSnapshot(updated); setRefreshFailed(false); }
-    } catch (cause) {
-      if (!request.signal.aborted) {
-        setRefreshFailed(true);
-        setError(`${describeWorkforceError(cause)} Use “Atualizar base da filial” para retomar a edição.`);
-      }
-    } finally {
-      if (reader.current === request && !request.signal.aborted) setLoading(false);
-    }
-  }, [branchCode]);
+  async function refresh() {
+    write.reset();
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    await base.refetch();
+  }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: A confirmed global import invalidates the visible branch snapshot.
   useEffect(() => {
+    if (seenRefreshKey.current === refreshKey) return;
+    seenRefreshKey.current = refreshKey;
     void refresh();
-    return () => reader.current?.abort();
-  }, [refresh, refreshKey]);
-  useEffect(() => () => writer.current?.abort(), []);
-
-  const run: Run = async operation => {
-    if (writer.current || loading) return undefined;
-    const request = new AbortController();
-    writer.current = request;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const result = await operation(request.signal);
-      return request.signal.aborted ? undefined : result;
-    } catch (cause) {
-      if (!request.signal.aborted) setError(describeWorkforceError(cause));
-      return undefined;
-    } finally {
-      if (writer.current === request && !request.signal.aborted) {
-        writer.current = null;
-        setBusy(false);
-      }
-    }
-  };
+  }, [refreshKey]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      writer.current?.abort();
+    };
+  }, []);
 
   async function updated(result: WorkforceMutation, action: WorkforceChange["action"]) {
     if (result.catalogEntry && result.clockRegistration) {
@@ -84,22 +74,36 @@ export function useBranchWorkforce(branchCode: string, { refreshKey, onChanged, 
     }
     if (!result.changed) return;
     await refresh();
-    if (reader.current?.signal.aborted) return;
+    if (!mounted.current) return;
     try { await onChanged?.(); }
     catch {
-      if (!reader.current?.signal.aborted) setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho.");
+      if (mounted.current) setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho.");
     }
   }
 
   const mutate: Mutate = async command => {
-    if (!snapshot || refreshFailed || command.action === "SET_PERSON_SHIFT" && !canChangeShift
+    if (writer.current || loading || !snapshot || refreshFailed || command.action === "SET_PERSON_SHIFT" && !canChangeShift
       || (command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") && !canAddBranchShifts) return false;
-    const result = await run(signal => changeWorkforce(branchCode, snapshot.revision, command, signal));
-    if (!result) return false;
+    const request = new AbortController();
+    writer.current = request;
+    setNotice("");
+    let result: WorkforceMutation;
+    try {
+      result = await write.mutateAsync({ command, revision: snapshot.revision, signal: request.signal });
+    } catch {
+      // A falha fica em write.error e é mostrada pela ficha.
+      return false;
+    } finally {
+      writer.current = null;
+    }
+    if (request.signal.aborted) return false;
     await updated(result, command.action);
     return true;
   };
 
+  const error = base.isError && !base.isFetching
+    ? `${describeWorkforceError(base.error)} Use “Atualizar base da filial” para retomar a edição.`
+    : write.error ? describeWorkforceError(write.error) : "";
   const disabled = loading || busy || refreshFailed || !snapshot;
   return { snapshot, loading, busy, error, notice, setNotice, registeredClock, refresh, mutate, disabled };
 }

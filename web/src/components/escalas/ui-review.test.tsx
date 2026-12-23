@@ -4,7 +4,8 @@ import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-sup
 import { describe, expect, it, vi } from "vitest";
 import { visibleDates } from "@/lib/escalas/dates";
 import type { EscalaValidation } from "@/lib/escalas/types";
-import { Employees, EmployeeEditor } from "./employees";
+import { Employees } from "./employees";
+import { EmployeeEditor } from "./employee-editor";
 import { Shifts, Rules } from "./configuration";
 import { ShiftSummary } from "./shift-summary";
 import { ValidationResults } from "./results";
