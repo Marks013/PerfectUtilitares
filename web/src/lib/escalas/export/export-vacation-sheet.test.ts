@@ -100,6 +100,19 @@ describe("vacation suggestion tab", () => {
     await expect(readScheduleWorkbook(Buffer.from(zipSync(files)), source.input)).resolves.toEqual(expected);
   });
 
+  it("writes each repeated row formula once, so the tab stays small", () => {
+    const files = unzipSync(exportEscalaXlsx(workspace([person(0)], weekends), "both"));
+    const [visible, data] = [strFromU8(files["xl/worksheets/sheet2.xml"]), strFromU8(files["xl/worksheets/sheet3.xml"])];
+    // A primeira linha guarda a fórmula e o intervalo; as de baixo só apontam para ela.
+    for (const sheet of [visible, data]) {
+      const group = sheet.match(/<f t="shared" ref="([A-Z]+)\d+:\1\d+" si="(\d+)">/)?.[2];
+      expect(group).toBeDefined();
+      expect(sheet).toContain(`<f t="shared" si="${group}"/>`);
+    }
+    expect(visible.length).toBeLessThan(256 * 1024);
+    expect(data.length).toBeLessThan(512 * 1024);
+  });
+
   it("keeps a 250 person schedule within the import limits", async () => {
     const source = workspace(Array.from({ length: 250 }, (_, index) => person(index)), weekends);
     const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
