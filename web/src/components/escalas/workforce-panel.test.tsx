@@ -44,32 +44,8 @@ vi.mock("react", async original => {
     },
   };
 });
-// The libraries keep their state in their own copy of React, which the primitives above cannot reach. These stand-ins keep the
-// fields and the request between the manual renders; the browser suite drives the real libraries.
-vi.mock("react-hook-form", async original => {
-  const actual = await original<typeof import("react-hook-form")>();
-  const { useRef } = await import("react");
-  const useStoredForm = (options: { defaultValues: Record<string, unknown> }) => {
-    const values = useRef({ ...options.defaultValues });
-    return { control: values, getValues: (name: string) => values.current[name],
-      setValue: (name: string, value: unknown) => { values.current = { ...values.current, [name]: value }; },
-      handleSubmit: (valid: (input: unknown) => unknown) => (event: { preventDefault: () => void }) => {
-        event.preventDefault();
-        return valid(values.current);
-      } };
-  };
-  return { ...actual,
-    useForm(options: Parameters<typeof useStoredForm>[0]) {
-      const real = actual.useForm(options as never);
-      const stored = useStoredForm(options);
-      return ui.active ? stored : real;
-    },
-    useWatch(options: { control: { current: Record<string, unknown> }; name: string[] }) {
-      // The stored control is not one the library knows, so the real hook only runs outside the interaction renders.
-      const real = ui.active ? undefined : actual.useWatch;
-      return real ? real(options as never) : options.name.map(name => options.control.current[name]);
-    } };
-});
+vi.mock("react-hook-form", () => import("./form-test-support"));
+// Same for the request: this keeps it between the manual renders of the interaction tests.
 vi.mock("@tanstack/react-query", async original => {
   const actual = await original<typeof import("@tanstack/react-query")>();
   const { useState } = await import("react");

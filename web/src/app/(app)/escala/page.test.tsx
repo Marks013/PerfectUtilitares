@@ -51,22 +51,7 @@ vi.mock("react", async importOriginal => {
     },
   };
 });
-// The library keeps its form in React's default export, which the primitives above cannot replace.
-// This stand-in keeps the typed name between renders; the browser suite drives the real library.
-vi.mock("react-hook-form", async () => {
-  const { useRef } = await import("react");
-  return { useForm: ({ defaultValues }: { defaultValues: Record<string, string> }) => {
-    const values = useRef({ ...defaultValues });
-    return {
-      register: (name: string) => ({ name, ref: () => {}, onChange: (event: { target: { value: string } }) => { values.current[name] = event.target.value; } }),
-      handleSubmit: (valid: (input: Record<string, string>) => Promise<void>) => (event: { preventDefault: () => void }) => {
-        event.preventDefault();
-        return valid({ ...values.current });
-      },
-      reset: () => { values.current = { ...defaultValues }; },
-    };
-  } };
-});
+vi.mock("react-hook-form", () => import("@/components/escalas/form-test-support"));
 const captureIntrinsic = vi.hoisted(() => (type: unknown, raw: unknown, key?: Key) => {
   if (!raw || typeof raw !== "object") return;
   const props = raw as { children?: unknown; id?: string; "aria-label"?: string; disabled?: boolean; ref?: (element: { focus: () => void }) => void; onClick?: () => void | Promise<void>; onChange?: (event: { target: { value: string } }) => void; onSubmit?: (event: { preventDefault: () => void }) => Promise<void> };

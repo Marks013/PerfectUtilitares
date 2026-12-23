@@ -18,6 +18,7 @@ const createHooks = vi.hoisted(() => () => ({ slots: [] as unknown[], deps: [] a
   cursor: 0, layout: [] as (() => void)[], effects: [] as (() => void)[], cleanup: [] as ((() => void) | undefined)[] }));
 let hooks = createHooks();
 let changed = false;
+vi.mock("react-hook-form", () => import("./form-test-support"));
 vi.mock("react", async importOriginal => {
   const actual = await importOriginal<typeof import("react")>();
   function memo<T>(factory: () => T, deps: readonly unknown[]) {

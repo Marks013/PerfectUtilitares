@@ -2,6 +2,7 @@
 
 import { ChevronDown, FileSpreadsheet, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { parseRetryAfterSeconds, retryAfterInstruction } from "@/lib/api/retry-after";
 import { isDate } from "@/lib/escalas/dates";
 import {
@@ -270,6 +271,21 @@ function WorkbookRosterNotices({ absences, missingPeople }: { absences?: Schedul
   </>;
 }
 
+type WorkbookFields = {
+  file: File | undefined;
+  replaceManualClockLines: number[];
+  clockChangeFrom: string;
+  removeSavedClocks: boolean;
+  partial: boolean;
+  confirmed: boolean;
+  identityFor: string | undefined;
+  absenceDrafts: Record<string, AbsenceDraft>;
+};
+const emptyWorkbookFields: WorkbookFields = {
+  file: undefined, replaceManualClockLines: [], clockChangeFrom: "", removeSavedClocks: false, partial: false, confirmed: false,
+  identityFor: undefined, absenceDrafts: {},
+};
+
 export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true }: Props) {
   const id = useId();
   const request = useRef<{ action: "PREVIEW" | "APPLY"; controller: AbortController } | null>(null);
@@ -278,23 +294,19 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const focusNextPreview = useRef(false);
   const inputVersion = useRef(0);
   const recentReviews = useRef<number[]>([]);
-  const [file, setFile] = useState<File>();
+  const { control, setValue, getValues } = useForm<WorkbookFields>({ defaultValues: emptyWorkbookFields });
+  const [file, replaceManualClockLines, clockChangeFrom, removeSavedClocks, partial, confirmed, identityFor, absenceDrafts] = useWatch({
+    control, name: ["file", "replaceManualClockLines", "clockChangeFrom", "removeSavedClocks", "partial", "confirmed", "identityFor", "absenceDrafts"],
+  });
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
-  const [replaceManualClockLines, setReplaceManualClockLines] = useState<number[]>([]);
-  const [clockChangeFrom, setClockChangeFrom] = useState("");
-  const [removeSavedClocks, setRemoveSavedClocks] = useState(false);
-  const [partial, setPartial] = useState(false);
   const [reviewVersion, setReviewVersion] = useState(0);
   const [reviewPending, setReviewPending] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
-  const [identityFor, setIdentityFor] = useState<string>();
   const [pending, setPending] = useState<"PREVIEW" | "APPLY">();
   const [error, setError] = useState<ImportError>();
   const [retryUntil, setRetryUntil] = useState<number>();
   const [completed, setCompleted] = useState(false);
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const [absenceReview, setAbsenceReview] = useState<AbsenceReview>();
-  const [absenceDrafts, setAbsenceDrafts] = useState<Record<string, AbsenceDraft>>({});
   const busy = pending !== undefined;
   const applying = pending === "APPLY";
   const waitingForRetry = retryUntil !== undefined;
@@ -334,7 +346,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   function editAbsence(item: ScheduleWorkbookAbsenceRequest, patch: Partial<AbsenceDraft>) {
     const key = absenceKey(item);
     invalidatePreview();
-    setAbsenceDrafts(drafts => ({ ...drafts, [key]: { ...(drafts[key] ?? absenceDefaults(item)), ...patch } }));
+    const drafts = getValues("absenceDrafts");
+    setValue("absenceDrafts", { ...drafts, [key]: { ...(drafts[key] ?? absenceDefaults(item)), ...patch } });
   }
 
   const run = useCallback(async (action: "PREVIEW" | "APPLY", automatic = false) => {
@@ -353,7 +366,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
     const attempt = { action, controller };
     const isCurrent = () => request.current === attempt && !controller.signal.aborted && reviewVersion === inputVersion.current;
     const discardPreview = () => {
-      setPreview(undefined); setConfirmed(false); setReplaceManualClockLines([]);
+      setPreview(undefined); setValue("confirmed", false); setValue("replaceManualClockLines", []);
     };
     request.current = attempt;
     setError(undefined); setPending(action);
@@ -388,7 +401,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
       if (!response.ok) {
         if (action === "APPLY" && response.status === 409 && result?.error?.code === "ESCALA_WORKBOOK_STALE") {
-          setReviewPending(true); setConfirmed(false);
+          setReviewPending(true); setValue("confirmed", false);
           return;
         }
         // Even a 422 can mean the catalogue or the inputs changed since the preview.
@@ -440,7 +453,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         const previouslySelected = preview?.manualClockChoices?.filter(item => replaceManualClockLines.includes(item.line)) ?? [];
         const newShiftKeys = (shifts: TurnoClockMarks[]) => shifts.map(marks => marks.join(" ")).sort().join("|");
         if (preview?.registersNewShifts !== result.preview.registersNewShifts
-          || newShiftKeys(preview?.newShifts ?? []) !== newShiftKeys(result.preview.newShifts)) setConfirmed(false);
+          || newShiftKeys(preview?.newShifts ?? []) !== newShiftKeys(result.preview.newShifts)) setValue("confirmed", false);
         setReviewPending(false);
         setPreview({ ...result.preview, publicationIssues: issues.data,
           markingWarnings: markings.data, holidayRestWarnings: holidayRests.data, absenceWarnings: absences.data,
@@ -449,7 +462,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setLeftOut((preview?.missingPeopleWarnings?.general ?? []).map(item => item.title));
         discardPreview();
-        setAbsenceReview(undefined); setAbsenceDrafts({});
+        setAbsenceReview(undefined); setValue("absenceDrafts", {});
         if (!onApplied(result.workspace)) {
           setError({ message: `A planilha foi salva na revisão ${result.workspace.revision}, mas esta tela mudou. Abra o rascunho salvo para conferir; não reaplique o arquivo.` });
         } else setCompleted(true);
@@ -470,7 +483,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       }
     }
   }, [absenceConfirmations, active, busy, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
-    partial, removeSavedClocks, replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
+    partial, removeSavedClocks, replaceManualClockLines, reviewPending, reviewVersion, setValue, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {
     if (!active || !reviewPending || disabled || busy || waitingForRetry || !file || incompleteAbsences || error) return;
@@ -481,8 +494,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   }, [active, busy, disabled, error, file, incompleteAbsences, reviewPending, run, waitingForRetry]);
 
   function cancelImport() {
-    invalidatePreview(); setReviewPending(false); setFile(undefined); setPartial(false); setPreview(undefined); setConfirmed(false);
-    setAbsenceReview(undefined); setAbsenceDrafts({}); setReplaceManualClockLines([]);
+    invalidatePreview(); setReviewPending(false); setValue("file", undefined); setValue("partial", false); setPreview(undefined);
+    setValue("confirmed", false); setAbsenceReview(undefined); setValue("absenceDrafts", {}); setValue("replaceManualClockLines", []);
     if (fileInput.current) fileInput.current.value = "";
   }
 
@@ -530,9 +543,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
               }
               const next = event.target.files?.[0];
               invalidatePreview();
-              setPreview(undefined); setConfirmed(false); setCompleted(false); setLeftOut([]);
-              setAbsenceReview(undefined); setAbsenceDrafts({});
-              setReplaceManualClockLines([]); setPartial(false);
+              setPreview(undefined); setValue("confirmed", false); setCompleted(false); setLeftOut([]);
+              setAbsenceReview(undefined); setValue("absenceDrafts", {});
+              setValue("replaceManualClockLines", []); setValue("partial", false);
               const fileMessage = !next ? undefined : !next.name.toLowerCase().endsWith(".xlsx")
                 ? "Esse arquivo não é uma planilha XLSX. Selecione a planilha baixada em Escalas."
                 : !next.size ? "A planilha está vazia. Salve a planilha preenchida e selecione o novo arquivo."
@@ -541,8 +554,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
               setReviewPending(!fileMessage && Boolean(next));
               if (fileMessage) {
                 event.currentTarget.value = "";
-                setFile(undefined); setError({ message: fileMessage, fileProblem: true });
-              } else { setFile(next); setError(undefined); }
+                setValue("file", undefined); setError({ message: fileMessage, fileProblem: true });
+              } else { setValue("file", next); setError(undefined); }
             }} />
         </div>
         {checkButton}
@@ -556,7 +569,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       {error && <WorkbookError id={errorId} {...error} message={error.rateLimited && !waitingForRetry ? "Você já pode tentar novamente." : error.message}>
         {error.diagnostics && !error.fileProblem ? <WorkbookPartialChoice partial={partial} disabled={disabled || busy}
           problemLines={new Set(error.diagnostics.issues.map(issue => issue.line)).size} onCancel={cancelImport}
-          onPartial={() => { setPartial(true); invalidatePreview(); }} /> : null}
+          onPartial={() => { setValue("partial", true); invalidatePreview(); }} /> : null}
       </WorkbookError>}
       {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
       {completed && leftOut.length > 0 && <div className={styles.stackSmall} role="status">
@@ -594,11 +607,11 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           <Field label="Data da mudança de horário" hint="O novo horário vale a partir desta data, mesmo em folga ou feriado. Em branco, cada horário começa no primeiro dia em que muda.">
             {fieldId => <input id={fieldId} name="clock-change-from" type="date" className={controlClass} value={clockChangeFrom} disabled={disabled || applying}
               min={preview.dateRanges[0]?.from} max={preview.dateRanges.at(-1)?.to}
-              onChange={event => { invalidatePreview(); setClockChangeFrom(event.target.value); }} />}
+              onChange={event => { invalidatePreview(); setValue("clockChangeFrom", event.target.value); }} />}
           </Field>
           <Check label="Remover os horários já salvos na grade nos dias da planilha antes de importar, para não duplicar horários da mesma pessoa no mês"
             checked={removeSavedClocks} disabled={disabled || applying}
-            onChange={enabled => { invalidatePreview(); setRemoveSavedClocks(enabled); }} />
+            onChange={enabled => { invalidatePreview(); setValue("removeSavedClocks", enabled); }} />
         </div>}
         {Boolean(preview.manualClockChoices?.length) && <div className={styles.stackSmall}>
           <h4 className={styles.sectionTitle}>Horários diferentes das escolhas do rascunho</h4>
@@ -608,7 +621,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             checked={replaceManualClockLines.includes(line)} disabled={disabled || applying}
             onChange={enabled => {
               invalidatePreview();
-              setReplaceManualClockLines(lines => enabled ? [...lines, line] : lines.filter(value => value !== line));
+              const lines = getValues("replaceManualClockLines");
+              setValue("replaceManualClockLines", enabled ? [...lines, line] : lines.filter(value => value !== line));
             }} />)}
         </div>}
         {preview.newShifts.length > 0 && <div className={styles.stackSmall}>
@@ -617,10 +631,10 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           {preview.registersNewShifts === false
             ? <p className={styles.muted}>Peça à administração para cadastrar os horários listados e confira a planilha novamente.</p>
             : <Check label="Cadastrar esses horários no catálogo global e usar na escala"
-              checked={confirmed} disabled={disabled || busy || reviewPending} onChange={setConfirmed} />}
+              checked={confirmed} disabled={disabled || busy || reviewPending} onChange={value => setValue("confirmed", value)} />}
         </div>}
         {preview.identityChanges && <WorkbookIdentityReview identity={preview.identityChanges} confirmed={identityFor === preview.previewId}
-          disabled={disabled || busy || reviewPending} onChange={enabled => setIdentityFor(enabled ? preview.previewId : undefined)} />}
+          disabled={disabled || busy || reviewPending} onChange={enabled => setValue("identityFor", enabled ? preview.previewId : undefined)} />}
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>

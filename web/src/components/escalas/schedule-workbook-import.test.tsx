@@ -29,6 +29,7 @@ const ui = vi.hoisted(() => {
     },
   };
 });
+vi.mock("react-hook-form", () => import("./form-test-support"));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useId: () => "workbook-test",
