@@ -95,8 +95,8 @@ describe("colaborador ausente da planilha", () => {
     const rows = await readScheduleWorkbook(Buffer.from(bytes), input);
     const onlyLast = rows.filter(row => row.registration === "0031");
     const review = reviewWorkbookAbsences(input, onlyLast, undefined, [
-      { registration: "0017", startDate: "2020-03-02", endDate: null, reason: "VACATION" },
-      { registration: "0023", startDate: "2020-03-02", endDate: "2020-03-09", reason: "VACATION" },
+      { registration: "0017", startDate: "2020-03-02", endDate: null, reason: "VACATION", source: "MANUAL" },
+      { registration: "0023", startDate: "2020-03-02", endDate: "2020-03-09", reason: "VACATION", source: "MANUAL" },
     ]);
     expect(review.missingPeopleWarnings?.general?.map(item => item.title)).toEqual([
       "0023 - Pessoa 1", "0017 - Pessoa 0 (Afastado, sem data de retorno informada)",
