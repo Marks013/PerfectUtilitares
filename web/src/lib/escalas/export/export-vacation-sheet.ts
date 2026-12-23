@@ -42,11 +42,16 @@ const cellXml = (cell: Cell) => {
   return typeof value === "number" ? `<c ${attributes}><v>${value}</v></c>`
     : `<c ${attributes} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
 };
-const columnName = ({ ref }: Cell) => ref.replace(/\d+$/, "");
+const columnName = ({ ref }: Cell) => {
+  let end = ref.length;
+  while (ref.charCodeAt(end - 1) < 58) end--;
+  return ref.slice(0, end);
+};
 /** O formato XLSX exige as células de cada linha na ordem das colunas (Z antes de AA). */
-const byColumn = (a: Cell, b: Cell) => columnName(a).length - columnName(b).length || (columnName(a) < columnName(b) ? -1 : 1);
+const inColumnOrder = (cells: Cell[]) => cells.map(cell => ({ cell, name: columnName(cell) }))
+  .sort((a, b) => a.name.length - b.name.length || (a.name < b.name ? -1 : 1)).map(({ cell }) => cell);
 const rowXml = (number: number, cells: Cell[], height?: number) => cells.length || height
-  ? `<row r="${number}"${height ? ` ht="${height}" customHeight="1"` : ""}>${[...cells].sort(byColumn).map(cellXml).join("")}</row>` : "";
+  ? `<row r="${number}"${height ? ` ht="${height}" customHeight="1"` : ""}>${inColumnOrder(cells).map(cellXml).join("")}</row>` : "";
 const worksheet = (body: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${body}</worksheet>`;
 
 // Texto entre aspas é pulado; referências com "$" antes do número não mudam de linha.
@@ -334,7 +339,9 @@ export function vacationSuggestionSheets(input: EscalaInput, dates: readonly str
   if (!rows.length || !dates.some(date => dayOfWeek(date) < 5)) return undefined;
   const { calendar, people } = hiddenDays(input, dates, rows);
   const painted = new Set([...calendar.holidays, ...calendar.closures]);
-  const blocked = (day: number) => [0, 1, 2].some(offset => painted.has(addDays(dates[day], offset)));
+  // Uma vez por dia do período: a resposta não muda de pessoa para pessoa.
+  const closedStart = dates.map(date => [0, 1, 2].some(offset => painted.has(addDays(date, offset))));
+  const blocked = (day: number) => closedStart[day];
   const order = arrange(people);
   const slots = order.lines.length + SPARE_ROWS;
   return styles => {

@@ -8,8 +8,11 @@ const branchFormatter = new Intl.DateTimeFormat("en-CA", {
 
 export function isDate(value: string): boolean {
   if (!/^(?:19|20)\d{2}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+  // Aritmética em vez de montar e reler a data: a função roda milhões de vezes ao gerar planilhas.
+  const year = Number(value.slice(0, 4)), month = Number(value.slice(5, 7)), day = Number(value.slice(8));
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return day <= (month === 2 ? (leap ? 29 : 28) : month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31);
 }
 
 export function addDays(value: string, days: number): string {

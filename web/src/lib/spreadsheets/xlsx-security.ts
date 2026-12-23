@@ -347,5 +347,6 @@ export function prepareXlsxArchive(
     }
     canonical[entry.name] = content;
   }
-  return Buffer.from(zipSync(canonical, { level: 1 }));
+  // Sem compressão: o arquivo segue direto para o leitor, na memória, e comprimir só para descomprimir custava caro.
+  return Buffer.from(zipSync(canonical, { level: 0 }));
 }
