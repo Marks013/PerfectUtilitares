@@ -129,7 +129,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitest/coverage-v8": "4.1.12",
+    "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
     "knip": "6.57.0",
     "prisma": "7.10.1",
@@ -137,7 +137,7 @@
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "vite": "8.4.5",
-    "vitest": "4.1.12"
+    "vitest": "5.1.2"
   },
   "overrides": {
     "deepmerge-ts": "8.0.1",
