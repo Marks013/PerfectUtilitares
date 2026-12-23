@@ -1,8 +1,8 @@
 import { shortFpre136Minutes } from "./eligibility";
-import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
+import { hasFpre136FortyHourWeek } from "./imports/fpre136-schedule";
 import { clockMinutes, MAX_TURNO_WORK_BLOCK_MINUTES } from "./shift-catalog/domain";
 import type { EscalaEmployee, EscalaShift } from "./types";
-import { workforceClock } from "./workforce-clock";
+import { workforceClock } from "./workforce/workforce-clock";
 
 export const FORTY_HOUR_DAY_MINUTES = 480;
 

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
-import { EscalaError } from "@/lib/escalas/access";
+import { EscalaError } from "@/lib/escalas/access/access";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
-import { branchWorkforceClockId } from "@/lib/escalas/global-workforce-shift-rules";
+import { branchWorkforceClockId } from "@/lib/escalas/workforce/global-workforce-shift-rules";
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
-import { EscalaSolverError } from "@/lib/escalas/solver-client";
-import { RestOnlyClockRequired } from "@/lib/escalas/rest-only-clock-error";
-import { WorkforceDraftConflict } from "@/lib/escalas/workforce-conflict";
+import { EscalaSolverError } from "@/lib/escalas/solver/solver-client";
+import { RestOnlyClockRequired } from "@/lib/escalas/rest/rest-only-clock-error";
+import { WorkforceDraftConflict } from "@/lib/escalas/workforce/workforce-conflict";
 import { DELETE, GET, PATCH, POST } from "./route";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 
@@ -24,22 +24,22 @@ vi.mock("@/lib/prisma", () => {
     $executeRaw: vi.fn(), $queryRaw: vi.fn() };
   return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
 });
-vi.mock("@/lib/escalas/solver-client", async original => ({ ...await original<typeof import("@/lib/escalas/solver-client")>(), solveEscala: candidateDb.solver }));
-vi.mock("@/lib/escalas/solver-transport", async original => {
+vi.mock("@/lib/escalas/solver/solver-client", async original => ({ ...await original<typeof import("@/lib/escalas/solver/solver-client")>(), solveEscala: candidateDb.solver }));
+vi.mock("@/lib/escalas/solver/solver-transport", async original => {
   const crypto = await import("node:crypto");
-  return { ...await original<typeof import("@/lib/escalas/solver-transport")>(), solverCapability: () => "synthetic-route-cancel-token",
+  return { ...await original<typeof import("@/lib/escalas/solver/solver-transport")>(), solverCapability: () => "synthetic-route-cancel-token",
     candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "route-synthetic-receipt-key").update(payload).digest("hex") };
 });
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, createScope: null as string[] | null, shiftScope: [] as string[] | null, list: vi.fn(), get: vi.fn(), read: vi.fn(), create: vi.fn(), upgrade: vi.fn(), save: vi.fn(), generate: vi.fn(), recheck: vi.fn(), remove: vi.fn(), addEmployee: vi.fn(), removeEmployee: vi.fn(), changeAbsence: vi.fn(), rate: vi.fn(), module: vi.fn(), startOperation: vi.fn(), runOperation: vi.fn(), cancelOperation: vi.fn(), operationStatus: vi.fn() }));
-vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(),
+vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(),
   allowedBranches: async (actor: { admin: boolean }, capability?: string) => capability === "workspace.create" ? mocks.createScope : capability === "shift.manage" ? (actor.admin ? null : mocks.shiftScope) : actor.admin ? null : ["02"] }));
-vi.mock("@/lib/escalas/module-session", () => ({ getEscalaModuleSession: mocks.module }));
-vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: async () => {
+vi.mock("@/lib/escalas/access/module-session", () => ({ getEscalaModuleSession: mocks.module }));
+vi.mock("@/lib/escalas/access/operator-session-store", () => ({ getEscalaScopedModuleSession: async () => {
   const value = await mocks.module();
   return value ? { sessionId: value.id, principal: { tenantId: value.tenantId } } : null;
 } }));
-vi.mock("@/lib/escalas/solve-operations", () => ({ solveOwner: () => "session-owner", startGenerationOperation: mocks.startOperation, runGenerationOperation: mocks.runOperation, cancelGenerationOperation: mocks.cancelOperation, generationOperationStatus: mocks.operationStatus }));
+vi.mock("@/lib/escalas/solver/solve-operations", () => ({ solveOwner: () => "session-owner", startGenerationOperation: mocks.startOperation, runGenerationOperation: mocks.runOperation, cancelGenerationOperation: mocks.cancelOperation, generationOperationStatus: mocks.operationStatus }));
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => mocks.session) }));
 vi.mock("next/headers", async (original) => ({
   ...await original<typeof import("next/headers")>(),
@@ -50,7 +50,7 @@ vi.mock("@/lib/escalas/service", () => ({ listEscalas: mocks.list, getEscala: mo
   addEscalaEmployee: mocks.addEmployee, removeEscalaEmployee: mocks.removeEmployee, changeEscalaAbsence: mocks.changeAbsence, rebaseEscalaApproval: vi.fn(), validateEscalaOperational: vi.fn(), saveEscala: mocks.save, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck, deleteEscala: mocks.remove, parseEscalaInput: (value: unknown) => value }));
 
 const standingRest = vi.hoisted(() => ({ set: vi.fn(), all: vi.fn() }));
-vi.mock("@/lib/escalas/holiday-rest-standing.server", () => ({ setStandingHolidayRest: standingRest.set, setStandingHolidayRestAll: standingRest.all }));
+vi.mock("@/lib/escalas/holidays/holiday-rest-standing.server", () => ({ setStandingHolidayRest: standingRest.set, setStandingHolidayRestAll: standingRest.all }));
 
 const input = { branchCode: "2", branchName: "Filial 2", startDate: "2026-10-26", endDate: "2026-11-01" };
 const workspace = { id: "w1", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: true };
@@ -534,7 +534,7 @@ describe("/api/escalas", () => {
     });
     candidateDb.countOperation.mockImplementation(async ({ where }) => operations.filter(item => matches(item, where)).length);
     const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
-    const jobs = await vi.importActual<typeof import("@/lib/escalas/solve-operations")>("@/lib/escalas/solve-operations");
+    const jobs = await vi.importActual<typeof import("@/lib/escalas/solver/solve-operations")>("@/lib/escalas/solver/solve-operations");
     mocks.generate.mockImplementation(real.generateEscala); mocks.get.mockImplementation(real.getEscala);
     mocks.recheck.mockImplementation(real.recheckEscalaGeneration);
     mocks.startOperation.mockImplementation(jobs.startGenerationOperation); mocks.runOperation.mockImplementation(jobs.runGenerationOperation);

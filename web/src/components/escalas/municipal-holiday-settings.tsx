@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { isDate } from "@/lib/escalas/dates";
-import { municipalHolidayCalendarEntries, type MunicipalHolidayPreview, municipalHolidayPreviewSchema } from "@/lib/escalas/municipal-holiday-admin-preview";
-import { type HolidayWorkChanges, type HolidayWorkDenials, holidayWorkDenialsSchema, municipalHolidaySettingsSchema, type MunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
+import { municipalHolidayCalendarEntries, type MunicipalHolidayPreview, municipalHolidayPreviewSchema } from "@/lib/escalas/holidays/municipal-holiday-admin-preview";
+import { type HolidayWorkChanges, type HolidayWorkDenials, holidayWorkDenialsSchema, municipalHolidaySettingsSchema, type MunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";

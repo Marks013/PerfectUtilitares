@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { requireEscalaCapability } from "@/lib/escalas/access";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { requireEscalaCapability } from "@/lib/escalas/access/access";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
 import { buildScheduleReport } from "@/lib/escalas/shift-catalog/schedule-report";

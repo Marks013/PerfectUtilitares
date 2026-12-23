@@ -27,12 +27,12 @@ on:
       - web/scripts/escalas/verify-synthetic-metrics.py
       - web/scripts/escalas/test_verify_synthetic_metrics.py
       - web/src/lib/escalas/benchmark-synthetic-input.test.ts
-      - web/src/lib/escalas/sunday-sector-observations.ts
-      - web/src/lib/escalas/sunday-sector-observations.test.ts
-      - web/src/lib/escalas/coverage-presence.ts
-      - web/src/lib/escalas/validation.ts
-      - web/src/lib/escalas/generation.ts
-      - web/src/lib/escalas/preparation.ts
+      - web/src/lib/escalas/rest/sunday-sector-observations.ts
+      - web/src/lib/escalas/rest/sunday-sector-observations.test.ts
+      - web/src/lib/escalas/staffing/coverage-presence.ts
+      - web/src/lib/escalas/validation/validation.ts
+      - web/src/lib/escalas/generation/generation.ts
+      - web/src/lib/escalas/generation/preparation.ts
 
 permissions:
   contents: read
@@ -71,7 +71,7 @@ jobs:
       - name: Test synthetic metrics verifier
         run: python3 -m unittest discover -s scripts/escalas -p 'test_verify_synthetic_metrics.py'
       - name: Verify synthetic calendar and cross-role Sunday concentration
-        run: npm exec -- vitest run src/lib/escalas/benchmark-synthetic-input.test.ts src/lib/escalas/sunday-sector-observations.test.ts
+        run: npm exec -- vitest run src/lib/escalas/benchmark-synthetic-input.test.ts src/lib/escalas/rest/sunday-sector-observations.test.ts
       - name: Build isolated solver only
         run: docker build --target runtime -t web-escalas-solver:latest ops/escalas
       - name: Log hardware and source identity

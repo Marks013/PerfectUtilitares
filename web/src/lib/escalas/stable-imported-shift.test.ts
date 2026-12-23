@@ -1,8 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
-import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
+import { matchesRestOnlyReferences, prepareGeneration } from "./generation/generation";
 import { matchesHoursOnlyAssignments } from "./hours-reference";
-import { automaticShiftAlternatives, preparedShiftSignature, prepareRoster, stableShiftReferences } from "./preparation";
+import { automaticShiftAlternatives, preparedShiftSignature, prepareRoster, stableShiftReferences } from "./generation/preparation";
 import { adaptCompatibleSchedules } from "./schedule-adaptation";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { EscalaInput, EscalaShift } from "./types";

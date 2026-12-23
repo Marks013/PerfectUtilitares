@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { fillPlanningCreationMonth, openEscalasArea, openPlanningPicker, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { applyReplacement, downloadBytes, ensureSyntheticFpre136Clock, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
-import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-contracts";
+import type { ImportSyncPreviewResult } from "../src/lib/escalas/imports/import-sync-contracts";
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";

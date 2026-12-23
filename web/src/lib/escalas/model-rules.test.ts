@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { newEmployee } from "@/components/escalas/workspace-model";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { addDays, dateRange, dayOfWeek } from "./dates";
-import { prepareGeneration } from "./generation";
+import { prepareGeneration } from "./generation/generation";
 import { planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
-import { validateEscala } from "./validation";
-import { validateJourney, workJourney } from "./validation-time";
+import { validateEscala } from "./validation/validation";
+import { validateJourney, workJourney } from "./validation/validation-time";
 
 function fixture(weeks = 1): EscalaInput {
   const input = newInput("TEST", "Modelo supermercado", "2026-11", 42);

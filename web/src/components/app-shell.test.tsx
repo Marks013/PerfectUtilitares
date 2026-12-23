@@ -27,7 +27,7 @@ vi.mock("@/components/theme-toggle", () => ({
   ThemeToggle: () => <button type="button">Tema</button>,
 }));
 
-vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: state.module }));
+vi.mock("@/lib/escalas/access/operator-session-store", () => ({ getEscalaScopedModuleSession: state.module }));
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
 import { AppShell } from "./app-shell";
 

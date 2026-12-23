@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EscalaActor } from "@/lib/escalas/access";
+import type { EscalaActor } from "@/lib/escalas/access/access";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { POST } from "@/app/api/escalas/import/route";
-import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "@/lib/escalas/import-sync-contracts";
+import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "@/lib/escalas/imports/import-sync-contracts";
 const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), workspace: vi.fn(), update: vi.fn(), revision: vi.fn(), audit: vi.fn(), importSeed: vi.fn(), policy: vi.fn(), guard: vi.fn(), revisionRead: vi.fn(), approval: vi.fn(), catalog: vi.fn() }));
 // The client/route fixture has no workspaces other than w1.
 const workspaceDb = vi.hoisted(() => ({ findFirst: mocks.workspace, updateMany: mocks.update, findMany: async () => [] }));
@@ -15,7 +15,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {
   auditLog: { create: mocks.audit }, $transaction: mocks.transaction,
   escalaBranchPolicyVersion: { findFirst: mocks.approval },
 } }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
 const actor: EscalaActor = { tenantId: "tenant", userId: "admin", admin: true, accountSecurityVersion: 0 };

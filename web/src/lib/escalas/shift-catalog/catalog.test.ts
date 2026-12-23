@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTurnoCatalogEntry, findTurnoCatalogCode, getActiveTurnoCatalogEntry, listTrainingCatalogClocks, listTurnoCatalog, setTurnoCatalogArchived, syncTurnoCatalog } from "./catalog";
-vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(),
+vi.mock("../access/access", async original => ({ ...await original<typeof import("../access/access")>(),
   requireEscalaCapability: async (actor: { admin: boolean }) => {
     if (!actor.admin) { const { EscalaError } = await import("../errors"); throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administrador define turnos."); }
   }, lockEscalaAccess: async () => undefined }));

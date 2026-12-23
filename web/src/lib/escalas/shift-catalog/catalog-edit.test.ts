@@ -6,7 +6,7 @@ import { assertManualCatalogSelections } from "../draft-save-policy";
 import type { EscalaInput } from "../types";
 import type { TurnoClockMarks } from "./contracts";
 
-vi.mock("../access", () => ({ lockEscalaAccess: async () => undefined, requireEscalaCapability: async () => undefined }));
+vi.mock("../access/access", () => ({ lockEscalaAccess: async () => undefined, requireEscalaCapability: async () => undefined }));
 
 vi.mock("./catalog-maintenance", () => ({ readShiftCodeUsage: async () => (code: number) => db.used.includes(code) }));
 

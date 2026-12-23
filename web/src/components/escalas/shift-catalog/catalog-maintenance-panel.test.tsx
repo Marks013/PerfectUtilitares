@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { CatalogMaintenanceOperation, CatalogMaintenancePreview } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { EscalaAccessProvider } from "../access-context";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { dateRange, dayOfWeek } from "./dates";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
-import { validateEscala } from "./validation";
-import { validateJourney, workJourney } from "./validation-time";
+import { validateEscala } from "./validation/validation";
+import { validateJourney, workJourney } from "./validation/validation-time";
 
 function fixture(mealMinutes = 120): EscalaInput {
   const startDate = "2026-11-02", endDate = "2026-11-08";

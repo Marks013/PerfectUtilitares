@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { dateRange, dayOfWeek } from "./dates";
-import { applyBranchRestCalendar, variableRestGroups, variableRestIssues } from "./rest-configuration";
+import { applyBranchRestCalendar, variableRestGroups, variableRestIssues } from "./rest/rest-configuration";
 
 function fixture() {
   const input = newInput("02", "Filial sintética", "2027-01", 40);

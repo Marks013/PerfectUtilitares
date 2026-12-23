@@ -6,8 +6,8 @@ import type { GeneratedProposal } from "./mass-generation";
 import { newEmployee, newInput } from "./workspace-model";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { EscalaAccessProvider } from "./access-context";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
+import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 
 // Run the real hook, queue, requests and generation helper with stateful hook primitives.
 // This exercises async lifecycles without installing a DOM/browser test dependency.

@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import { ESCALA_OPERATOR_CAPABILITIES, type EscalaCapability } from "@/lib/escalas/permissions";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
+import { ESCALA_OPERATOR_CAPABILITIES, type EscalaCapability } from "@/lib/escalas/access/permissions";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 
 const AccessContext = createContext<EscalaClientAccess | null>(null);

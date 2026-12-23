@@ -1,4 +1,4 @@
-import type { ScheduleWorkbookPreview } from "@/lib/escalas/schedule-workbook-contracts";
+import type { ScheduleWorkbookPreview } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import { Check } from "./controls";
 import styles from "./escalas.module.css";
 

@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import type { EscalaActor } from "./access";
+import type { EscalaActor } from "./access/access";
 
 /**
  * Consecutive ordinary autosaves by the same person on the same draft share one stored revision.

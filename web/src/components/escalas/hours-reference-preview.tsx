@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export-labels";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export/export-labels";
 import { sortEmployees } from "@/lib/escalas/order";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { panelClass } from "./controls";

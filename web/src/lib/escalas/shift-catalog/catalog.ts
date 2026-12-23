@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getEscala, parseEscalaInput } from "../service";
-import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access";
+import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import { EscalaError } from "../errors";
 import { isPayrollPeriod, planningCompetence } from "../planning-calendar";

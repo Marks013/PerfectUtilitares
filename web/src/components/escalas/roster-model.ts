@@ -1,19 +1,19 @@
-import { applySaturdayClocks, isSaturdayClockDay } from "@/lib/escalas/saturday-clock";
+import { applySaturdayClocks, isSaturdayClockDay } from "@/lib/escalas/rest/saturday-clock";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { sameDraft } from "./draft-persistence";
 import { closedHolidayDates } from "@/lib/escalas/calendar";
-import { buildCoveragePresence } from "@/lib/escalas/coverage-presence";
+import { buildCoveragePresence } from "@/lib/escalas/staffing/coverage-presence";
 import { addDays, dayOfWeek, isDate, operationalDates, planningWeekDates } from "@/lib/escalas/dates";
-import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
-import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holiday-rest";
-import { usesMixed42Week } from "@/lib/escalas/labor-rules";
+import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-rest";
+import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holidays/holiday-rest";
+import { usesMixed42Week } from "@/lib/escalas/validation/labor-rules";
 import { assertManualWorkProtection } from "@/lib/escalas/manual-roster-edit";
-import { preparedShiftSignature } from "@/lib/escalas/preparation";
-import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { preparedShiftSignature } from "@/lib/escalas/generation/preparation";
+import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "@/lib/escalas/types";
-import { validateEscala } from "@/lib/escalas/validation";
-import { validateCoverage } from "@/lib/escalas/validation-time";
+import { validateEscala } from "@/lib/escalas/validation/validation";
+import { validateCoverage } from "@/lib/escalas/validation/validation-time";
 
 export type RosterDay = { employeeId: string; date: string };
 type RosterCoverageIssue = EscalaIssue & { sector: string };

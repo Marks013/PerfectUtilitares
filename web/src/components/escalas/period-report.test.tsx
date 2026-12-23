@@ -1,6 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { Check, Field } from "./controls";
 import { PeriodReport } from "./period-report";

@@ -1,4 +1,4 @@
-import type { AbsencePropagation } from "@/lib/escalas/global-workforce-absence-propagation";
+import type { AbsencePropagation } from "@/lib/escalas/workforce/global-workforce-absence-propagation";
 
 const dayLabel = (date: string) => date.split("-").reverse().slice(0, 2).join("/");
 const monthLabel = (date: string) => date.slice(0, 7).split("-").reverse().join("/");

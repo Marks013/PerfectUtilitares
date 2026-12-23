@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getRateLimitKey } from "@/lib/api/rate-limit";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
-import { requireEscalaAccountSession } from "@/lib/escalas/account-precedence.server";
-import { getEscalaAccountClientAccess } from "@/lib/escalas/account-access-view.server";
-import { ESCALA_ACCESS_COOKIE, escalaSessionCookieOptions, revokeEscalaModuleSessionCookie } from "@/lib/escalas/module-session";
-import { createEscalaScopedModuleSession, EscalaLoginRejectionLimitError } from "@/lib/escalas/operator-session-issuer";
-import { getEscalaScopedModuleSession, verifyEscalaScopedSessionCookie, escalaScopedClientAccess } from "@/lib/escalas/operator-session-store";
+import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
+import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
+import { ESCALA_ACCESS_COOKIE, escalaSessionCookieOptions, revokeEscalaModuleSessionCookie } from "@/lib/escalas/access/module-session";
+import { createEscalaScopedModuleSession, EscalaLoginRejectionLimitError } from "@/lib/escalas/access/operator-session-issuer";
+import { getEscalaScopedModuleSession, verifyEscalaScopedSessionCookie, escalaScopedClientAccess } from "@/lib/escalas/access/operator-session-store";
 import { logEscalaFailure } from "../../failure-log";
 
 export const runtime = "nodejs";

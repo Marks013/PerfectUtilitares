@@ -1,6 +1,6 @@
 import { assignmentKey } from "./assignment-key";
 import type { Prisma } from "@/generated/prisma/client";
-import type { EscalaActor } from "./access";
+import type { EscalaActor } from "./access/access";
 import { EscalaError } from "./errors";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesGenerationScenarioBasis } from "./hours-reference";
 import { manualRosterKey } from "./manual-roster-edit";

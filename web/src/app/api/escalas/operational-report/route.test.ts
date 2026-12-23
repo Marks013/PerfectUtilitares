@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
   escalaBranchAccess: { findMany: mocks.branches } } }));
-vi.mock("@/lib/escalas/operational-report-pdf", async original => {
-  const actual = await original<typeof import("@/lib/escalas/operational-report-pdf")>();
+vi.mock("@/lib/escalas/reports/operational-report-pdf", async original => {
+  const actual = await original<typeof import("@/lib/escalas/reports/operational-report-pdf")>();
   return { ...actual, exportOperationalReportPdf: async (...args: Parameters<typeof actual.exportOperationalReportPdf>) => {
     const bytes = await actual.exportOperationalReportPdf(...args);
     await mocks.afterRender();
@@ -12,13 +12,13 @@ vi.mock("@/lib/escalas/operational-report-pdf", async original => {
 import { PDFDocument } from "pdf-lib";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
-import { validateEscala } from "@/lib/escalas/validation";
-import { EscalaError } from "@/lib/escalas/access";
+import { validateEscala } from "@/lib/escalas/validation/validation";
+import { EscalaError } from "@/lib/escalas/access/access";
 import { GET, POST, HEAD } from "./route";
 
 const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), limit: vi.fn(), capacity: vi.fn(), user: vi.fn(), policy: vi.fn(), branches: vi.fn(), afterRender: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.access }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
 vi.mock("@/lib/escalas/service", () => ({ getEscalaForOperationalReport: mocks.get }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));

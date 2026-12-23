@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
+import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access/access";
 import { keepBranchProfile } from "./branch-profile";
 import { withoutOrphanMovementPriorities } from "./movement";
 import { stableEscalaJson } from "./operational-input-policy";

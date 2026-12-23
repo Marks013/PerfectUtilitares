@@ -3,7 +3,7 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { dateRange, dayOfWeek, monthBounds, operationalDates } from "@/lib/escalas/dates";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buildVacationAdvice, type VacationAdviceDay, vacationStartRestrictions } from "@/lib/escalas/vacation-advice";
+import { buildVacationAdvice, type VacationAdviceDay, vacationStartRestrictions } from "@/lib/escalas/reports/vacation-advice";
 import { buttonClass } from "./controls";
 import styles from "./vacation-advisor.module.css";
 import { displayDate, WEEKDAYS } from "./workspace-model";

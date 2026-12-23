@@ -8,7 +8,7 @@ import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-cho
 import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { isDate, operationalDates } from "@/lib/escalas/dates";
-import { holidayRestDates } from "@/lib/escalas/holiday-rest";
+import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { canStartShiftOnClosedSunday } from "@/lib/escalas/manual-roster-edit";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { clock, displayDate } from "../workspace-model";

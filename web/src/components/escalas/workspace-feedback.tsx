@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { buttonClass } from "./controls";
 import { escalaDuration } from "@/lib/escalas/dates";
-import { workforceConflictAction } from "@/lib/escalas/workforce-conflict";
+import { workforceConflictAction } from "@/lib/escalas/workforce/workforce-conflict";
 import type { EscalaGenerationConflict } from "@/lib/escalas/types";
 import { recoveryActionLabel, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
 import type { EscalaRecoveryContext } from "./recovery-navigation";

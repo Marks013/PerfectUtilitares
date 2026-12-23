@@ -1,5 +1,5 @@
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { administerEscalaOperators, listEscalaOperators } from "@/lib/escalas/operator-admin-service";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { administerEscalaOperators, listEscalaOperators } from "@/lib/escalas/access/operator-admin-service";
 import { requireSameOrigin, requireContentType, requireMaxContentLength, readJsonBody, enforcePersistentRateLimit, methodNotAllowed } from "@/lib/api/security";
 import { escalaFailure, escalaJson } from "../../http";
 export const runtime = "nodejs";

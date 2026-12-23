@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fixedRestConfigurationError } from "./fixed-rest";
+import { fixedRestConfigurationError } from "./rest/fixed-rest";
 import { isPlanningClosedHoliday } from "./calendar";
 import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
 import { canonicalBranchCode } from "./branch-code";

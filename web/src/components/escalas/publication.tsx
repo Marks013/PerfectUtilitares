@@ -3,14 +3,14 @@
 import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { useEffect, useRef, useState } from "react";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
-import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export-labels";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export/export-labels";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
-import { canExportSavedDraftPdf } from "@/lib/escalas/saved-draft-pdf";
+import { canExportSavedDraftPdf } from "@/lib/escalas/export/saved-draft-pdf";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
-import { isInformationalCoverageIssue } from "@/lib/escalas/validation-coverage";
+import { isInformationalCoverageIssue } from "@/lib/escalas/validation/validation-coverage";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { displayDate, responseMessage } from "./workspace-model";
 import { ProcessingBar } from "./workspace-feedback";

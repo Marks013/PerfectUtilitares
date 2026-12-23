@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { renderAsAdministrator } from "./access-test-support";
 import { EscalaAccessProvider } from "./access-context";
 import { describe, expect, it, vi } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { Publication } from "./publication";
 import { newEmployee, newInput } from "./workspace-model";

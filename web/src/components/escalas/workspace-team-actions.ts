@@ -1,7 +1,7 @@
-import type { EscalaMonthlyInheritance, EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
+import type { EscalaMonthlyInheritance, EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access/access-contracts";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import type { ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approval";
+import type { ClosedHolidayRestCommand } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { operationalCommand } from "./operational-client";
 import { requestWorkspaceJson } from "./workspace-client";
 
@@ -34,7 +34,7 @@ type Revision = Pick<EscalaWorkspace, "id" | "revision">;
 type TeamCommand =
   | ({ action: "ADD_EMPLOYEE" } & Required<EscalaEmployeeEnrollment>)
   | Pick<Extract<EscalaOperationalCommand, { action: "REMOVE_EMPLOYEE" }>, "action" | "employeeId">;
-export type AbsenceCommand = import("@/lib/escalas/access-contracts").EscalaAbsenceCommand;
+export type AbsenceCommand = import("@/lib/escalas/access/access-contracts").EscalaAbsenceCommand;
 export type CreateMonthOptions = { periodMode?: EscalaPeriodMode; branchName?: string; approvedPolicyVersionId?: string };
 export type CreateMonth = (branchCode: string, month: string, options?: CreateMonthOptions) => void;
 

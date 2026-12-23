@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { prepareGeneration } from "./generation";
-import { prepareRoster, refreshProposedWorkBlocks } from "./preparation";
+import { prepareGeneration } from "./generation/generation";
+import { prepareRoster, refreshProposedWorkBlocks } from "./generation/preparation";
 import { escalaInputSchema } from "./schema";
 import { storeClosingLabel, storeClosingMinutes } from "./store-hours";
 import type { EscalaInput } from "./types";

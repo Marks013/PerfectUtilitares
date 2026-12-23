@@ -1,6 +1,6 @@
 import type { EscalaInput, EscalaIssue } from "./types";
 import { addDays } from "./dates";
-import { CCT_UNTIL, SUPERMARKET_CCT } from "./labor-rules";
+import { CCT_UNTIL, SUPERMARKET_CCT } from "./validation/labor-rules";
 
 export const NIGHT_CREDIT_NOTICE = "A Escala mantém os horários registrados. O Departamento Pessoal confere o excedente noturno no sistema de folha. Este aviso não bloqueia a publicação.";
 

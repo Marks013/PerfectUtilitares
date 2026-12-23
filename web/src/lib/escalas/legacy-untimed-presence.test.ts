@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
-import { buildCoveragePresence, coverageAt } from "./coverage-presence";
-import { prepareGeneration } from "./generation";
+import { buildCoveragePresence, coverageAt } from "./staffing/coverage-presence";
+import { prepareGeneration } from "./generation/generation";
 import { assignmentPresentation } from "./presentation";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";

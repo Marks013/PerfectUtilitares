@@ -1,6 +1,6 @@
-import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access";
+import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { loadEscalaApproval } from "../approved-policy-service";
-import { checkWorkforceReady } from "../global-workforce-binding";
+import { checkWorkforceReady } from "../workforce/global-workforce-binding";
 import { getEscala } from "../service";
 import type { TurnoClockMarks } from "./contracts";
 import { createTurnoCatalogEntry } from "./catalog";

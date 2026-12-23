@@ -1,8 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { EscalasAdmin, type EscalasAdminSection } from "@/components/escalas/admin/escalas-admin";
 import { EscalaAccessBoundary } from "@/components/escalas/operational-access";
-import { getEscalaAccountClientAccess } from "@/lib/escalas/account-access-view.server";
-import { requireEscalaAccountSession } from "@/lib/escalas/account-precedence.server";
+import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
+import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, title: "Administração do Escalas" };

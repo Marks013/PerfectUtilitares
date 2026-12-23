@@ -1,8 +1,8 @@
 "use client";
 
 import { useId } from "react";
-import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
-import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-rest";
+import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { Check, controlClass, Field } from "./controls";
 import styles from "./escalas.module.css";

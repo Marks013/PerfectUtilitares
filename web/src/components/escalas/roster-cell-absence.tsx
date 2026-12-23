@@ -3,7 +3,7 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
-import { holidayRestDates } from "@/lib/escalas/holiday-rest";
+import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";

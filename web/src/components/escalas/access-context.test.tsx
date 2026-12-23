@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/permissions";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
+import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, EscalaAccessProvider, useEscalaClientAccess } from "./access-context";
 import { EscalaAccessBoundary } from "./operational-access";

@@ -1,4 +1,4 @@
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { listTurnoCatalogOptions } from "@/lib/escalas/shift-catalog/catalog-options";

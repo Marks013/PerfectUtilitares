@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { validateEmployeeForm } from "../../components/escalas/employee-form";
 import { pruneMixed42Sectors } from "../../components/escalas/workspace-model";
-import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
-import { materializeEscalaWorkforceDraft } from "./global-workforce-projection";
+import { escalaWorkforceSnapshotSchema } from "./workforce/global-workforce-domain";
+import { materializeEscalaWorkforceDraft } from "./workforce/global-workforce-projection";
 import { escalaInputSchema } from "./schema";
 import { materializeManualShiftOverrides, withManualShiftOverride, withManualShiftsInsideEmployment } from "./shift-catalog/manual-override";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "./types";

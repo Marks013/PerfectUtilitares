@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixedBoundaryReservations } from "./boundary";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import type { EscalaAssignment, EscalaInput } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscala } from "./validation/validation";
 
 function sundayMondayFixture(): EscalaInput {
   const startDate = "2026-10-26";

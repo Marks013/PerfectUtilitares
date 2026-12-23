@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newInput } from "@/components/escalas/workspace-model";
-import { validateCoverage } from "./validation-time";
+import { validateCoverage } from "./validation/validation-time";
 
 function scenario(estimated = true, minimum = 1) {
   const input = newInput("08", "Filial sintética", "2026-11", 42);

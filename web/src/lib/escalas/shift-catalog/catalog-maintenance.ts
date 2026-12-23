@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "../access";
+import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "../access/access";
 import { readEscalaApprovedPolicy } from "../approved-policy";
 import { EscalaError } from "../errors";
-import { parseWorkforceDraftState } from "../global-workforce-draft";
-import { escalaWorkforceSnapshotSchema } from "../global-workforce-domain";
+import { parseWorkforceDraftState } from "../workforce/global-workforce-draft";
+import { escalaWorkforceSnapshotSchema } from "../workforce/global-workforce-domain";
 import { stableEscalaJson } from "../operational-input-policy";
 import { escalaInputSchema } from "../schema";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "../types";

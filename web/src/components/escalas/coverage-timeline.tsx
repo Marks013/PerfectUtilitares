@@ -4,7 +4,7 @@ import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
 import { compareSectors } from "@/lib/escalas/order";
-import { buildCoveragePresence, coverageTimeline } from "@/lib/escalas/coverage-presence";
+import { buildCoveragePresence, coverageTimeline } from "@/lib/escalas/staffing/coverage-presence";
 import { buildEscalaSchedule, escalaDateLabel, escalaDuration } from "@/lib/escalas/presentation";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { controlClass, Field, panelClass } from "./controls";

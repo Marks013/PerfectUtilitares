@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dateRange, dayOfWeek, visibleDates } from "./dates";
 import { escalaInputSchema } from "./schema";
-import { validateEscala } from "./validation";
-import { planningWeeklyHours } from "./preparation";
-import { prepareGeneration } from "./generation";
+import { validateEscala } from "./validation/validation";
+import { planningWeeklyHours } from "./generation/preparation";
+import { prepareGeneration } from "./generation/generation";
 import type { EscalaInput } from "./types";
 
 function input(): EscalaInput {

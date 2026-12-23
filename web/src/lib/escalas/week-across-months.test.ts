@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { publishedPlanningContext } from "./continuity";
 import { dateRange } from "./dates";
 import type { EscalaEmployee, EscalaInput } from "./types";
-import { validateSavedEscala } from "./validation";
+import { validateSavedEscala } from "./validation/validation";
 
 // The week of 27/12/2026 to 02/01/2027 closes on 01/01. Both months must count the same days and hours.
 const first = "2026-12-27", last = "2027-01-02", newYear = "2027-01-01";

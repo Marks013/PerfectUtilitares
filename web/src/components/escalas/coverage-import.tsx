@@ -6,7 +6,7 @@ import type { EscalaInput } from "@/lib/escalas/types";
 import { compareSectors } from "@/lib/escalas/order";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
 import { MovementPriorities } from "./movement-priorities";
-import { matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, summarizeAutomaticCoverage } from "@/lib/escalas/automatic-coverage";
+import { matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, summarizeAutomaticCoverage } from "@/lib/escalas/generation/automatic-coverage";
 import { isDecember2026Cutover } from "@/lib/escalas/planning-calendar";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import {

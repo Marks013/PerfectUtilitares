@@ -3,8 +3,8 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
 import { useEffect, useId, useMemo, useRef, useState, type SetStateAction } from "react";
-import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, reportDateRequired, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
-import { operationalReportContext } from "@/lib/escalas/operational-report-context";
+import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, reportDateRequired, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/reports/operational-report-contracts";
+import { operationalReportContext } from "@/lib/escalas/reports/operational-report-context";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";

@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
-import type { HolidayWorkEntry } from "../src/lib/escalas/holiday-work-hours";
+import type { HolidayWorkEntry } from "../src/lib/escalas/holidays/holiday-work-hours";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { EscalaError } from "@/lib/escalas/access";
+import { EscalaError } from "@/lib/escalas/access/access";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { DELETE, GET, PATCH, POST } from "./route";
@@ -37,8 +37,8 @@ const mocks = vi.hoisted(() => ({
   lockTable: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
-vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(),
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
+vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(),
   allowedBranches: mocks.branches, requireEscalaCapability: mocks.capability }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
 vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({

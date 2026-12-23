@@ -3,7 +3,7 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
+import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -11,14 +11,14 @@ import { useRosterKeyboard } from "./roster-keyboard";
 import styles from "./escalas.module.css";
 import filtersStyles from "./planning-controls.module.css";
 import { dateRange, dayOfWeek, escalaDuration, operationalDates } from "@/lib/escalas/dates";
-import { eligibleHolidayWork, holidayWorkKey, type HolidayWorkCategory, type HolidayWorkEntry } from "@/lib/escalas/holiday-work-hours";
-import { canApproveClosedHolidayRest, type ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approval";
+import { eligibleHolidayWork, holidayWorkKey, type HolidayWorkCategory, type HolidayWorkEntry } from "@/lib/escalas/holidays/holiday-work-hours";
+import { canApproveClosedHolidayRest, type ClosedHolidayRestCommand } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import { holidayLabel, operationalClosedHolidayDates } from "@/lib/escalas/calendar";
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
 import { compareSectors, sortHoursEmployees, type EscalaDisplayOrder } from "@/lib/escalas/order";
 import { rosterCellColors, ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
-import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { assignmentPresentation, buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";

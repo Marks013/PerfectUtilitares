@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { EscalaEmployee, EscalaInput, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { getEscala, parseEscalaInput, saveEscala } from "../service";
-import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access";
+import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { canAssignCatalogShift } from "./reference-choices";
-import { validateEscala } from "../validation";
+import { validateEscala } from "../validation/validation";
 import { findTurnoCatalogCode, getActiveTurnoCatalogEntry } from "./catalog";
 import type { TurnoSwapPreviewDto, TurnoSwapRequest, TurnoSwapPreviewRequest, TurnoSwapApplyRequest, TurnoSwapAffectedDayDto, TurnoSwapPreservedDayDto } from "./contracts";
 import { fitsTurnoWorkBlockLimit, isValidatorIntegrationCode, markingKey, markingsFromShift, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "./domain";
@@ -16,10 +16,10 @@ import { generationScenarioBasis } from "../hours-reference";
 import { escalaDuration, operationalDates } from "../dates";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { stableEscalaJson } from "../operational-input-policy";
-import { firstMandatoryCoverageIncrease } from "../roster-quality";
-import { checkWorkforceReady } from "../global-workforce-binding";
+import { firstMandatoryCoverageIncrease } from "../generation/roster-quality";
+import { checkWorkforceReady } from "../workforce/global-workforce-binding";
 import { draftManualRosterEdits, manualCalendarProtection } from "../manual-roster-edit";
-import { assertTrainingDraftUnchanged } from "../training-draft-guard";
+import { assertTrainingDraftUnchanged } from "../training/training-draft-guard";
 
 type SwapComputation = {
   preview: TurnoSwapPreviewDto;

@@ -2,7 +2,7 @@
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
-import type { EscalaApprovedPolicyView, EscalaApprovePolicyCommand } from "@/lib/escalas/access-contracts";
+import type { EscalaApprovedPolicyView, EscalaApprovePolicyCommand } from "@/lib/escalas/access/access-contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
 import { useApprovedPolicies } from "./approved-forms";

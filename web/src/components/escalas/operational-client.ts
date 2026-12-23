@@ -1,4 +1,4 @@
-import type { EscalaApprovedCreationMetadata, EscalaApprovedPolicyView, EscalaOperationalCommand, EscalaSessionResponse } from "@/lib/escalas/access-contracts";
+import type { EscalaApprovedCreationMetadata, EscalaApprovedPolicyView, EscalaOperationalCommand, EscalaSessionResponse } from "@/lib/escalas/access/access-contracts";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
 import type { EscalaWorkspace } from "@/lib/escalas/types";

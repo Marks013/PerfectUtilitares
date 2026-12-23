@@ -3,8 +3,8 @@ import type { Key, ReactElement } from "react";
 import { encode } from "next-auth/jwt";
 vi.mock("@/lib/auth/site-session-secret", () => ({ siteSessionSecret: "synthetic-f08-site-cookie-test-key-795" }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import type { EscalaSessionResponse } from "@/lib/escalas/access-contracts";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
+import type { EscalaSessionResponse } from "@/lib/escalas/access/access-contracts";
 
 const mocks = vi.hoisted(() => ({ account: vi.fn(), module: vi.fn(), policy: vi.fn(), grants: vi.fn(), workspace: vi.fn(), siteCookie: "" }));
 const hooks = vi.hoisted(() => ({
@@ -81,8 +81,8 @@ vi.mock("@/auth", () => ({ auth: mocks.account }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ cookie: mocks.siteCookie }) }));
 vi.mock("@/app/login/actions", () => ({ logoutAction: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaBranchAccess: { findMany: mocks.grants } } }));
-vi.mock("@/lib/escalas/operator-session-store", async original => ({
-  ...await original<typeof import("@/lib/escalas/operator-session-store")>(), getEscalaScopedModuleSession: mocks.module,
+vi.mock("@/lib/escalas/access/operator-session-store", async original => ({
+  ...await original<typeof import("@/lib/escalas/access/operator-session-store")>(), getEscalaScopedModuleSession: mocks.module,
 }));
 vi.mock("@/components/escalas/escalas-workspace", async () => {
   const { useEscalaClientAccess } = await import("@/components/escalas/access-context");

@@ -1,17 +1,17 @@
 import { escalaDuration, operationalDates } from "./dates";
-import { effectiveScheduleMode, fpre136WeekdayMinutes } from "./fpre136-schedule";
-import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
+import { effectiveScheduleMode, fpre136WeekdayMinutes } from "./imports/fpre136-schedule";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export/export-labels";
 import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees, sortRestEntries } from "./order";
 import { applyRestEligibility, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
-import { usesMixed42Week } from "./labor-rules";
-import { importedShiftReference } from "./preparation";
-import { WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
+import { usesMixed42Week } from "./validation/labor-rules";
+import { importedShiftReference } from "./generation/preparation";
+import { WORKBOOK_PAID_BREAK_MARKER } from "./workbook/schedule-workbook-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 
 import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./shift-catalog/reference-choices";
-import { latestClockChange } from "./latest-clock";
+import { latestClockChange } from "./imports/latest-clock";
 const ESCALA_LEGEND = "F = Folga | FE = Feriado, loja fechada | T = Trabalho | ENC = Sem horário fixo | NP = Não processado | AF = Afastado ou desligado | FV = Fora do vínculo | X = Não incluído ou não considerado";
 export const CARRIED_HOLIDAY_REST_LEGEND = "* na célula: feriado que coincide com folga mensal herdada";
 export type EscalaExportMode = "rest" | "hours" | "both";

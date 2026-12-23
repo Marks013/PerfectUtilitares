@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestImportReplacement, validateImportPreview, IMPORT_REPLACEMENT_TIMEOUT } from "./import-replacement-client";
-import type { ImportSyncCommand, ImportSyncPreview } from "@/lib/escalas/import-sync-contracts";
+import type { ImportSyncCommand, ImportSyncPreview } from "@/lib/escalas/imports/import-sync-contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 
 const file = new File(["arquivo sintético"], "fonte.csv", { type: "text/csv" });

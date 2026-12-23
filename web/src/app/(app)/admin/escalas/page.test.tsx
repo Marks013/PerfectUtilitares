@@ -7,8 +7,8 @@ vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`redirect:${to}`); },
   notFound: () => { throw new Error("not-found"); },
 }));
-vi.mock("@/lib/escalas/account-precedence.server", () => ({ requireEscalaAccountSession: state.account }));
-vi.mock("@/lib/escalas/account-access-view.server", () => ({ getEscalaAccountClientAccess: state.context }));
+vi.mock("@/lib/escalas/access/account-precedence.server", () => ({ requireEscalaAccountSession: state.account }));
+vi.mock("@/lib/escalas/access/account-access-view.server", () => ({ getEscalaAccountClientAccess: state.context }));
 
 const administrator = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
 const open = (...secao: string[]) => EscalasAdminPage({ params: Promise.resolve({ secao: secao.length ? secao : undefined }) });

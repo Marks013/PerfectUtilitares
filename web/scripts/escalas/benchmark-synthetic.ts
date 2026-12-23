@@ -5,13 +5,13 @@ import { spawnSync } from "node:child_process";
 import { loadavg } from "node:os";
 import { pathToFileURL } from "node:url";
 import { newEmployee, newInput } from "../../src/components/escalas/workspace-model";
-import { prepareGeneration } from "../../src/lib/escalas/generation";
-import { validateEscala } from "../../src/lib/escalas/validation";
+import { prepareGeneration } from "../../src/lib/escalas/generation/generation";
+import { validateEscala } from "../../src/lib/escalas/validation/validation";
 import { dateRange } from "../../src/lib/escalas/dates";
 import { escalaInputSchema } from "../../src/lib/escalas/schema";
 import type { EscalaInput, EscalaSolveResult } from "../../src/lib/escalas/types";
 import { independentShortage, weekendMetrics } from "./benchmark-metrics";
-import { sundaySectorObservations, sundaySectorVariation } from "../../src/lib/escalas/sunday-sector-observations";
+import { sundaySectorObservations, sundaySectorVariation } from "../../src/lib/escalas/rest/sunday-sector-observations";
 import { BASELINE_REVISION, benchmarkPython, sourceSnapshot, quantile } from "./benchmark-runtime";
 
 type Variant = "baseline" | "corrected" | "workers2" | "linearization1" | "symmetry1";

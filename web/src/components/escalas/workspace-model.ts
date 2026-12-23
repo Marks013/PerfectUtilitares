@@ -1,7 +1,7 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation, WeeklyHours } from "@/lib/escalas/types";
-import { effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, usesMixed42Week } from "@/lib/escalas/labor-rules";
-import { planningWeeklyHours } from "@/lib/escalas/preparation";
+import { effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, usesMixed42Week } from "@/lib/escalas/validation/labor-rules";
+import { planningWeeklyHours } from "@/lib/escalas/generation/preparation";
 import { withoutLocalClockChoices } from "@/lib/escalas/hours-reference";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";

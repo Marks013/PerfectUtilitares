@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { changeBranchWeeklyHours, newInput, weeklyHoursOptions } from "@/components/escalas/workspace-model";
 import { clockSuggestionDisabled, defaultEscalaExportMode } from "./clock-suggestion";
-import { assertGenerationRosterReady } from "./generation-readiness";
-import { carryMonthlyConfiguration } from "./monthly-creation";
+import { assertGenerationRosterReady } from "./generation/generation-readiness";
+import { carryMonthlyConfiguration } from "./monthly/monthly-creation";
 import type { EscalaInput } from "./types";
 
 const draft = (hours: 40 | 42 | 44, generationMode?: EscalaInput["generationMode"]): EscalaInput =>

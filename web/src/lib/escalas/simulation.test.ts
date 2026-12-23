@@ -1,10 +1,10 @@
 import { vi, describe, expect, it } from "vitest";
 import { dateRange, dayOfWeek } from "./dates";
-import { prepareGeneration } from "./generation";
-import { effectiveWeeklyMinutes } from "./labor-rules";
+import { prepareGeneration } from "./generation/generation";
+import { effectiveWeeklyMinutes } from "./validation/labor-rules";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscala } from "./validation/validation";
 
 function reference(weekday = "07:00-11:00 / 13:00-16:20"): EscalaInput {
   return { schemaVersion: 1, branchCode: "02", branchName: "Filial teste", startDate: "2026-11-02", endDate: "2026-11-08", defaultWeeklyHours: 42, timeZone: "America/Sao_Paulo",

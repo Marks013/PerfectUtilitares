@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { adminNavGroups } from "@/components/admin/admin-nav-groups";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { EscalaAccessProvider } from "../access-context";

@@ -1,6 +1,6 @@
 import { jsonError, methodNotAllowed } from "@/lib/api/security";
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { readFixedRestChangesSincePrevious } from "@/lib/escalas/fixed-rest-previous.server";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
+import { readFixedRestChangesSincePrevious } from "@/lib/escalas/rest/fixed-rest-previous.server";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";

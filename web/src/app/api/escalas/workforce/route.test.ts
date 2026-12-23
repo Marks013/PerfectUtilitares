@@ -5,7 +5,7 @@ const calls = vi.hoisted(() => ({ guard: vi.fn(), limit: vi.fn(), user: vi.fn(),
   lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(),
   catalogList: vi.fn(), catalogCreate: vi.fn(), payrollReferenceFind: vi.fn(), payrollReferenceList: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: calls.guard }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: calls.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: calls.limit }));
 vi.mock("@/lib/prisma", () => {
   const db = { $executeRaw: calls.lock, $queryRaw: vi.fn(), user: { findFirst: calls.user }, escalaModuleAccessPolicy: { findUnique: calls.policy },

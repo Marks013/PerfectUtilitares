@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { dateRange } from "../dates";
 import type { EscalaInput } from "../types";
 import { escalaInputSchema } from "../schema";
-import { matchesRestOnlyReferences, prepareGeneration } from "../generation";
-import { prepareRoster } from "../preparation";
+import { matchesRestOnlyReferences, prepareGeneration } from "../generation/generation";
+import { prepareRoster } from "../generation/preparation";
 import { generationScenarioBasis } from "../hours-reference";
 import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./manual-override";
 

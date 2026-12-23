@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { addEmployeeFromEscalaApprovedModel, buildEscalaApprovedPolicy,
   createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
-import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
-import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
-import { carryMonthlyConfiguration } from "./monthly-creation";
+import { assertApprovedWorkforceClocks } from "./workforce/global-workforce-clock-protection";
+import type { EscalaWorkforceSnapshot } from "./workforce/global-workforce-domain";
+import { carryMonthlyConfiguration } from "./monthly/monthly-creation";
 import { scopedMonthDraft } from "./scoped-month-draft";
-import { branchWorkforceClockId } from "./global-workforce-shift-rules";
+import { branchWorkforceClockId } from "./workforce/global-workforce-shift-rules";
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaInput } from "./types";
 

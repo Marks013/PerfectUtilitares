@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace-model";
 import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar";
 import { EscalaError } from "@/lib/escalas/errors";
-import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
+import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { savedWorkspaceView } from "@/lib/escalas/saved-workspace-view";
 import { POST } from "./route";
 
@@ -11,10 +11,10 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(), capability: vi.fn(), lock: vi.fn(), registry: vi.fn(), ready: vi.fn(),
   find: vi.fn(), update: vi.fn(), store: vi.fn(), audit: vi.fn(), context: vi.fn(),
 }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/escalas/access")>()),
+vi.mock("@/lib/escalas/access/access", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/escalas/access/access")>()),
   requireEscalaCapability: mocks.capability, lockEscalaAccess: mocks.lock,
 }));
 vi.mock("@/lib/api/security", async importOriginal => ({
@@ -24,7 +24,7 @@ vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
 vi.mock("@/lib/escalas/planning-context.server", () => ({
   planningContext: mocks.context,
 }));
-vi.mock("@/lib/escalas/global-workforce-binding", () => ({ checkWorkforceWrite: mocks.ready }));
+vi.mock("@/lib/escalas/workforce/global-workforce-binding", () => ({ checkWorkforceWrite: mocks.ready }));
 vi.mock("@/lib/prisma", () => {
   const tables = { escalaWorkspace: { findFirst: mocks.find, updateMany: mocks.update },
     escalaRevision: { create: mocks.store }, auditLog: { create: mocks.audit },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type FixedRestChanges, summarizeFixedRest } from "@/lib/escalas/fixed-rest-summary";
+import { type FixedRestChanges, summarizeFixedRest } from "@/lib/escalas/rest/fixed-rest-summary";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { FixedRestNotice } from "./fixed-rest-notice";
 

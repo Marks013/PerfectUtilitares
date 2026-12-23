@@ -4,10 +4,10 @@ import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { dateRange } from "./dates";
-import { exportEscalaPdf, exportEscalaXlsx } from "./export";
+import { exportEscalaPdf, exportEscalaXlsx } from "./export/export";
 import { assignmentPresentation, buildEscalaPresentation, escalaShiftCodes } from "./presentation";
 import type { EscalaWorkspace } from "./types";
-import { analyzeCoverage } from "./coverage-analysis";
+import { analyzeCoverage } from "./staffing/coverage-analysis";
 
 function fixture(month = "2026-12", branch = "02"): EscalaWorkspace {
   const raw = newInput(branch, "Loja de teste", month, 42);

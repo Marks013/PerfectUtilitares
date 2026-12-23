@@ -8,7 +8,7 @@ import {
   scheduleWorkbookAbsenceRequestSchema, scheduleWorkbookDiagnosticsSchema, workbookManualClockChoicesSchema,
   type ScheduleWorkbookAbsenceRequest, type ScheduleWorkbookCommand,
   type ScheduleWorkbookConflict, type ScheduleWorkbookDiagnostics, type ScheduleWorkbookPreview,
-} from "@/lib/escalas/schedule-workbook-contracts";
+} from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";

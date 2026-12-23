@@ -1,6 +1,6 @@
 import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
-import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
-import { branchClosesOnSunday } from "@/lib/escalas/rest-configuration";
+import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-rest";
+import { branchClosesOnSunday } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaEmployee, EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { validateEmployeeForm } from "./employee-form";
 

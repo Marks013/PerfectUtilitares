@@ -2,8 +2,8 @@
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
-import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rules";
+import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
+import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/validation/labor-rules";
 import { sortEmployees } from "@/lib/escalas/order";
 import styles from "./escalas.module.css";
 
@@ -16,7 +16,7 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context"
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { BulkControls } from "./bulk-controls";
 import { FixedRestFields, PreferredRestDays } from "./fixed-rest-fields";
-import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { HistoryEditor } from "./employee-history-editor";
 import { PersonClock } from "./person-clock";

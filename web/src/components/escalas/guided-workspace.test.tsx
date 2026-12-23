@@ -1,8 +1,8 @@
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "./access-context";
 import { EscalasWorkspace } from "./escalas-workspace";

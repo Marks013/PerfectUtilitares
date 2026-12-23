@@ -1,8 +1,8 @@
 import { addDays, dateRange, monthBounds, operationalDates, visibleDates } from "@/lib/escalas/dates";
 import { operationalEscalaInput } from "@/lib/escalas/eligibility";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import { reportSectorsInDates } from "@/lib/escalas/operational-report-context";
-import { OPERATIONAL_REPORT_SECTIONS } from "@/lib/escalas/operational-report-contracts";
+import { reportSectorsInDates } from "@/lib/escalas/reports/operational-report-context";
+import { OPERATIONAL_REPORT_SECTIONS } from "@/lib/escalas/reports/operational-report-contracts";
 import { compareSectors } from "@/lib/escalas/order";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { planPeriod } from "./plan-selector";

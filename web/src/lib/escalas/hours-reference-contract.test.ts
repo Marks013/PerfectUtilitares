@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments, validateHoursReferences } from "./hours-reference";
-import { prepareGeneration } from "./generation";
+import { prepareGeneration } from "./generation/generation";
 import { assignmentKey } from "./manual-absence";
 
 function fixture() {

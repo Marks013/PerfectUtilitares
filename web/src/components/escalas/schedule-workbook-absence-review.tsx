@@ -5,7 +5,7 @@ import { addDays, isDate } from "@/lib/escalas/dates";
 import {
   scheduleWorkbookAbsenceConfirmationSchema,
   type ScheduleWorkbookAbsenceConfirmation, type ScheduleWorkbookAbsenceRequest,
-} from "@/lib/escalas/schedule-workbook-contracts";
+} from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import { controlClass, Field } from "./controls";
 import styles from "./escalas.module.css";
 import { displayDate } from "./workspace-model";

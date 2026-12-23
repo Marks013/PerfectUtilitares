@@ -10,10 +10,10 @@ import { GET, HEAD, POST } from "./route";
 const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), authorize: vi.fn(), limit: vi.fn(), capacity: vi.fn(), holidayHours: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.access }));
-vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(), requireEscalaCapability: mocks.authorize }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
+vi.mock("@/lib/escalas/access/access", async original => ({ ...await original<typeof import("@/lib/escalas/access/access")>(), requireEscalaCapability: mocks.authorize }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
-vi.mock("@/lib/escalas/holiday-work-hours.server", () => ({ readHolidayWorkReportHours: mocks.holidayHours }));
+vi.mock("@/lib/escalas/holidays/holiday-work-hours.server", () => ({ readHolidayWorkReportHours: mocks.holidayHours }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));
 

@@ -6,7 +6,7 @@ import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), load: vi.fn(), previous: vi.fn(), revision: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.auth }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.auth }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.load }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: { findFirst: mocks.previous }, escalaRevision: { findFirst: mocks.revision } } }));
 

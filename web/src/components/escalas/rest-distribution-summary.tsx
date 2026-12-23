@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { restPairSummary } from "@/lib/escalas/rest-quality";
-import { sundaySectorObservations } from "@/lib/escalas/sunday-sector-observations";
+import { restPairSummary } from "@/lib/escalas/rest/rest-quality";
+import { sundaySectorObservations } from "@/lib/escalas/rest/sunday-sector-observations";
 import { sortEmployees } from "@/lib/escalas/order";
 import type { EscalaInput } from "@/lib/escalas/types";
 import styles from "./escalas.module.css";

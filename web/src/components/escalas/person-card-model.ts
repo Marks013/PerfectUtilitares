@@ -1,5 +1,5 @@
 import { addDays } from "@/lib/escalas/dates";
-import { latestClockLabel } from "@/lib/escalas/latest-clock";
+import { latestClockLabel } from "@/lib/escalas/imports/latest-clock";
 import { escalaAbsenceReasonLabels, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { savedEmployeeClocks } from "./saved-employee-clocks";
 import { displayDate } from "./workspace-model";

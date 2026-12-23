@@ -4,8 +4,8 @@ import { branchProfileOf, branchProfileSchema, legacyBranchProfile, type BranchP
 import { applyLocalHolidayCalendar } from "./calendar";
 export { keepBranchProfile } from "./branch-profile";
 import { canonicalBranchCode } from "./branch-code";
-import { requireMunicipalHolidayAdministrator } from "./municipal-holiday-settings.server";
-import type { EscalaActor } from "./access";
+import { requireMunicipalHolidayAdministrator } from "./holidays/municipal-holiday-settings.server";
+import type { EscalaActor } from "./access/access";
 import type { EscalaInput } from "./types";
 
 /** Administrative parameter of one branch; absent rows keep the legacy rule so nothing changes silently. */

@@ -15,7 +15,7 @@ import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } 
 import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
 import { loadWorkspaceIndex } from "./workspace-index";
 import { pendingNavigation, sameWorkspacePeriod, type WorkspacePeriod } from "./workspace-navigation";
-import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
+import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 import { workspaceImportAction } from "./workspace-import-action";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";

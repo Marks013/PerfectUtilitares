@@ -4,8 +4,8 @@ import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { discardOpeningPreview, openEscalasArea, revealEscalasControl } from "./escalas-selection";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
-import type { ImportSyncApplyResult, ImportSyncPreview, ImportSyncPurpose } from "../src/lib/escalas/import-sync-contracts";
-import type { EscalaAdministrationView, EscalaApprovedPolicyView, EscalaOperatorAdminHttpCommand, EscalaOperatorView, EscalaPolicyCommand } from "../src/lib/escalas/access-contracts";
+import type { ImportSyncApplyResult, ImportSyncPreview, ImportSyncPurpose } from "../src/lib/escalas/imports/import-sync-contracts";
+import type { EscalaAdministrationView, EscalaApprovedPolicyView, EscalaOperatorAdminHttpCommand, EscalaOperatorView, EscalaPolicyCommand } from "../src/lib/escalas/access/access-contracts";
 import type { EscalaInput } from "../src/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "../src/lib/escalas/shift-catalog/contracts";
 
@@ -219,7 +219,7 @@ export async function nominalEntry(page: Page, username: string, { reuseOpenForm
   await page.getByRole("button", { name: /^(Liberar planejamento|Entrar e abrir um novo acesso|Tentar novamente)$/ }).click();
   await expect(page.getByRole("button", { name: "Bloquear Escalas", exact: true })).toBeVisible();
   const session = await page.request.get("/api/escalas/access/session"); expect(session.status()).toBe(200);
-  return session.json() as Promise<import("../src/lib/escalas/access-contracts").EscalaSessionResponse>;
+  return session.json() as Promise<import("../src/lib/escalas/access/access-contracts").EscalaSessionResponse>;
 }
 
 export async function responseWorkspace(response: Pick<APIResponse, "status" | "json">, status = 200): Promise<EscalaWorkspace> {

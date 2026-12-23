@@ -1,8 +1,8 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
+import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { EscalaAccessProvider } from "./access-context";
 import { Check, Field } from "./controls";
 import { changeMunicipalHoliday, MunicipalHolidaySettingsPanel } from "./municipal-holiday-settings";

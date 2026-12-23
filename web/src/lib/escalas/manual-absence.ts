@@ -1,7 +1,7 @@
 import { stableEscalaJson } from "./stable-json";
 import { assignmentKey } from "./assignment-key";
 import type { Prisma } from "@/generated/prisma/client";
-import type { EscalaAbsenceCommand } from "./access-contracts";
+import type { EscalaAbsenceCommand } from "./access/access-contracts";
 import { fixedBoundaryReservations } from "./boundary";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, dateRange, isDate, operationalDates } from "./dates";

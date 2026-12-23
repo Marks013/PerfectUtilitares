@@ -1,8 +1,8 @@
 import { messageWithGuidance } from "@/lib/escalas/error-guidance";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
-import { EscalaError } from "@/lib/escalas/access";
-import { EscalaSolverError } from "@/lib/escalas/solver-client";
+import { EscalaError } from "@/lib/escalas/access/access";
+import { EscalaSolverError } from "@/lib/escalas/solver/solver-client";
 
 export function escalaJson(value: unknown, status = 200) {
   return NextResponse.json(value, { status, headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } });

@@ -1,5 +1,5 @@
 import type { EscalaEmployee, EscalaInput } from "./types";
-import { fpre136WeekdayMinutes } from "./fpre136-schedule";
+import { fpre136WeekdayMinutes } from "./imports/fpre136-schedule";
 
 const oldShortScheduleExclusion = "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados.";
 

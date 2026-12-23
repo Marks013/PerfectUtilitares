@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { prepareRoster } from "@/lib/escalas/preparation";
-import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { prepareRoster } from "@/lib/escalas/generation/preparation";
+import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field } from "./controls";
 import { errorMessage, weeklyHoursOptions } from "./workspace-model";

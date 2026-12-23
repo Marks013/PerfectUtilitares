@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/escalas/route";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { EscalaError } from "./access";
+import { EscalaError } from "./access/access";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
 import { dateRange, dayOfWeek } from "./dates";
 import { createEscala, generateEscala, getEscala, saveEscala, upgradeEscalaCalendar } from "./service";
 import type { EscalaInput } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscala } from "./validation/validation";
 
 const db = vi.hoisted(() => ({ rows: new Map<string, Record<string, unknown>>(), versions: new Map<string, Record<string, unknown>>(),
   inserts: vi.fn(), updates: vi.fn(), audits: vi.fn(), deletion: vi.fn(), published: vi.fn(), solve: vi.fn(),
   approval: vi.fn(), session: vi.fn(), stale: false }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: nominal }) }));
+vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: nominal }) }));
 vi.mock("@/lib/api/security", async original => ({
   ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null,
 }));
-vi.mock("./solver-client", async (original) => ({ ...await original<typeof import("./solver-client")>(), solveEscala: db.solve }));
-vi.mock("./solver-transport", async (original) => {
+vi.mock("./solver/solver-client", async (original) => ({ ...await original<typeof import("./solver/solver-client")>(), solveEscala: db.solve }));
+vi.mock("./solver/solver-transport", async (original) => {
   const { createHmac } = await import("node:crypto");
-  return { ...await original<typeof import("./solver-transport")>(),
+  return { ...await original<typeof import("./solver/solver-transport")>(),
     candidateReferenceSignature: (payload: string) => createHmac("sha256", "synthetic-december-key").update(payload).digest("hex") };
 });
 vi.mock("@/lib/prisma", () => {

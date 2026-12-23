@@ -13,7 +13,7 @@ import { EscalasStatus } from "./escalas-status";
 import { Proposals, Publication, ValidationResults } from "./results";
 import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { EscalaAccessProvider } from "./access-context";
 import { applyRosterChanges, canEditBranchRosterDay, rosterShiftOptions, swapRosterDays } from "./roster-model";
 import { addDays } from "@/lib/escalas/dates";

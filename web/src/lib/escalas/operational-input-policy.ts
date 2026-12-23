@@ -1,10 +1,10 @@
 import { stableEscalaJson } from "./stable-json";
-import { isSaturdayClockDay, withoutAddedSaturdayShifts } from "./saturday-clock";
+import { isSaturdayClockDay, withoutAddedSaturdayShifts } from "./rest/saturday-clock";
 import { applyLocalHolidayCalendar, closedHolidayDates } from "./calendar";
 import { EscalaError } from "./errors";
 import { manualRosterKey } from "./manual-roster-edit";
-import type { EscalaCapability } from "./permissions";
-import { planningWeeklyHours } from "./preparation";
+import type { EscalaCapability } from "./access/permissions";
+import { planningWeeklyHours } from "./generation/preparation";
 import type { EscalaInput } from "./types";
 
 export { stableEscalaJson };

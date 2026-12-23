@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { EscalaOperatorView } from "@/lib/escalas/access-contracts";
-import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/permissions";
+import type { EscalaOperatorView } from "@/lib/escalas/access/access-contracts";
+import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import { operatorBranchGrantsForCommand, operatorCapabilityGroups, previewOperatorBranchAccess } from "./operator-administration";
 
 describe("operator grant editing boundary", () => {

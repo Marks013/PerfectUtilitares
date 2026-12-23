@@ -1,9 +1,9 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
-import { fpre136ClockPolicy } from "./fpre136-clock-policy";
-import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
-import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./preparation";
+import { fpre136ClockPolicy } from "./imports/fpre136-clock-policy";
+import { hasFpre136FortyHourWeek } from "./imports/fpre136-schedule";
+import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./generation/preparation";
 import { reducedClockMinutes } from "./reduced-clock";
-import { usesEntryOnlyClockProfile } from "./rest-configuration";
+import { usesEntryOnlyClockProfile } from "./rest/rest-configuration";
 import type { EscalaInput } from "./types";
 
 export type ScheduleStrategy = "PRESERVE_START" | "PRESERVE_END" | "BOTH";

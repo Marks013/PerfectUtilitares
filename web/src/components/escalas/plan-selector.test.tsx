@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import * as dates from "@/lib/escalas/dates";
 import { EscalaAccessProvider } from "./access-context";
 import { PlanSelector, planPeriod, planSelection } from "./plan-selector";

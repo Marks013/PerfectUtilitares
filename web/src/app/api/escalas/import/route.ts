@@ -1,16 +1,16 @@
-import { requireEscalaAccess } from "@/lib/escalas/access.server";
+import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { z } from "zod";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { readMultipartBody } from "@/lib/api/multipart";
-import { branchPermission, requireEscalaPermission, requireEscalaCapability } from "@/lib/escalas/access";
-import { isAbsenceImportDate, previewFphi105Import } from "@/lib/escalas/fphi105";
-import { ESCALA_IMPORT_TEMPLATE, previewEscalaImport } from "@/lib/escalas/import";
+import { branchPermission, requireEscalaPermission, requireEscalaCapability } from "@/lib/escalas/access/access";
+import { isAbsenceImportDate, previewFphi105Import } from "@/lib/escalas/imports/fphi105";
+import { ESCALA_IMPORT_TEMPLATE, previewEscalaImport } from "@/lib/escalas/imports/import";
 import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
-import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
-import { applyAdminImport, previewAdminImport, type ImportSyncFile } from "@/lib/escalas/import-sync";
-import { ScheduleWorkbookContentError } from "@/lib/escalas/schedule-workbook";
-import { scheduleWorkbookCommandSchema } from "@/lib/escalas/schedule-workbook-contracts";
-import { processScheduleWorkbook } from "@/lib/escalas/schedule-workbook.server";
+import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/imports/import-sync-contracts";
+import { applyAdminImport, previewAdminImport, type ImportSyncFile } from "@/lib/escalas/imports/import-sync";
+import { ScheduleWorkbookContentError } from "@/lib/escalas/workbook/schedule-workbook";
+import { scheduleWorkbookCommandSchema } from "@/lib/escalas/workbook/schedule-workbook-contracts";
+import { processScheduleWorkbook } from "@/lib/escalas/workbook/schedule-workbook.server";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";

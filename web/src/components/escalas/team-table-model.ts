@@ -1,6 +1,6 @@
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { effectiveScheduleMode } from "@/lib/escalas/fpre136-schedule";
-import { latestClockLabel } from "@/lib/escalas/latest-clock";
+import { effectiveScheduleMode } from "@/lib/escalas/imports/fpre136-schedule";
+import { latestClockLabel } from "@/lib/escalas/imports/latest-clock";
 import { sortEmployees } from "@/lib/escalas/order";
 import { exclusionPresentation } from "@/lib/escalas/presentation";
 import { escalaAbsenceReasonLabels, type EscalaEmployee, type EscalaInput, type EscalaShift } from "@/lib/escalas/types";
