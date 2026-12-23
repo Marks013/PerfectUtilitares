@@ -7,12 +7,9 @@ import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
+import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
 import styles from "./portal-auth.module.css";
-
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
 
 const acceptFormSchema = z
   .object({
@@ -20,7 +17,8 @@ const acceptFormSchema = z
       .string()
       .min(1, "Informe a senha.")
       .min(8, "A senha deve ter pelo menos 8 caracteres.")
-      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres."),
+      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres.")
+      .refine(fitsBcryptPassword, "A senha deve ter no máximo 72 bytes em UTF-8; acentos e emojis ocupam mais de um byte."),
     confirmPassword: z
       .string()
       .min(1, "Confirme a senha.")
@@ -36,18 +34,8 @@ type AcceptFormInput = z.input<typeof acceptFormSchema>;
 type AcceptFormValues = z.output<typeof acceptFormSchema>;
 
 async function getErrorMessage(response: Response) {
-  const fallback = "Não foi possível definir a senha agora. Tente novamente em instantes.";
-  if (response.status >= 500) return fallback;
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return (
-      data.error?.message ??
-      "Não foi possível definir a senha. Verifique os dados e tente novamente."
-    );
-  } catch {
-    return fallback;
-  }
+  if (response.status >= 500) return "Não foi possível definir a senha agora. Tente novamente em instantes.";
+  return readResponseErrorMessage(response, "Não foi possível definir a senha. Verifique os dados e tente novamente.");
 }
 
 export function AcceptInvitationForm({ token }: { token: string }) {

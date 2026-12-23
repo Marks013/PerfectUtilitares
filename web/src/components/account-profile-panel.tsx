@@ -7,7 +7,8 @@ import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
+import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
 import styles from "./account.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 
@@ -27,7 +28,8 @@ const passwordSchema = z
       .string()
       .min(1, "Digite a nova senha.")
       .min(8, "A nova senha deve ter pelo menos 8 caracteres.")
-      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres"),
+      .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres")
+      .refine(fitsBcryptPassword, "A nova senha deve ter no máximo 72 bytes em UTF-8; acentos e emojis ocupam mais de um byte."),
     confirmPassword: z.string().min(1, "Confirme a nova senha."),
   })
   .refine((value) => value.newPassword === value.confirmPassword, {
@@ -38,24 +40,9 @@ const passwordSchema = z
 type ProfileValues = z.infer<typeof profileSchema>;
 type PasswordValues = z.infer<typeof passwordSchema>;
 
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
-
 async function getErrorMessage(response: Response) {
-  if (response.status >= 500) {
-    return "Não foi possível atualizar sua conta agora. Tente novamente em instantes.";
-  }
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return (
-      data.error?.message ??
-      "Não foi possível atualizar sua conta. Revise os dados e tente novamente."
-    );
-  } catch {
-    return "Não foi possível atualizar sua conta. Tente novamente em instantes.";
-  }
+  if (response.status >= 500) return "Não foi possível atualizar sua conta agora. Tente novamente em instantes.";
+  return readResponseErrorMessage(response, "Não foi possível atualizar sua conta. Revise os dados e tente novamente.");
 }
 
 export function AccountProfilePanel({

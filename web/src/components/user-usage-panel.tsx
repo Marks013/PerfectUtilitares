@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, CalendarDays, FileText, ImageIcon, TimerReset } from "lucide-react";
 import { useState } from "react";
 import styles from "./portal-admin.module.css";
+import { type UserStatus, userStatusLabel } from "./users-manager-model";
 import { dangerNotice, secondaryButtonClass } from "@/components/ui/classes";
 
 type UsagePeriod = "day" | "month" | "year";
-type UserStatus = "ACTIVE" | "BLOCKED" | "BANNED";
 
 type UsageResponse = {
   period: UsagePeriod;
@@ -47,14 +47,6 @@ function formatBytes(value: string) {
   return `${amount.toLocaleString("pt-BR", {
     maximumFractionDigits: index === 0 ? 0 : 1,
   })} ${units[index]}`;
-}
-
-function statusLabel(status: UserStatus) {
-  return {
-    ACTIVE: "Ativo",
-    BLOCKED: "Bloqueado",
-    BANNED: "Banido",
-  }[status];
 }
 
 type UsagePage = { direction: "after" | "before"; cursor: string } | null;
@@ -207,7 +199,7 @@ export function UserUsagePanel() {
                       {user.email} · {user.tenant?.name ?? "Sem empresa"}
                     </div>
                   </td>
-                  <td className="px-4 py-3">{statusLabel(user.status)}</td>
+                  <td className="px-4 py-3">{userStatusLabel(user.status)}</td>
                   <td className="px-4 py-3 text-right">
                     {user.modules.JORNADA.toLocaleString("pt-BR")}
                   </td>
