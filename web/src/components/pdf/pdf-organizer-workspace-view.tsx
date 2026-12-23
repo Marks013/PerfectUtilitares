@@ -1,37 +1,20 @@
 "use client";
 
-import { ArrowDownUp } from "lucide-react";
+import { closestCenter, DndContext, DragOverlay } from "@dnd-kit/core";
+import { rectSortingStrategy, SortableContext } from "@dnd-kit/sortable";
+import { Archive, ArrowDownUp, ArrowLeft, Check, Copy, Crop, Download, GripVertical, Loader2, Redo2, RotateCw, Save, Trash2, Undo2, Upload, X } from "lucide-react";
+import Link from "next/link";
 import { PDF_RESULT_RETENTION_MINUTES } from "@/lib/pdf/constants";
 import type { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspace";
+import { SortablePage } from "./pdf-organizer-workspace-model";
+import { PdfVisualCropEditor } from "./pdf-visual-crop-editor";
 
 type Model = ReturnType<typeof usePdfOrganizerWorkspaceController>;
 
 export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
   const {
-    Archive,
-    ArrowLeft,
-    Check,
-    Copy,
-    Crop,
-    DndContext,
-    Download,
-    DragOverlay,
-    GripVertical,
-    Link,
-    Loader2,
-    PdfVisualCropEditor,
-    Redo2,
-    RotateCw,
-    Save,
-    SortableContext,
-    SortablePage,
-    Trash2,
-    Undo2,
-    Upload,
-    X,
     activePage,
     applyCrop,
-    closestCenter,
     copy,
     cropMargins,
     cropPreviewPage,
@@ -53,7 +36,6 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
     pages,
     processing,
     processingLocked,
-    rectSortingStrategy,
     redo,
     remove,
     rotate,
@@ -104,7 +86,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
               aria-label="Resolução JPG"
               className="rounded border border-app-border bg-app-surface p-2"
               value={model.jpgOptions.dpi}
-              onChange={(event) => model.setJpgOptions((value) => ({ ...value, dpi: Number(event.target.value) }))}
+              onChange={(event) => model.setJpgDpi(Number(event.target.value))}
             >
               <option value={96}>96 DPI · arquivo leve</option>
               <option value={150}>150 DPI · leitura</option>
@@ -121,7 +103,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
               max={100}
               step={1}
               value={model.jpgOptions.quality}
-              onChange={(event) => model.setJpgOptions((value) => ({ ...value, quality: Number(event.target.value) }))}
+              onChange={(event) => model.setJpgQuality(Number(event.target.value))}
             />
           </label>
           <p className="w-full text-sm">Maior resolução preserva detalhes e aumenta o arquivo. Páginas muito grandes podem exigir menos DPI.</p>
@@ -379,7 +361,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           type="button"
           className="pdf-primary-button pdf-organizer__finish"
           disabled={!pages.length || Boolean(upload) || processingLocked}
-          onClick={() => void finalizePdf()}
+          onClick={finalizePdf}
         >
           {processing.status === "QUEUED" || processing.status === "RUNNING" ? (
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />

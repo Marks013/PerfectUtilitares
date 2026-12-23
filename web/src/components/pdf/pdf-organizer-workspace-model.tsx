@@ -14,12 +14,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 import { PdfWorkspaceError } from "./pdf-job-polling";
-import { readApiError, triggerDownload } from "./pdf-client";
-
-export { readApiError, triggerDownload };
+import { readApiError } from "./pdf-client";
 type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -41,6 +40,24 @@ export type WorkspacePage = {
     top: number;
   };
 };
+
+export type JpgOptions = { dpi: number; quality: number };
+
+export function serializePages(pages: WorkspacePage[], jpg?: JpgOptions) {
+  return JSON.stringify({
+    jpg,
+    manifest: {
+      version: 1,
+      pages: pages.map(({ id, artifactId, sourcePage, rotation, crop }) => ({
+        id,
+        artifactId,
+        sourcePage,
+        rotation,
+        crop,
+      })),
+    },
+  });
+}
 
 export type UploadState = {
   fileName: string;
@@ -203,6 +220,26 @@ export function rotateWorkspacePage(page: WorkspacePage): WorkspacePage {
   };
 }
 
+function MoveToPositionForm({ current, pageCount, onMove, onCancel }: {
+  current: number;
+  pageCount: number;
+  onMove: (position: number) => void;
+  onCancel: () => void;
+}) {
+  const inputId = useId();
+  const { register, handleSubmit, setFocus } = useForm({ defaultValues: { position: current } });
+  useEffect(() => setFocus("position"), [setFocus]);
+
+  return (
+    <form className="grid gap-1 p-1 text-sm" onSubmit={handleSubmit(({ position }) => onMove(position))}>
+      <label htmlFor={inputId}>Posição (1 a {pageCount})</label>
+      <input id={inputId} type="number" inputMode="numeric" min={1} max={pageCount} step={1} required className="min-h-11 w-full rounded border app-border app-bg-card px-2" {...register("position", { valueAsNumber: true })} />
+      <button type="submit" className="min-h-11">Mover</button>
+      <button type="button" className="min-h-11" onClick={onCancel}>Cancelar</button>
+    </form>
+  );
+}
+
 type SortablePageProps = {
   page: WorkspacePage;
   document: PDFDocumentProxy | undefined;
@@ -235,13 +272,8 @@ export function SortablePage({
   onDelete,
 }: SortablePageProps) {
   const actionsButton = useRef<HTMLButtonElement>(null);
-  const positionInput = useRef<HTMLInputElement>(null);
   const menuId = useId();
-  const positionId = useId();
   const [choosingPosition, setChoosingPosition] = useState(false);
-  useEffect(() => {
-    if (choosingPosition && menuOpen && !locked) positionInput.current?.focus();
-  }, [choosingPosition, menuOpen, locked]);
   const {
     attributes,
     listeners,
@@ -326,19 +358,16 @@ export function SortablePage({
           className="pdf-page-menu"
         >
           {choosingPosition ? (
-            <form className="grid gap-1 p-1 text-sm" onSubmit={(event) => {
-              event.preventDefault();
-              const position = positionInput.current?.valueAsNumber;
-              if (position === undefined) return;
-              onMove(page.id, position);
-              onMenu(null);
-              requestAnimationFrame(() => actionsButton.current?.focus());
-            }}>
-              <label htmlFor={positionId}>Posição (1 a {pageCount})</label>
-              <input id={positionId} ref={positionInput} type="number" inputMode="numeric" min={1} max={pageCount} step={1} defaultValue={index + 1} required className="min-h-11 w-full rounded border app-border app-bg-card px-2" />
-              <button type="submit" className="min-h-11">Mover</button>
-              <button type="button" className="min-h-11" onClick={() => { onMenu(null); actionsButton.current?.focus(); }}>Cancelar</button>
-            </form>
+            <MoveToPositionForm
+              current={index + 1}
+              pageCount={pageCount}
+              onMove={(position) => {
+                onMove(page.id, position);
+                onMenu(null);
+                requestAnimationFrame(() => actionsButton.current?.focus());
+              }}
+              onCancel={() => { onMenu(null); actionsButton.current?.focus(); }}
+            />
           ) : <>
           {pageCount > 1 && <button type="button" className="min-h-11" onClick={() => setChoosingPosition(true)}>Mover para posição</button>}
           <button type="button" onClick={() => onRotate(page.id)}>
