@@ -1,7 +1,7 @@
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EscalaAccessProvider } from "./access-context";
+import { renderWithQueries } from "./access-test-support";
 import { Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";
 
@@ -38,7 +38,7 @@ function render(access = admin, { approved = false, published = false, pending =
   input.employees = [{ ...newEmployee(42), id: "p1", registration: "1", name: "Pessoa sintética", activeFrom: "2026-12-01", role: "Reposição", sector: "Loja" }];
   input.assignments = [{ employeeId: "p1", date: "2026-12-25", kind: "HOLIDAY", ...(approved ? { holidayRestApproved: true } : {}) }];
   state.nullStates = 0; state.command = undefined;
-  return renderToStaticMarkup(<EscalaAccessProvider value={access}>
+  return renderWithQueries(<EscalaAccessProvider value={access}>
     <Roster input={input} workspaceId="grade-18" revision={2} validation={null} disabled={false}
       published={published} canUnlock={false} onChange={vi.fn()} mode="rest"
       holidayHoursEditDisabled={pending} changeClosedHolidayRest={changeClosedHolidayRest} />

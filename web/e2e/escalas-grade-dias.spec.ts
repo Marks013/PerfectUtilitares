@@ -270,3 +270,83 @@ test("holiday hours keep what was typed through refusals and write once per conf
     await removeOwnedWorkspace(page, workspace);
   }
 });
+
+test("holiday hours offer only what the date, the person and the revision allow", async ({ page }) => {
+  const { workspace } = await createDraft(page, "E2E-GRADE-CONS", [], true);
+  const date = "2027-01-01", employeeId = workspace.input.employees[0].id;
+  const pattern = /\/api\/escalas\/holiday-work-hours/;
+  const record = { date, employeeId, category: "ENC", workedMinutes: 90, punches: null, version: 2 };
+  const who = (category: string, id = employeeId) => ({ id, name: "Pessoa conferida", category });
+  const view = (person: unknown, entries: unknown[], extra: { canEdit?: boolean; entryAllowed?: boolean } = {}) => ({
+    canEdit: extra.canEdit ?? true, days: [{ date, label: "Confraternização", entryAllowed: extra.entryAllowed ?? true, employees: [person] }], entries,
+  });
+  let answer: unknown = view(who("ENC"), [record], { canEdit: false });
+  let release: (() => void) | undefined;
+  let hold = false;
+  const writes: unknown[] = [];
+  await page.route(pattern, async route => {
+    if (route.request().method() === "POST") {
+      writes.push(route.request().postDataJSON());
+      if (hold) await new Promise<void>(resolve => { release = resolve; });
+    }
+    await route.fulfill({ json: answer }).catch(() => undefined);
+  });
+  const form = page.getByRole("region", { name: "Trabalho no feriado" });
+  const open = () => page.getByRole("button", { name: /^Ana Sintética, 01\/01\/2027:.*Conferir feriado e exceção de folga/ }).click();
+  const reopen = async (next: unknown) => {
+    answer = next;
+    await page.getByRole("button", { name: "Voltar à grade" }).click();
+    await open();
+  };
+  const buttons = (name: string) => form.getByRole("button", { name, exact: true });
+  try {
+    await open();
+    await expect(form).toContainText("Disponível somente para consulta nesta revisão.");
+    await expect(form).toContainText("Total registrado: 01:30");
+    await expect(buttons("Salvar horas")).toHaveCount(0);
+    await expect(buttons("Remover lançamento")).toHaveCount(0);
+
+    await reopen(view(who("ENC"), [record], { entryAllowed: false }));
+    await expect(form).toContainText("O cadastro deste feriado não permite lançamentos.");
+    await expect(form).toContainText("Total registrado: 01:30");
+    await expect(buttons("Salvar horas")).toHaveCount(0);
+
+    await reopen(view(who("ENC", "outra-pessoa"), []));
+    await expect(form).toContainText("Não é possível lançar horas para este colaborador neste feriado.");
+    await expect(buttons("Salvar horas")).toHaveCount(0);
+
+    // A record made as ENC is kept, without offering hours to someone who is now a regular employee.
+    await reopen(view(who("EMPLOYEE"), [record]));
+    await expect(form).toContainText("Categoria do lançamento: ENC");
+    await expect(form).toContainText("Remova o lançamento anterior");
+    await expect(form.getByLabel("Como informar", { exact: true })).toHaveCount(0);
+    await expect(buttons("Salvar horas")).toHaveCount(0);
+    await expect(buttons("Marcar trabalho")).toHaveCount(0);
+    await expect(buttons("Remover lançamento")).toBeVisible();
+
+    // A regular employee only marks that there was work, with no hours.
+    await reopen(view(who("EMPLOYEE"), []));
+    await expect(form).toContainText("Categoria do lançamento: Colaborador");
+    await expect(form.getByLabel("Total trabalhado", { exact: true })).toHaveCount(0);
+    await expect(buttons("Marcar trabalho")).toBeEnabled();
+    answer = view(who("EMPLOYEE"), [{ ...record, category: "EMPLOYEE", workedMinutes: null }]);
+    await buttons("Marcar trabalho").click();
+    await expect(form).toContainText("Trabalho registrado, sem horas informadas.");
+    await expect(buttons("Marcar trabalho")).toHaveCount(0);
+    expect(writes).toEqual([{ id: workspace.id, revision: workspace.revision, date, employeeId, expectedVersion: null, value: { mode: "MARKED" } }]);
+
+    // Closing the day while a write is in flight discards its answer.
+    hold = true;
+    answer = view(who("EMPLOYEE"), []);
+    await buttons("Remover lançamento").click();
+    await buttons("Confirmar remoção").click();
+    await expect.poll(() => Boolean(release)).toBe(true);
+    await page.getByRole("button", { name: "Voltar à grade" }).click();
+    release?.();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Lançamento removido." })).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await removeOwnedWorkspace(page, workspace);
+  }
+});
