@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { and, db, or } from "@/lib/db";
 import { generatePresenceSessionToken, getPresenceCookieName, hashPresenceSecret } from "@/lib/presence/tokens";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
@@ -17,20 +17,15 @@ export async function createPresenceSessionForGuest(
   const sessionHash = hashPresenceSecret(sessionToken);
   const expiresAt = earliestDate(new Date(now.getTime() + SESSION_TTL_MS), guest.accessExpiresAt);
 
-  await prisma.$transaction(async tx => {
-    await tx.presenceGuestSession.deleteMany({
-      where: {
-        guestId: guest.id,
-        OR: [{ expiresAt: { lte: now } }, { revokedAt: { not: null } }],
-      },
-    });
-    await tx.presenceGuestSession.create({
-      data: {
-        guestId: guest.id,
-        sessionHash,
-        accessVersion: guest.accessVersion,
-        expiresAt,
-      },
+  await db.transaction(async tx => {
+    await tx.orm.public.PresenceGuestSession.where({ guestId: guest.id })
+      .where(session => or(session.expiresAt.lte(now), session.revokedAt.isNotNull()))
+      .deleteAndCount();
+    await tx.orm.public.PresenceGuestSession.create({
+      guestId: guest.id,
+      sessionHash,
+      accessVersion: guest.accessVersion,
+      expiresAt,
     });
   });
 
@@ -43,25 +38,15 @@ export async function createPresenceSessionForGuest(
 
 export async function exchangePresenceAccess(input: { eventSlug: string; guestSlug: string; token: string }, now = new Date()) {
   const tokenHash = hashPresenceSecret(input.token);
-  const guest = await prisma.presenceGuest.findFirst({
-    where: {
-      tokenHash,
-      guestSlug: input.guestSlug,
-      tokenRevokedAt: null,
-      OR: [{ accessExpiresAt: null }, { accessExpiresAt: { gt: now } }],
-      event: {
-        is: {
-          eventSlug: input.eventSlug,
-          status: { in: ["PUBLISHED", "CLOSED"] },
-        },
-      },
-    },
-    select: {
-      id: true,
-      accessVersion: true,
-      accessExpiresAt: true,
-    },
-  });
+  const guest = await db.orm.public.PresenceGuest.where({ tokenHash, guestSlug: input.guestSlug, tokenRevokedAt: null })
+    .where(row =>
+      and(
+        or(row.accessExpiresAt.isNull(), row.accessExpiresAt.gt(now)),
+        row.event.some(event => and(event.eventSlug.eq(input.eventSlug), event.status.in(["PUBLISHED", "CLOSED"]))),
+      ),
+    )
+    .select("id", "accessVersion", "accessExpiresAt")
+    .first();
 
   if (!guest) return null;
 

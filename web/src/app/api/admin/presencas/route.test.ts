@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 
-const { authMock, findManyMock, createMock } = vi.hoisted(() => ({
+const { authMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
-  findManyMock: vi.fn(),
-  createMock: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: authMock }));
@@ -12,14 +11,11 @@ vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    presenceEvent: { findMany: findManyMock, create: createMock },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { DELETE, GET, PATCH, POST } from "./route";
 
+const { all: findManyMock, create: createMock } = dbFake.models.PresenceEvent;
 const routePath = "/api/admin/presencas";
 const adminSession = {
   user: {
@@ -34,18 +30,17 @@ const adminSession = {
 describe("/api/admin/presencas route", () => {
   beforeEach(() => {
     authMock.mockReset();
-    findManyMock.mockReset();
-    createMock.mockReset();
+    dbFake.reset();
   });
 
   it("lists only events from the administrator tenant", async () => {
     authMock.mockResolvedValue(adminSession);
-    findManyMock.mockResolvedValue([{ id: "event-1", title: "Formatura" }]);
+    findManyMock.mockResolvedValue([{ id: "event-1", title: "Formatura", guests: 2, gifts: 1 }]);
 
     const response = await GET(new Request(`http://localhost${routePath}`));
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual([{ id: "event-1", title: "Formatura" }]);
+    await expect(response.json()).resolves.toEqual([{ id: "event-1", title: "Formatura", _count: { guests: 2, gifts: 1 } }]);
     expect(findManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-1" } }));
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
@@ -104,10 +99,18 @@ describe("/api/admin/presencas route", () => {
           tenantId: "tenant-1",
           createdById: "user-admin",
           eventSlug: "formatura-2026",
-          activities: expect.any(Object),
+          startsAt: new Date("2026-12-20T22:00:00.000Z"),
+          retentionUntil: new Date("2027-06-18T22:00:00.000Z"),
         }),
       }),
     );
+    expect(dbFake.models.PresenceActivity.create).toHaveBeenCalledWith({
+      data: { eventId: "event-1", actorUserId: "user-admin", action: "CREATE", entityType: "PresenceEvent" },
+    });
+    expect(dbFake.calls.map(call => [call.model, call.inTransaction])).toEqual([
+      ["PresenceEvent", true],
+      ["PresenceActivity", true],
+    ]);
   });
 
   it("rejects unauthenticated requests", async () => {

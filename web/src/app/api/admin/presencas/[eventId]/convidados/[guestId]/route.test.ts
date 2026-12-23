@@ -1,51 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake, uniqueViolation } from "@/test/db-fake";
 
-const mocks = vi.hoisted(() => ({
-  auth: vi.fn(),
-  guestFind: vi.fn(),
-  guestUpdate: vi.fn(),
-  eventUpdate: vi.fn(),
-  activityCreate: vi.fn(),
-  transaction: vi.fn(),
-  sessionUpdateMany: vi.fn(),
-  deliveryUpdateMany: vi.fn(),
-  guestFindUnique: vi.fn(),
-  sessionFind: vi.fn(),
-  sessionCreate: vi.fn(),
-  sessionDelete: vi.fn(),
-}));
+const session = vi.hoisted(() => ({ auth: vi.fn() }));
 
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/auth", () => ({ auth: session.auth }));
 vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    presenceGuest: {
-      findFirst: mocks.guestFind,
-      findUnique: mocks.guestFindUnique,
-      update: mocks.guestUpdate,
-      delete: vi.fn(),
-    },
-    presenceEvent: { update: mocks.eventUpdate },
-    presenceActivity: { create: mocks.activityCreate },
-    presenceGuestSession: {
-      updateMany: mocks.sessionUpdateMany,
-      findUnique: mocks.sessionFind,
-      create: mocks.sessionCreate,
-      deleteMany: mocks.sessionDelete,
-    },
-    presenceDelivery: { updateMany: mocks.deliveryUpdateMany },
-    $transaction: mocks.transaction,
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { PATCH } from "./route";
 import { GET as shortLink } from "@/app/p/[code]/route";
 import { exchangePresenceAccess } from "@/lib/presence/access";
 import { resolvePresenceSession } from "@/lib/presence/session";
 import { getPresenceCookieName, hashPresenceSecret } from "@/lib/presence/tokens";
+
+const mocks = {
+  auth: session.auth,
+  guestFind: dbFake.models.PresenceGuest.first,
+  guestUpdate: dbFake.models.PresenceGuest.updateAll,
+  eventUpdate: dbFake.models.PresenceEvent.updateAll,
+  sessionUpdateMany: dbFake.models.PresenceGuestSession.updateAndCount,
+  deliveryUpdateMany: dbFake.models.PresenceDelivery.updateAndCount,
+  sessionFind: dbFake.models.PresenceGuestSession.first,
+  sessionCreate: dbFake.models.PresenceGuestSession.create,
+};
+const writes = () => dbFake.calls.filter(call => call.inTransaction).map(call => `${call.model}.${call.terminal}`);
 
 const context = {
   params: Promise.resolve({ eventId: "event-1", guestId: "guest-1" }),
@@ -54,6 +35,7 @@ const context = {
 describe("admin presence guest route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
     vi.stubEnv("AUTH_SECRET", "synthetic-presence-test-secret");
     mocks.auth.mockResolvedValue({
       user: {
@@ -72,11 +54,7 @@ describe("admin presence guest route", () => {
       childCount: 0,
       rsvpStatus: "PENDING",
     });
-    mocks.guestUpdate.mockReturnValue({ operation: "guest-update" });
-    mocks.eventUpdate.mockReturnValue({ operation: "event-update" });
-    mocks.sessionUpdateMany.mockReturnValue({ operation: "session-update" });
-    mocks.deliveryUpdateMany.mockReturnValue({ operation: "delivery-update" });
-    mocks.transaction.mockResolvedValue([
+    mocks.guestUpdate.mockResolvedValue([
       {
         id: "guest-1",
         name: "Ana",
@@ -86,8 +64,8 @@ describe("admin presence guest route", () => {
         adultCount: 0,
         childCount: 0,
       },
-      { id: "event-1" },
     ]);
+    mocks.eventUpdate.mockResolvedValue([{ publicRevision: 6 }]);
   });
 
   it.each(["novo@example.com", null])("revoga link, código e sessões ao mudar ou remover o e-mail (%s)", async email => {
@@ -100,11 +78,12 @@ describe("admin presence guest route", () => {
       context,
     );
     expect(response.status).toBe(200);
-    expect(mocks.transaction).toHaveBeenCalledWith([
-      { operation: "guest-update" },
-      { operation: "event-update" },
-      { operation: "session-update" },
-      { operation: "delivery-update" },
+    expect(writes()).toEqual([
+      "PresenceGuest.updateAll",
+      "PresenceActivity.create",
+      "PresenceEvent.updateAll",
+      "PresenceGuestSession.updateAndCount",
+      "PresenceDelivery.updateAndCount",
     ]);
     expect(mocks.guestUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -113,7 +92,7 @@ describe("admin presence guest route", () => {
           email,
           tokenHash: expect.any(String),
           shortCodeHash: null,
-          accessVersion: { increment: 1 },
+          accessVersion: expect.objectContaining({ RAW: "? + 1", values: [{ column: "accessVersion" }] }),
           tokenRevokedAt: expect.any(Date),
         }),
       }),
@@ -161,29 +140,24 @@ describe("admin presence guest route", () => {
       event: { id: "event-1", eventSlug: "evento", status: "PUBLISHED", publicRevision: 5, confirmationDeadline: expiresAt },
     };
     let revokedAt: Date | null = null;
-    let update: { tokenHash: string; tokenRevokedAt: Date; shortCodeHash: null; accessVersion: { increment: number } };
+    // Conferência de posse, troca do token e link curto leem o mesmo `first` de convidado.
     mocks.guestFind
       .mockResolvedValueOnce({ ...guest, email: "ana@example.com", rsvpStatus: "PENDING", adultCount: 0, childCount: 0 })
-      .mockImplementation(async ({ where }) => (where.tokenHash === guest.tokenHash && !guest.tokenRevokedAt ? guest : null));
-    mocks.guestUpdate.mockImplementation(({ data }) => {
-      update = data;
-      return { operation: "guest-update" };
-    });
-    mocks.transaction.mockImplementation(async operation => {
-      if (typeof operation === "function") {
-        return operation({ presenceGuestSession: { deleteMany: mocks.sessionDelete, create: mocks.sessionCreate } });
-      }
+      .mockImplementation(async ({ where }) => {
+        if (where.shortCodeHash) return where.shortCodeHash === guest.shortCodeHash ? guest : null;
+        return where.tokenHash === guest.tokenHash && !guest.tokenRevokedAt ? guest : null;
+      });
+    mocks.guestUpdate.mockImplementation(async ({ data }) => {
       guest = {
         ...guest,
-        tokenHash: update.tokenHash,
-        shortCodeHash: update.shortCodeHash,
-        accessVersion: guest.accessVersion + update.accessVersion.increment,
-        tokenRevokedAt: update.tokenRevokedAt,
+        tokenHash: data.tokenHash,
+        shortCodeHash: data.shortCodeHash,
+        accessVersion: guest.accessVersion + 1,
+        tokenRevokedAt: data.tokenRevokedAt,
       };
-      revokedAt = update.tokenRevokedAt;
+      revokedAt = data.tokenRevokedAt;
       return [guest];
     });
-    mocks.guestFindUnique.mockImplementation(async ({ where }) => (where.shortCodeHash === guest.shortCodeHash ? guest : null));
     mocks.sessionFind.mockImplementation(async () => ({
       id: "old-session",
       accessVersion: 1,
@@ -229,11 +203,31 @@ describe("admin presence guest route", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.transaction).toHaveBeenCalledWith([{ operation: "guest-update" }, { operation: "event-update" }]);
+    expect(writes()).toEqual(["PresenceGuest.updateAll", "PresenceActivity.create", "PresenceEvent.updateAll"]);
+    expect(mocks.guestUpdate.mock.calls[0]?.[0].where).toEqual({ id: "guest-1", eventId: "event-1" });
     expect(mocks.eventUpdate).toHaveBeenCalledWith({
       where: { id: "event-1" },
-      data: { publicRevision: { increment: 1 } },
+      select: { publicRevision: true },
+      data: { publicRevision: expect.objectContaining({ RAW: "? + 1" }) },
     });
+  });
+
+  it("avisa quando o convite muda entre a leitura e a gravação, e quando o e-mail já existe", async () => {
+    const patch = (body: unknown) =>
+      PATCH(
+        new Request("http://localhost/api/admin/presencas/event-1/convidados/guest-1", {
+          method: "PATCH",
+          headers: { Origin: "http://localhost", "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        context,
+      );
+    mocks.guestUpdate.mockResolvedValueOnce([]);
+    const changed = await patch({ email: "novo@example.com" });
+    expect([changed.status, (await changed.json()).error.code]).toEqual([409, "GUEST_CHANGED"]);
+    expect(writes()).toEqual(["PresenceGuest.updateAll"]);
+    mocks.guestUpdate.mockRejectedValueOnce(uniqueViolation("PresenceGuest_eventId_email_key"));
+    expect((await (await patch({ name: "Ana Maria" })).json()).error.code).toBe("GUEST_EXISTS");
   });
 
   it("does not let the host confirm without quantities supplied by the guest", async () => {
@@ -247,6 +241,6 @@ describe("admin presence guest route", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
 });

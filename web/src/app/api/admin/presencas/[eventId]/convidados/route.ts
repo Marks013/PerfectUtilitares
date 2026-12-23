@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import { normalizeEmail } from "@/lib/auth/email";
 import {
   enforcePersistentRateLimit,
@@ -11,10 +10,11 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { db } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
 import { presenceGuestCreateSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { generatePresenceInvitationToken, generatePresenceShortCode, hashPresenceSecret } from "@/lib/presence/tokens";
 import { defaultPresenceAccessExpiry } from "@/lib/presence/access-expiry";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,10 +60,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { eventId } = await context.params;
-  const event = await prisma.presenceEvent.findFirst({
-    where: { id: eventId, tenantId },
-    select: { id: true, eventSlug: true, startsAt: true },
-  });
+  const event = await db.orm.public.PresenceEvent.select("id", "eventSlug", "startsAt").first({ id: eventId, tenantId });
   if (!event) {
     return jsonError(404, "EVENT_NOT_FOUND", "Evento não encontrado.");
   }
@@ -73,8 +70,8 @@ export async function POST(request: Request, context: RouteContext) {
   const accessExpiresAt = parsed.data.accessExpiresAt ? new Date(parsed.data.accessExpiresAt) : defaultPresenceAccessExpiry(event.startsAt);
 
   try {
-    const guest = await prisma.presenceGuest.create({
-      data: {
+    const guest = await db.transaction(async tx => {
+      const created = await tx.orm.public.PresenceGuest.select("id", "name", "email", "guestSlug", "accessExpiresAt").create({
         eventId: event.id,
         name: parsed.data.name,
         email: parsed.data.email ? normalizeEmail(parsed.data.email) : null,
@@ -82,22 +79,15 @@ export async function POST(request: Request, context: RouteContext) {
         accessExpiresAt,
         tokenHash: hashPresenceSecret(invitationToken),
         shortCodeHash: hashPresenceSecret(shortCode),
-        activities: {
-          create: {
-            event: { connect: { id: event.id } },
-            actorUser: { connect: { id: guard.session.user.id } },
-            action: "CREATE",
-            entityType: "PresenceGuest",
-          },
-        },
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        guestSlug: true,
-        accessExpiresAt: true,
-      },
+      });
+      await tx.orm.public.PresenceActivity.create({
+        eventId: event.id,
+        guestId: created.id,
+        actorUserId: guard.session.user.id,
+        action: "CREATE",
+        entityType: "PresenceGuest",
+      });
+      return created;
     });
 
     const invitationUrl = new URL(`/presenca/${event.eventSlug}/${guest.guestSlug}`, invitationBaseUrl(request));
@@ -116,7 +106,7 @@ export async function POST(request: Request, context: RouteContext) {
       },
     );
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (isUniqueViolation(error)) {
       return jsonError(409, "GUEST_EXISTS", "Já existe uma pessoa com este endereço ou e-mail neste evento.");
     }
     throw error;

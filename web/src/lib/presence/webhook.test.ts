@@ -1,37 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmPresenceProviderSend, recordPresenceResendEvent } from "@/lib/presence/webhook";
+import { dbFake } from "@/test/db-fake";
 
-const mocks = vi.hoisted(() => ({
-  findFirst: vi.fn(),
-  eventCreate: vi.fn(),
-  pendingFind: vi.fn(),
-  linkEvents: vi.fn(),
-  lock: vi.fn(),
-  deliveryUpdateMany: vi.fn(),
-  transaction: vi.fn(),
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-  },
-}));
+const mocks = {
+  findFirst: dbFake.models.PresenceDelivery.first,
+  eventCreate: dbFake.models.PresenceWebhookEvent.createAndCount,
+  pendingFind: dbFake.models.PresenceWebhookEvent.all,
+  linkEvents: dbFake.models.PresenceWebhookEvent.updateAndCount,
+  lock: dbFake.query,
+  deliveryUpdateMany: dbFake.models.PresenceDelivery.updateAndCount,
+};
 
 describe("presence Resend webhook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
     mocks.findFirst.mockResolvedValue({ id: "delivery-1" });
-    mocks.eventCreate.mockResolvedValue({ count: 1 });
+    mocks.eventCreate.mockResolvedValue(1);
     mocks.pendingFind.mockResolvedValue([]);
-    mocks.lock.mockResolvedValue(1);
-    mocks.deliveryUpdateMany.mockResolvedValue({ count: 1 });
-    mocks.transaction.mockImplementation(async callback =>
-      callback({
-        $executeRaw: mocks.lock,
-        presenceWebhookEvent: { createMany: mocks.eventCreate, findMany: mocks.pendingFind, updateMany: mocks.linkEvents },
-        presenceDelivery: { findFirst: mocks.findFirst, updateMany: mocks.deliveryUpdateMany },
-      }),
-    );
+    mocks.lock.mockResolvedValue([{ locked: "" }]);
+    mocks.deliveryUpdateMany.mockResolvedValue(1);
   });
 
   it("records a delivered event without storing recipient payload", async () => {
@@ -45,6 +35,7 @@ describe("presence Resend webhook", () => {
     });
 
     expect(result).toEqual({ kind: "RECORDED" });
+    expect(dbFake.transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { isolationLevel: "ReadCommitted" });
     expect(mocks.eventCreate).toHaveBeenCalledWith({
       data: [
         {
@@ -87,6 +78,7 @@ describe("presence Resend webhook", () => {
       }),
     ).resolves.toBe(true);
     expect(mocks.lock.mock.calls[0]).toEqual(mocks.lock.mock.calls[1]);
+    expect(mocks.lock.mock.calls[0]?.[0]).toEqual({ sql: expect.stringContaining("pg_advisory_xact_lock"), values: [1_379_930_436, "provider-1"] });
     expect(mocks.deliveryUpdateMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -106,7 +98,7 @@ describe("presence Resend webhook", () => {
   });
 
   it("does not reapply duplicate events", async () => {
-    mocks.eventCreate.mockResolvedValueOnce({ count: 0 });
+    mocks.eventCreate.mockResolvedValueOnce(0);
     await expect(
       recordPresenceResendEvent({
         webhookId: "duplicate",

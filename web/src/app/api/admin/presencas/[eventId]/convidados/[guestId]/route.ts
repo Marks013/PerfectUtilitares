@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import { normalizeEmail } from "@/lib/auth/email";
 import {
   enforcePersistentRateLimit,
@@ -11,9 +10,11 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { db } from "@/lib/db";
+import { isRecordNotFound, isUniqueViolation, requireRecord } from "@/lib/db-errors";
+import { bumpPublicRevision } from "@/lib/presence/revision";
 import { presenceGuestUpdateSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { generatePresenceInvitationToken, hashPresenceSecret } from "@/lib/presence/tokens";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,17 +24,10 @@ type RouteContext = {
 };
 
 async function ownedGuest(eventId: string, guestId: string, tenantId: string) {
-  return prisma.presenceGuest.findFirst({
-    where: { id: guestId, eventId, event: { tenantId } },
-    select: {
-      id: true,
-      eventId: true,
-      email: true,
-      adultCount: true,
-      childCount: true,
-      rsvpStatus: true,
-    },
-  });
+  return db.orm.public.PresenceGuest.where({ id: guestId, eventId })
+    .where(guest => guest.event.some(event => event.tenantId.eq(tenantId)))
+    .select("id", "eventId", "email", "adultCount", "childCount", "rsvpStatus")
+    .first();
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
@@ -82,10 +76,13 @@ export async function PATCH(request: Request, context: RouteContext) {
   const revokedAt = changedRecipient ? new Date() : undefined;
 
   try {
-    const [guest] = await prisma.$transaction([
-      prisma.presenceGuest.update({
-        where: { id: current.id, eventId, email: parsed.data.email === undefined ? undefined : current.email },
-        data: {
+    const guest = await db.transaction(async tx => {
+      const orm = tx.orm.public;
+      const target = orm.PresenceGuest.where({ id: current.id, eventId });
+      // Ao trocar o e-mail, o valor lido entra no próprio UPDATE: uma troca simultânea não é sobrescrita.
+      const [updated] = await (parsed.data.email === undefined ? target : target.where({ email: current.email }))
+        .select("id", "name", "email", "guestSlug", "rsvpStatus", "adultCount", "childCount", "accessExpiresAt", "tokenRevokedAt", "respondedAt")
+        .updateAll((row, { fns }) => ({
           ...parsed.data,
           email,
           ...(revokedAt
@@ -93,7 +90,7 @@ export async function PATCH(request: Request, context: RouteContext) {
                 tokenHash: hashPresenceSecret(generatePresenceInvitationToken()),
                 shortCodeHash: null,
                 tokenRevokedAt: revokedAt,
-                accessVersion: { increment: 1 },
+                accessVersion: fns.raw`${row.accessVersion} + 1`.returns("pg/int4@1"),
               }
             : {}),
           accessExpiresAt: parsed.data.accessExpiresAt === undefined ? undefined : parsed.data.accessExpiresAt ? new Date(parsed.data.accessExpiresAt) : null,
@@ -107,52 +104,31 @@ export async function PATCH(request: Request, context: RouteContext) {
               }
             : {}),
           respondedAt: parsed.data.rsvpStatus ? new Date() : undefined,
-          activities: {
-            create: {
-              eventId,
-              actorUserId: guard.session.user.id,
-              action: "UPDATE",
-              entityType: "PresenceGuest",
-              entityId: current.id,
-            },
-          },
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          guestSlug: true,
-          rsvpStatus: true,
-          adultCount: true,
-          childCount: true,
-          accessExpiresAt: true,
-          tokenRevokedAt: true,
-          respondedAt: true,
-        },
-      }),
-      prisma.presenceEvent.update({
-        where: { id: eventId },
-        data: { publicRevision: { increment: 1 } },
-      }),
-      ...(revokedAt
-        ? [
-            prisma.presenceGuestSession.updateMany({
-              where: { guestId: current.id, revokedAt: null },
-              data: { revokedAt },
-            }),
-            prisma.presenceDelivery.updateMany({
-              where: { guestId: current.id, providerMessageId: null, status: { in: ["PENDING", "SENDING", "FAILED"] } },
-              data: { status: "FAILED", lastErrorCode: "RECIPIENT_CHANGED", nextAttemptAt: null },
-            }),
-          ]
-        : []),
-    ]);
+        }));
+      const saved = requireRecord(updated);
+      await orm.PresenceActivity.create({
+        eventId,
+        guestId: current.id,
+        actorUserId: guard.session.user.id,
+        action: "UPDATE",
+        entityType: "PresenceGuest",
+        entityId: current.id,
+      });
+      await bumpPublicRevision(tx, eventId);
+      if (revokedAt) {
+        await orm.PresenceGuestSession.where({ guestId: current.id, revokedAt: null }).updateAndCount({ revokedAt });
+        await orm.PresenceDelivery.where({ guestId: current.id, providerMessageId: null })
+          .where(delivery => delivery.status.in(["PENDING", "SENDING", "FAILED"]))
+          .updateAndCount({ status: "FAILED", lastErrorCode: "RECIPIENT_CHANGED", nextAttemptAt: null });
+      }
+      return saved;
+    });
     return NextResponse.json(guest, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (isUniqueViolation(error)) {
       return jsonError(409, "GUEST_EXISTS", "Já existe uma pessoa com este endereço ou e-mail neste evento.");
     }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+    if (isRecordNotFound(error)) {
       return jsonError(409, "GUEST_CHANGED", "O convite mudou durante a edição. Atualize a página e confira os dados.");
     }
     throw error;
@@ -181,22 +157,17 @@ export async function DELETE(request: Request, context: RouteContext) {
     return jsonError(404, "GUEST_NOT_FOUND", "Pessoa convidada não encontrada.");
   }
 
-  await prisma.$transaction([
-    prisma.presenceGuest.delete({ where: { id: guest.id } }),
-    prisma.presenceEvent.update({
-      where: { id: eventId },
-      data: { publicRevision: { increment: 1 } },
-    }),
-    prisma.presenceActivity.create({
-      data: {
-        eventId,
-        actorUserId: guard.session.user.id,
-        action: "DELETE",
-        entityType: "PresenceGuest",
-        entityId: guest.id,
-      },
-    }),
-  ]);
+  await db.transaction(async tx => {
+    requireRecord(await tx.orm.public.PresenceGuest.where({ id: guest.id }).select("id").deleteFirst());
+    await bumpPublicRevision(tx, eventId);
+    await tx.orm.public.PresenceActivity.create({
+      eventId,
+      actorUserId: guard.session.user.id,
+      action: "DELETE",
+      entityType: "PresenceGuest",
+      entityId: guest.id,
+    });
+  });
   return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

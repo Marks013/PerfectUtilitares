@@ -1,50 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 
-const mocks = vi.hoisted(() => ({
-  auth: vi.fn(),
-  photo: vi.fn(),
-  eventFindFirst: vi.fn(),
-  eventUpdate: vi.fn(),
-  eventDelete: vi.fn(),
-  guestFindFirst: vi.fn(),
-  guestUpdate: vi.fn(),
-  guestDelete: vi.fn(),
-  sessionUpdateMany: vi.fn(),
-  giftAggregate: vi.fn(),
-  giftCreate: vi.fn(),
-  giftCount: vi.fn(),
-  giftUpdate: vi.fn(),
-  giftFindFirst: vi.fn(),
-  giftDelete: vi.fn(),
-  activityCreate: vi.fn(),
-  transaction: vi.fn(),
-  deliveryGroupBy: vi.fn(),
-}));
+const session = vi.hoisted(() => ({ auth: vi.fn() }));
 
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/auth", () => ({ auth: session.auth }));
 vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    presenceCoverPhoto: { findFirst: mocks.photo },
-    presenceEvent: { findFirst: mocks.eventFindFirst, update: mocks.eventUpdate, delete: mocks.eventDelete },
-    presenceGuest: { findFirst: mocks.guestFindFirst, update: mocks.guestUpdate, delete: mocks.guestDelete },
-    presenceGuestSession: { updateMany: mocks.sessionUpdateMany },
-    presenceGift: {
-      aggregate: mocks.giftAggregate,
-      create: mocks.giftCreate,
-      count: mocks.giftCount,
-      update: mocks.giftUpdate,
-      findFirst: mocks.giftFindFirst,
-      delete: mocks.giftDelete,
-    },
-    presenceActivity: { create: mocks.activityCreate },
-    presenceDelivery: { groupBy: mocks.deliveryGroupBy },
-    $transaction: mocks.transaction,
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/presence/tokens", () => ({
   generatePresenceInvitationToken: () => `c_${"a".repeat(43)}`,
   generatePresenceShortCode: () => `p_${"b".repeat(16)}`,
@@ -57,31 +21,30 @@ import * as linkRoute from "./admin/presencas/[eventId]/convidados/[guestId]/ren
 import * as giftsRoute from "./admin/presencas/[eventId]/presentes/route";
 import * as giftRoute from "./admin/presencas/[eventId]/presentes/[giftId]/route";
 
-const session = { user: { id: "admin-1", tenantId: "tenant-1", role: "ADMIN", status: "ACTIVE", email: "admin@example.com", name: "Admin" } };
+const mocks = {
+  auth: session.auth,
+  photo: dbFake.models.PresenceCoverPhoto.first,
+  eventFindFirst: dbFake.models.PresenceEvent.first,
+  eventUpdate: dbFake.models.PresenceEvent.updateAll,
+  guestFindFirst: dbFake.models.PresenceGuest.first,
+  guestUpdate: dbFake.models.PresenceGuest.updateAll,
+  sessionUpdateMany: dbFake.models.PresenceGuestSession.updateAndCount,
+  giftAggregate: dbFake.models.PresenceGift.aggregate,
+  giftCreate: dbFake.models.PresenceGift.create,
+  giftUpdate: dbFake.models.PresenceGift.updateFirst,
+  giftFindFirst: dbFake.models.PresenceGift.first,
+};
+
+const adminSession = { user: { id: "admin-1", tenantId: "tenant-1", role: "ADMIN", status: "ACTIVE", email: "admin@example.com", name: "Admin" } };
 const context = { params: Promise.resolve({ eventId: "event-1", guestId: "guest-1", giftId: "gift-1" }) };
 
 describe("route-success: admin presencas fase 2", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue(session);
-    mocks.transaction.mockImplementation(async (operations: Promise<unknown>[] | ((transaction: unknown) => Promise<unknown>)) => {
-      if (typeof operations === "function") {
-        return operations({
-          $queryRaw: vi.fn(async () => []),
-          presenceGift: {
-            aggregate: mocks.giftAggregate,
-            create: mocks.giftCreate,
-            findFirst: mocks.giftFindFirst,
-            update: mocks.giftUpdate,
-          },
-          presenceActivity: { create: mocks.activityCreate },
-          presenceEvent: { update: mocks.eventUpdate },
-        });
-      }
-      return Promise.all(operations);
-    });
-    mocks.activityCreate.mockResolvedValue({ id: "activity-1" });
-    mocks.deliveryGroupBy.mockResolvedValue([]);
+    dbFake.reset();
+    mocks.auth.mockResolvedValue(adminSession);
+    mocks.eventUpdate.mockResolvedValue([{ id: "event-1", publicRevision: 1 }]);
+    dbFake.models.PresenceDelivery.aggregate.mockResolvedValue([]);
   });
 
   const routeCases = [
@@ -110,14 +73,15 @@ describe("route-success: admin presencas fase 2", () => {
         createdAt: new Date(),
         updatedAt: new Date(),
         guests: [],
-        gifts: [],
-        _count: { guests: 0, gifts: 0, deliveries: 0 },
+        giftCategories: [],
+        gifts: { rows: [], total: 0 },
+        deliveries: 0,
       });
       response = await eventRoute.GET(new Request("http://localhost/api/admin/presencas/event-1"), context);
     } else if (routeCase.route.includes("renovar-link")) {
       mocks.guestFindFirst.mockResolvedValue({ id: "guest-1", guestSlug: "ana", event: { eventSlug: "evento" } });
-      mocks.guestUpdate.mockResolvedValue({});
-      mocks.sessionUpdateMany.mockResolvedValue({ count: 1 });
+      mocks.guestUpdate.mockResolvedValue([{ id: "guest-1" }]);
+      mocks.sessionUpdateMany.mockResolvedValue(1);
       response = await linkRoute.POST(
         new Request("http://localhost/api/admin/presencas/event-1/convidados/guest-1/renovar-link", {
           method: "POST",
@@ -127,18 +91,20 @@ describe("route-success: admin presencas fase 2", () => {
       );
     } else if (routeCase.route.includes("convidados/[guestId]")) {
       mocks.guestFindFirst.mockResolvedValue({ id: "guest-1", eventId: "event-1", adultCount: 0, childCount: 0, rsvpStatus: "PENDING" });
-      mocks.guestUpdate.mockResolvedValue({
-        id: "guest-1",
-        name: "Ana",
-        email: null,
-        guestSlug: "ana",
-        rsvpStatus: "PENDING",
-        adultCount: 0,
-        childCount: 0,
-        accessExpiresAt: null,
-        tokenRevokedAt: null,
-        respondedAt: new Date(),
-      });
+      mocks.guestUpdate.mockResolvedValue([
+        {
+          id: "guest-1",
+          name: "Ana",
+          email: null,
+          guestSlug: "ana",
+          rsvpStatus: "PENDING",
+          adultCount: 0,
+          childCount: 0,
+          accessExpiresAt: null,
+          tokenRevokedAt: null,
+          respondedAt: new Date(),
+        },
+      ]);
       response = await guestRoute.PATCH(
         new Request("http://localhost/api/admin/presencas/event-1/convidados/guest-1", {
           method: "PATCH",
@@ -149,7 +115,7 @@ describe("route-success: admin presencas fase 2", () => {
       );
     } else if (routeCase.route.endsWith("presentes/route.ts")) {
       mocks.eventFindFirst.mockResolvedValue({ id: "event-1" });
-      mocks.giftAggregate.mockResolvedValue({ _max: { position: 1 } });
+      mocks.giftAggregate.mockResolvedValue({ position: 1, total: 2 });
       mocks.giftCreate.mockResolvedValue({ id: "gift-1", title: "Presente", description: null, externalUrl: null, position: 2, active: true });
       response = await giftsRoute.POST(
         new Request("http://localhost/api/admin/presencas/event-1/presentes", {
@@ -165,7 +131,7 @@ describe("route-success: admin presencas fase 2", () => {
         quantity: 1,
         reservedManually: false,
         reservedByGuestId: null,
-        _count: { reservations: 0 },
+        reservations: 0,
       });
       mocks.giftUpdate.mockResolvedValue({
         id: "gift-1",
@@ -180,7 +146,7 @@ describe("route-success: admin presencas fase 2", () => {
         reservedManually: false,
         reservedAt: null,
         reservedByGuest: null,
-        _count: { reservations: 0 },
+        reservations: 0,
       });
       response = await giftRoute.PATCH(
         new Request("http://localhost/api/admin/presencas/event-1/presentes/gift-1", {
@@ -234,7 +200,7 @@ describe("route-success: admin presencas fase 2", () => {
       confirmationDeadline: new Date("2027-02-01T21:00:00Z"),
       reminderAt: new Date("2027-01-20T21:00:00Z"),
     });
-    mocks.eventUpdate.mockResolvedValue({ id: "event-1", publicRevision: 5 });
+    mocks.eventUpdate.mockResolvedValue([{ id: "event-1", publicRevision: 5 }]);
     const response = await eventRoute.PATCH(
       new Request("http://localhost/api/admin/presencas/event-1", {
         method: "PATCH",
@@ -254,7 +220,7 @@ describe("route-success: admin presencas fase 2", () => {
         data: expect.objectContaining({
           theme,
           coverPhotoId: photoId,
-          publicRevision: { increment: 1 },
+          publicRevision: expect.objectContaining({ RAW: "? + 1", values: [{ column: "publicRevision" }] }),
           reminderAt: undefined,
           reminderProcessedAt: undefined,
         }),

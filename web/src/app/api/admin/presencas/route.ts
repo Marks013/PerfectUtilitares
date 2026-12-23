@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkCover, missingCover } from "@/lib/presence/cover-access";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -12,8 +11,9 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { db } from "@/lib/db";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db-errors";
 import { presenceEventCreateSchema, zodPresenceIssues } from "@/lib/presence/schema";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,21 +32,14 @@ export async function GET(request: Request) {
   }
 
   const limit = listLimitSchema.parse(new URL(request.url).searchParams.get("limit") ?? undefined);
-  const events = await prisma.presenceEvent.findMany({
-    where: { tenantId },
-    select: {
-      id: true,
-      eventSlug: true,
-      title: true,
-      startsAt: true,
-      confirmationDeadline: true,
-      status: true,
-      publicRevision: true,
-      _count: { select: { guests: true, gifts: true } },
-    },
-    orderBy: [{ startsAt: "desc" }, { id: "desc" }],
-    take: limit,
-  });
+  const rows = await db.orm.public.PresenceEvent.where({ tenantId })
+    .select("id", "eventSlug", "title", "startsAt", "confirmationDeadline", "status", "publicRevision")
+    .include("guests", guests => guests.count())
+    .include("gifts", gifts => gifts.count())
+    .orderBy([event => event.startsAt.desc(), event => event.id.desc()])
+    .limit(limit)
+    .all();
+  const events = rows.map(({ guests, gifts, ...event }) => ({ ...event, _count: { guests, gifts } }));
 
   return NextResponse.json(events, {
     headers: { "Cache-Control": "private, no-store" },
@@ -89,8 +82,8 @@ export async function POST(request: Request) {
   const problem = await checkCover(tenantId, parsed.data.theme.coverPhotoId);
   if (problem) return problem;
   try {
-    const event = await prisma.presenceEvent.create({
-      data: {
+    const event = await db.transaction(async tx => {
+      const created = await tx.orm.public.PresenceEvent.select("id", "eventSlug", "title", "startsAt", "confirmationDeadline", "status").create({
         tenantId,
         createdById: guard.session.user.id,
         eventSlug: parsed.data.eventSlug,
@@ -106,22 +99,14 @@ export async function POST(request: Request) {
         coverPhotoId: parsed.data.theme.coverPhotoId ?? null,
         reminderAt: parsed.data.reminderAt ? new Date(parsed.data.reminderAt) : null,
         retentionUntil: parsed.data.retentionUntil ? new Date(parsed.data.retentionUntil) : new Date(Date.parse(parsed.data.startsAt) + DEFAULT_RETENTION_MS),
-        activities: {
-          create: {
-            actorUser: { connect: { id: guard.session.user.id } },
-            action: "CREATE",
-            entityType: "PresenceEvent",
-          },
-        },
-      },
-      select: {
-        id: true,
-        eventSlug: true,
-        title: true,
-        startsAt: true,
-        confirmationDeadline: true,
-        status: true,
-      },
+      });
+      await tx.orm.public.PresenceActivity.create({
+        eventId: created.id,
+        actorUserId: guard.session.user.id,
+        action: "CREATE",
+        entityType: "PresenceEvent",
+      });
+      return created;
     });
 
     return NextResponse.json(event, {
@@ -129,8 +114,8 @@ export async function POST(request: Request) {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {
-    if (parsed.data.theme.coverPhotoId && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return missingCover();
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (parsed.data.theme.coverPhotoId && isForeignKeyViolation(error)) return missingCover();
+    if (isUniqueViolation(error)) {
       return jsonError(409, "EVENT_SLUG_EXISTS", "Este endereço de evento já está em uso. Escolha outro.");
     }
     throw error;

@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), findFirst: vi.fn() }));
+const session = vi.hoisted(() => ({ auth: vi.fn() }));
 
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { presenceEvent: { findFirst: mocks.findFirst } },
-}));
+vi.mock("@/auth", () => ({ auth: session.auth }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { DELETE, GET, PATCH, POST } from "./route";
 
+const mocks = { auth: session.auth, findFirst: dbFake.models.PresenceEvent.first };
 const routePath = "/api/admin/presencas/event-1/relatorio";
 const context = { params: Promise.resolve({ eventId: "event-1" }) };
 const adminSession = {
@@ -25,6 +25,7 @@ const adminSession = {
 describe(routePath, () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dbFake.reset();
     mocks.auth.mockResolvedValue(adminSession);
     mocks.findFirst.mockResolvedValue({
       eventSlug: "formatura-2026",

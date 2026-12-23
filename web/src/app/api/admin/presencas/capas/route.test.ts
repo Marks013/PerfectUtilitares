@@ -1,12 +1,9 @@
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 
-const { auth, count, create, executeRaw, findFirst, persistentLimit } = vi.hoisted(() => ({
+const { auth, persistentLimit } = vi.hoisted(() => ({
   auth: vi.fn(),
-  count: vi.fn(),
-  create: vi.fn(),
-  executeRaw: vi.fn(),
-  findFirst: vi.fn(),
   persistentLimit: vi.fn(),
 }));
 
@@ -15,15 +12,10 @@ vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: persistentLimit,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    presenceCoverPhoto: { findFirst },
-    $transaction: (run: (tx: unknown) => unknown) => run({ $executeRaw: executeRaw, presenceCoverPhoto: { count, create } }),
-  },
-}));
-
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 import { GET, POST } from "./route";
 
+const { create, first: findFirst, aggregate } = dbFake.models.PresenceCoverPhoto;
 const url = "http://localhost/api/admin/presencas/capas";
 const id = "cqlwjwfj9000008l4koflatch";
 const tenantId = "tenant-1";
@@ -48,9 +40,10 @@ function syntheticImage() {
 describe("administrative invitation cover route", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    dbFake.reset();
     auth.mockResolvedValue(adminSession);
     persistentLimit.mockResolvedValue(null);
-    count.mockResolvedValue(0);
+    aggregate.mockResolvedValue({ total: 0, unlinked: 0 });
     create.mockResolvedValue({ id });
   });
 
@@ -66,9 +59,13 @@ describe("administrative invitation cover route", () => {
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual({ id });
-    expect(executeRaw).toHaveBeenCalledTimes(1);
-    expect(count).toHaveBeenLastCalledWith({
+    expect(dbFake.query).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sql: expect.stringContaining("pg_advisory_xact_lock"), values: [943023, tenantId] }),
+    );
+    expect(dbFake.query.mock.invocationCallOrder[0]).toBeLessThan(aggregate.mock.invocationCallOrder[0] ?? 0);
+    expect(aggregate).toHaveBeenLastCalledWith({
       where: { tenantId, events: { none: {} }, templates: { none: {} } },
+      aggregate: { unlinked: "count" },
     });
     expect(create).toHaveBeenCalledWith({
       data: { tenantId, bytes: expect.any(Uint8Array) },
@@ -180,7 +177,7 @@ describe("administrative invitation cover route", () => {
     { counts: [256], code: "COVER_STORAGE_LIMIT" },
     { counts: [50, 24], code: "COVER_PENDING_LIMIT" },
   ])("enforces the tenant quota ($code)", async ({ counts, code }) => {
-    for (const value of counts) count.mockResolvedValueOnce(value);
+    for (const value of counts) aggregate.mockResolvedValueOnce({ total: value, unlinked: value });
     const png = await syntheticImage().png().toBuffer();
     const response = await POST(upload(Uint8Array.from(png), "image/png"));
     expect(response.status).toBe(409);

@@ -1,43 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 
-const db = vi.hoisted(() => ({
-  auth: vi.fn(),
-  owned: vi.fn(),
-  lock: vi.fn(),
-  current: vi.fn(),
-  update: vi.fn(),
-  remove: vi.fn(),
-  reservation: vi.fn(),
-  upsert: vi.fn(),
-  clear: vi.fn(),
-  activity: vi.fn(),
-  event: vi.fn(),
-  guest: vi.fn(),
-}));
+const session = vi.hoisted(() => ({ auth: vi.fn() }));
 
-vi.mock("@/auth", () => ({ auth: db.auth }));
+vi.mock("@/auth", () => ({ auth: session.auth }));
 vi.mock("@/lib/api/security", async () => ({
   ...(await vi.importActual<typeof import("@/lib/api/security")>("@/lib/api/security")),
   enforcePersistentRateLimit: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("@/lib/prisma", () => {
-  const tx = {
-    $queryRaw: db.lock,
-    presenceGift: { findFirst: db.current, update: db.update, delete: db.remove },
-    presenceGiftReservation: { findUnique: db.reservation, upsert: db.upsert, deleteMany: db.clear },
-    presenceActivity: { create: db.activity },
-    presenceEvent: { update: db.event },
-  };
-  return {
-    prisma: {
-      presenceGift: { findFirst: db.owned },
-      presenceGuest: { findFirst: db.guest },
-      $transaction: (run: (client: typeof tx) => unknown) => run(tx),
-    },
-  };
-});
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { DELETE, PATCH } from "./route";
+
+// A conferência de posse e a leitura sob bloqueio usam o mesmo `first`: só a segunda traz as escolhas.
+const owned = vi.fn();
+const current = vi.fn();
+const db = {
+  auth: session.auth,
+  owned,
+  current,
+  lock: dbFake.query,
+  update: dbFake.models.PresenceGift.updateFirst,
+  remove: dbFake.models.PresenceGift.deleteFirst,
+};
 
 const context = { params: Promise.resolve({ eventId: "event-1", giftId: "gift-1" }) };
 const request = (method: string, body?: unknown) =>
@@ -51,16 +36,21 @@ const gift = (reservations: number, extra = {}) => ({
   quantity: 2,
   reservedManually: false,
   reservedByGuestId: null,
-  _count: { reservations },
+  reservations,
   ...extra,
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
+  owned.mockReset();
+  current.mockReset();
+  dbFake.models.PresenceGift.first.mockImplementation(async args => (args.select.reservations ? current(args) : owned(args)));
+  dbFake.models.PresenceEvent.updateAll.mockResolvedValue([{ publicRevision: 2 }]);
+  db.remove.mockResolvedValue({ id: "gift-1" });
   db.auth.mockResolvedValue({ user: { id: "admin-1", tenantId: "tenant-1", role: "ADMIN", status: "ACTIVE" }, expires: "2099-01-01T00:00:00.000Z" });
   db.owned.mockResolvedValue({ id: "gift-1" });
   db.lock.mockResolvedValue([{ id: "gift-1" }]);
-  db.reservation.mockResolvedValue(null);
 });
 
 describe("admin presence gift route", () => {
@@ -71,7 +61,9 @@ describe("admin presence gift route", () => {
     expect(response.status, await response.clone().text()).toBe(200);
     expect(await response.json()).toMatchObject({ title: "Pratos", reservedCount: 1, availableCount: 0 });
     expect(db.lock.mock.invocationCallOrder[0]).toBeLessThan(db.current.mock.invocationCallOrder[0]);
-    expect(db.current).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "gift-1", eventId: "event-1", event: { tenantId: "tenant-1" } } }));
+    expect(db.current).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "gift-1", eventId: "event-1", event: { some: { tenantId: "tenant-1" } } } }),
+    );
   });
 
   it("refuses a quantity below the choices already made", async () => {
@@ -86,7 +78,7 @@ describe("admin presence gift route", () => {
     db.current.mockResolvedValueOnce(gift(0));
     const deleted = await DELETE(request("DELETE"), context);
     expect(deleted.status).toBe(200);
-    expect(db.remove).toHaveBeenCalledExactlyOnceWith({ where: { id: "gift-1" } });
+    expect(db.remove).toHaveBeenCalledExactlyOnceWith({ where: { id: "gift-1" }, select: { id: true } });
 
     db.current.mockResolvedValueOnce(gift(1));
     const refused = await DELETE(request("DELETE"), context);

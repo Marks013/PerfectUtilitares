@@ -1,5 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { and, db, type ModelFields, or, type Transaction } from "@/lib/db";
 
 // When events share a provider timestamp, the more definitive status wins.
 const deliveryTransitions = [
@@ -28,8 +27,12 @@ export function isResendEmailEvent(value: unknown): value is ResendEmailEvent {
   return typeof candidate.type === "string" && typeof candidate.created_at === "string" && data !== null && typeof data === "object" && !Array.isArray(data);
 }
 
+type Delivery = ModelFields["PresenceDelivery"];
+type DeliveryField = "status" | "providerStatus" | "providerEventAt" | "sentAt" | "deliveredAt" | "bouncedAt" | "complainedAt" | "lastErrorCode";
+type DeliveryChanges = { -readonly [Field in DeliveryField]?: Delivery[Field] };
+
 function deliveryUpdate(type: string, occurredAt: Date) {
-  const data: Prisma.PresenceDeliveryUpdateManyMutationInput = {
+  const data: DeliveryChanges = {
     providerStatus: type.replace("email.", ""),
     providerEventAt: occurredAt,
   };
@@ -71,67 +74,63 @@ function deliveryUpdate(type: string, occurredAt: Date) {
   return data;
 }
 
-async function lockProviderMessage(tx: Prisma.TransactionClient, providerMessageId: string) {
+async function lockProviderMessage(tx: Transaction, providerMessageId: string) {
   // Receipt and local confirmation must agree on either linked or queued.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${RESEND_LOCK_NAMESPACE}::integer, hashtext(${providerMessageId}))`;
+  await tx.query(
+    tx.raw.sql`SELECT pg_advisory_xact_lock(${RESEND_LOCK_NAMESPACE}::integer, hashtext(${providerMessageId}))::text AS "locked"`
+      .returnsRow({ locked: "pg/text@1" })
+      .build(),
+  );
 }
 
-async function applyProviderEvent(tx: Prisma.TransactionClient, deliveryId: string, type: string, occurredAt: Date) {
-  if (type === "email.opened" || type === "email.clicked") {
-    const field = type === "email.opened" ? "openedAt" : "clickedAt";
-    await tx.presenceDelivery.updateMany({
-      where: { id: deliveryId, OR: [{ [field]: null }, { [field]: { lt: occurredAt } }] },
-      data: { [field]: occurredAt },
-    });
+async function applyProviderEvent(tx: Transaction, deliveryId: string, type: string, occurredAt: Date) {
+  const delivery = tx.orm.public.PresenceDelivery.where({ id: deliveryId });
+  if (type === "email.opened") {
+    await delivery.where(row => or(row.openedAt.isNull(), row.openedAt.lt(occurredAt))).updateAndCount({ openedAt: occurredAt });
+    return;
+  }
+  if (type === "email.clicked") {
+    await delivery.where(row => or(row.clickedAt.isNull(), row.clickedAt.lt(occurredAt))).updateAndCount({ clickedAt: occurredAt });
     return;
   }
 
   const precedingStatuses = deliveryTransitions.slice(0, deliveryTransitions.indexOf(type)).map(event => event.slice("email.".length));
-  await tx.presenceDelivery.updateMany({
-    where: {
-      id: deliveryId,
-      OR: [
-        { providerEventAt: null },
-        { providerEventAt: { lt: occurredAt } },
-        ...(precedingStatuses.length ? [{ providerEventAt: occurredAt, providerStatus: { in: precedingStatuses } }] : []),
-      ],
-    },
-    data: deliveryUpdate(type, occurredAt),
-  });
+  await delivery
+    .where(row =>
+      or(
+        row.providerEventAt.isNull(),
+        row.providerEventAt.lt(occurredAt),
+        ...(precedingStatuses.length ? [and(row.providerEventAt.eq(occurredAt), row.providerStatus.in(precedingStatuses))] : []),
+      ),
+    )
+    .updateAndCount(deliveryUpdate(type, occurredAt));
 }
 
 export async function confirmPresenceProviderSend(input: { deliveryId: string; providerMessageId: string; attemptCount: number; sentAt: Date }) {
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await lockProviderMessage(tx, input.providerMessageId);
-      const confirmed = await tx.presenceDelivery.updateMany({
-        where: { id: input.deliveryId, status: "SENDING", attemptCount: input.attemptCount },
-        data: {
-          status: "SENT",
-          providerMessageId: input.providerMessageId,
-          providerStatus: null,
-          providerEventAt: null,
-          sentAt: input.sentAt,
-          nextAttemptAt: null,
-          lastErrorCode: null,
-        },
+      const orm = tx.orm.public;
+      const confirmed = await orm.PresenceDelivery.where({ id: input.deliveryId, status: "SENDING", attemptCount: input.attemptCount }).updateAndCount({
+        status: "SENT",
+        providerMessageId: input.providerMessageId,
+        providerStatus: null,
+        providerEventAt: null,
+        sentAt: input.sentAt,
+        nextAttemptAt: null,
+        lastErrorCode: null,
       });
-      if (!confirmed.count) return false;
+      if (!confirmed) return false;
 
-      const pending = await tx.presenceWebhookEvent.findMany({
-        where: {
-          providerMessageId: input.providerMessageId,
-          deliveryId: null,
-          createdAt: { gt: new Date(input.sentAt.getTime() - UNLINKED_WEBHOOK_RETENTION_MS) },
-        },
-        orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
-        select: { id: true, type: true, occurredAt: true },
-      });
+      const pending = await orm.PresenceWebhookEvent.where({ providerMessageId: input.providerMessageId, deliveryId: null })
+        .where(event => event.createdAt.gt(new Date(input.sentAt.getTime() - UNLINKED_WEBHOOK_RETENTION_MS)))
+        .orderBy([event => event.occurredAt.asc(), event => event.id.asc()])
+        .select("id", "type", "occurredAt")
+        .all();
       if (pending.length) {
-        await tx.presenceWebhookEvent.updateMany({
-          where: { id: { in: pending.map(event => event.id) }, deliveryId: null },
-          data: { deliveryId: input.deliveryId },
-        });
+        await orm.PresenceWebhookEvent.where({ deliveryId: null })
+          .where(event => event.id.in(pending.map(item => item.id)))
+          .updateAndCount({ deliveryId: input.deliveryId });
         for (const event of pending) {
           if (trackedEvents.has(event.type)) {
             await applyProviderEvent(tx, input.deliveryId, event.type, event.occurredAt);
@@ -153,15 +152,12 @@ export async function recordPresenceResendEvent(input: { webhookId: string; even
     return { kind: "INVALID_EVENT" as const };
   }
 
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await lockProviderMessage(tx, providerMessageId);
-      const delivery = await tx.presenceDelivery.findFirst({
-        where: { providerMessageId },
-        select: { id: true },
-      });
-      const inserted = await tx.presenceWebhookEvent.createMany({
-        data: [
+      const delivery = await tx.orm.public.PresenceDelivery.select("id").first({ providerMessageId });
+      const inserted = await tx.orm.public.PresenceWebhookEvent.createAndCount(
+        [
           {
             id: input.webhookId,
             deliveryId: delivery?.id ?? null,
@@ -170,9 +166,9 @@ export async function recordPresenceResendEvent(input: { webhookId: string; even
             occurredAt,
           },
         ],
-        skipDuplicates: true,
-      });
-      if (!inserted.count) return { kind: "DUPLICATE" as const };
+        { onConflict: "skip" },
+      );
+      if (!inserted) return { kind: "DUPLICATE" as const };
       if (!delivery) return { kind: "PENDING" as const };
       await applyProviderEvent(tx, delivery.id, input.event.type, occurredAt);
       return { kind: "RECORDED" as const };

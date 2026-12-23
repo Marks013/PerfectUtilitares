@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { getPresenceCookieName, hashPresenceSecret } from "@/lib/presence/tokens";
 
 const TOUCH_INTERVAL_MS = 15 * 60 * 1_000;
@@ -21,37 +21,16 @@ export async function resolvePresenceSession(request: Request, eventSlug: string
   const sessionToken = readCookie(request, cookieName);
   if (!sessionToken || !/^s_[A-Za-z0-9_-]{43}$/.test(sessionToken)) return null;
 
-  const session = await prisma.presenceGuestSession.findUnique({
-    where: { sessionHash: hashPresenceSecret(sessionToken) },
-    select: {
-      id: true,
-      accessVersion: true,
-      expiresAt: true,
-      revokedAt: true,
-      lastSeenAt: true,
-      guest: {
-        select: {
-          id: true,
-          guestSlug: true,
-          accessVersion: true,
-          accessExpiresAt: true,
-          tokenRevokedAt: true,
-          event: {
-            select: {
-              id: true,
-              eventSlug: true,
-              status: true,
-              publicRevision: true,
-              confirmationDeadline: true,
-            },
-          },
-        },
-      },
-    },
-  });
+  const session = await db.orm.public.PresenceGuestSession.select("id", "accessVersion", "expiresAt", "revokedAt", "lastSeenAt")
+    .include("guest", guest =>
+      guest
+        .select("id", "guestSlug", "accessVersion", "accessExpiresAt", "tokenRevokedAt")
+        .include("event", event => event.select("id", "eventSlug", "status", "publicRevision", "confirmationDeadline")),
+    )
+    .first({ sessionHash: hashPresenceSecret(sessionToken) });
 
   if (
-    !session ||
+    !session?.guest?.event ||
     session.revokedAt ||
     session.expiresAt <= now ||
     session.accessVersion !== session.guest.accessVersion ||
@@ -65,10 +44,7 @@ export async function resolvePresenceSession(request: Request, eventSlug: string
   }
 
   if (now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
-    await prisma.presenceGuestSession.updateMany({
-      where: { id: session.id, revokedAt: null },
-      data: { lastSeenAt: now },
-    });
+    await db.orm.public.PresenceGuestSession.where({ id: session.id, revokedAt: null }).updateAndCount({ lastSeenAt: now });
   }
 
   return {

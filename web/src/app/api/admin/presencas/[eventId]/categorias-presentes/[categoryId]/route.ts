@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -10,19 +9,21 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { db } from "@/lib/db";
+import { isUniqueViolation, requireRecord } from "@/lib/db-errors";
 import { normalizePresenceGiftCategoryName } from "@/lib/presence/gift-category";
+import { bumpPublicRevision } from "@/lib/presence/revision";
 import { presenceGiftCategoryUpdateSchema, zodPresenceIssues } from "@/lib/presence/schema";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ eventId: string; categoryId: string }> };
 
 async function ownedCategory(eventId: string, categoryId: string, tenantId: string) {
-  return prisma.presenceGiftCategory.findFirst({
-    where: { id: categoryId, eventId, event: { tenantId } },
-    select: { id: true },
-  });
+  return db.orm.public.PresenceGiftCategory.where({ id: categoryId, eventId })
+    .where(category => category.event.some(event => event.tenantId.eq(tenantId)))
+    .select("id")
+    .first();
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
@@ -45,22 +46,22 @@ export async function PATCH(request: Request, context: RouteContext) {
   const { eventId, categoryId } = await context.params;
   if (!(await ownedCategory(eventId, categoryId, tenantId))) return jsonError(404, "GIFT_CATEGORY_NOT_FOUND", "Categoria não encontrada.");
   try {
-    const category = await prisma.$transaction(async tx => {
-      const updated = await tx.presenceGiftCategory.update({
-        where: { id: categoryId },
-        data: {
-          ...parsed.data,
-          ...(parsed.data.name ? { normalizedName: normalizePresenceGiftCategoryName(parsed.data.name) } : {}),
-        },
-        select: { id: true, name: true, emoji: true, position: true, _count: { select: { gifts: true } } },
-      });
-      await tx.presenceEvent.update({ where: { id: eventId }, data: { publicRevision: { increment: 1 } } });
-      return updated;
+    const category = await db.transaction(async tx => {
+      const { gifts, ...updated } = requireRecord(
+        await tx.orm.public.PresenceGiftCategory.where({ id: categoryId })
+          .select("id", "name", "emoji", "position")
+          .include("gifts", related => related.count())
+          .updateFirst({
+            ...parsed.data,
+            ...(parsed.data.name ? { normalizedName: normalizePresenceGiftCategoryName(parsed.data.name) } : {}),
+          }),
+      );
+      await bumpPublicRevision(tx, eventId);
+      return { ...updated, _count: { gifts } };
     });
     return NextResponse.json(category, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
-      return jsonError(409, "GIFT_CATEGORY_EXISTS", "Já existe uma categoria com este nome.");
+    if (isUniqueViolation(error)) return jsonError(409, "GIFT_CATEGORY_EXISTS", "Já existe uma categoria com este nome.");
     throw error;
   }
 }
@@ -76,13 +77,17 @@ export async function DELETE(request: Request, context: RouteContext) {
   if (limited) return limited;
   const { eventId, categoryId } = await context.params;
   if (!(await ownedCategory(eventId, categoryId, tenantId))) return jsonError(404, "GIFT_CATEGORY_NOT_FOUND", "Categoria não encontrada.");
-  await prisma.$transaction([
-    prisma.presenceGiftCategory.delete({ where: { id: categoryId } }),
-    prisma.presenceEvent.update({ where: { id: eventId }, data: { publicRevision: { increment: 1 } } }),
-    prisma.presenceActivity.create({
-      data: { eventId, actorUserId: guard.session.user.id, action: "DELETE", entityType: "PresenceGiftCategory", entityId: categoryId },
-    }),
-  ]);
+  await db.transaction(async tx => {
+    requireRecord(await tx.orm.public.PresenceGiftCategory.where({ id: categoryId }).select("id").deleteFirst());
+    await bumpPublicRevision(tx, eventId);
+    await tx.orm.public.PresenceActivity.create({
+      eventId,
+      actorUserId: guard.session.user.id,
+      action: "DELETE",
+      entityType: "PresenceGiftCategory",
+      entityId: categoryId,
+    });
+  });
   return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

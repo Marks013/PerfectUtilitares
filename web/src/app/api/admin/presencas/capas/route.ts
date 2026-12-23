@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { enforcePersistentRateLimit, jsonError, requireAdmin, requireSameOrigin } from "@/lib/api/security";
+import { and, db } from "@/lib/db";
 import { presenceCoverNotFound, presenceCoverResponse, readPresenceCoverId, readPresenceCoverUpload } from "@/lib/presence/cover-upload";
-import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,10 +27,7 @@ export async function GET(request: Request) {
   const id = readPresenceCoverId(request);
   if (!id) return presenceCoverNotFound();
 
-  const photo = await prisma.presenceCoverPhoto.findFirst({
-    where: { id, tenantId: admin.tenantId },
-    select: { bytes: true },
-  });
+  const photo = await db.orm.public.PresenceCoverPhoto.select("bytes").first({ id, tenantId: admin.tenantId });
   return photo ? presenceCoverResponse(photo.bytes) : presenceCoverNotFound();
 }
 
@@ -52,21 +49,23 @@ export async function POST(request: Request) {
 
   const { tenantId } = admin;
   const bytes = Uint8Array.from(image.bytes);
-  const photo = await prisma.$transaction(async tx => {
+  const photo = await db.transaction(async tx => {
     // Serialize uploads for the tenant across workers so parallel uploads cannot exceed the quota.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${COVER_UPLOAD_LOCK_NAMESPACE}::integer, hashtext(${tenantId}))`;
-    const total = await tx.presenceCoverPhoto.count({ where: { tenantId } });
+    await tx.query(
+      tx.raw.sql`SELECT pg_advisory_xact_lock(${COVER_UPLOAD_LOCK_NAMESPACE}::integer, hashtext(${tenantId}))::text AS "locked"`
+        .returnsRow({ locked: "pg/text@1" })
+        .build(),
+    );
+    const covers = tx.orm.public.PresenceCoverPhoto.where({ tenantId });
+    const { total } = await covers.aggregate(aggregate => ({ total: aggregate.count() }));
     if (total >= MAX_COVERS_PER_TENANT) return { error: "COVER_STORAGE_LIMIT" } as const;
 
-    const unlinked = await tx.presenceCoverPhoto.count({
-      where: { tenantId, events: { none: {} }, templates: { none: {} } },
-    });
+    const { unlinked } = await covers
+      .where(cover => and(cover.events.none(), cover.templates.none()))
+      .aggregate(aggregate => ({ unlinked: aggregate.count() }));
     if (unlinked >= MAX_UNLINKED_COVERS_PER_TENANT) return { error: "COVER_PENDING_LIMIT" } as const;
 
-    return tx.presenceCoverPhoto.create({
-      data: { tenantId, bytes },
-      select: { id: true },
-    });
+    return tx.orm.public.PresenceCoverPhoto.select("id").create({ tenantId, bytes });
   });
 
   if ("error" in photo) {
