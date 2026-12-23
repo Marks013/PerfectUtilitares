@@ -61,6 +61,7 @@ const nextConfig: NextConfig = {
     "@prisma/adapter-pg",
     "archiver",
     "pdfjs-dist",
+    "pdfkit",
     "pg",
     "pg-boss",
     "read-excel-file",
