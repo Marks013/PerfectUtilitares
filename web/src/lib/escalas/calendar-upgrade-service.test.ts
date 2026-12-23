@@ -113,37 +113,35 @@ beforeEach(() => {
   db.published.mockReset().mockResolvedValue([]);
   db.solve.mockReset().mockResolvedValue({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.1, message: "Processador simulado" });
   db.approval.mockReset().mockResolvedValue(null);
-  db.session
-    .mockReset()
-    .mockImplementation(async ({ where }) =>
-      where.id === nominal.moduleSessionId && where.tenantId === nominal.tenantId
-        ? {
-            id: where.id,
+  db.session.mockReset().mockImplementation(async ({ where }) =>
+    where.id === nominal.moduleSessionId && where.tenantId === nominal.tenantId
+      ? {
+          id: where.id,
+          tenantId: where.tenantId,
+          operatorId: "nominal-operator",
+          permissionVersion: 1,
+          accessPolicyVersion: 1,
+          createdAt: new Date(Date.now() - 1000),
+          expiresAt: new Date(Date.now() + 60000),
+          revokedAt: null,
+          operator: {
+            id: "nominal-operator",
             tenantId: where.tenantId,
-            operatorId: "nominal-operator",
+            active: true,
             permissionVersion: 1,
-            accessPolicyVersion: 1,
-            createdAt: new Date(Date.now() - 1000),
-            expiresAt: new Date(Date.now() + 60000),
-            revokedAt: null,
-            operator: {
-              id: "nominal-operator",
-              tenantId: where.tenantId,
-              active: true,
-              permissionVersion: 1,
-              branchGrants: [
-                {
-                  tenantId: where.tenantId,
-                  operatorId: "nominal-operator",
-                  branchCode: "06",
-                  active: true,
-                  capabilities: ["workspace.read", "schedule.generate"],
-                },
-              ],
-            },
-          }
-        : null,
-    );
+            branchGrants: [
+              {
+                tenantId: where.tenantId,
+                operatorId: "nominal-operator",
+                branchCode: "06",
+                active: true,
+                capabilities: ["workspace.read", "schedule.generate"],
+              },
+            ],
+          },
+        }
+      : null,
+  );
   db.rows.clear();
   db.versions.clear();
   db.inserts.mockClear();

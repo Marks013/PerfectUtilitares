@@ -305,18 +305,16 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
   };
   const points = [...new Set([0, 1440, ...presence.flatMap(row => row.segments.flatMap(segment => [segment.start, segment.end]))])].sort((a, b) => a - b);
   const presenceWindows = presence.length
-    ? points
-        .slice(0, -1)
-        .map((start, index) => ({
-          start,
-          end: points[index + 1],
-          present: presence.filter(row => row.segments.some(segment => segment.kind === "WORK" && segment.start <= start && segment.end > start)).length,
-          pause: presence.filter(
-            row =>
-              row.segments.some(segment => segment.kind !== "WORK" && segment.start <= start && segment.end > start) &&
-              !row.segments.some(segment => segment.kind === "WORK" && segment.start <= start && segment.end > start),
-          ).length,
-        }))
+    ? points.slice(0, -1).map((start, index) => ({
+        start,
+        end: points[index + 1],
+        present: presence.filter(row => row.segments.some(segment => segment.kind === "WORK" && segment.start <= start && segment.end > start)).length,
+        pause: presence.filter(
+          row =>
+            row.segments.some(segment => segment.kind !== "WORK" && segment.start <= start && segment.end > start) &&
+            !row.segments.some(segment => segment.kind === "WORK" && segment.start <= start && segment.end > start),
+        ).length,
+      }))
     : [];
   const presenceByEmployee = new Map(presence.map(row => [row.employeeId, row]));
   const orderedPresence = sortScheduleEntries(

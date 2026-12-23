@@ -257,16 +257,14 @@ describe("precedência da versão publicada ao abrir outra competência", () => 
   it("usa a publicação preservada para turnos e sugestões, mesmo quando o rascunho está mais atualizado", async () => {
     const published = completed("2026-12-17"),
       current = completed("2026-12-18");
-    const findMany = vi
-      .fn()
-      .mockResolvedValue([
-        {
-          id: "month",
-          revision: 4,
-          status: "DRAFT",
-          revisions: [{ revision: 3, approvedPolicyVersionId: "published-policy", input: published, createdAt: new Date("2026-12-19") }],
-        },
-      ]);
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "month",
+        revision: 4,
+        status: "DRAFT",
+        revisions: [{ revision: 3, approvedPolicyVersionId: "published-policy", input: published, createdAt: new Date("2026-12-19") }],
+      },
+    ]);
     const findUnique = vi.fn().mockResolvedValue({ input: current, approvedPolicyVersionId: "draft-policy" });
     const db = { escalaWorkspace: { findMany }, escalaRevision: { findUnique } } as unknown as Prisma.TransactionClient;
     const inherited = await precedingSchedules(db, actor, january());
