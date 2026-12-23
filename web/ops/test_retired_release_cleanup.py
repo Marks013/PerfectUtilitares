@@ -307,6 +307,7 @@ class CleanerTests(unittest.TestCase):
         with (
             patch.object(cleaner, "collect_inventory", return_value=inventory) as collected,
             patch.object(cleaner, "plan_images") as images,
+            patch.object(cleaner, "confirm_tag_list"),
             patch.object(cleaner.sys, "platform", "test"),
             patch.object(cleaner.time, "time", return_value=self.now),
         ):
