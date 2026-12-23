@@ -1,7 +1,8 @@
 "use client";
 
 import { LockKeyhole } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type SubmitEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useForm } from "react-hook-form";
 import styles from "./operational-access.module.css";
 import { buttonClass, controlClass, primaryClass } from "./controls";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
@@ -114,7 +115,7 @@ export function EscalaAccessBoundary({
   const [mounted, setMounted] = useState(validInitial);
   const [locked, setLocked] = useState(!validInitial);
   const [expiresAt, setExpiresAt] = useState(initialExpiresAt);
-  const [username, setUsername] = useState("");
+  const { register, handleSubmit, reset } = useForm({ defaultValues: { username: "" } });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialAccess && !validInitial ? "O contexto de acesso precisa ser conferido novamente." : "");
   const pending = useRef(false);
@@ -150,7 +151,7 @@ export function EscalaAccessBoundary({
     initial.current = incoming.current;
     stopRequests();
     setBusy(false);
-    setUsername("");
+    reset();
     const valid = usableContext(initialAccess, initialContext, initialExpiresAt);
     setContext(valid ? initialContext : null);
     setAccess(initialAccess);
@@ -159,7 +160,7 @@ export function EscalaAccessBoundary({
     setLocked(!valid);
     setAccessEpoch((value) => value + 1);
     setError(initialAccess && !valid ? "O contexto de acesso precisa ser conferido novamente." : "");
-  }, [initialAccess, initialContext, initialExpiresAt, stopRequests]);
+  }, [initialAccess, initialContext, initialExpiresAt, stopRequests, reset]);
   useEffect(() => {
     window.addEventListener("escalas:unlock-required", requireUnlock);
     return () => window.removeEventListener("escalas:unlock-required", requireUnlock);
@@ -184,8 +185,7 @@ export function EscalaAccessBoundary({
     };
   }, [access, expiresAt, locked]);
 
-  async function unlock(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function unlock({ username }: { username: string }) {
     if (pending.current || access === "ACCOUNT" || initial.current !== incoming.current) return;
     pending.current = true;
     setBusy(true);
@@ -205,7 +205,7 @@ export function EscalaAccessBoundary({
       setAccess(nextAccess);
       setMounted(true);
       setLocked(false);
-      setUsername("");
+      reset();
       window.dispatchEvent(new Event("escalas:unlocked"));
       requestAnimationFrame(() => workspaceElement.current?.focus({ preventScroll: true }));
     } catch (cause) {
@@ -263,6 +263,7 @@ export function EscalaAccessBoundary({
       </p>
     );
   const validCurrent = usableContext(access, context, expiresAt);
+  const usernameInput = register("username");
   if (!locked && !validCurrent)
     return (
       <section className={styles.card} aria-labelledby="escala-context-unavailable-title">
@@ -303,19 +304,21 @@ export function EscalaAccessBoundary({
                 ? "O acesso foi bloqueado ou expirou. Ao entrar novamente, a lista autorizada será carregada do início. Se houver um rascunho guardado neste navegador, ele precisará de recuperação explícita. Nenhuma edição será enviada automaticamente pelo novo acesso."
                 : "Informe o nome cadastrado pelo administrador para abrir as filiais liberadas para você."}
             </p>
-            <form onSubmit={unlock} className={styles.form} aria-busy={busy}>
+            <form onSubmit={handleSubmit(unlock)} className={styles.form} aria-busy={busy}>
               <label className={styles.label} htmlFor="escala-access-username">
                 Nome cadastrado
               </label>
               <input
-                ref={usernameField}
                 id="escala-access-username"
                 autoComplete="username"
                 required
                 maxLength={160}
                 disabled={busy}
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                {...usernameInput}
+                ref={(element) => {
+                  usernameInput.ref(element);
+                  usernameField.current = element;
+                }}
                 className={controlClass}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? "escala-access-error escala-access-help" : "escala-access-help"}

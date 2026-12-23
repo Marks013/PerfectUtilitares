@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import type { TurnoCatalogEntryDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "@/lib/escalas/shift-catalog/domain";
 import { controlClass, Field, panelClass, primaryClass } from "../controls";
@@ -15,8 +16,10 @@ const labels = ["Entrada", "Saída para o intervalo", "Retorno do intervalo", "S
 
 export function CatalogManagement() {
   const task = useCatalogTask();
-  const [name, setName] = useState("");
-  const [marks, setMarks] = useState<TurnoClockMarks>(emptyMarks);
+  const { control, setValue, reset, handleSubmit } = useForm<{ name: string; marks: TurnoClockMarks }>({
+    defaultValues: { name: "", marks: emptyMarks },
+  });
+  const [name, marks] = useWatch({ control, name: ["name", "marks"] });
   const [notice, setNotice] = useState("");
   const [listVersion, setListVersion] = useState(0);
   const [sealed, setSealed] = useState(false);
@@ -38,8 +41,7 @@ export function CatalogManagement() {
       action: "CREATE_CATALOG", markings,
     }, signal), entry => {
       setNotice(`Horário ${entry.name} cadastrado. Código automático: ${entry.code}.`);
-      setName("");
-      setMarks(emptyMarks);
+      reset();
       changed();
     }, { focusOnError: true });
   }
@@ -50,22 +52,22 @@ export function CatalogManagement() {
     <details className={panelClass}>
     <summary className={styles.disclosureTrigger}>Cadastrar novo horário de Escalas</summary>
     <p className={styles.muted}>Cada horário é cadastrado uma só vez no sistema. O código é automático e compartilhado por todas as empresas.</p>
-    <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); void create(); }}>
+    <form className={styles.stackSmall} onSubmit={handleSubmit(create)}>
       <fieldset className={styles.stackSmall} disabled={busy}>
         <legend className={styles.sectionTitle}>Novo horário</legend>
         <Field label="Preencher pelo nome do horário" hint="Opcional. Digite ou cole, por exemplo: 08:00 12:00 14:00 18:24.">{id => <input
           id={id} className={controlClass} value={name} maxLength={48} onChange={event => {
             const value = event.target.value;
-            setName(value);
+            setValue("name", value);
             const match = readTurnoClockMarks(value);
-            if (match) setMarks(match[2] === "00:00" && match[3] === "00:00" ? [match[0], match[1], "", ""] : match);
+            if (match) setValue("marks", match[2] === "00:00" && match[3] === "00:00" ? [match[0], match[1], "", ""] : match);
           }} />}</Field>
         <div className={styles.formGrid}>
           {labels.map((label, index) => <Field key={label} label={index === 1 && simple ? "Saída ou início do intervalo" : label}>{id => <input
             id={id} className={controlClass} type="time" value={marks[index]} onChange={event => {
               const next = [...marks] as [string, string, string, string];
               next[index] = event.target.value;
-              setMarks(next);
+              setValue("marks", next);
             }} />}</Field>)}
         </div>
         <p className={styles.muted}>{simple ? "Sem intervalo? Preencha somente Entrada e Saída." : entered && left && returned && ended

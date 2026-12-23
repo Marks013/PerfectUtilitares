@@ -21,10 +21,10 @@ describe("/admin/escalas", () => {
 
   it("entrega ao administrador a seção pedida, com o acesso da conta", async () => {
     for (const [path, section] of [[[], "equipe"], [["turnos"], "turnos"], [["operadores"], "operadores"]] as const) {
-      const page = await open(...path) as ReactElement<{ initialContext: unknown; children: ReactElement<{ section: string }> }>;
+      const page = await open(...path) as ReactElement<{ initialContext: unknown; children: ReactElement<{ children: ReactElement<{ section: string }> }> }>;
       expect(isValidElement(page)).toBe(true);
       expect(page.props.initialContext).toBe(administrator);
-      expect(page.props.children.props.section).toBe(section);
+      expect(page.props.children.props.children.props.section).toBe(section);
     }
   });
 

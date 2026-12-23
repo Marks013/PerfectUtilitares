@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import type { TurnoCatalogEditableEntry, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, primaryClass } from "../controls";
@@ -16,9 +16,14 @@ export function CatalogEntryEditor({ entry, task, onSaved, onCancel }: {
   entry: TurnoCatalogEditableEntry; task: ReturnType<typeof useCatalogTask>;
   onSaved: (value: TurnoCatalogEditableEntry) => void; onCancel: () => void;
 }) {
-  const [nextCode, setNextCode] = useState(String(entry.code));
-  const [marks, setMarks] = useState<TurnoClockMarks>(() => simpleClock(entry.markings) ? [entry.markings[0], entry.markings[1], "", ""] : entry.markings);
-  const [confirmed, setConfirmed] = useState(false);
+  const { control, register, setValue, handleSubmit } = useForm<{ nextCode: string; marks: TurnoClockMarks; confirmed: boolean }>({
+    defaultValues: {
+      nextCode: String(entry.code),
+      marks: simpleClock(entry.markings) ? [entry.markings[0], entry.markings[1], "", ""] : entry.markings,
+      confirmed: false,
+    },
+  });
+  const [nextCode, marks, confirmed] = useWatch({ control, name: ["nextCode", "marks", "confirmed"] });
   const busy = Boolean(task.busy);
   const [entered, left, returned, ended] = marks;
   const markings = readTurnoClockMarks([entered, left, returned || ended ? returned : "00:00", returned || ended ? ended : "00:00"].join(" "));
@@ -32,19 +37,19 @@ export function CatalogEntryEditor({ entry, task, onSaved, onCancel }: {
     onSaved, { focusOnError: true });
   }
 
-  return <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); void save(); }}>
+  return <form className={styles.stackSmall} onSubmit={handleSubmit(save)}>
     <fieldset className={styles.stackSmall} disabled={busy}>
       <legend className={styles.sectionTitle}>Editar código {entry.code}</legend>
       <Field label="Novo código" hint={entry.source === "PAYROLL" ? "Folha: de 1 a 1499." : "Escalas: de 1500 a 9999."}>{id => <input
         id={id} className={controlClass} inputMode="numeric" maxLength={4} value={nextCode}
-        onChange={event => { setNextCode(event.target.value.replace(/\D/g, "")); setConfirmed(false); }} />}</Field>
+        onChange={event => { setValue("nextCode", event.target.value.replace(/\D/g, "")); setValue("confirmed", false); }} />}</Field>
       <div className={styles.formGrid}>
         {labels.map((label, index) => <Field key={label} label={label}>{id => <input id={id} className={controlClass} type="time" value={marks[index]}
           onChange={event => {
             const next = [...marks] as [string, string, string, string];
             next[index] = event.target.value;
-            setMarks(next);
-            setConfirmed(false);
+            setValue("marks", next);
+            setValue("confirmed", false);
           }} />}</Field>)}
       </div>
       {!markings && <p role="alert" className={styles.errorText}>Confira a ordem das marcações. Sem intervalo, preencha somente as duas primeiras.</p>}
@@ -52,7 +57,7 @@ export function CatalogEntryEditor({ entry, task, onSaved, onCancel }: {
         <p>Escalas já salvas, publicadas ou em rascunho, continuam com o código e o horário antigos. A mudança vale para novas escolhas,
           importações e relatórios. Confira também o cadastro na folha, pois o sistema externo não é atualizado.</p>
         <label className={styles.check}>
-          <input type="checkbox" className={styles.checkInput} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+          <input type="checkbox" className={styles.checkInput} {...register("confirmed")} />
           <span>Conferi e autorizo a alteração.</span>
         </label>
       </>}
