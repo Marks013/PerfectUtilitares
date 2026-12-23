@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import {
   Check,
   Clipboard,
@@ -11,6 +13,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 
 type Device = {
   id: string;
@@ -33,126 +36,84 @@ function dateTime(value: string | null) {
   }).format(new Date(value));
 }
 
-async function responseMessage(response: Response) {
-  try {
-    const body = (await response.json()) as {
-      error?: { message?: string };
-    };
-    return body.error?.message ?? "Não foi possível concluir esta ação.";
-  } catch {
-    return "Não foi possível concluir esta ação.";
-  }
+const devicesKey = ["unimed-excel-devices"] as const;
+type DeviceList = { devices: Device[]; canIssueFullScope: boolean };
+
+/** Fetches one of the device routes, turning a refusal into the server's message. */
+async function deviceRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { credentials: "same-origin", ...init });
+  if (response.ok) return (await response.json().catch(() => null)) as T;
+  const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+  throw new Error(body?.error?.message ?? "Não foi possível concluir esta ação.");
 }
 
 export function UnimedExcelDevices() {
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [label, setLabel] = useState("Planilha de apoio");
-  const [expiresInDays, setExpiresInDays] = useState(180);
-  const [canIssueFullScope, setCanIssueFullScope] = useState(false);
-  const [fullScope, setFullScope] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const { register, handleSubmit, control } = useForm({
+    defaultValues: { label: "Planilha de apoio", expiresInDays: "180", fullScope: false },
+  });
+  const label = useWatch({ control, name: "label" });
 
-  const loadDevices = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await fetch("/api/unimed/excel/devices", {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (!response.ok) throw new Error(await responseMessage(response));
-      const body = (await response.json()) as {
-        devices: Device[];
-        canIssueFullScope: boolean;
-      };
-      setDevices(body.devices);
-      setCanIssueFullScope(body.canIssueFullScope);
-    } catch (error) {
-      setFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Não foi possível carregar as autorizações.",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const list = useQuery({
+    queryKey: devicesKey,
+    queryFn: ({ signal }) => deviceRequest<DeviceList>("/api/unimed/excel/devices", { cache: "no-store", signal }),
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const devices = list.data?.devices ?? [];
+  const canIssueFullScope = list.data?.canIssueFullScope ?? false;
+  const loading = list.isFetching;
+  const loadError = list.isError && !list.isFetching
+    ? clientErrorMessage(list.error, "Não foi possível carregar as autorizações.")
+    : null;
+  const shown: Feedback = feedback ?? (loadError ? { tone: "error", message: loadError } : null);
+  const update = (change: (devices: Device[]) => Device[]) =>
+    queryClient.setQueryData<DeviceList>(devicesKey, (current) => current && { ...current, devices: change(current.devices) });
+  const fail = (error: unknown, fallback: string) => setFeedback({ tone: "error", message: clientErrorMessage(error, fallback) });
 
-  useEffect(() => {
-    void loadDevices();
-  }, [loadDevices]);
-
-  async function createDevice() {
-    setSaving(true);
-    setToken(null);
-    setCopied(false);
-    setFeedback(null);
-    try {
-      const response = await fetch("/api/unimed/excel/devices", {
+  const create = useMutation({
+    mutationFn: (body: { label: string; expiresInDays: number; snapshotScope: Device["snapshotScope"] }) =>
+      deviceRequest<{ device: Device; token: string }>("/api/unimed/excel/devices", {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label,
-          expiresInDays,
-          snapshotScope: canIssueFullScope && fullScope ? "FULL" : "CALCULATION",
-        }),
-      });
-      if (!response.ok) throw new Error(await responseMessage(response));
-      const body = (await response.json()) as { device: Device; token: string };
-      setDevices((current) => [body.device, ...current]);
-      setToken(body.token);
-      setFeedback({
-        tone: "success",
-        message: "Autorização criada. Use o código abaixo na planilha.",
-      });
-    } catch (error) {
-      setFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Não foi possível criar a autorização.",
-      });
-    } finally {
-      setSaving(false);
-    }
-  }
+        body: JSON.stringify(body),
+      }),
+    onMutate: () => {
+      setToken(null);
+      setCopied(false);
+      setFeedback(null);
+    },
+    onSuccess: (created) => {
+      update((current) => [created.device, ...current]);
+      setToken(created.token);
+      setFeedback({ tone: "success", message: "Autorização criada. Use o código abaixo na planilha." });
+    },
+    onError: (error) => fail(error, "Não foi possível criar a autorização."),
+  });
+  const saving = create.isPending;
 
-  async function revokeDevice(id: string) {
-    setRevokingId(id);
-    setFeedback(null);
-    try {
-      const response = await fetch(`/api/unimed/excel/devices/${id}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-      });
-      if (!response.ok) throw new Error(await responseMessage(response));
+  const revoke = useMutation({
+    mutationFn: (id: string) => deviceRequest(`/api/unimed/excel/devices/${id}`, { method: "DELETE" }),
+    onMutate: () => setFeedback(null),
+    onSuccess: (_result, id) => {
       const revokedAt = new Date().toISOString();
-      setDevices((current) =>
-        current.map((device) =>
-          device.id === id ? { ...device, revokedAt } : device,
-        ),
-      );
+      update((current) => current.map((device) => (device.id === id ? { ...device, revokedAt } : device)));
       setFeedback({ tone: "success", message: "Autorização revogada." });
-    } catch (error) {
-      setFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Não foi possível revogar a autorização.",
-      });
-    } finally {
-      setRevokingId(null);
-    }
-  }
+    },
+    onError: (error) => fail(error, "Não foi possível revogar a autorização."),
+  });
+  const revokingId = revoke.isPending ? revoke.variables : null;
+
+  const createDevice = handleSubmit((values) =>
+    create.mutate({
+      label: values.label,
+      expiresInDays: Number(values.expiresInDays),
+      snapshotScope: canIssueFullScope && values.fullScope ? "FULL" : "CALCULATION",
+    }));
 
   async function copyToken() {
     if (!token) return;
@@ -183,7 +144,7 @@ export function UnimedExcelDevices() {
         </div>
         <button
           type="button"
-          onClick={() => void loadDevices()}
+          onClick={() => { setFeedback(null); void list.refetch(); }}
           disabled={loading}
           title="Atualizar autorizações"
           className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-app-border bg-app-surface text-app-fg transition hover:border-app-teal disabled:opacity-50"
@@ -202,9 +163,8 @@ export function UnimedExcelDevices() {
             Nome desta planilha
           </span>
           <input
-            value={label}
             maxLength={80}
-            onChange={(event) => setLabel(event.target.value)}
+            {...register("label")}
             className="mt-2 min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 text-sm font-semibold text-app-fg outline-none focus:border-app-teal"
           />
         </label>
@@ -216,8 +176,7 @@ export function UnimedExcelDevices() {
             type="number"
             min={7}
             max={365}
-            value={expiresInDays}
-            onChange={(event) => setExpiresInDays(Number(event.target.value))}
+            {...register("expiresInDays")}
             className="mt-2 min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 text-sm font-semibold text-app-fg outline-none focus:border-app-teal"
           />
         </label>
@@ -240,20 +199,19 @@ export function UnimedExcelDevices() {
         <label className="mt-4 flex items-start gap-2 text-sm text-app-fg">
           <input
             type="checkbox"
-            checked={fullScope}
-            onChange={(event) => setFullScope(event.target.checked)}
+            {...register("fullScope")}
             className="mt-1"
           />
           <span>Autorizar dados completos, incluindo documentos, endereços e consignados.</span>
         </label>
       ) : null}
 
-      {feedback ? (
+      {shown ? (
         <p
-          role={feedback.tone === "error" ? "alert" : "status"}
-          className={`mt-4 rounded-xl px-4 py-3 text-sm font-bold ${feedback.tone === "error" ? "bg-app-danger-soft text-app-danger-text" : "bg-app-success-soft text-app-success"}`}
+          role={shown.tone === "error" ? "alert" : "status"}
+          className={`mt-4 rounded-xl px-4 py-3 text-sm font-bold ${shown.tone === "error" ? "bg-app-danger-soft text-app-danger-text" : "bg-app-success-soft text-app-success"}`}
         >
-          {feedback.message}
+          {shown.message}
         </p>
       ) : null}
 
@@ -288,7 +246,7 @@ export function UnimedExcelDevices() {
       ) : null}
 
       <div className="mt-6 divide-y divide-app-border border-y border-app-border">
-        {loading ? (
+        {list.isPending ? (
           <div className="flex min-h-24 items-center justify-center gap-2 text-sm font-bold text-app-muted">
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             Carregando autorizações…
@@ -331,7 +289,7 @@ export function UnimedExcelDevices() {
                   <button
                     type="button"
                     title="Revogar autorização"
-                    onClick={() => void revokeDevice(device.id)}
+                    onClick={() => revoke.mutate(device.id)}
                     disabled={revokingId === device.id}
                     className="inline-flex size-10 items-center justify-center rounded-xl bg-app-danger text-white transition hover:brightness-110 disabled:opacity-50"
                   >

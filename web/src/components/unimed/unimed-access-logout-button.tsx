@@ -1,33 +1,24 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import styles from "./unimed.module.css";
 
 export function UnimedAccessLogoutButton() {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-
-  async function lockModule() {
-    if (busy) return;
-    setBusy(true);
-    setError(false);
-    try {
+  const lock = useMutation({
+    mutationFn: async () => {
       const response = await fetch("/api/unimed/access/session", { method: "DELETE" });
-      if (!response.ok) {
-        setError(true);
-        return;
-      }
+      if (!response.ok) throw new Error();
+    },
+    onSuccess: () => {
       router.replace("/unimed/acesso");
       router.refresh();
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  });
+  const busy = lock.isPending;
+  const error = lock.isError;
 
   return (
     <>
@@ -35,7 +26,7 @@ export function UnimedAccessLogoutButton() {
         aria-label="Bloquear módulo Unimed"
         className={styles.logout}
         disabled={busy}
-        onClick={lockModule}
+        onClick={() => { if (!busy) lock.mutate(); }}
         type="button"
       >
         <LockKeyhole className="size-4" aria-hidden="true" />

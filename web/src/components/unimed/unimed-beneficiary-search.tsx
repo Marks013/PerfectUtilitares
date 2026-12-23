@@ -1,14 +1,9 @@
 "use client";
 
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { Check, Loader2, Search, UserRound, X } from "lucide-react";
-import {
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { isValidUnimedBeneficiaryQuery } from "@/lib/unimed/beneficiary-search-query";
 
 type UnimedResolvedPricing = {
@@ -101,6 +96,45 @@ async function readSearchError(response: Response) {
   return fallback;
 }
 
+const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_FAILED = "Não foi possível pesquisar beneficiários. Tente novamente.";
+
+type SearchResponse = {
+  searchMode?: BeneficiarySearchMode;
+  beneficiaries?: UnimedBeneficiary[];
+  pricingContext?: UnimedPricingContext;
+};
+
+/** A search that no screen is waiting for any more is aborted. */
+export function beneficiarySearchOptions(query: string, referenceDate?: string) {
+  const term = query.trim();
+  return queryOptions({
+    queryKey: ["unimed-beneficiaries", term, referenceDate ?? ""] as const,
+    enabled: isValidUnimedBeneficiaryQuery(term),
+    queryFn: async ({ signal }) => {
+      const dateQuery = referenceDate ? `&referenceDate=${encodeURIComponent(referenceDate)}` : "";
+      const response = await fetch(`/api/unimed/beneficiaries?q=${encodeURIComponent(term)}${dateQuery}`, {
+        cache: "no-store",
+        signal,
+      }).catch(() => {
+        throw new Error(SEARCH_FAILED);
+      });
+      if (!response.ok) throw new Error(await readSearchError(response));
+      const body = (await response.json().catch(() => {
+        throw new Error(SEARCH_FAILED);
+      })) as SearchResponse;
+      return {
+        beneficiaries: Array.isArray(body.beneficiaries) ? body.beneficiaries : [],
+        pricingContext: body.pricingContext ?? null,
+      };
+    },
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
 function formatCpfForDisplay(value: string | null) {
   if (!value) return "CPF não informado";
   const digits = value.replace(/\D/g, "").slice(0, 11);
@@ -124,101 +158,44 @@ export function UnimedBeneficiarySearch({
 }) {
   const listId = useId();
   const statusId = useId();
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<UnimedBeneficiary[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [pricingContext, setPricingContext] =
-    useState<UnimedPricingContext | null>(null);
-  const requestSequence = useRef(0);
-  const requestController = useRef<AbortController | null>(null);
+  const { register, control, getValues } = useForm({ defaultValues: { query: "" } });
+  const query = useWatch({ control, name: "query" });
+  const [requested, setRequested] = useState("");
+  const valid = isValidUnimedBeneficiaryQuery(query);
   const queryMode = detectedSearchMode(query);
 
-  const search = useCallback(
-    async (requestedQuery = query) => {
-      const normalizedQuery = requestedQuery.trim();
-      if (!isValidUnimedBeneficiaryQuery(normalizedQuery)) return;
-
-      requestController.current?.abort();
-      const controller = new AbortController();
-      requestController.current = controller;
-      const sequence = ++requestSequence.current;
-      setIsSearching(true);
-      setError(null);
-      setHasSearched(true);
-
-      try {
-        const dateQuery = referenceDate
-          ? `&referenceDate=${encodeURIComponent(referenceDate)}`
-          : "";
-        const response = await fetch(
-          `/api/unimed/beneficiaries?q=${encodeURIComponent(normalizedQuery)}${dateQuery}`,
-          { cache: "no-store", signal: controller.signal },
-        );
-        if (!response.ok) {
-          const message = await readSearchError(response);
-          if (sequence === requestSequence.current) {
-            setResults([]);
-            setPricingContext(null);
-            setError(message);
-          }
-          return;
-        }
-        const body = (await response.json()) as {
-          searchMode?: BeneficiarySearchMode;
-          beneficiaries?: UnimedBeneficiary[];
-          pricingContext?: UnimedPricingContext;
-        };
-        if (sequence === requestSequence.current) {
-          setResults(
-            Array.isArray(body.beneficiaries) ? body.beneficiaries : [],
-          );
-          setPricingContext(body.pricingContext ?? null);
-        }
-      } catch {
-        if (controller.signal.aborted || sequence !== requestSequence.current) {
-          return;
-        }
-        setResults([]);
-        setPricingContext(null);
-        setError("Não foi possível pesquisar beneficiários. Tente novamente.");
-      } finally {
-        if (sequence === requestSequence.current) setIsSearching(false);
-      }
-    },
-    [query, referenceDate],
-  );
-
   useEffect(() => {
-    const normalizedQuery = query.trim();
-    if (!isValidUnimedBeneficiaryQuery(normalizedQuery)) {
-      requestSequence.current += 1;
-      requestController.current?.abort();
-      requestController.current = null;
-      setResults([]);
-      setPricingContext(null);
-      setError(null);
-      setHasSearched(false);
-      setIsSearching(false);
+    if (!isValidUnimedBeneficiaryQuery(query)) {
+      setRequested("");
       return;
     }
-
-    const timer = window.setTimeout(() => void search(normalizedQuery), 350);
+    const timer = window.setTimeout(() => setRequested(query.trim()), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [query, search]);
+  }, [query]);
 
-  useEffect(
-    () => () => {
-      requestController.current?.abort();
-    },
-    [],
-  );
+  // The answer for the previous text stays on screen while the next one loads.
+  const search = useQuery({
+    ...beneficiarySearchOptions(requested, referenceDate),
+    placeholderData: keepPreviousData,
+  });
+  const active = valid && requested !== "";
+  const results = active ? (search.data?.beneficiaries ?? []) : [];
+  const pricingContext = active ? (search.data?.pricingContext ?? null) : null;
+  const isSearching = active && search.isFetching;
+  const error = active && search.isError && !search.isFetching ? search.error.message : null;
+  const hasSearched = active;
+
+  function searchNow() {
+    const term = getValues("query").trim();
+    if (!isValidUnimedBeneficiaryQuery(term)) return;
+    if (term === requested) void search.refetch();
+    else setRequested(term);
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    void search(query);
+    searchNow();
   }
 
   return (
@@ -243,8 +220,7 @@ export function UnimedBeneficiarySearch({
           <input
             id={`${listId}-query`}
             type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            {...register("query")}
             onKeyDown={handleKeyDown}
             placeholder="Nome, CPF ou matrícula"
             autoComplete="off"
@@ -259,8 +235,8 @@ export function UnimedBeneficiarySearch({
         </div>
         <button
           type="button"
-          onClick={() => void search(query)}
-          disabled={!isValidUnimedBeneficiaryQuery(query) || isSearching}
+          onClick={searchNow}
+          disabled={!valid || isSearching}
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-5 py-2.5 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSearching ? (
