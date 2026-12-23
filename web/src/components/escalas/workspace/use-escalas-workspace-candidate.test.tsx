@@ -670,7 +670,7 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
       expect(current.conflict?.revision).toBe(7);
       // Simulate a server-selection handler retained from the conflict UI.
       // The live UI blocks generation until the conflict panel is closed.
-      const selectServerRevision = current.useServerRevision;
+      const selectServerRevision = current.acceptServerRevision;
       current.closeConflict(); await settle();
       const edited = structuredClone(current.input);
       if (!edited) throw new Error("Workspace not open");
@@ -810,7 +810,7 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     await generate();
     const server = workspace(); server.revision = 3; server.input.defaultWeeklyHours = 40; sources.set(server.id, server);
     current.compareLatest(); await settle(); expect(current.conflict?.revision).toBe(3);
-    const selectServerRevision = current.useServerRevision;
+    const selectServerRevision = current.acceptServerRevision;
     current.closeConflict(); await settle();
     const pending = deferred<Reply>(); generation = () => pending.promise;
     current.generate(); await settle();
@@ -826,7 +826,7 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     sources.set("plan-08", { ...server, id: "plan-08", revision: 3 });
     current.compareLatest(); await settle();
     expect(current.conflict?.revision).toBe(3);
-    const selectServerRevision = current.useServerRevision;
+    const selectServerRevision = current.acceptServerRevision;
     current.closeConflict(); await settle();
     const pending = deferred<Reply>(); generation = () => pending.promise;
     current.generate(); await settle();

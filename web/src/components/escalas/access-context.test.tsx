@@ -29,6 +29,8 @@ function contextMarkup(context: EscalaClientAccess | null, child: React.ReactNod
   return renderToStaticMarkup(<EscalaAccessProvider value={context}>{child}</EscalaAccessProvider>);
 }
 
+function Reader() { return <p>{useEscalaClientAccess()?.roleLabel ?? "No context"}</p>; }
+
 describe("branch-scoped display permissions", () => {
   it("does not render another access's conflict, recovery or warnings outside the current branch", () => {
     const workspace = plan();
@@ -51,7 +53,6 @@ describe("branch-scoped display permissions", () => {
     expect(canDisplayEscalaAction(administrator, "settings.manage", "08")).toBe(true);
   });
   it("propagates the server context through the real access boundary", () => {
-    function Reader() { return <p>{useEscalaClientAccess()?.roleLabel ?? "No context"}</p>; }
     expect(renderToStaticMarkup(<EscalaAccessBoundary initialAccess="ACCOUNT" initialContext={administrator}><Reader /></EscalaAccessBoundary>)).toContain("Administrador");
     const missing = renderToStaticMarkup(<EscalaAccessBoundary initialAccess="ACCOUNT"><Reader /></EscalaAccessBoundary>);
     expect(missing).not.toContain("No context");

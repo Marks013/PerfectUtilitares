@@ -14,7 +14,7 @@ function state(workspace: EscalaWorkspace | null = null) {
   const action = vi.fn();
   return {
     workforcePreview: null, previewWorkforceUpdate: action, previewAbsencesUpdate: action, keepWorkforceDraft: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action, workforcePending: null, dismissWorkforcePending: action,
-    saveState: "saved" as const, conflict: null, compareLatest: action, useServerRevision: action,
+    saveState: "saved" as const, conflict: null, compareLatest: action, acceptServerRevision: action,
     rebaseDraft: action, closeConflict: action, localBackup: true, saveAndOpen: action,
     indexFailed: false, retryIndex: action, deferredRecovery: false,
     isCurrentRevision: () => true, recovery: null, recoverDraft: action, ignoreRecovery: action,

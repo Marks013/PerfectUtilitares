@@ -322,7 +322,7 @@ export function useEscalasWorkspace() {
     });
   }
 
-  function useServerRevision() {
+  function acceptServerRevision() {
     if (!conflict) return;
     clearRecovery(conflict.id); acceptWorkspace(conflict); setNotice("Revisão do servidor escolhida explicitamente. A edição anterior não foi sobrescrita no histórico.");
   }
@@ -668,7 +668,7 @@ export function useEscalasWorkspace() {
     saveState,
     conflict,
     compareLatest,
-    useServerRevision,
+    acceptServerRevision,
     rebaseDraft,
     closeConflict: () => setConflict(null),
     localBackup,

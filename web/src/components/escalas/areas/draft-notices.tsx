@@ -77,7 +77,7 @@ export function DraftNotices({
             <button type="button" className={buttonClass} onClick={model.closeConflict}>
               Manter edição aberta sem substituir
             </button>
-            <button type="button" className={buttonClass} onClick={model.useServerRevision}>
+            <button type="button" className={buttonClass} onClick={model.acceptServerRevision}>
               Usar revisão do servidor e descartar edição local
             </button>
             <button type="button" className={primaryClass} disabled={!conflict.canEdit} onClick={model.rebaseDraft}>
