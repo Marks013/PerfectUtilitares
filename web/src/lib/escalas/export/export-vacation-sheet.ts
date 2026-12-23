@@ -10,6 +10,8 @@ import { column, xml, type ExtraSheet, type ExtraSheets } from "./export-xlsx-wr
  * ou no LibreOffice. As fórmulas usam colunas inteiras e a posição abaixo do cabeçalho, sem apontar para
  * células fixas: inserir, excluir ou mover linhas não gera #REF!. O importador lê apenas Escala e Horarios.
  * Os valores gravados junto das fórmulas seguem a mesma conta e atendem quem não recalcula o arquivo.
+ * Cada célula leva a própria fórmula: o Excel apagou as fórmulas compartilhadas desta aba ao abrir o arquivo.
+ * Por isso elas precisam ser curtas, para a planilha continuar dentro dos limites da importação.
  */
 export const VACATION_SHEET = "Sugestão de Férias";
 const DATA_SHEET = "_Ferias";
@@ -17,27 +19,35 @@ const FIRST_ROW = 7;
 const SPARE_ROWS = 100;
 const WEEKDAYS = ["seg", "ter", "qua", "qui", "sex"];
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+// "Falta informação" nas abas de cálculo: uma letra, porque "?" é curinga nas buscas e contagens do Excel.
+const UNKNOWN = "U";
 // Folga, feriado, afastamento e trabalho como aparecem na grade; o que não estiver aqui vira "falta informação".
 const CODES: [string, "F" | "A" | "T"][] = [["F", "F"], ["FE", "F"], ["FOLGA", "F"], ["F*", "F"], ["FE*", "F"], ["AF", "A"],
   ["T", "T"], ["T8H", "T"], ["T9H", "T"], ["ENC", "T"]];
+/*
+ * O que cada código significa conforme a marca do dia (T trabalho, F folga fixa, U sem dado, - fora do vínculo),
+ * numa tabela só, procurada pelo código seguido da marca. "NP" repete a marca; fora do vínculo falta informação.
+ */
+const MEANINGS = new Map(["T", "F", UNKNOWN, "-"].flatMap((mask): [string, string][] => [
+  ...CODES.map(([code, kind]): [string, string] => [code + mask, code === "AF" && mask === "-" ? UNKNOWN : kind]),
+  [`NP${mask}`, mask === "-" ? UNKNOWN : mask],
+]));
 
 // Linha vazia da aba Escala, lida pelas linhas de título e de sobra para não repetir ninguém.
 const EMPTY_ROW = 65000;
 
 export type VacationGridRow = { sector: string; registration: string; name: string; role: string; codes: string[] };
-type Cell = { ref: string; style?: number; value?: string | number; formula?: string; shared?: { id: number; ref?: string } };
+type Cell = { ref: string; style?: number; value?: string | number; formula?: string };
 type Person = VacationGridRow & { mask: string; next: string };
 /** Uma linha da aba: o título de um setor, uma pessoa (com a posição dela na Escala) ou sobra. */
 type Line = { title?: string; person?: Person; source?: number };
 
-/** Fórmula própria, mestre de um grupo compartilhado (com o intervalo) ou repetição dela (só o número). */
-const formulaXml = ({ formula = "", shared }: Cell) => !shared ? `<f>${xml(formula)}</f>`
-  : shared.ref ? `<f t="shared" ref="${shared.ref}" si="${shared.id}">${xml(formula)}</f>` : `<f t="shared" si="${shared.id}"/>`;
-const cellXml = (cell: Cell) => {
-  const { ref, style, value = "", formula, shared } = cell;
+// Dentro de <f> as aspas não precisam de escape, e cada uma escapada custaria seis bytes em milhares de células.
+const formulaText = (formula: string) => formula.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const cellXml = ({ ref, style, value = "", formula }: Cell) => {
   const attributes = `r="${ref}"${style === undefined ? "" : ` s="${style}"`}`;
-  if (formula || shared) return typeof value === "number" ? `<c ${attributes}>${formulaXml(cell)}<v>${value}</v></c>`
-    : `<c ${attributes} t="str">${formulaXml(cell)}<v>${xml(value)}</v></c>`;
+  if (formula) return typeof value === "number" ? `<c ${attributes}><f>${formulaText(formula)}</f><v>${value}</v></c>`
+    : `<c ${attributes} t="str"><f>${formulaText(formula)}</f><v>${xml(value)}</v></c>`;
   if (value === "") return `<c ${attributes}/>`;
   return typeof value === "number" ? `<c ${attributes}><v>${value}</v></c>`
     : `<c ${attributes} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
@@ -48,45 +58,6 @@ const byColumn = (a: Cell, b: Cell) => columnName(a).length - columnName(b).leng
 const rowXml = (number: number, cells: Cell[], height?: number) => cells.length || height
   ? `<row r="${number}"${height ? ` ht="${height}" customHeight="1"` : ""}>${[...cells].sort(byColumn).map(cellXml).join("")}</row>` : "";
 const worksheet = (body: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${body}</worksheet>`;
-
-// Texto entre aspas é pulado; referências com "$" antes do número não mudam de linha.
-const RELATIVE_ROW = /"(?:[^"]|"")*"|(?<![A-Za-z_.])(\$?[A-Z]{1,3})(\d+)(?![\w(])/g;
-/** A fórmula da primeira linha, já separada nos números de linha que andam junto com ela. */
-function rowTemplate(formula: string) {
-  const texts: string[] = [], rows: number[] = [];
-  let end = 0;
-  for (const match of formula.matchAll(RELATIVE_ROW)) {
-    if (!match[1]) continue;
-    texts.push(formula.slice(end, match.index) + match[1]);
-    rows.push(Number(match[2]));
-    end = match.index + match[0].length;
-  }
-  const rest = formula.slice(end);
-  return (offset: number) => texts.reduce((built, text, index) => built + text + (rows[index] + offset), "") + rest;
-}
-
-/**
- * Compartilha, por coluna, a fórmula que só muda de linha em linha. O arquivo fica várias vezes menor
- * e o Excel e o LibreOffice calculam o mesmo que com a fórmula repetida em cada célula.
- */
-function shareFormulas(rows: readonly Cell[][]) {
-  type Group = { master: Cell; at: (offset: number) => string; first: number; last: number; members: Cell[] };
-  const open = new Map<string, Group>(), groups: Group[] = [];
-  for (const cells of rows) for (const cell of cells) {
-    if (!cell.formula) continue;
-    const name = columnName(cell), row = Number(cell.ref.slice(name.length)), group = open.get(name);
-    if (group && row === group.last + 1 && group.at(row - group.first) === cell.formula) {
-      group.last = row; group.members.push(cell);
-      continue;
-    }
-    const next = { master: cell, at: rowTemplate(cell.formula), first: row, last: row, members: [] };
-    open.set(name, next); groups.push(next);
-  }
-  groups.filter(group => group.members.length).forEach(({ master, first, last, members }, id) => {
-    master.shared = { id, ref: `${columnName(master)}${first}:${columnName(master)}${last}` };
-    for (const cell of members) { cell.shared = { id }; delete cell.formula; }
-  });
-}
 
 function periodLabel(dates: readonly string[]) {
   const first = dates[0], last = dates.at(-1) ?? first;
@@ -106,21 +77,21 @@ function hiddenDays(input: EscalaInput, dates: readonly string[], rows: readonly
   const assignments = new Map(input.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
   const people: Person[] = rows.map(row => {
     const employee = employees.get(row.registration);
-    if (!employee || !isEscalaPlanningParticipant(employee)) return { ...row, mask: "?".repeat(dates.length), next: "??" };
+    if (!employee || !isEscalaPlanningParticipant(employee)) return { ...row, mask: UNKNOWN.repeat(dates.length), next: UNKNOWN.repeat(2) };
     const employed = (date: string) => employee.activeFrom <= date && (!employee.activeUntil || date <= employee.activeUntil);
     const fixedRest = (date: string) => employed(date) && (calendar.fixedWeekend ? [5, 6] : employee.fixedOffDays).includes(dayOfWeek(date));
     // "-" marks a day outside the employment: its AF (dismissed) is missing information here, not an absence.
     const mask = dates.map(date => {
       if (!employed(date)) return "-";
       const kind = assignments.get(`${employee.id}\0${date}`)?.kind;
-      return kind === "WORK" || kind === "DUTY" ? "T" : !kind && fixedRest(date) ? "F" : "?";
+      return kind === "WORK" || kind === "DUTY" ? "T" : !kind && fixedRest(date) ? "F" : UNKNOWN;
     }).join("");
     const next = [1, 2].map(offset => {
       const date = addDays(lastDate, offset);
       const kind = employed(date) && date > calendar.endDate
         ? employee.planningFuture?.find(day => day.employeeId === employee.id && day.date === date)?.kind : undefined;
       if (calendar.holidays.has(date) || kind === "HOLIDAY" || kind === "OFF" || calendar.closures.has(date)) return "F";
-      return kind ? "T" : fixedRest(date) ? "F" : "?";
+      return kind ? "T" : fixedRest(date) ? "F" : UNKNOWN;
     }).join("");
     return { ...row, mask, next };
   });
@@ -129,9 +100,7 @@ function hiddenDays(input: EscalaInput, dates: readonly string[], rows: readonly
 
 function classify(person: Person, day: number) {
   if (day >= person.codes.length) return person.next[day - person.codes.length];
-  const code = person.codes[day].trim().toUpperCase();
-  if (code === "AF" && person.mask[day] === "-") return "?";
-  return CODES.find(([known]) => known === code)?.[1] ?? (code === "NP" ? person.mask[day] : "?");
+  return MEANINGS.get(person.codes[day].trim().toUpperCase() + person.mask[day]) ?? UNKNOWN;
 }
 
 function startAnswer(person: Person, day: number, blocked: boolean, dayNumber: number): string | number {
@@ -139,7 +108,7 @@ function startAnswer(person: Person, day: number, blocked: boolean, dayNumber: n
   if (own === "F") return "F";
   if (own === "A") return "AF";
   if (blocked || second === "F" || third === "F") return "";
-  return [own, second, third].includes("?") ? "?" : dayNumber;
+  return [own, second, third].includes(UNKNOWN) ? "?" : dayNumber;
 }
 
 /** Colunas da aba visível: três de identificação, dias de segunda a sexta e um respiro entre semanas. */
@@ -192,11 +161,12 @@ function dataSheet(dates: readonly string[], people: readonly Person[], order: R
   const [regColumn, masksColumn, nextsColumn] = [0, 1, 2].map(offset => column(count + 10 + offset));
   const [codeColumn, kindColumn] = [column(count + 14), column(count + 15)];
   const [eMat, eSector, eName, key, found, foundSector, position] = [0, 1, 2, 3, 4, 5, 6].map(offset => column(count + 17 + offset));
-  const table = `$${codeColumn}$1:$${kindColumn}$${CODES.length}`;
+  const meanings = [...MEANINGS];
+  const table = `$${codeColumn}$1:$${kindColumn}$${meanings.length}`;
   const lookup = (values: string, row: number) => `INDEX($${values}:$${values},MATCH($${matColumn}${row},$${regColumn}:$${regColumn},0))&""`;
   const last = FIRST_ROW + slots - 1;
   const block = (name: string) => `$${name}$${FIRST_ROW}:$${name}$${last}`;
-  const total = Math.max(last, people.length, CODES.length);
+  const total = Math.max(last, people.length, meanings.length);
   const grid = Array.from({ length: total }, (_, index) => {
     const number = index + 1;
     const cells: Cell[] = [];
@@ -209,8 +179,8 @@ function dataSheet(dates: readonly string[], people: readonly Person[], order: R
       cells.push({ ref: `A${number}`, value: source ? 4 + source : EMPTY_ROW, formula: `IFERROR($A$1+INDEX(${block(found)},${at}),${EMPTY_ROW})` });
       for (let day = 0; day < count + 2; day++) {
         const mark = `TRIM(INDEX(Escala!${column(5 + day)}:${column(5 + day)},$A${number}))`;
-        cells.push({ ref: `${column(1 + day)}${number}`, value: person ? classify(person, day) : "?",
-          formula: day < count ? `IF(AND(${mark}="AF",MID($${maskColumn}${number},${day + 1},1)="-"),"?",IFERROR(VLOOKUP(${mark},${table},2,0),IF(${mark}="NP",MID($${maskColumn}${number},${day + 1},1),"?")))`
+        cells.push({ ref: `${column(1 + day)}${number}`, value: person ? classify(person, day) : UNKNOWN,
+          formula: day < count ? `IFERROR(VLOOKUP(${mark}&MID($${maskColumn}${number},${day + 1},1),${table},2,0),"${UNKNOWN}")`
             : `MID($${nextColumn}${number},${day - count + 1},1)` });
       }
       cells.push({ ref: `${matColumn}${number}`, value: person?.registration, formula: `""&INDEX(Escala!$B:$B,$A${number})` });
@@ -218,9 +188,10 @@ function dataSheet(dates: readonly string[], people: readonly Person[], order: R
         cells.push({ ref: `${target}${number}`, value, formula: `IF($${matColumn}${number}="","",INDEX(Escala!$${origin}:$${origin},$A${number})&"")` });
       }
       cells.push({ ref: `${titleColumn}${number}`, value: title, formula: `IF($A${number}<>${EMPTY_ROW},"",IFERROR(INDEX(${block(foundSector)},MATCH(${slot + 2},${block(position)},0)),""))` });
-      cells.push({ ref: `${maskColumn}${number}`, value: person?.mask ?? "?".repeat(count),
-        formula: `IFERROR(${lookup(masksColumn, number)},"${"?".repeat(count)}")` });
-      cells.push({ ref: `${nextColumn}${number}`, value: person?.next ?? "??", formula: `IFERROR(${lookup(nextsColumn, number)},"??")` });
+      cells.push({ ref: `${maskColumn}${number}`, value: person?.mask ?? UNKNOWN.repeat(count),
+        formula: `IFERROR(${lookup(masksColumn, number)},"${UNKNOWN.repeat(count)}")` });
+      cells.push({ ref: `${nextColumn}${number}`, value: person?.next ?? UNKNOWN.repeat(2),
+        formula: `IFERROR(${lookup(nextsColumn, number)},"${UNKNOWN.repeat(2)}")` });
 
       // Depois a posição da Escala: chave de ordenação, e quem é o n-ésimo nessa ordem.
       const listed = people[slot], nth = order.sorted[slot];
@@ -239,11 +210,10 @@ function dataSheet(dates: readonly string[], people: readonly Person[], order: R
     const stored = people[index];
     if (stored) cells.push({ ref: `${regColumn}${number}`, value: stored.registration },
       { ref: `${masksColumn}${number}`, value: stored.mask }, { ref: `${nextsColumn}${number}`, value: stored.next });
-    const code = CODES[index];
-    if (code) cells.push({ ref: `${codeColumn}${number}`, value: code[0] }, { ref: `${kindColumn}${number}`, value: code[1] });
+    const meaning = meanings[index];
+    if (meaning) cells.push({ ref: `${codeColumn}${number}`, value: meaning[0] }, { ref: `${kindColumn}${number}`, value: meaning[1] });
     return cells;
   });
-  shareFormulas(grid);
   const rows = grid.map((cells, index) => rowXml(index + 1, cells)).join("");
   return { xml: worksheet(`<sheetData>${rows}</sheetData>`), columns: { matColumn, nameColumn, roleColumn, titleColumn } };
 }
@@ -305,14 +275,15 @@ function visibleSheet(dates: readonly string[], branch: string, painted: Readonl
       { ref: `C${number}`, style: ids.name, value: person?.name, formula: source(data.nameColumn) },
     ];
     for (const { day, index } of layout.days) {
-      const [own, second, third] = [0, 1, 2].map(offset => source(column(1 + day + offset)));
-      const open = blocked(day) ? '""' : `IF(OR(${second}="F",${third}="F"),"",IF(OR(${own}="?",${second}="?",${third}="?"),"?",${column(index)}$6))`;
+      const [own, second] = [0, 1].map(offset => source(column(1 + day + offset)));
+      // Os três dias são vizinhos na aba oculta, então uma contagem no intervalo substitui três comparações. `end` é o terceiro.
+      const end = `${column(3 + day)}${number}`;
+      const open = blocked(day) ? '""' : `IF(COUNTIF(${second}:${end},"F"),"",IF(COUNTIF(${own}:${end},"${UNKNOWN}"),"?",${column(index)}$6))`;
       cells.push({ ref: `${column(index)}${number}`, style: ids.cell, value: person ? startAnswer(person, day, blocked(day), Number(dates[day].slice(8))) : "",
         formula: `IF($B${number}="","",IF(${own}="F","F",IF(${own}="A","AF",${open})))` });
     }
     return cells;
   });
-  shareFormulas(grid);
   const body = grid.map((cells, slot) => rowXml(FIRST_ROW + slot, cells, 21)).join("");
   const warning = rowXml(end + 1, [{ ref: `A${end + 1}`, style: ids.warning,
     formula: `IF(COUNTA(Escala!$B:$B)-1>COUNTIF($B$${FIRST_ROW}:$B$${end},"?*"),"Atenção: há pessoas na aba Escala que não aparecem aqui. Baixe a planilha de novo.","")` }]);
