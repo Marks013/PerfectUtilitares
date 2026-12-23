@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { FeriasWorkspace } from "@/components/ferias/ferias-workspace";
 
@@ -16,5 +17,9 @@ export default async function FeriasPage() {
   ) {
     redirect("/dashboard");
   }
-  return <FeriasWorkspace />;
+  return (
+    <Providers key={session.user.id}>
+      <FeriasWorkspace />
+    </Providers>
+  );
 }
