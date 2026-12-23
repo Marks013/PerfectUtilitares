@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { PdfToolError } from "./compression-types";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
+import { toolProcessEnvironment } from "./office-process-environment";
 
 // Keep optional alternatives short after a preserving candidate is available.
 export const COMPRESSION_REFINEMENT_TIMEOUT_MS = 15_000;
@@ -32,6 +33,7 @@ export function runCompressionTool(
   return new Promise<void>((resolve, reject) => {
     throwIfPdfExecutionAborted();
     const child = spawn(executable, args, {
+      env: toolProcessEnvironment(),
       shell: false,
       detached: process.platform !== "win32",
       stdio: ["ignore", "ignore", "pipe"],

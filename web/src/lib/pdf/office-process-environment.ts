@@ -23,3 +23,22 @@ export function officeProcessEnvironment(workDirectory: string): NodeJS.ProcessE
     XDG_CACHE_HOME: path.join(workDirectory, "cache"),
   };
 }
+
+const toolInherited = [
+  ...inherited, "HOME", "TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME", "LD_LIBRARY_PATH",
+  "OMP_THREAD_LIMIT", "PYTHONDONTWRITEBYTECODE",
+] as const;
+
+/**
+ * qpdf, Ghostscript, Poppler and OCRmyPDF read files sent by users, so they do
+ * not receive the database password, the e-mail key or the other secrets.
+ * This limits env exposure; it is not filesystem or network isolation.
+ */
+export function toolProcessEnvironment(): NodeJS.ProcessEnv {
+  const env: Record<string, string> = {};
+  for (const key of toolInherited) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return { ...env, NODE_ENV: process.env.NODE_ENV };
+}
