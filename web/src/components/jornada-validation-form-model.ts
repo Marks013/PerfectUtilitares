@@ -1,9 +1,3 @@
-"use client";
-import { readResponseErrorMessage } from "@/lib/api/response-error-message";
-import {
-  AlertTriangle,
-  CheckCircle2,
-} from "lucide-react";
 import { z } from "zod";
 import {
   calcularDuracaoEntrada,
@@ -64,7 +58,7 @@ export type CombinedResponse = {
 
 export type ValidationResponse = SimpleResponse | CombinedResponse;
 
-type AuthorizedJornadaException = {
+export type AuthorizedJornadaException = {
   id: string;
   horariosNormalizado: string;
   sabadoNormalizado: string | null;
@@ -94,7 +88,7 @@ type BatchLine = {
   };
 };
 
-type BatchReport = {
+export type BatchReport = {
   arquivoOrigem: string;
   nomePlanilha: string;
   totalLinhas: number;
@@ -118,6 +112,14 @@ export type HistoryItem = {
   codigo?: string;
 };
 
+export type BatchOptions = {
+  file: File;
+  validarPeriodos: boolean;
+  validarJornada: boolean;
+  validarIntervalos: boolean;
+  usarHorariosAgrupados: boolean;
+};
+
 export type PdfPerson = {
   localId: string;
   nome: string;
@@ -131,12 +133,6 @@ export type PdfExportEntry = {
   matricula: string;
   dataAlteracao: string;
 };
-
-export async function getErrorMessage(response: Response) {
-  if (response.status === 429) return "Aguarde alguns instantes antes de tentar novamente.";
-  if (response.status >= 500) return "O serviço está indisponível. Tente novamente em instantes.";
-  return readResponseErrorMessage(response, "Não foi possível concluir a operação. Tente novamente.");
-}
 
 export function isCombinedResponse(value: ValidationResponse): value is CombinedResponse {
   return "jornada1" in value && "jornada2" in value;
@@ -188,7 +184,7 @@ export function formatDate(value: string) {
   }).format(new Date(value));
 }
 
-function splitMessage(value: string) {
+export function splitMessage(value: string) {
   return value
     .split("\n")
     .map((line) => line.trim())
@@ -279,85 +275,6 @@ export function groupHistory(records: HistoryRecord[]): HistoryItem[] {
   return grouped;
 }
 
-function ResultDetails({
-  result,
-  intervalLabel = "Intervalo",
-}: {
-  result: JornadaResult;
-  intervalLabel?: string;
-}) {
-  const details = [
-    ["Total trabalhado", result.duracaoCalculada],
-    [intervalLabel, result.intervalo],
-    ["Código", result.codigo],
-    ["Horas semanais", result.horasSemanais],
-    ["Horas mensais", result.horasMensais],
-  ].filter(([, value]) => value != null);
-  if (details.length === 0) return null;
-
-  return (
-    <dl className="jornada-result-details">
-      {details.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-export function ResultCard({
-  title,
-  result,
-  intervalLabel,
-}: {
-  title: string;
-  result: JornadaResult;
-  intervalLabel?: string;
-}) {
-  const Icon = result.valido ? CheckCircle2 : AlertTriangle;
-  const messages = splitMessage(result.mensagem);
-  const primary = messages[0] ?? result.mensagem;
-  const secondary = messages.slice(1);
-
-  return (
-    <div className="jornada-result-card" data-valid={result.valido}>
-      <h3 className="jornada-result-card__heading">{title}</h3>
-      <div className="jornada-result-card__message">
-        <p className="jornada-result-card__notice">
-          <Icon className="size-5 shrink-0" aria-hidden="true" />
-          <span>{primary}</span>
-        </p>
-        {secondary.length > 0 ? (
-          <ul>
-            {secondary.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-      <ResultDetails result={result} intervalLabel={intervalLabel} />
-    </div>
-  );
-}
-
-export async function fetchHistory() {
-  const response = await fetch("/api/jornada/historico");
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
-  }
-  return (await response.json()) as HistoryRecord[];
-}
-
-export async function fetchOwnJornadaExceptions() {
-  const response = await fetch("/api/jornada/excecoes?scope=mine");
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
-  }
-  return (await response.json()) as AuthorizedJornadaException[];
-}
-
 function todayInputValue() {
   // Data de Brasília: em UTC, depois das 21h já seria o dia seguinte.
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
@@ -388,155 +305,3 @@ export function createPdfPerson(): PdfPerson {
   };
 }
 
-export async function downloadPdf(entries: PdfExportEntry[], signal?: AbortSignal) {
-  const response = await fetch("/api/jornada/historico/exportar", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ entries }),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
-  }
-
-  const blob = await response.blob();
-  signal?.throwIfAborted();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "alteracao-de-jornada.pdf";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
-
-export async function clearOwnHistory() {
-  const response = await fetch("/api/jornada/historico?scope=mine", {
-    method: "DELETE",
-  });
-
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
-  }
-
-  return (await response.json()) as { deletedCount: number };
-}
-
-export async function deleteSelectedHistory(ids: string[]) {
-  const response = await fetch("/api/jornada/historico?scope=selected", {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ids }),
-  });
-
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
-  }
-
-  return (await response.json()) as { deletedCount: number };
-}
-
-export async function validateBatchSpreadsheet({
-  file,
-  validarPeriodos,
-  validarJornada,
-  validarIntervalos,
-  usarHorariosAgrupados,
-}: {
-  file: File;
-  validarPeriodos: boolean;
-  validarJornada: boolean;
-  validarIntervalos: boolean;
-  usarHorariosAgrupados: boolean;
-}, signal?: AbortSignal) {
-  const formData = createBatchFormData({
-    file,
-    validarPeriodos,
-    validarJornada,
-    validarIntervalos,
-    usarHorariosAgrupados,
-  });
-
-  const response = await fetch("/api/jornada/validar-lote", {
-    method: "POST",
-    body: formData,
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
-  }
-
-  return (await response.json()) as BatchReport;
-}
-
-function createBatchFormData({
-  file,
-  validarPeriodos,
-  validarJornada,
-  validarIntervalos,
-  usarHorariosAgrupados,
-}: {
-  file: File;
-  validarPeriodos: boolean;
-  validarJornada: boolean;
-  validarIntervalos: boolean;
-  usarHorariosAgrupados: boolean;
-}) {
-  const formData = new FormData();
-  formData.set("file", file);
-  formData.set("validarPeriodos", String(validarPeriodos));
-  formData.set("validarJornada", String(validarJornada));
-  formData.set("validarIntervalos", String(validarIntervalos));
-  formData.set("usarHorariosAgrupados", String(usarHorariosAgrupados));
-  return formData;
-}
-
-export async function downloadBatchReportPdf({
-  file,
-  validarPeriodos,
-  validarJornada,
-  validarIntervalos,
-  usarHorariosAgrupados,
-  pdfDetalhado = false,
-}: {
-  file: File;
-  validarPeriodos: boolean;
-  validarJornada: boolean;
-  validarIntervalos: boolean;
-  usarHorariosAgrupados: boolean;
-  pdfDetalhado?: boolean;
-}, signal?: AbortSignal) {
-  const formData = createBatchFormData({
-    file,
-    validarPeriodos,
-    validarJornada,
-    validarIntervalos,
-    usarHorariosAgrupados,
-  });
-  formData.set("formato", "pdf");
-  formData.set("pdfDetalhado", String(pdfDetalhado));
-
-  const response = await fetch("/api/jornada/validar-lote", {
-    method: "POST",
-    body: formData,
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
-  }
-
-  const blob = await response.blob();
-  signal?.throwIfAborted();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "relatorio-validacao-jornada.pdf";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}

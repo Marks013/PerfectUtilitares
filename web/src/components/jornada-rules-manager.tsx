@@ -10,6 +10,7 @@ import {
   type JornadaRuleFormInput,
   type JornadaRuleFormValues,
 } from "@/lib/jornada/rule-schema";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
@@ -331,7 +332,7 @@ export function JornadaRulesManager({
 
           {saveMutation.isError ? (
             <p role="alert" className={dangerNotice}>
-              {saveMutation.error.message}
+              {clientErrorMessage(saveMutation.error)}
             </p>
           ) : null}
 
@@ -415,7 +416,7 @@ export function JornadaRulesManager({
 
         {deactivateMutation.isError ? (
           <p role="alert" className={`m-4 ${dangerNotice}`}>
-            {deactivateMutation.error.message}
+            {clientErrorMessage(deactivateMutation.error)}
           </p>
         ) : null}
       </section>

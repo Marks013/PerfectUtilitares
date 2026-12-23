@@ -1,6 +1,7 @@
 "use client";
 
 import { Save } from "lucide-react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { getFormErrorMessages } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
@@ -99,7 +100,7 @@ export function ManagedUserEditForm({
           ) : null}
           {saveMutation.isError ? (
             <p role="alert" className={dangerNotice}>
-              {saveMutation.error.message}
+              {clientErrorMessage(saveMutation.error)}
             </p>
           ) : null}
           {saveMutation.isSuccess ? (

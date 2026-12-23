@@ -10,6 +10,7 @@ import {
   type JornadaExceptionFormInput,
   type JornadaExceptionFormValues,
 } from "@/lib/jornada/exception-schema";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
@@ -204,12 +205,12 @@ export function JornadaExceptionsManager({
       ) : null}
       {createMutation.isError ? (
         <p role="alert" className={`mt-3 ${dangerNotice}`}>
-          {createMutation.error.message}
+          {clientErrorMessage(createMutation.error)}
         </p>
       ) : null}
       {deactivateMutation.isError ? (
         <p role="alert" className={`mt-3 ${dangerNotice}`}>
-          {deactivateMutation.error.message}
+          {clientErrorMessage(deactivateMutation.error)}
         </p>
       ) : null}
 

@@ -22,20 +22,15 @@ const Icon = () => null;
 
 function jornadaModel(errors: Record<string, { message: string }>, mode: string) {
   return {
-    CheckCircle2: Icon, Clock3: Icon, Download: Icon, FileSpreadsheet: Icon,
-    Info: Icon, Loader2: Icon, ResultCard: Icon, RotateCcw: Icon,
-    TableProperties: Icon, Upload: Icon,
     form: {
       formState: { errors },
       register: vi.fn(() => ({})),
       handleSubmit: vi.fn(() => vi.fn()),
     },
     mutation: { isPending: false, isError: false },
-    batchMutation: { isPending: false, isError: false },
     horariosField: { name: "horarios" },
     segundaJornadaField: { name: "segundaJornadaHorarios" },
     sabadoField: { name: "sabadoHorarios" },
-    batchTopErrors: [],
     interjornadaAtiva: mode === "interjornada",
     canShowSabado: mode === "sabado",
   } as unknown as Parameters<typeof JornadaValidationFormView>[0]["model"];

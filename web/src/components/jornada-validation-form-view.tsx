@@ -1,60 +1,40 @@
 "use client";
 
+import { CheckCircle2, Clock3, Loader2, RotateCcw } from "lucide-react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { JornadaBatchPanel } from "./jornada-batch-panel";
+import { ResultCard } from "./jornada-result-card";
 import type { useJornadaValidationFormController } from "./jornada-validation-form";
+import {
+  getCombinedMonthlyHours,
+  getCombinedWeeklyHours,
+  INTERJORNADA_HELP_TEXT,
+  isCombinedResponse,
+  joinCodigos,
+  sumDurations,
+} from "./jornada-validation-form-model";
 import { JornadaHistorySection } from "./jornada-validation-form-jornada-history-section";
 
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 
 export function JornadaValidationFormView({ model, onClear }: { model: Model; onClear?: () => void }) {
   const {
-    CheckCircle2,
-    Clock3,
-    Download,
-    FileSpreadsheet,
-    INTERJORNADA_HELP_TEXT,
-    Loader2,
-    ResultCard,
-    RotateCcw,
-    TableProperties,
-    Upload,
     autoFormatar,
     autoFormatarField,
-    batchFile,
-    batchMutation,
-    batchPdfDetalhado,
-    batchPdfError,
-    batchRepeated,
-    batchTopErrors,
-    batchUsarHorariosAgrupados,
-    batchValidarIntervalos,
-    batchValidarJornada,
-    batchValidarPeriodos,
     canShowSabado,
     duracaoPrincipal,
     duracaoSegundaJornada,
     form,
     formatField,
-    getCombinedMonthlyHours,
-    getCombinedWeeklyHours,
+    hasAccount,
+    history,
     horariosField,
     interjornadaAtiva,
-    isBatchPdfExporting,
-    isCombinedResponse,
-    joinCodigos,
     mutation,
     sabadoField,
     segundaJornadaField,
-    setBatchFile,
-    setBatchPdfDetalhado,
-    setBatchPdfError,
-    setBatchUsarHorariosAgrupados,
-    setBatchValidarIntervalos,
-    setBatchValidarJornada,
-    setBatchValidarPeriodos,
-    submitBatchPdfExport,
-    submitBatchValidation,
+    signal,
     submitValidation,
-    sumDurations,
     temJornadaNoturna,
   } = model;
   return (
@@ -202,7 +182,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
           </div>
           {mutation.isError ? (
             <div className="jornada-alert jornada-alert--danger" role="alert">
-              {mutation.error.message}
+              {clientErrorMessage(mutation.error)}
             </div>
           ) : null}
           {mutation.data ? (
@@ -243,173 +223,9 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
         </section>
       </section>
 
-      <details className="jornada-batch-panel">
-        <summary className="jornada-batch-summary">
-          <div>
-            <div className="jornada-history-title">
-              <FileSpreadsheet className="size-4" aria-hidden="true" />
-              <h2>Validação por planilha</h2>
-            </div>
-            <p>Importação XLSX em lote. Clique para abrir as opções, validar e gerar relatório PDF.</p>
-          </div>
-          <span className="jornada-status">{batchMutation.data ? `${batchMutation.data.totalLinhas} linhas` : "XLSX"}</span>
-        </summary>
+      <JornadaBatchPanel signal={signal} />
 
-        <div className="jornada-batch-grid">
-          <div className="jornada-batch-import">
-            <label className="jornada-field">
-              <span>Arquivo .xlsx</span>
-              <input
-                type="file"
-                accept=".xlsx"
-                className="jornada-compact-input"
-                onChange={(event) => {
-                  setBatchFile(event.target.files?.[0] ?? null);
-                  batchMutation.reset();
-                  setBatchPdfError(null);
-                }}
-              />
-            </label>
-
-            <div className="jornada-batch-options">
-              <label className="jornada-toggle">
-                <input type="checkbox" checked={batchValidarPeriodos} onChange={(event) => setBatchValidarPeriodos(event.target.checked)} />
-                <span>
-                  <strong>Validar períodos</strong>
-                  <small>Cada período antes/depois do intervalo deve respeitar 04:00.</small>
-                </span>
-              </label>
-              <label className="jornada-toggle">
-                <input type="checkbox" checked={batchValidarJornada} onChange={(event) => setBatchValidarJornada(event.target.checked)} />
-                <span>
-                  <strong>Validar duração da jornada</strong>
-                  <small>Compara o total trabalhado com as regras ativas.</small>
-                </span>
-              </label>
-              <label className="jornada-toggle">
-                <input type="checkbox" checked={batchValidarIntervalos} onChange={(event) => setBatchValidarIntervalos(event.target.checked)} />
-                <span>
-                  <strong>Validar intervalos</strong>
-                  <small>Confere mínimo e máximo conforme a jornada encontrada.</small>
-                </span>
-              </label>
-              <label className="jornada-toggle">
-                <input type="checkbox" checked={batchUsarHorariosAgrupados} onChange={(event) => setBatchUsarHorariosAgrupados(event.target.checked)} />
-                <span>
-                  <strong>Horários agrupados na coluna B</strong>
-                  <small>Use para planilhas com código na coluna A e a jornada completa em uma única célula.</small>
-                </span>
-              </label>
-              <label className="jornada-toggle">
-                <input type="checkbox" checked={batchPdfDetalhado} onChange={(event) => setBatchPdfDetalhado(event.target.checked)} />
-                <span>
-                  <strong>PDF Detalhado</strong>
-                  <small>Lista cada colaborador com matrícula, horário principal e horário de sábado quando existir.</small>
-                </span>
-              </label>
-            </div>
-
-            <button type="button" className="jornada-primary-button" disabled={!batchFile || batchMutation.isPending} onClick={submitBatchValidation}>
-              {batchMutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
-              {batchMutation.isPending ? "Validando planilha..." : "Validar planilha"}
-            </button>
-
-            <button type="button" className="jornada-secondary-button" disabled={!batchFile || isBatchPdfExporting} onClick={submitBatchPdfExport}>
-              {isBatchPdfExporting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
-              {isBatchPdfExporting ? "Gerando relatório..." : "Gerar relatório PDF"}
-            </button>
-
-            {batchMutation.isError ? (
-              <div role="alert" className="jornada-alert jornada-alert--danger">
-                {batchMutation.error.message}
-              </div>
-            ) : null}
-            {batchPdfError ? (
-              <div role="alert" className="jornada-alert jornada-alert--danger">
-                {batchPdfError}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="jornada-batch-help">
-            <div className="jornada-result-card" data-valid="true">
-              <div className="jornada-result-card__heading">
-                <span className="jornada-result-card__icon">
-                  <TableProperties className="size-4" aria-hidden="true" />
-                </span>
-                <span>Relatório 110</span>
-              </div>
-              <div className="jornada-batch-instructions">
-                <p>Layout padrão do sistema Senior.</p>
-                <ul>
-                  <li>Matrícula na coluna A, nome na C e cargo na E.</li>
-                  <li>Horários nas colunas I, K, L e N.</li>
-                  <li>A leitura começa na linha 3 e ignora cabeçalhos.</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {batchMutation.data ? (
-          <div className="jornada-batch-results">
-            <div className="jornada-batch-stats">
-              <div>
-                <dt>Válidas</dt>
-                <dd>{batchMutation.data.validos}</dd>
-              </div>
-              <div>
-                <dt>Com erro</dt>
-                <dd>{batchMutation.data.erros}</dd>
-              </div>
-              <div>
-                <dt>Total de validações</dt>
-                <dd>{batchMutation.data.totalLinhas}</dd>
-              </div>
-            </div>
-
-            {batchTopErrors.length > 0 ? (
-              <div className="jornada-batch-table-wrap">
-                <table className="jornada-batch-table">
-                  <thead>
-                    <tr>
-                      <th>Linha</th>
-                      <th>Nome/Código</th>
-                      <th>Jornada</th>
-                      <th>Erro</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {batchTopErrors.map((line) => (
-                      <tr key={`${line.numeroLinha}:${line.jornadaCompleta}`}>
-                        <td>{line.numeroLinha}</td>
-                        <td>{line.nome || line.matricula || "-"}</td>
-                        <td>{line.jornadaCompleta}</td>
-                        <td>{line.resultado?.mensagem ?? "-"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="jornada-alert jornada-alert--success">Nenhum erro encontrado na planilha importada.</div>
-            )}
-
-            {batchRepeated.length > 0 ? (
-              <div className="jornada-batch-repeated">
-                {batchRepeated.map(([jornada, count]) => (
-                  <span key={jornada}>
-                    {jornada} - {count}
-                  </span>
-                ))}
-                <strong>Total de validações - {batchMutation.data.totalLinhas}</strong>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </details>
-
-      <JornadaHistorySection model={model} />
+      <JornadaHistorySection history={history} hasAccount={hasAccount} validating={mutation.isPending} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, Plus } from "lucide-react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { getFormErrorMessages, makeSlug } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
@@ -58,7 +59,7 @@ export function ManagedTenantsForm({
         ) : null}
         {tenantMutation.isError ? (
           <p role="alert" className={dangerNotice}>
-            {tenantMutation.error.message}
+            {clientErrorMessage(tenantMutation.error)}
           </p>
         ) : null}
         <button

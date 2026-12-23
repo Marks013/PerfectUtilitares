@@ -10,6 +10,7 @@ import {
   type CodigoJornadaFormInput,
   type CodigoJornadaFormValues,
 } from "@/lib/codigos/schema";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
@@ -57,6 +58,7 @@ export function CodigoJornadaManager({
   const [searchText, setSearchText] = useState("");
   const [list, setList] = useState({ query: "", page: 1 });
   const [editingId, setEditingId] = useState<string | null>(null);
+  const editorVersion = useRef(0);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importErrorPage, setImportErrorPage] = useState(0);
   const codigosQuery = useQuery({
@@ -97,13 +99,13 @@ export function CodigoJornadaManager({
     queryClient.invalidateQueries({ queryKey: ["jornada-codigos"] });
 
   const saveMutation = useMutation({
-    mutationFn: async (values: CodigoJornadaFormValues) => {
+    mutationFn: async ({ id, values }: { id: string | null; values: CodigoJornadaFormValues; version: number }) => {
       const response = await fetch(
-        editingId
-          ? `/api/jornada/codigos/${editingId}`
+        id
+          ? `/api/jornada/codigos/${id}`
           : "/api/jornada/codigos",
         {
-          method: editingId ? "PATCH" : "POST",
+          method: id ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(values),
         },
@@ -115,9 +117,9 @@ export function CodigoJornadaManager({
 
       return (await response.json()) as CodigoJornada;
     },
-    onSuccess() {
-      setEditingId(null);
-      form.reset(defaultValues);
+    onSuccess(_codigo, { version }) {
+      // Outro código pode ter sido aberto enquanto este era salvo: o que está na tela fica.
+      if (editorVersion.current === version) newCodigo();
       void refreshCodes();
     },
   });
@@ -144,6 +146,8 @@ export function CodigoJornadaManager({
   });
 
   const importMutation = useMutation({
+    // O resumo do arquivo anterior não pode parecer o resultado deste.
+    onMutate: () => setImportResult(null),
     mutationFn: async () => {
       const file = fileRef.current?.files?.[0];
       if (!file) {
@@ -172,6 +176,7 @@ export function CodigoJornadaManager({
   });
 
   function editCodigo(codigo: CodigoJornada) {
+    editorVersion.current += 1;
     setEditingId(codigo.id);
     form.reset({
       codigo: codigo.codigo,
@@ -180,11 +185,12 @@ export function CodigoJornadaManager({
   }
 
   function newCodigo() {
+    editorVersion.current += 1;
     setEditingId(null);
     form.reset(defaultValues);
   }
 
-  const submit = form.handleSubmit((values) => saveMutation.mutate(values));
+  const submit = form.handleSubmit((values) => saveMutation.mutate({ id: editingId, values, version: editorVersion.current }));
 
   return (
     <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
@@ -237,7 +243,7 @@ export function CodigoJornadaManager({
 
             {saveMutation.isError ? (
               <p className={dangerNotice}>
-                {saveMutation.error.message}
+                {clientErrorMessage(saveMutation.error)}
               </p>
             ) : null}
 
@@ -275,7 +281,7 @@ export function CodigoJornadaManager({
 
           {importMutation.isError ? (
             <p className={`mt-3 ${dangerNotice}`}>
-              {importMutation.error.message}
+              {clientErrorMessage(importMutation.error)}
             </p>
           ) : null}
 
@@ -360,7 +366,7 @@ export function CodigoJornadaManager({
         </form>
         {codigosQuery.isError && (
           <p role="alert" className="px-4 pb-3 text-sm app-text-danger">
-            {codigosQuery.error.message}
+            {clientErrorMessage(codigosQuery.error)}
           </p>
         )}
         {codigosQuery.isPending && (
@@ -440,7 +446,7 @@ export function CodigoJornadaManager({
 
         {deleteMutation.isError ? (
           <p className={`m-4 ${dangerNotice}`}>
-            {deleteMutation.error.message}
+            {clientErrorMessage(deleteMutation.error)}
           </p>
         ) : null}
       </section>

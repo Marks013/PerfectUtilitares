@@ -18,6 +18,7 @@ import {
   userStatusLabel,
   type UsersManagerProps,
 } from "./users-manager-model";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 import { secondaryButtonClass } from "@/components/ui/classes";
@@ -183,7 +184,7 @@ export function ManagedUsersList({
       ) : null}
       {deleteMutation.isError ? (
         <p role="alert" className="border-t app-border-danger app-bg-danger-soft px-4 py-3 text-sm app-text-danger">
-          {deleteMutation.error.message}
+          {clientErrorMessage(deleteMutation.error)}
         </p>
       ) : null}
     </section>

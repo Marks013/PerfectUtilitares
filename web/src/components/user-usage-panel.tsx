@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Activity, CalendarDays, FileText, ImageIcon, TimerReset } from "lucide-react";
 import { useState } from "react";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
 import styles from "./portal-admin.module.css";
 import { type UserStatus, userStatusLabel } from "./users-manager-model";
 import { dangerNotice, secondaryButtonClass } from "@/components/ui/classes";
@@ -172,7 +173,7 @@ export function UserUsagePanel() {
         </div>
       ) : usage.isError ? (
         <div role="alert" className={`m-4 ${dangerNotice}`}>
-          {usage.error.message}
+          {clientErrorMessage(usage.error)}
         </div>
       ) : !usage.data.users.length ? (
         <p className="p-4 text-sm app-text-muted">Nenhum usuário nesta página.</p>

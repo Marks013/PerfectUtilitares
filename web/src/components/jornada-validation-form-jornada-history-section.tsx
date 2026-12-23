@@ -1,58 +1,17 @@
 "use client";
 
-import type { useJornadaValidationFormController } from "./jornada-validation-form";
+import { AlertTriangle, CheckCircle2, Download, History, Loader2, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { formatDate, getPrimaryMessage, getSecondaryMessages } from "./jornada-validation-form-model";
+import type { JornadaHistory } from "./use-jornada-history";
 
-type Model = ReturnType<typeof useJornadaValidationFormController>;
-
-export function JornadaHistorySection({ model }: { model: Model }) {
-  const {
-    AlertTriangle,
-    CheckCircle2,
-    Download,
-    History,
-    Link,
-    Loader2,
-    Trash2,
-    addPdfPerson,
-    allVisibleSelected,
-    bulkSelectionMode,
-    clearHistoryMutation,
-    createPdfPerson,
-    exportError,
-    exportSelected,
-    filteredHistorico,
-    formatDate,
-    getPrimaryMessage,
-    getSecondaryMessages,
-    hasAccount,
-    hideInvalidHistory,
-    historico,
-    historicoQuery,
-    historyPage,
-    historyPageCount,
-    isExporting,
-    mutation,
-    pdfPeopleByKey,
-    removePdfPerson,
-    selectableVisibleHistorico,
-    selectedDeleteMutation,
-    selectedErrorCount,
-    selectedHistoryIds,
-    selectedItemCount,
-    selectedSet,
-    selectedValidCount,
-    selectionMode,
-    setHideInvalidHistory,
-    setHistoryPage,
-    toggleAllVisible,
-    toggleOne,
-    totalErrorCount,
-    totalValidCount,
-    updatePdfPerson,
-    visibleHistorico,
-  } = model;
+export function JornadaHistorySection({ history, hasAccount, validating }: { history: JornadaHistory; hasAccount: boolean; validating: boolean }) {
   const { confirm, dialog } = useConfirm();
+  const { items, filtered, visible, selection, selectionMode, bulkMode, selectedCount, selectedValid, selectedIds, exportPdf, clearAll, deleteSelected } = history;
+  const validCount = items.filter((item) => item.valido).length;
+  const deleting = clearAll.isPending || deleteSelected.isPending;
   return (
     <section className="jornada-history-panel">
       {dialog}
@@ -69,48 +28,45 @@ export function JornadaHistorySection({ model }: { model: Model }) {
           </p>
         </div>
         <div className="jornada-history-summary" hidden={!hasAccount}>
-          <span>{totalValidCount} válidas</span>
+          <span>{validCount} válidas</span>
           <button
             type="button"
-            onClick={() => {
-              setHideInvalidHistory((value) => !value);
-              setHistoryPage(1);
-            }}
-            aria-pressed={hideInvalidHistory}
-            title={hideInvalidHistory ? "Mostrar jornadas com erro" : "Ocultar jornadas com erro"}
+            onClick={history.toggleHideInvalid}
+            aria-pressed={history.hideInvalid}
+            title={history.hideInvalid ? "Mostrar jornadas com erro" : "Ocultar jornadas com erro"}
           >
-            {hideInvalidHistory ? "Erros ocultos" : `${totalErrorCount} com erro`}
+            {history.hideInvalid ? "Erros ocultos" : `${items.length - validCount} com erro`}
           </button>
         </div>
         <button
           hidden={!hasAccount}
           type="button"
-          onClick={exportSelected}
+          onClick={() => exportPdf.mutate()}
           title={
-            selectedItemCount === 0
+            selectedCount === 0
               ? "Selecione ao menos uma jornada válida para gerar o PDF."
-              : selectedValidCount === 0
+              : selectedValid.length === 0
                 ? "As jornadas selecionadas têm erro e não podem gerar PDF."
                 : "Gerar PDF somente com as jornadas válidas selecionadas."
           }
-          disabled={selectedValidCount === 0 || isExporting || selectedDeleteMutation.isPending}
+          disabled={selectedValid.length === 0 || exportPdf.isPending || deleteSelected.isPending}
           className="jornada-secondary-button"
         >
-          {isExporting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
+          {exportPdf.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
           Gerar PDF
         </button>
         <button
           hidden={!hasAccount}
           type="button"
           onClick={async () => {
-            if (selectedHistoryIds.length > 0) {
+            if (selectedIds.length > 0) {
               const selectedConfirmed = await confirm(
-                selectedHistoryIds.length === 1
+                selectedIds.length === 1
                   ? "Excluir 1 validação selecionada? Esta ação não pode ser desfeita."
-                  : `Excluir ${selectedHistoryIds.length} validações selecionadas? Esta ação não pode ser desfeita.`,
+                  : `Excluir ${selectedIds.length} validações selecionadas? Esta ação não pode ser desfeita.`,
                 { title: "Excluir validações?", confirmLabel: "Excluir", danger: true },
               );
-              if (selectedConfirmed) selectedDeleteMutation.mutate(selectedHistoryIds);
+              if (selectedConfirmed) deleteSelected.mutate(selectedIds);
               return;
             }
 
@@ -119,23 +75,17 @@ export function JornadaHistorySection({ model }: { model: Model }) {
               confirmLabel: "Limpar histórico",
               danger: true,
             });
-            if (allConfirmed) clearHistoryMutation.mutate();
+            if (allConfirmed) clearAll.mutate();
           }}
-          disabled={
-            (historico.length === 0 && selectedHistoryIds.length === 0) ||
-            clearHistoryMutation.isPending ||
-            selectedDeleteMutation.isPending ||
-            mutation.isPending ||
-            isExporting
-          }
+          disabled={(items.length === 0 && selectedIds.length === 0) || deleting || validating || exportPdf.isPending}
           className="jornada-danger-button"
         >
-          {clearHistoryMutation.isPending || selectedDeleteMutation.isPending ? (
+          {deleting ? (
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           ) : (
             <Trash2 className="size-4" aria-hidden="true" />
           )}
-          {selectedHistoryIds.length > 0 ? "Excluir selecionados" : "Limpar meu histórico"}
+          {selectedIds.length > 0 ? "Excluir selecionados" : "Limpar meu histórico"}
         </button>
       </div>
       {!hasAccount ? (
@@ -143,12 +93,12 @@ export function JornadaHistorySection({ model }: { model: Model }) {
           <span>As validações públicas não são armazenadas.</span> <Link href="/login?callbackUrl=/jornada/validar">Entrar para ativar o histórico</Link>
         </div>
       ) : null}
-      {exportError ? (
+      {history.exportError ? (
         <div role="alert" className="jornada-alert jornada-alert--danger">
-          {exportError}
+          {history.exportError}
         </div>
       ) : null}
-      {selectedItemCount > 0 && selectedValidCount === 0 ? (
+      {selectedCount > 0 && selectedValid.length === 0 ? (
         <div className="jornada-alert jornada-alert--danger">
           As validações selecionadas têm erro. Elas podem ser excluídas pelo botão Excluir selecionados, mas não geram PDF. Para gerar o PDF, desmarque os erros
           e selecione uma jornada válida.
@@ -159,54 +109,52 @@ export function JornadaHistorySection({ model }: { model: Model }) {
           Seleção em modo válido: somente outras jornadas válidas podem ser adicionadas até a seleção atual ser limpa.
         </div>
       ) : null}
-      {selectionMode === "invalid" && selectedErrorCount > 0 ? (
+      {selectionMode === "invalid" ? (
         <div className="jornada-alert jornada-alert--danger">
           Seleção em modo erro: somente outras jornadas com erro podem ser adicionadas até a seleção atual ser limpa.
         </div>
       ) : null}
-      {clearHistoryMutation.isError ? (
+      {clearAll.isError ? (
         <div role="alert" className="jornada-alert jornada-alert--danger">
-          {clearHistoryMutation.error.message}
+          {clientErrorMessage(clearAll.error)}
         </div>
       ) : null}
-      {selectedDeleteMutation.isError ? (
+      {deleteSelected.isError ? (
         <div role="alert" className="jornada-alert jornada-alert--danger">
-          {selectedDeleteMutation.error.message}
+          {clientErrorMessage(deleteSelected.error)}
         </div>
       ) : null}
-      {clearHistoryMutation.isSuccess ? (
-        <div className="jornada-alert jornada-alert--success">Histórico limpo. Registros removidos: {clearHistoryMutation.data.deletedCount}.</div>
+      {clearAll.isSuccess ? (
+        <div className="jornada-alert jornada-alert--success">Histórico limpo. Registros removidos: {clearAll.data.deletedCount}.</div>
       ) : null}
-      {selectedDeleteMutation.isSuccess ? (
-        <div className="jornada-alert jornada-alert--success">Registros selecionados removidos: {selectedDeleteMutation.data.deletedCount}.</div>
+      {deleteSelected.isSuccess ? (
+        <div className="jornada-alert jornada-alert--success">Registros selecionados removidos: {deleteSelected.data.deletedCount}.</div>
       ) : null}
-      {selectedValidCount > 0 ? (
+      {selectedValid.length > 0 ? (
         <div className="jornada-pdf-editor">
           <div>
             <h3>Dados para Alteração de Jornada</h3>
             <p>Adicione uma ou mais pessoas para cada horário selecionado.</p>
           </div>
-          {historico
-            .filter((item) => selectedSet.has(item.key) && item.valido)
-            .map((item) => (
+          {selectedValid.map((item) => (
               <div key={item.key} className="jornada-pdf-editor__card">
                 <div className="jornada-pdf-editor__card-head">
                   <div>
                     <p>{item.horarios}</p>
                     <small>Código: {item.codigo ?? "-"}</small>
                   </div>
-                  <button type="button" onClick={() => addPdfPerson(item.key)} className="jornada-ghost-button">
+                  <button type="button" onClick={() => history.addPerson(item.key)} className="jornada-ghost-button">
                     Adicionar pessoa
                   </button>
                 </div>
                 <div className="jornada-pdf-people">
-                  {(pdfPeopleByKey[item.key] ?? [createPdfPerson()]).map((person, index) => (
+                  {(selection[item.key] ?? []).map((person, index) => (
                     <div key={person.localId} className="jornada-pdf-person">
                       <label>
                         Nome
                         <input
                           value={person.nome}
-                          onChange={(event) => updatePdfPerson(item.key, person.localId, "nome", event.target.value)}
+                          onChange={(event) => history.updatePerson(item.key, person.localId, "nome", event.target.value)}
                           className="jornada-compact-input"
                           placeholder={`Pessoa ${index + 1}`}
                         />
@@ -215,7 +163,7 @@ export function JornadaHistorySection({ model }: { model: Model }) {
                         Matrícula (opcional)
                         <input
                           value={person.matricula}
-                          onChange={(event) => updatePdfPerson(item.key, person.localId, "matricula", event.target.value)}
+                          onChange={(event) => history.updatePerson(item.key, person.localId, "matricula", event.target.value)}
                           className="jornada-compact-input"
                           placeholder="Matrícula"
                         />
@@ -225,11 +173,11 @@ export function JornadaHistorySection({ model }: { model: Model }) {
                         <input
                           type="date"
                           value={person.dataAlteracao}
-                          onChange={(event) => updatePdfPerson(item.key, person.localId, "dataAlteracao", event.target.value)}
+                          onChange={(event) => history.updatePerson(item.key, person.localId, "dataAlteracao", event.target.value)}
                           className="jornada-compact-input"
                         />
                       </label>
-                      <button type="button" onClick={() => removePdfPerson(item.key, person.localId)} className="jornada-ghost-button self-end">
+                      <button type="button" onClick={() => history.removePerson(item.key, person.localId)} className="jornada-ghost-button self-end">
                         Remover
                       </button>
                     </div>
@@ -239,39 +187,28 @@ export function JornadaHistorySection({ model }: { model: Model }) {
             ))}
         </div>
       ) : null}
-      {historicoQuery.isLoading ? (
+      {history.query.isLoading ? (
         <p className="jornada-history-empty">Carregando histórico...</p>
-      ) : filteredHistorico.length > 0 ? (
+      ) : filtered.length > 0 ? (
         <div className="jornada-history-list">
           <label className="jornada-history-select-all">
-            <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} disabled={selectableVisibleHistorico.length === 0} />
-            {selectionMode === "valid"
-              ? "Selecionar válidas exibidas"
-              : selectionMode === "invalid"
-                ? "Selecionar erros exibidos"
-                : bulkSelectionMode === "valid"
-                  ? "Selecionar válidas exibidas"
-                  : bulkSelectionMode === "invalid"
-                    ? "Selecionar erros exibidos"
-                    : "Selecione um item para definir o tipo"}
+            <input type="checkbox" checked={history.allVisibleSelected} onChange={history.toggleAllVisible} disabled={history.selectableVisible.length === 0} />
+            {bulkMode === "valid" ? "Selecionar válidas exibidas" : bulkMode === "invalid" ? "Selecionar erros exibidos" : "Selecione um item para definir o tipo"}
           </label>
-          {visibleHistorico.map((item) => {
+          {visible.map((item) => {
             const Icon = item.valido ? CheckCircle2 : AlertTriangle;
             const primaryMessage = getPrimaryMessage(item.mensagem);
             const secondaryMessages = getSecondaryMessages(item.mensagem);
-            const blockedBySelection = (selectionMode === "valid" && !item.valido) || (selectionMode === "invalid" && item.valido);
+            const checked = Object.hasOwn(selection, item.key);
+            const blocked = history.isBlocked(item) && !checked;
             return (
               <div key={item.key} className="jornada-history-item" data-valid={item.valido}>
                 <input
                   type="checkbox"
-                  checked={selectedSet.has(item.key)}
-                  onChange={() => toggleOne(item)}
-                  disabled={blockedBySelection && !selectedSet.has(item.key)}
-                  title={
-                    blockedBySelection && !selectedSet.has(item.key)
-                      ? "Desmarque a seleção atual para alternar entre jornadas válidas e jornadas com erro."
-                      : undefined
-                  }
+                  checked={checked}
+                  onChange={() => history.toggle(item)}
+                  disabled={blocked}
+                  title={blocked ? "Desmarque a seleção atual para alternar entre jornadas válidas e jornadas com erro." : undefined}
                   aria-label={`Selecionar jornada ${item.horarios}`}
                 />
                 <span className="jornada-history-item__body">
@@ -300,24 +237,24 @@ export function JornadaHistorySection({ model }: { model: Model }) {
               </div>
             );
           })}
-          {historyPageCount > 1 ? (
+          {history.pageCount > 1 ? (
             <div className="jornada-history-pagination">
               <span>
-                Página {historyPage} de {historyPageCount}
+                Página {history.page} de {history.pageCount}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setHistoryPage((page) => Math.max(1, page - 1))}
-                  disabled={historyPage === 1}
+                  onClick={() => history.setPage(history.page - 1)}
+                  disabled={history.page === 1}
                   className="jornada-ghost-button"
                 >
                   Anterior
                 </button>
                 <button
                   type="button"
-                  onClick={() => setHistoryPage((page) => Math.min(historyPageCount, page + 1))}
-                  disabled={historyPage === historyPageCount}
+                  onClick={() => history.setPage(history.page + 1)}
+                  disabled={history.page === history.pageCount}
                   className="jornada-ghost-button"
                 >
                   Próxima
@@ -328,7 +265,7 @@ export function JornadaHistorySection({ model }: { model: Model }) {
         </div>
       ) : (
         <p className="jornada-history-empty">
-          {hideInvalidHistory
+          {history.hideInvalid
             ? "Nenhuma validação válida nesta visualização."
             : hasAccount
               ? "Nenhuma validação registrada ainda."
