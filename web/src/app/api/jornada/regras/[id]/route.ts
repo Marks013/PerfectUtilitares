@@ -10,7 +10,11 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { jornadaRulePatchSchema, zodIssueDetails } from "@/lib/jornada/rule-schema";
+import {
+  jornadaRulePatchSchema,
+  mergedJornadaRuleIssues,
+  zodIssueDetails,
+} from "@/lib/jornada/rule-schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -21,6 +25,13 @@ type RouteContext = {
 
 function validateRuleId(id: string) {
   return id.length >= 8 && id.length <= 64;
+}
+
+/** Thrown inside the transaction so the conflicting write is rolled back. */
+class MergedRuleError extends Error {
+  constructor(readonly issues: ReturnType<typeof mergedJornadaRuleIssues>) {
+    super("The partial update conflicts with the saved rule");
+  }
 }
 
 function prismaErrorResponse(error: unknown) {
@@ -121,6 +132,10 @@ export async function PATCH(request: Request, context: RouteContext) {
         data: parsed.data,
       });
 
+      // The update locks the row, so the returned record is the merged one.
+      const issues = mergedJornadaRuleIssues(changed, parsed.data);
+      if (issues.length) throw new MergedRuleError(issues);
+
       await tx.auditLog.create({
         data: {
           userId: guard.session.user.id,
@@ -135,6 +150,9 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     return NextResponse.json(rule);
   } catch (error) {
+    if (error instanceof MergedRuleError) {
+      return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", error.issues);
+    }
     return prismaErrorResponse(error);
   }
 }

@@ -7,6 +7,7 @@ import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
 import { parseRetryAfterSeconds, retryAfterInstruction } from "@/lib/api/retry-after";
 import { loginAction } from "./actions";
 import { LoginSubmitButton } from "./login-submit-button";
+import { safeCallbackUrl } from "./safe-callback-url";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -24,16 +25,15 @@ export default async function LoginPage({
   }
 
   const params = await searchParams;
-  const callbackUrl =
-    params.callbackUrl?.startsWith("/") && !params.callbackUrl.startsWith("//")
-      ? params.callbackUrl
-      : "/dashboard";
+  const callbackUrl = safeCallbackUrl(params.callbackUrl);
   const errorMessageByCode: Record<string, string> = {
     missing: "Informe o e-mail e a senha para acessar o sistema.",
     email: "Informe um e-mail válido, como nome@empresa.com.",
     password: "Informe sua senha.",
     rate:
       "Muitas tentativas de acesso. Aguarde alguns minutos e tente novamente.",
+    unavailable:
+      "O acesso está temporariamente indisponível. Aguarde alguns instantes e tente novamente.",
     "rate-unavailable":
       "O controle de tentativas está temporariamente indisponível. Tente novamente em instantes.",
     credentials:

@@ -222,14 +222,14 @@ export function UnimedBeneficiarySearch({
   }
 
   return (
-    <div className="rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 sm:p-5">
+    <div className="rounded-2xl border border-app-border bg-app-surface p-4 sm:p-5">
       <label
         htmlFor={`${listId}-query`}
-        className="block text-sm font-black text-[color:var(--app-fg)]"
+        className="block text-sm font-black text-app-fg"
       >
         Pesquisar beneficiário
       </label>
-      <p className="mt-1 text-xs leading-5 text-[color:var(--app-muted)]">
+      <p className="mt-1 text-xs leading-5 text-app-muted">
         A busca consulta primeiro a competência mais recente e, sem resultado, a
         imediatamente anterior. Use nome, CPF ou matrícula.
       </p>
@@ -237,7 +237,7 @@ export function UnimedBeneficiarySearch({
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <div className="relative min-w-0 flex-1">
           <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[color:var(--app-subtle)]"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-app-subtle"
             aria-hidden="true"
           />
           <input
@@ -254,14 +254,14 @@ export function UnimedBeneficiarySearch({
             aria-expanded={results.length > 0}
             aria-busy={isSearching}
             aria-describedby={statusId}
-            className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] py-2.5 pr-3 pl-10 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+            className="min-h-11 w-full rounded-xl border border-app-border bg-app-input py-2.5 pr-3 pl-10 text-sm font-semibold text-app-fg transition focus:border-app-teal"
           />
         </div>
         <button
           type="button"
           onClick={() => void search(query)}
           disabled={!isValidUnimedBeneficiaryQuery(query) || isSearching}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-5 py-2.5 text-sm font-black text-[color:var(--app-action-text)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-5 py-2.5 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSearching ? (
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -272,7 +272,7 @@ export function UnimedBeneficiarySearch({
         </button>
       </div>
       {queryMode ? (
-        <p className="mt-2 text-xs font-bold text-[color:var(--app-teal)]">
+        <p className="mt-2 text-xs font-bold text-app-teal">
           Pesquisa identificada: {searchModeLabel(queryMode)}.
         </p>
       ) : null}
@@ -289,14 +289,14 @@ export function UnimedBeneficiarySearch({
         ) : null}
         {error ? (
           <p
-            className="rounded-xl border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-3 text-sm font-semibold text-[color:var(--app-fg)]"
+            className="rounded-xl border border-app-danger-border bg-app-danger-soft p-3 text-sm font-semibold text-app-fg"
             role="alert"
           >
             {error}
           </p>
         ) : null}
         {!error && hasSearched && !isSearching && results.length === 0 ? (
-          <p className="text-sm text-[color:var(--app-muted)]">
+          <p className="text-sm text-app-muted">
             Nenhum beneficiário encontrado.
           </p>
         ) : null}
@@ -324,13 +324,13 @@ export function UnimedBeneficiarySearch({
                   }}
                   disabled={!pricingContext}
                   aria-pressed={isSelected}
-                  className={`flex min-h-14 w-full items-start gap-3 rounded-xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--app-teal)] ${
+                  className={`flex min-h-14 w-full items-start gap-3 rounded-xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-teal ${
                     isSelected
-                      ? "border-[color:var(--app-teal)] bg-[color:var(--app-success-soft)]"
-                      : "border-[color:var(--app-border)] bg-[color:var(--app-card)] hover:border-[color:var(--app-teal)]"
+                      ? "border-app-teal bg-app-success-soft"
+                      : "border-app-border bg-app-card hover:border-app-teal"
                   }`}
                 >
-                  <span className="grid size-9 shrink-0 place-items-center app-radius-lg bg-[color:var(--app-surface-strong)] text-[color:var(--app-teal)]">
+                  <span className="grid size-9 shrink-0 place-items-center app-radius-lg bg-app-surface-strong text-app-teal">
                     {isSelected ? (
                       <Check className="size-4" aria-hidden="true" />
                     ) : (
@@ -338,28 +338,28 @@ export function UnimedBeneficiarySearch({
                     )}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-black text-[color:var(--app-fg)]">
+                    <span className="block truncate text-sm font-black text-app-fg">
                       {beneficiary.fullName}
                     </span>
-                    <span className="mt-1 block text-xs text-[color:var(--app-muted)]">
+                    <span className="mt-1 block text-xs text-app-muted">
                       {formatCpfForDisplay(beneficiary.cpf)} · Matrícula{" "}
                       {beneficiary.registration || "não informada"}
                     </span>
-                    <span className="mt-1 block text-xs text-[color:var(--app-fg)]">
+                    <span className="mt-1 block text-xs text-app-fg">
                       {beneficiary.branch?.name || "Filial não informada"} ·{" "}
                       {beneficiary.planName || "Plano não informado"}
                     </span>
-                    <span className="mt-1 block text-xs font-bold text-[color:var(--app-teal)]">
+                    <span className="mt-1 block text-xs font-bold text-app-teal">
                       Titular
                       {beneficiary.dependents.length > 0
                         ? ` · ${beneficiary.dependents.length} dependente(s) vinculado(s)`
                         : ""}
                     </span>
                     {beneficiary.dependents.length > 0 ? (
-                      <ul className="mt-2 space-y-1 text-xs text-[color:var(--app-muted)]">
+                      <ul className="mt-2 space-y-1 text-xs text-app-muted">
                         {beneficiary.dependents.map((dependent) => (
                           <li key={dependent.id} className="break-words">
-                            <span className="font-bold text-[color:var(--app-fg)]">
+                            <span className="font-bold text-app-fg">
                               Dependente:
                             </span>{" "}
                             {dependent.fullName}
@@ -376,27 +376,27 @@ export function UnimedBeneficiarySearch({
       ) : null}
 
       {selected ? (
-        <div className="mt-4 rounded-xl border border-[color:var(--app-success-border)] bg-[color:var(--app-success-soft)] p-4">
+        <div className="mt-4 rounded-xl border border-app-success-border bg-app-success-soft p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-black tracking-wide text-[color:var(--app-teal)] uppercase">
+              <p className="text-xs font-black tracking-wide text-app-teal uppercase">
                 Titular selecionado
               </p>
-              <p className="mt-1 text-sm font-black text-[color:var(--app-fg)]">
+              <p className="mt-1 text-sm font-black text-app-fg">
                 {selected.fullName}
               </p>
             </div>
             <button
               type="button"
               onClick={onClear}
-              className="grid size-9 shrink-0 place-items-center app-radius-lg border border-[color:var(--app-border)] text-[color:var(--app-muted)] transition hover:border-[color:var(--app-coral)] hover:text-[color:var(--app-danger-text)]"
+              className="grid size-9 shrink-0 place-items-center app-radius-lg border border-app-border text-app-muted transition hover:border-app-coral hover:text-app-danger-text"
               aria-label="Remover beneficiário selecionado"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
           {pricingContext ? (
-            <p className="mt-3 text-xs text-[color:var(--app-muted)]">
+            <p className="mt-3 text-xs text-app-muted">
               {pricingContext.dataCompetency ? (
                 <>
                   Base cadastral:{" "}
@@ -408,7 +408,7 @@ export function UnimedBeneficiarySearch({
               {pricingContext.referenceDate.split("-").reverse().join("/")}.
             </p>
           ) : null}
-          <p className="mt-2 text-xs font-bold text-[color:var(--app-fg)]">
+          <p className="mt-2 text-xs font-bold text-app-fg">
             Acessório Funeral: titular {selected.hasAddon ? "sim" : "não"} ·{" "}
             dependentes{" "}
             {

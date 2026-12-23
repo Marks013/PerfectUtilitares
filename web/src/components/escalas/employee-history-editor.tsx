@@ -40,10 +40,10 @@ export function HistoryEditor({
               Boolean(employee.activeFrom && date < employee.activeFrom) ||
               Boolean(employee.activeUntil && date > employee.activeUntil);
             return (
-              <tr key={date} className="border-t border-[color:var(--app-border)]">
+              <tr key={date} className="border-t border-app-border">
                 <th scope="row" className="p-2 font-normal">
                   {displayDate(date)}
-                  {outside && <span className="block text-xs text-[color:var(--app-muted)]">Fora do vínculo</span>}
+                  {outside && <span className="block text-xs text-app-muted">Fora do vínculo</span>}
                 </th>
                 <td className="p-2">
                   <select
@@ -95,7 +95,7 @@ export function HistoryEditor({
                       {clockGroups.map(({ key, clocks, title }) => <option key={key} value={(clocks.find(shift => shift.id === entry.shiftId) ?? clocks[0]).id}>{title}</option>)}
                     </select>
                   ) : (
-                    <span className="text-[color:var(--app-muted)]">—</span>
+                    <span className="text-app-muted">—</span>
                   )}
                 </td>
               </tr>

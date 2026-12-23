@@ -298,7 +298,7 @@ describe("serviço interno da base global de Escalas", () => {
     untrusted.catalogs[0].shifts = untrusted.catalogs[0].shifts.map(shift => shift.id === clockId ? { ...shift, id: "imported-id" } : shift);
     untrusted.people[0].employee = { ...untrusted.people[0].employee, shiftIds: ["imported-id"], originalShiftIds: ["imported-id"], fixedImportedShiftId: "imported-id" };
     expect(() => assertApprovedWorkforceClocks(prior, { ...next, shifts: untrusted.catalogs[0].shifts, employees: [untrusted.people[0].employee] },
-      approval.value.snapshot, untrusted)).toThrowError(expect.objectContaining({ code: "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED" }));
+      approval.value.snapshot, untrusted)).toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED" }));
   });
 
   it("nega acesso à base antes de ler se faltar capacidade ou a filial não for a concedida", async () => {
@@ -462,11 +462,31 @@ describe("serviço interno da base global de Escalas", () => {
   it("permite fechar manualmente afastamento importado, com retorno no primeiro dia disponível", async () => {
     await expect(editEscalaWorkforce(operator, { ...target, action: "SET_RETURN_DATE", startDate, returnDate: "2026-12-12" }))
       .resolves.toEqual({ revision: 4, changed: true });
+    // A origem importada permanece: fechar o afastamento não libera a retirada dele.
     expect(changes().snapshot.absences).toEqual([
-      { registration: "0007", startDate, endDate: "2026-12-11", source: "MANUAL" },
+      { registration: "0007", startDate, endDate: "2026-12-11", source: "FPHI105" },
       fixture().absences[1],
     ]);
     expect(changes().snapshot.people).toEqual(fixture().people);
+  });
+
+  it.each([
+    ["lançar outro com o mesmo início", { action: "SET_ABSENCE", startDate, endDate: "2026-12-10" }],
+    ["mudar o retorno já informado", { action: "SET_RETURN_DATE", startDate, returnDate: "2026-12-10" }],
+    ["retirar depois de fechado", { action: "REMOVE_ABSENCE", startDate }],
+  ])("não deixa o operador, num afastamento importado, %s", async (_label, command) => {
+    const imported = fixture();
+    imported.absences[0] = { ...imported.absences[0], endDate: "2026-12-11" };
+    db.find.mockResolvedValue({ revision: 3, snapshot: imported });
+    await expect(editEscalaWorkforce(operator, { ...target, ...command }))
+      .rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("não sobrescreve um afastamento existente quando o pedido é de um novo", async () => {
+    await expect(editEscalaWorkforce(admin, { ...target, action: "SET_ABSENCE", startDate, endDate: "2026-12-10" }))
+      .rejects.toMatchObject({ status: 409, code: "ESCALA_WORKFORCE_CONFLICTING_ABSENCE" });
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it("marca desligamento como primeiro dia inativo sem alterar a matrícula ou apagar afastamentos", async () => {

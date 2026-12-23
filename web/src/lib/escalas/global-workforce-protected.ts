@@ -14,9 +14,13 @@ export function protectedWorkforceChange(snapshot: EscalaWorkforceSnapshot, pers
       || (command.activeFrom !== undefined && command.activeFrom !== person.employee.activeFrom))
       return "Somente administradores podem alterar setor, cargo ou data de admissão na Base Global.";
   }
-  const startDate = command.action === "REMOVE_ABSENCE" ? command.startDate
-    : command.action === "SET_ABSENCE" ? command.previousStartDate : undefined;
+  // Sem previousStartDate, o "novo" afastamento substituiria o que já começa no mesmo dia.
+  const startDate = command.action === "REMOVE_ABSENCE" || command.action === "SET_RETURN_DATE" ? command.startDate
+    : command.action === "SET_ABSENCE" ? command.previousStartDate ?? command.startDate : undefined;
   if (startDate === undefined) return;
   const absence = snapshot.absences.find(item => item.registration === person.employee.registration && item.startDate === startDate);
-  if (absence && absence.source !== "MANUAL") return "Este afastamento veio de uma importação. Somente administradores podem alterá-lo ou retirá-lo.";
+  if (!absence || absence.source === "MANUAL") return;
+  // Informar o retorno de um afastamento importado em aberto continua liberado ao operador.
+  if (command.action === "SET_RETURN_DATE" && absence.endDate === null) return;
+  return "Este afastamento veio de uma importação. Somente administradores podem alterá-lo ou retirá-lo.";
 }

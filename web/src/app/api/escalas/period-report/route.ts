@@ -14,6 +14,7 @@ import { periodHolidayWorkRows, renderPeriodSchedule, selectPeriodReportSources,
 import { parsePeriodReportQuery, type PeriodReportOptions } from "@/lib/escalas/period-report-contract";
 import { getEscala } from "@/lib/escalas/service";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
+import { logEscalaFailure } from "../failure-log";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -125,8 +126,11 @@ export async function GET(request: Request) {
       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie",
     } });
   } catch (error) {
-    const response = resourceCapacityErrorResponse(error) ?? (error instanceof EscalaError ? escalaFailure(error)
-      : jsonError(500, "ESCALA_PERIOD_REPORT_FAILED", "Não foi possível emitir o relatório do período."));
+    let response = resourceCapacityErrorResponse(error) ?? (error instanceof EscalaError ? escalaFailure(error) : null);
+    if (!response) {
+      logEscalaFailure("escalas_period_report_failure", error);
+      response = jsonError(500, "ESCALA_PERIOD_REPORT_FAILED", "Não foi possível emitir o relatório do período.");
+    }
     if (response.status === 429 && !response.headers.has("Retry-After")) response.headers.set("Retry-After", "3");
     return response;
   }

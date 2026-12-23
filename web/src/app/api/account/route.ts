@@ -200,6 +200,13 @@ export async function DELETE(request: Request) {
   });
 
   if (!result.ok) {
+    if (result.reason === "ESCALA_POLICY_APPROVER") {
+      return jsonError(
+        409,
+        "ESCALA_POLICY_APPROVER",
+        "Sua conta aprovou políticas de Escalas, que precisam manter o registro de quem aprovou, e não pode ser excluída. Peça a um administrador que bloqueie a conta.",
+      );
+    }
     return result.reason === "USER_NOT_FOUND"
       ? jsonError(404, "USER_NOT_FOUND", "Usuário não encontrado")
       : jsonError(

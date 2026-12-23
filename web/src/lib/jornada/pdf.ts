@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import {
   getGroupHeight,
+  getGroupRowCapacity,
   getJornadaPdfDebugGroups as buildJornadaPdfDebugGroups,
   groupEntries,
   type JornadaPdfDebugGroup as JornadaPdfDebugGroupData,
@@ -14,6 +15,10 @@ import {
 } from "./pdf-history-render";
 
 export type { JornadaPdfEntry } from "./pdf-history-data";
+
+const PAGE_TOP = 54;
+const PAGE_BOTTOM = 742;
+const MIN_ROWS_BEFORE_SPLIT = 5;
 
 export type JornadaPdfDebugGroup = JornadaPdfDebugGroupData;
 
@@ -44,15 +49,25 @@ export function generateJornadaHistoryPdf(entries: JornadaPdfEntry[]) {
     drawHeader(doc, groups, entries.length);
 
     let y = 204;
+    const rowsPerPage = getGroupRowCapacity(PAGE_BOTTOM - PAGE_TOP);
     groups.forEach((group, index) => {
-      const groupHeight = getGroupHeight(group);
-      if (y + groupHeight > 742) {
-        doc.addPage();
-        y = 54;
-      }
+      let start = 0;
+      while (start < group.people.length) {
+        const remaining = group.people.length - start;
+        const capacity = getGroupRowCapacity(PAGE_BOTTOM - y);
+        // A group that fits on a page stays whole; only a larger one is split.
+        const needed = remaining > rowsPerPage ? MIN_ROWS_BEFORE_SPLIT : remaining;
+        if (capacity < needed) {
+          doc.addPage();
+          y = PAGE_TOP;
+          continue;
+        }
 
-      drawGroup(doc, group, index, y);
-      y += groupHeight + 9;
+        const rows = Math.min(remaining, capacity);
+        drawGroup(doc, group, index, y, start, rows);
+        y += getGroupHeight(rows) + 9;
+        start += rows;
+      }
     });
 
     if (y > 690) {

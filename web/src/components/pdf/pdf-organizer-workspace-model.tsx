@@ -17,6 +17,9 @@ import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 import { PdfWorkspaceError } from "./pdf-job-polling";
+import { readApiError, triggerDownload } from "./pdf-client";
+
+export { readApiError, triggerDownload };
 type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -174,19 +177,6 @@ export const WORKSPACE_COPY: Record<
     finishLabel: "Finalizar PDF",
   },
 };
-
-export function readApiError(value: unknown, fallback: string) {
-  const body = value as ApiError | null;
-  return body?.error?.message ?? fallback;
-}
-
-export function triggerDownload(url: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
 
 export async function createOrganizerJob(operation: StructuralPdfOperation, signal?: AbortSignal) {
   const response = await fetch("/api/pdf/jobs", {

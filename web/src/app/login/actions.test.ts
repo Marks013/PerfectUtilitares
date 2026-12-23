@@ -73,6 +73,39 @@ describe("loginAction", () => {
     );
   });
 
+  it("reports a failure inside authentication as temporary unavailability, not as a wrong password", async () => {
+    const error = Object.assign(new mocks.AuthError(), { type: "CallbackRouteError" });
+    mocks.signIn.mockRejectedValueOnce(error);
+
+    await expect(loginAction(loginForm())).rejects.toThrow(
+      "REDIRECT:/login?error=unavailable&callbackUrl=%2Fjornada",
+    );
+  });
+
+  it.each([
+    "/\\attacker.example",
+    "/\t/attacker.example",
+    "/.//attacker.example",
+    "//attacker.example",
+    "https://attacker.example/x",
+    "attacker.example",
+    "",
+  ])("never leaves the site after login for callbackUrl %j", async (callbackUrl) => {
+    mocks.signIn.mockResolvedValue(undefined);
+    const form = loginForm();
+    form.set("callbackUrl", callbackUrl);
+
+    await expect(loginAction(form)).rejects.toThrow(/^REDIRECT:\/dashboard$/);
+  });
+
+  it("keeps the path, query and fragment of a local callback", async () => {
+    mocks.signIn.mockResolvedValue(undefined);
+    const form = loginForm();
+    form.set("callbackUrl", "/jornada/historico?pagina=2#lista");
+
+    await expect(loginAction(form)).rejects.toThrow(/^REDIRECT:\/jornada\/historico\?pagina=2#lista$/);
+  });
+
   it("propagates unexpected authentication failures without a success redirect", async () => {
     const error = new Error("Authentication service unavailable");
     mocks.signIn.mockRejectedValueOnce(error);

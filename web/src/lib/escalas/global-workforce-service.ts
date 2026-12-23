@@ -20,7 +20,7 @@ import {
   type EscalaWorkforceSnapshot,
   escalaWorkforceSnapshotSchema,
   maxEscalaWorkforcePeople,
-  setEscalaWorkforceReturnDate,
+  setEscalaWorkforceAbsence, setEscalaWorkforceReturnDate,
 } from "./global-workforce-domain";
 import { branchWorkforceClockId, validateBranchWorkforceShift, validateDefaultWorkforceShift } from "./global-workforce-shift-rules";
 import { applyEscalaWorkforceFpre136 } from "./global-workforce-team-import";
@@ -185,29 +185,6 @@ export async function readEscalaWorkforceBranch(actor: EscalaActor, branchCode: 
   });
 }
 
-function setAbsence(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, command: Extract<ManualCommand, { action: "SET_ABSENCE" }>) {
-  const { registration, startDate, endDate, previousStartDate } = command;
-  const previous = snapshot.absences.find((absence) =>
-    absence.registration === registration && absence.startDate === (previousStartDate ?? startDate));
-  if (previousStartDate && !previous) {
-    throw new EscalaError(404, "ESCALA_WORKFORCE_ABSENCE_NOT_FOUND", "Afastamento não encontrado.");
-  }
-  if ((endDate && endDate < startDate) ||
-      (startDate !== previous?.startDate &&
-        (startDate < person.employee.activeFrom || Boolean(person.dismissedFrom && startDate >= person.dismissedFrom)))) {
-    throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_ABSENCE", "O início e o término do afastamento precisam respeitar o vínculo.");
-  }
-  const reason = command.reason ?? previous?.reason;
-  if (previous && previous.startDate === startDate && previous.endDate === endDate && previous.reason === reason) return snapshot;
-  if (snapshot.absences.some((absence) => absence !== previous && absence.registration === registration && absence.startDate === startDate)) {
-    throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE", "Já existe um afastamento com esse início.");
-  }
-  const next = { registration, startDate, endDate, source: "MANUAL", ...(reason ? { reason } : {}) } as const;
-  return { ...snapshot, absences: previous
-    ? snapshot.absences.map((absence) => absence === previous ? next : absence)
-    : [...snapshot.absences, next] };
-}
-
 const workforceDate = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -322,7 +299,7 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
       return { ...snapshot, people: snapshot.people.map((item) => item === person ? { ...item, employee } : item) };
     }
     case "SET_ABSENCE":
-      return setAbsence(snapshot, person, command);
+      return setEscalaWorkforceAbsence(snapshot, person, command);
     case "REMOVE_ABSENCE": {
       const absences = snapshot.absences.filter((absence) => absence.registration !== command.registration || absence.startDate !== command.startDate);
       return absences.length === snapshot.absences.length ? snapshot : { ...snapshot, absences };

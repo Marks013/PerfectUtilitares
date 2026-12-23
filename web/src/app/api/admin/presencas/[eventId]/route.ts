@@ -13,6 +13,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import {
+  PRESENCE_GIFT_LIMIT,
   presenceEventUpdateSchema,
   zodPresenceIssues,
 } from "@/lib/presence/schema";
@@ -103,8 +104,8 @@ export async function GET(_request: Request, context: RouteContext) {
           },
           _count: { select: { reservedGifts: true } },
         },
+        // The screen edits, filters and selects guests locally: send them all.
         orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-        take: 1_000,
       },
       giftCategories: {
         select: {
@@ -134,7 +135,7 @@ export async function GET(_request: Request, context: RouteContext) {
           _count: { select: { reservations: true } },
         },
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-        take: 1_000,
+        take: PRESENCE_GIFT_LIMIT,
       },
       _count: { select: { guests: true, gifts: true, deliveries: true } },
     },
@@ -149,25 +150,30 @@ export async function GET(_request: Request, context: RouteContext) {
     where: { eventId: event.id },
     _count: { _all: true },
   });
-  const rsvp = event.guests.reduce(
-    (totals, guest) => {
-      totals[guest.rsvpStatus] += 1;
-      if (guest.rsvpStatus === "CONFIRMED") {
-        totals.adultsExpected += guest.adultCount;
-        totals.childrenExpected += guest.childCount;
-        totals.expectedAttendance += guest.adultCount + guest.childCount;
-      }
-      return totals;
-    },
-    {
-      PENDING: 0,
-      CONFIRMED: 0,
-      DECLINED: 0,
-      expectedAttendance: 0,
-      adultsExpected: 0,
-      childrenExpected: 0,
-    },
-  );
+  const rsvpGroups = event._count.guests
+    ? await prisma.presenceGuest.groupBy({
+        by: ["rsvpStatus"],
+        where: { eventId: event.id },
+        _count: { _all: true },
+        _sum: { adultCount: true, childCount: true },
+      })
+    : [];
+  const rsvp = {
+    PENDING: 0,
+    CONFIRMED: 0,
+    DECLINED: 0,
+    expectedAttendance: 0,
+    adultsExpected: 0,
+    childrenExpected: 0,
+  };
+  for (const group of rsvpGroups) {
+    rsvp[group.rsvpStatus] = group._count._all;
+    if (group.rsvpStatus !== "CONFIRMED") continue;
+    rsvp.adultsExpected = group._sum.adultCount ?? 0;
+    rsvp.childrenExpected = group._sum.childCount ?? 0;
+    rsvp.expectedAttendance = rsvp.adultsExpected + rsvp.childrenExpected;
+  }
+  const guestTotal = rsvp.PENDING + rsvp.CONFIRMED + rsvp.DECLINED;
   const gifts = event.gifts.map(({ _count, ...gift }) => {
     const reservedCount =
       _count.reservations + (gift.reservedManually ? 1 : 0);
@@ -184,11 +190,9 @@ export async function GET(_request: Request, context: RouteContext) {
   const analytics = {
     rsvp,
     responseRate:
-      event.guests.length === 0
+      guestTotal === 0
         ? 0
-        : Math.round(
-            ((rsvp.CONFIRMED + rsvp.DECLINED) / event.guests.length) * 100,
-          ),
+        : Math.round(((rsvp.CONFIRMED + rsvp.DECLINED) / guestTotal) * 100),
     gifts: {
       active: activeGifts.length,
       reserved: activeGifts.filter(

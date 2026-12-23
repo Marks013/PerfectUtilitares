@@ -14,11 +14,11 @@ export function FieldLabel({
   return (
     <label
       htmlFor={htmlFor}
-      className="mb-2 block text-sm font-bold text-[color:var(--app-fg)]"
+      className="mb-2 block text-sm font-bold text-app-fg"
     >
       {children}
       {required ? (
-        <span className="ml-1 text-[color:var(--app-danger-text)]" aria-hidden="true">
+        <span className="ml-1 text-app-danger-text" aria-hidden="true">
           *
         </span>
       ) : null}
@@ -31,7 +31,7 @@ export function FieldError({ id, message }: { id: string; message?: string }) {
   return (
     <p
       id={id}
-      className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-[color:var(--app-danger-text)]"
+      className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-app-danger-text"
     >
       <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
       {message}
@@ -65,7 +65,7 @@ export function MoneyInput({
         {label}
       </FieldLabel>
       <div className="relative">
-        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-bold text-[color:var(--app-subtle)]">
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-bold text-app-subtle">
           R$
         </span>
         <input
@@ -79,11 +79,11 @@ export function MoneyInput({
           onBlur={onBlur}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? errorId : hint ? hintId : undefined}
-          className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] py-2.5 pr-3 pl-10 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)] disabled:opacity-60"
+          className="min-h-11 w-full rounded-xl border border-app-border bg-app-input py-2.5 pr-3 pl-10 text-sm font-semibold text-app-fg transition focus:border-app-teal disabled:opacity-60"
         />
       </div>
       {hint && !error ? (
-        <p id={hintId} className="mt-2 text-xs text-[color:var(--app-subtle)]">
+        <p id={hintId} className="mt-2 text-xs text-app-subtle">
           {hint}
         </p>
       ) : null}
@@ -105,14 +105,14 @@ export function ResultMetric({
     <div
       className={
         emphasis
-          ? "app-radius-lg border border-[color:var(--app-success-border)] bg-[color:var(--app-success-soft)] p-3"
-          : "app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3"
+          ? "app-radius-lg border border-app-success-border bg-app-success-soft p-3"
+          : "app-radius-lg border border-app-border bg-app-surface p-3"
       }
     >
-      <dt className="text-xs font-bold tracking-wide text-[color:var(--app-muted)] uppercase">
+      <dt className="text-xs font-bold tracking-wide text-app-muted uppercase">
         {label}
       </dt>
-      <dd className="mt-1.5 text-lg font-black tracking-tight text-[color:var(--app-fg)] tabular-nums">
+      <dd className="mt-1.5 text-lg font-black tracking-tight text-app-fg tabular-nums">
         {value}
       </dd>
     </div>

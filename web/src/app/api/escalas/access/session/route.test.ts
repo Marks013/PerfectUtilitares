@@ -454,3 +454,22 @@ describe("invalidated site account precedence", () => {
     expect((await POST(request({ username: "Operador sintético" }))).status).toBe(200);
   });
 });
+
+describe("access session unexpected failures", () => {
+  const failure = () => Object.assign(new TypeError("maria"), { code: "P1001" });
+  const logged = JSON.stringify({ event: "escalas_access_session_failure", name: "TypeError", code: "P1001" });
+  const remove = () => new Request("http://localhost/api/escalas/access/session", { method: "DELETE", headers: { origin: "http://localhost" } });
+
+  it.each([
+    { method: "GET", arrange: () => mocks.get.mockRejectedValue(failure()), run: () => GET() },
+    { method: "POST", arrange: () => mocks.create.mockRejectedValue(failure()), run: () => POST(request({ username: "maria" })) },
+    { method: "DELETE", arrange: () => mocks.revoke.mockRejectedValue(failure()), run: () => DELETE(remove()) },
+  ])("records $method failures without the message or the username", async ({ arrange, run }) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    arrange();
+    try {
+      expect((await run()).status).toBe(503);
+      expect(log).toHaveBeenCalledExactlyOnceWith(logged);
+    } finally { log.mockRestore(); }
+  });
+});

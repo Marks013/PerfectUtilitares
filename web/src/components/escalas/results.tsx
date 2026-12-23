@@ -66,7 +66,7 @@ function Changes({ input, assignments }: { input: EscalaInput; assignments: Esca
       </summary>
       <div className="max-h-96 space-y-4 overflow-y-auto pr-2">
         {employees.map((employee) => (
-          <div key={employee.id} className="space-y-1 border-b border-[color:var(--app-border)] pb-3">
+          <div key={employee.id} className="space-y-1 border-b border-app-border pb-3">
             <p className="text-sm font-semibold">
               {employee.sector} / {employee.role} · {employee.name} · {employee.registration}
             </p>
@@ -156,8 +156,8 @@ export const Proposals = memo(function Proposals({ input: nextInput, generated: 
   const { input, generated } = useActiveSnapshot({ input: nextInput, generated: nextGenerated }, active);
   if (!generated) return null;
   const retained = generated.result.outcome?.kind === "REFERENCE_RETAINED";
-  return <section className={`${panelClass} border-[color:var(--app-teal)]`} aria-labelledby="escala-proposals-title">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="escala-proposals-title" className="text-lg font-bold">{retained ? "Referência mantida" : "Proposta pronta para revisão"}</h2><p className="mt-1 text-sm text-[color:var(--app-muted)]">{retained ? "O cálculo não substituiu a referência verificada. A grade salva não foi alterada." : "A sugestão ainda não foi aplicada à grade atual nem aos arquivos. Os horários originais e os dias bloqueados foram preservados."}</p></div><span className="text-sm font-semibold">{generated.proposalInput.defaultWeeklyHours}h por semana</span></div>
+  return <section className={`${panelClass} border-app-teal`} aria-labelledby="escala-proposals-title">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="escala-proposals-title" className="text-lg font-bold">{retained ? "Referência mantida" : "Proposta pronta para revisão"}</h2><p className="mt-1 text-sm text-app-muted">{retained ? "O cálculo não substituiu a referência verificada. A grade salva não foi alterada." : "A sugestão ainda não foi aplicada à grade atual nem aos arquivos. Os horários originais e os dias bloqueados foram preservados."}</p></div><span className="text-sm font-semibold">{generated.proposalInput.defaultWeeklyHours}h por semana</span></div>
     <p className="text-sm">{!retained && !isHoursReferenceOnly(generated.proposalInput) && (generated.result.status === "OPTIMAL" ? "Melhor solução comprovada para o modelo. " : "Solução viável encontrada. ")}{generated.result.message}</p>
     <OptimizationSearchSummary optimization={generated.result.optimization} />
     <LeadershipSummary counts={generated.result.optimization?.leadership} />

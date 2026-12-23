@@ -9,6 +9,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
 import styles from "./account.module.css";
+import { dangerNotice } from "@/components/ui/classes";
 
 const profileSchema = z.object({
   name: z
@@ -159,7 +160,7 @@ export function AccountProfilePanel({
           </p>
         ) : null}
         {profileMutation.isError ? (
-          <p role="alert" className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+          <p role="alert" className={`mt-4 ${dangerNotice}`}>
             {profileMutation.error instanceof TypeError
               ? "Falha de conexão. Verifique sua internet e tente salvar o nome novamente."
               : profileMutation.error.message}
@@ -246,7 +247,7 @@ export function AccountProfilePanel({
         ) : null}
 
         {passwordMutation.isError ? (
-          <p role="alert" className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+          <p role="alert" className={`mt-4 ${dangerNotice}`}>
             {passwordMutation.error instanceof TypeError
               ? "Falha de conexão. Verifique sua internet e tente trocar a senha novamente."
               : passwordMutation.error.message}

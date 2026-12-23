@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { parse } from "csv-parse/sync";
 import { readSheet } from "read-excel-file/node";
-import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
+import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { EscalaError } from "./errors";
 import type { EscalaEmployee, EscalaShift, WeeklyHours } from "./types";
 import { discoverFpre136Branches, isFpre136Text, isFpre136Rows, previewFpre136Rows } from "./fpre136";
@@ -180,9 +180,9 @@ export async function previewEscalaImport(buffer: Buffer, extension: "csv" | "xl
     const { rows, sourceLines } = readEscalaCsv(buffer);
     return previewEscalaRows(rows, { ...options, sourceLines });
   }
-  validateXlsxArchive(buffer, { strict: true, maxEntryUncompressedBytes: 4 * 1024 * 1024, maxTotalUncompressedBytes: 16 * 1024 * 1024 });
+  const archive = prepareXlsxArchive(buffer, { strict: true, maxEntryUncompressedBytes: 4 * 1024 * 1024, maxTotalUncompressedBytes: 16 * 1024 * 1024 });
   let rows: unknown[][];
-  try { rows = await readSheet(buffer); }
+  try { rows = await readSheet(archive); }
   catch { throw new EscalaError(400, "ESCALA_IMPORT_XLSX", "Não foi possível ler a planilha. Abra o arquivo, salve uma nova cópia em XLSX e envie novamente."); }
   return previewEscalaRows(rows, options);
 }

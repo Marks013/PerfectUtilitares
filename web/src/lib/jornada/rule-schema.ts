@@ -19,72 +19,82 @@ const jornadaRuleObjectSchema = z.object({
   intervaloMax: z.coerce.number().int().min(0).max(720),
   limitePeriodoMinutos: limitePeriodoSchema,
   diasValidos: z.array(diaValidoSchema).min(1),
-  active: booleanishSchema.default(true),
+  // No defaults here: they survive partial() and would overwrite saved values.
+  active: booleanishSchema,
 });
 
 const jornadaRuleCreateObjectSchema = jornadaRuleObjectSchema.extend({
   limitePeriodoMinutos: limitePeriodoSchema.default(240),
+  active: booleanishSchema.default(true),
 });
 
 function calcularHorasMensais(horasSemanais: number) {
   return horasSemanais * 5;
 }
 
-const jornadaRuleBaseSchema = jornadaRuleCreateObjectSchema.superRefine(
-  (value, context) => {
-    if (value.intervaloMax < value.intervaloMin) {
-      context.addIssue({
-        code: "custom",
-        path: ["intervaloMax"],
-        message: "Intervalo máximo deve ser maior ou igual ao mínimo",
-      });
-    }
+type JornadaRuleRelatedFields = Partial<Record<
+  "intervaloMin" | "intervaloMax" | "horasSemanais" | "horasMensais", number
+>>;
 
-    const horasMensaisCalculadas = calcularHorasMensais(value.horasSemanais);
-    if (value.horasMensais !== horasMensaisCalculadas) {
-      context.addIssue({
-        code: "custom",
-        path: ["horasMensais"],
-        message:
-          "Horas mensais devem seguir a formula: horas semanais / 6 x 30",
-      });
-    }
-  },
-);
+function crossFieldIssues(value: JornadaRuleRelatedFields) {
+  const issues: Array<{ path: string; message: string }> = [];
+  if (
+    value.intervaloMin !== undefined &&
+    value.intervaloMax !== undefined &&
+    value.intervaloMax < value.intervaloMin
+  ) {
+    issues.push({
+      path: "intervaloMax",
+      message: "Intervalo máximo deve ser maior ou igual ao mínimo",
+    });
+  }
 
-export const jornadaRuleSchema = jornadaRuleBaseSchema.transform((value) => ({
+  if (
+    value.horasSemanais !== undefined &&
+    value.horasMensais !== undefined &&
+    value.horasMensais !== calcularHorasMensais(value.horasSemanais)
+  ) {
+    issues.push({
+      path: "horasMensais",
+      message:
+        "Horas mensais devem seguir a formula: horas semanais / 6 x 30",
+    });
+  }
+  return issues;
+}
+
+/**
+ * Checks a saved rule after a partial change. Only the pairs the change touched
+ * are checked, so an older inconsistent rule can still be renamed or deactivated.
+ */
+export function mergedJornadaRuleIssues(
+  saved: JornadaRuleRelatedFields,
+  patch: JornadaRuleRelatedFields,
+) {
+  const interval = patch.intervaloMin !== undefined || patch.intervaloMax !== undefined;
+  const hours = patch.horasSemanais !== undefined || patch.horasMensais !== undefined;
+  return crossFieldIssues({
+    ...(interval ? { intervaloMin: saved.intervaloMin, intervaloMax: saved.intervaloMax } : {}),
+    ...(hours ? { horasSemanais: saved.horasSemanais, horasMensais: saved.horasMensais } : {}),
+  });
+}
+
+function addCrossFieldIssues(value: JornadaRuleRelatedFields, context: z.RefinementCtx) {
+  for (const issue of crossFieldIssues(value)) {
+    context.addIssue({ code: "custom", path: [issue.path], message: issue.message });
+  }
+}
+
+export const jornadaRuleSchema = jornadaRuleCreateObjectSchema
+  .superRefine(addCrossFieldIssues)
+  .transform((value) => ({
     ...value,
     diasValidos: [...new Set(value.diasValidos)],
   }));
 
-export const jornadaRulePatchSchema = jornadaRuleObjectSchema.partial().superRefine(
-  (value, context) => {
-    if (
-      value.intervaloMin !== undefined &&
-      value.intervaloMax !== undefined &&
-      value.intervaloMax < value.intervaloMin
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["intervaloMax"],
-        message: "Intervalo máximo deve ser maior ou igual ao mínimo",
-      });
-    }
-
-    if (
-      value.horasSemanais !== undefined &&
-      value.horasMensais !== undefined &&
-      value.horasMensais !== calcularHorasMensais(value.horasSemanais)
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["horasMensais"],
-        message:
-          "Horas mensais devem seguir a formula: horas semanais / 6 x 30",
-      });
-    }
-  },
-);
+export const jornadaRulePatchSchema = jornadaRuleObjectSchema
+  .partial()
+  .superRefine(addCrossFieldIssues);
 
 export type JornadaRuleFormInput = z.input<typeof jornadaRuleSchema>;
 export type JornadaRuleFormValues = z.output<typeof jornadaRuleSchema>;

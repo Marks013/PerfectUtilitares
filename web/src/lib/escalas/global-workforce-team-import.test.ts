@@ -184,15 +184,15 @@ describe("importação global da equipe FPRE136", () => {
     const complete = previews([a, b]);
     const code = { code: "ESCALA_WORKFORCE_INCOMPLETE_TEAM" };
     expect(() => applyEscalaWorkforceFpre136(source, [complete[0]], ["02"]))
-      .toThrowError(expect.objectContaining(code));
+      .toThrow(expect.objectContaining(code));
     expect(() => applyEscalaWorkforceFpre136(source, previews([a, b], [["0009", "-", "Truncada"]]), ["02", "06"]))
-      .toThrowError(expect.objectContaining(code));
+      .toThrow(expect.objectContaining(code));
     expect(() => apply(source, [{ branch: "06", people: [{ registration: "0007" }] }]))
-      .toThrowError(expect.objectContaining(code));
+      .toThrow(expect.objectContaining(code));
     expect(() => apply(source, [a, { branch: "06", people: [{ registration: "0007" }] }]))
-      .toThrowError(expect.objectContaining(code));
+      .toThrow(expect.objectContaining(code));
     expect(() => apply(source, [{ branch: "02", people: [{ registration: "7" }] }]))
-      .toThrowError(expect.objectContaining(code));
+      .toThrow(expect.objectContaining(code));
     expect(source).toEqual(original);
   });
 
@@ -203,10 +203,10 @@ describe("importação global da equipe FPRE136", () => {
     const [duplicate] = previews([team]);
     duplicate.shifts.push(duplicate.shifts[0]);
     const code = { code: "ESCALA_WORKFORCE_INCOMPLETE_TEAM" };
-    expect(() => applyEscalaWorkforceFpre136(source, [duplicate], ["02"])).toThrowError(expect.objectContaining(code));
+    expect(() => applyEscalaWorkforceFpre136(source, [duplicate], ["02"])).toThrow(expect.objectContaining(code));
     const [conflict] = previews([team]);
     conflict.shifts[0].segments[0].start += 30;
-    expect(() => applyEscalaWorkforceFpre136(source, [conflict], ["02"])).toThrowError(expect.objectContaining(code));
+    expect(() => applyEscalaWorkforceFpre136(source, [conflict], ["02"])).toThrow(expect.objectContaining(code));
     expect(source).toEqual(original);
   });
 });

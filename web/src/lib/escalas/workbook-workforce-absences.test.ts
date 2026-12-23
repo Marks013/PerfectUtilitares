@@ -106,6 +106,14 @@ describe("lançamento XLSX vinculado à Base Global", () => {
     expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
   });
 
+  it("não deixa uma vizinha reaberta como rascunho continuar bloqueando o afastamento", async () => {
+    const { workspace } = fixture();
+    // The old publication stays in the history; only the workspace status says it was reopened.
+    db.escalaWorkspace.findMany.mockImplementation(async ({ where }: { where: { status?: string; revisions?: { some: { status?: string } } } }) =>
+      where.revisions?.some.status === "PUBLISHED" && where.status !== "PUBLISHED" ? [{ revisions: [{ input: workspace.input }] }] : []);
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).resolves.toBeDefined();
+  });
+
   it("lança o afastamento sobre trabalho com horário escolhido à mão e mantém a escolha para o retorno", async () => {
     const { workspace } = fixture();
     const person = workspace.input.employees[0];

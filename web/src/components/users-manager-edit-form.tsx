@@ -4,6 +4,7 @@ import { Save } from "lucide-react";
 import { getFormErrorMessages } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
+import { dangerNotice } from "@/components/ui/classes";
 
 export function ManagedUserEditForm({
   model,
@@ -85,7 +86,7 @@ export function ManagedUserEditForm({
             acessos até que um administrador altere o status.
           </p>
           {getFormErrorMessages(editForm.formState.errors).length ? (
-            <div role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <div role="alert" className={dangerNotice}>
               <p className="font-medium">Revise o cadastro do usuário:</p>
               <ul className="mt-1 list-disc space-y-1 pl-5">
                 {getFormErrorMessages(editForm.formState.errors).map(
@@ -97,7 +98,7 @@ export function ManagedUserEditForm({
             </div>
           ) : null}
           {saveMutation.isError ? (
-            <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p role="alert" className={dangerNotice}>
               {saveMutation.error.message}
             </p>
           ) : null}

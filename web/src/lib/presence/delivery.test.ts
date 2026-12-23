@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => {
     $executeRaw: vi.fn(),
     presenceEvent: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     presenceDelivery: {
-      upsert: vi.fn(),
+      createMany: vi.fn(),
       updateMany: vi.fn(),
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -84,7 +84,11 @@ describe("presence invitation delivery", () => {
     mocks.prisma.presenceEvent.findMany.mockResolvedValue([]);
     mocks.prisma.presenceGuest.findMany.mockResolvedValue([]);
     mocks.prisma.presenceEvent.updateMany.mockResolvedValue({ count: 1 });
-    mocks.prisma.presenceDelivery.upsert.mockResolvedValue({ id: "delivery-1" });
+    mocks.prisma.presenceDelivery.createMany.mockResolvedValue({ count: 1 });
+    mocks.prisma.presenceDelivery.findMany.mockImplementation(async ({ where }) =>
+      (where.idempotencyKey?.in ?? []).map((idempotencyKey: string, index: number) => ({
+        id: `delivery-${index + 1}`, idempotencyKey,
+      })));
     mocks.prisma.presenceDelivery.updateMany.mockResolvedValue({ count: 1 });
     mocks.prisma.presenceDelivery.findUnique.mockResolvedValue(delivery);
     mocks.prisma.presenceDelivery.update.mockResolvedValue({});
@@ -142,7 +146,10 @@ describe("presence invitation delivery", () => {
     });
 
     expect(result).toMatchObject({ kind: "OK", results: [{ status: "SENT", reason: "ALREADY_SENT" }] });
-    expect(mocks.prisma.presenceDelivery.upsert).toHaveBeenCalledTimes(1);
+    expect(mocks.prisma.presenceDelivery.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [{ eventId: "event-1", guestId: "guest-1", idempotencyKey: "invite:request-1:guest-1" }],
+      skipDuplicates: true,
+    });
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
@@ -158,9 +165,9 @@ describe("presence invitation delivery", () => {
     mocks.prisma.presenceDelivery.updateMany
       .mockResolvedValueOnce({ count: 1 })
       .mockRejectedValueOnce(new Error("banco indisponível após o envio"));
-    mocks.prisma.presenceDelivery.findMany.mockResolvedValue([{ id: "delivery-1" }]);
     const result = await deliverPresenceInvitations(sendRequest);
     expect(result).toMatchObject({ kind: "OK", results: [{ status: "SENDING" }] });
+    mocks.prisma.presenceDelivery.findMany.mockResolvedValue([{ id: "delivery-1" }]);
     const now = new Date("2026-12-02T20:00:00Z");
     expect(await retryDuePresenceDeliveries({ now, baseUrl: sendRequest.baseUrl })).toEqual({ processed: 1, sent: 1, failed: 0 });
     expect(mocks.prisma.presenceDelivery.findMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -314,6 +321,32 @@ describe("presence invitation delivery", () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
+  it("retries the invitation and the reminder of one guest in turn, losing neither", async () => {
+    let accessVersion = 4;
+    mocks.prisma.presenceDelivery.findMany.mockResolvedValue([
+      { id: "delivery-1", guestId: "guest-1" },
+      { id: "delivery-2", guestId: "guest-1" },
+    ]);
+    mocks.prisma.presenceDelivery.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => ({
+      ...delivery,
+      id: where.id,
+      guest: { ...delivery.guest, accessVersion },
+    }));
+    mocks.prisma.presenceGuest.updateMany.mockImplementation(async ({ where }: { where: { accessVersion: number } }) => {
+      if (where.accessVersion !== accessVersion) return { count: 0 };
+      accessVersion += 1;
+      return { count: 1 };
+    });
+
+    const result = await retryDuePresenceDeliveries({ baseUrl: "https://perfect.example.test" });
+
+    expect(result).toEqual({ processed: 2, sent: 2, failed: 0 });
+    expect(mocks.send).toHaveBeenCalledTimes(2);
+    expect(mocks.prisma.presenceDelivery.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ lastErrorCode: "INVITATION_CHANGED" }),
+    }));
+  });
+
   it("creates one idempotent reminder for each pending guest", async () => {
     const reminderAt = new Date("2026-08-13T11:00:00.000Z");
     mocks.prisma.presenceEvent.findMany.mockResolvedValue([
@@ -333,14 +366,15 @@ describe("presence invitation delivery", () => {
     });
 
     expect(result).toEqual({ events: 1, sent: 1, failed: 0 });
-    expect(mocks.prisma.presenceDelivery.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          kind: "REMINDER",
-          idempotencyKey: `reminder:${reminderAt.toISOString()}:guest-1`,
-        }),
-      }),
-    );
+    expect(mocks.prisma.presenceDelivery.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [{
+        eventId: "event-1",
+        guestId: "guest-1",
+        kind: "REMINDER",
+        idempotencyKey: `reminder:${reminderAt.toISOString()}:guest-1`,
+      }],
+      skipDuplicates: true,
+    });
     expect(mocks.prisma.presenceEvent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { reminderProcessedAt: expect.any(Date) } }),
     );
@@ -371,7 +405,9 @@ describe("presence invitation delivery", () => {
         take: 2,
       }),
     );
-    expect(mocks.prisma.presenceDelivery.upsert).toHaveBeenCalledTimes(3);
+    // One batched write per page, not one per guest.
+    expect(mocks.prisma.presenceDelivery.createMany).toHaveBeenCalledTimes(2);
+    expect(mocks.prisma.presenceDelivery.createMany.mock.calls.flatMap(([args]) => args.data)).toHaveLength(3);
     expect(mocks.prisma.presenceEvent.updateMany).toHaveBeenCalledTimes(1);
   });
 });

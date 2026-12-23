@@ -259,7 +259,7 @@ describe("observed monthly draft inheritance", () => {
     expect(prepared.generationMode).toBe("REST_ONLY");
     expect(prepared.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(observed.segments);
     expect(() => assertGenerationRosterReady({ ...inherited, generationMode: "DAYS_AND_HOURS" }, ["current"]))
-      .toThrowError(expect.objectContaining({ code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
+      .toThrow(expect.objectContaining({ code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
   });
 
   it("performs no inheritance without a current predecessor and unique matching registration", () => {

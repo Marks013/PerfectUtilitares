@@ -1,3 +1,4 @@
+import { escapeHtml } from "./html";
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
 
@@ -10,15 +11,6 @@ export function getAppUrl(request: Request) {
   }
 
   return new URL(request.url).origin;
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }
 
 function getResendClient(apiKey: string) {

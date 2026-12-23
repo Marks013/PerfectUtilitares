@@ -1,7 +1,7 @@
+import { assignmentKey } from "./assignment-key";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { addDays, dayOfWeek, planningWeekDates, visibleDates, weekStart } from "./dates";
 import { effectiveSundayLimit, effectiveWeeklyHours } from "./labor-rules";
-import { assignmentKey } from "./manual-absence";
 import type { EscalaEmployee, EscalaInput } from "./types";
 
 type RestPersonQuality = {

@@ -200,7 +200,39 @@ export function applyEscalaWorkforceFphi105(
   return changed ? escalaWorkforceSnapshotSchema.parse({ ...snapshot, absences: [...absences.values()] }) : snapshot;
 }
 
-/** The manual return date is the first available day, not an absence day. */
+type AbsenceEdit = { registration: string; startDate: string; endDate: string | null;
+  previousStartDate?: string; reason?: Absence["reason"] };
+
+/** Creates a manual absence, or edits the one that begins at previousStartDate. */
+export function setEscalaWorkforceAbsence(
+  snapshot: EscalaWorkforceSnapshot, person: EscalaWorkforceSnapshot["people"][number], command: AbsenceEdit,
+): EscalaWorkforceSnapshot {
+  const { registration, startDate, endDate, previousStartDate } = command;
+  const previous = snapshot.absences.find((absence) =>
+    absence.registration === registration && absence.startDate === (previousStartDate ?? startDate));
+  if (previousStartDate && !previous) {
+    throw new EscalaError(404, "ESCALA_WORKFORCE_ABSENCE_NOT_FOUND", "Afastamento não encontrado.");
+  }
+  if ((endDate && endDate < startDate) ||
+      (startDate !== previous?.startDate &&
+        (startDate < person.employee.activeFrom || Boolean(person.dismissedFrom && startDate >= person.dismissedFrom)))) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_ABSENCE", "O início e o término do afastamento precisam respeitar o vínculo.");
+  }
+  const reason = command.reason ?? previous?.reason;
+  if (previous && previous.startDate === startDate && previous.endDate === endDate && previous.reason === reason) return snapshot;
+  if (previous && !previousStartDate) {
+    throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE", "Já existe um afastamento com esse início. Edite o afastamento existente.");
+  }
+  if (snapshot.absences.some((absence) => absence !== previous && absence.registration === registration && absence.startDate === startDate)) {
+    throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE", "Já existe um afastamento com esse início.");
+  }
+  const next = { registration, startDate, endDate, source: "MANUAL", ...(reason ? { reason } : {}) } as const;
+  return { ...snapshot, absences: previous
+    ? snapshot.absences.map((absence) => absence === previous ? next : absence)
+    : [...snapshot.absences, next] };
+}
+
+/** The manual return date is the first available day, not an absence day. The absence keeps its origin. */
 export function setEscalaWorkforceReturnDate(
   snapshot: EscalaWorkforceSnapshot, key: AbsenceKey, returnDate: string,
 ): EscalaWorkforceSnapshot {
@@ -212,7 +244,7 @@ export function setEscalaWorkforceReturnDate(
   if (!item) throw new EscalaError(404, "ESCALA_WORKFORCE_ABSENCE_NOT_FOUND", "Afastamento não encontrado.");
   const endDate = addDays(returnDate, -1);
   if (item.endDate === endDate) return snapshot;
-  return { ...snapshot, absences: snapshot.absences.map(absence => absence === item ? { ...item, endDate, source: "MANUAL" } : absence) };
+  return { ...snapshot, absences: snapshot.absences.map(absence => absence === item ? { ...item, endDate } : absence) };
 }
 
 /** Separate from return/absence operations; only the dedicated caller can mark dismissal. */

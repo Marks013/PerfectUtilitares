@@ -24,7 +24,7 @@ export function LegalPage({
         <p className={styles.summary}>
           {summary}
         </p>
-        <p className="mt-4 text-xs font-semibold text-[color:var(--app-muted)]">
+        <p className="mt-4 text-xs font-semibold text-app-muted">
           Última atualização: {updatedAt}
         </p>
       </header>

@@ -27,11 +27,11 @@ export function Rules({ input, disabled, draft = false, onChange, holidaysHref }
   return <section className={panelClass} aria-labelledby="escala-rules-title">
     <div><h2 id="escala-rules-title" className={styles.sectionTitle}>Premissas da simulação</h2><p className={styles.subtitle}>O algoritmo aplica os descansos e preserva as restrições informadas. Nada aqui precisa ser preenchido para gerar um rascunho.</p></div>
     <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
-      {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Regime</dt><dd className="font-semibold">{fixedWeekend ? "Trabalho de segunda a sexta"
+      {!hoursOnly && <div><dt className="text-app-muted">Regime</dt><dd className="font-semibold">{fixedWeekend ? "Trabalho de segunda a sexta"
         : transition && input.policy.allowSingleRestDec2026Transition ? "5×2 · 1 ou 2 folgas de 13 a 19/12" : "5 dias + 2 folgas"}</dd></div>}
-      <div><dt className="text-[color:var(--app-muted)]">Jornada escolhida</dt><dd className="font-semibold">{input.defaultWeeklyHours}h · {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? "distribuição mista por setor" : `${clock(input.defaultWeeklyHours * 12)} por dia no modelo uniforme`}</dd></div>
-      <div><dt className="text-[color:var(--app-muted)]">Entre jornadas</dt><dd className="font-semibold">{clock(input.policy.minInterShiftMinutes)} mínimas</dd></div>
-      {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Sequência máxima</dt><dd className="font-semibold">{effectiveWorkDayLimit(input.policy)} dias</dd></div>}
+      <div><dt className="text-app-muted">Jornada escolhida</dt><dd className="font-semibold">{input.defaultWeeklyHours}h · {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? "distribuição mista por setor" : `${clock(input.defaultWeeklyHours * 12)} por dia no modelo uniforme`}</dd></div>
+      <div><dt className="text-app-muted">Entre jornadas</dt><dd className="font-semibold">{clock(input.policy.minInterShiftMinutes)} mínimas</dd></div>
+      {!hoursOnly && <div><dt className="text-app-muted">Sequência máxima</dt><dd className="font-semibold">{effectiveWorkDayLimit(input.policy)} dias</dd></div>}
     </dl>
     {input.policy.maxConsecutiveWorkDays > 5 && <p className={styles.errorText}>Esta revisão usa um limite antigo de {input.policy.maxConsecutiveWorkDays} dias. O modelo 5×2 permite no máximo cinco dias consecutivos. Gere novamente para conferir a grade com esse limite.</p>}
     <HolidayCalendarFields input={input} disabled={disabled} fixedWeekend={fixedWeekend} onChange={onChange} holidaysHref={holidaysHref} />
@@ -89,7 +89,7 @@ function ShiftEditor({
   return (
     <form
       ref={form}
-      className="space-y-4 border-t border-[color:var(--app-border)] pt-4"
+      className="space-y-4 border-t border-app-border pt-4"
       onSubmit={(event) => {
         event.preventDefault();
         try {

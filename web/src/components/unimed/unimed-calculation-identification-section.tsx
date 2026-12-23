@@ -13,6 +13,7 @@ import type {
 } from "./unimed-calculation-types";
 import { formatCpf } from "./unimed-calculation-utils";
 import styles from "./unimed.module.css";
+import { panelFieldClass } from "@/components/ui/classes";
 
 type IdentificationSectionProps = {
   form: FormValues;
@@ -66,7 +67,7 @@ export function UnimedCalculationIdentificationSection({
             aria-describedby={
               errors.employeeName ? "unimed-name-error" : undefined
             }
-            className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+            className={panelFieldClass}
           />
           <FieldError
             id="unimed-name-error"
@@ -90,7 +91,7 @@ export function UnimedCalculationIdentificationSection({
             }
             aria-invalid={Boolean(errors.cpf)}
             aria-describedby={errors.cpf ? "unimed-cpf-error" : undefined}
-            className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+            className={panelFieldClass}
           />
           <FieldError id="unimed-cpf-error" message={errors.cpf} />
         </div>

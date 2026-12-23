@@ -1,3 +1,4 @@
+import { assignmentKey } from "./assignment-key";
 import { EscalaError } from "./errors";
 import { RestOnlyClockRequired, type RestOnlyClockContext } from "./rest-only-clock-error";
 import { applyBranchRestCalendar, applyFixedWeekendProfile, usesEntryOnlyClockProfile } from "./rest-configuration";
@@ -17,7 +18,6 @@ import type { EscalaEmployee, EscalaGenerationPreparation, EscalaInput, EscalaSh
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
 
 import { manualShiftAt, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
-import { assignmentKey } from "./manual-absence";
 import { exceedsShiftWorkBlock, turnoMealIssue, turnoMealMinimum } from "./shift-catalog/domain";
 import { mealMinutes, nightWorkMinutes, paidMinutes, restOnlyReferences } from "./generation-references";
 import { workforceClock } from "./workforce-clock";

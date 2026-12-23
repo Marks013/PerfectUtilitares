@@ -1,5 +1,5 @@
+import { hashToken } from "@/lib/auth/token-hash";
 import { NextResponse } from "next/server";
-import { createHash } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { hash } from "bcryptjs";
 import {
@@ -16,10 +16,6 @@ import { prisma } from "@/lib/prisma";
 import { getSecurityStamp } from "@/lib/auth/security-stamp";
 
 export const runtime = "nodejs";
-
-function hashToken(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
 
 export function GET() {
   return methodNotAllowed(["POST"]);

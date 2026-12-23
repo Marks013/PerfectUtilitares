@@ -12,6 +12,7 @@ import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
 import { operationalReportFilename, parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/operational-report-contracts";
 import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
+import { logEscalaFailure } from "../failure-log";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
     const capacity = resourceCapacityErrorResponse(error);
     if (capacity) return capacity;
     if (error instanceof EscalaError) return escalaFailure(error);
+    logEscalaFailure("escalas_operational_report_failure", error);
     return jsonError(500, "ESCALA_OPERATIONAL_REPORT_FAILED", "Não foi possível emitir o PDF operacional.");
   }
 }

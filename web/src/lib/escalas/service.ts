@@ -1,3 +1,4 @@
+import { assignmentKey } from "./assignment-key";
 import { keepBranchProfile, withBranchProfile } from "./branch-profile.server";
 import type { Prisma } from "@/generated/prisma/client";
 import { createHash, randomUUID } from "node:crypto";
@@ -32,7 +33,7 @@ import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, escalaG
 import { ESCALA_CAPABILITIES, decideEscalaPermission } from "./permissions";
 import { verifyEscalaProposal, type EscalaProposalScope } from "./proposal-proof";
 import type { EscalaAbsenceCommand, EscalaApprovedCreationMetadata, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access-contracts";
-import { assertNoPublishedAbsenceChanges, assignmentKey, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
+import { assertNoPublishedAbsenceChanges, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
 import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLockedAssignments, updateSavedScenario, type AdminImportSaveIntent } from "./draft-save-policy";
 import { draftManualRosterEdits } from "./manual-roster-edit";
 import { scopedMonthDraft } from "./scoped-month-draft";
@@ -330,6 +331,8 @@ export async function rebaseEscalaApproval(actor: EscalaActor, id: string, expec
   }
   const { carriedApproval: _inherited, ...configuration } = approved.snapshot.configuration;
   const input = parseEscalaInput({ ...configuration, planningCalendarSource: current.input.planningCalendarSource,
+    // An approval never carries training links; dropping them would refuse the whole save.
+    trainingTransfers: current.input.trainingTransfers,
     scheduleWorkbookDates: current.input.scheduleWorkbookDates,
     scheduleWorkbookLegacyPrefixOmitted: current.input.scheduleWorkbookLegacyPrefixOmitted,
     employees: current.input.employees,

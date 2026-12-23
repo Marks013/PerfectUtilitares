@@ -17,7 +17,7 @@ export const dateOnlySchema = z
     );
   }, "Informe uma data válida.");
 
-const moneySchema = z.number().finite().nonnegative().max(99_999_999.99);
+const moneySchema = z.number().nonnegative().max(99_999_999.99);
 
 const dependentMoneySchema = z.object({
   clientId: z.string().trim().min(8).max(64).optional(),
@@ -161,8 +161,8 @@ export const unimedConfigurationSchema = z
   .object({
     validFrom: dateOnlySchema,
     billingClosure: z.enum(["OPEN", "AUTOMATIC_DAY_25"]),
-    annualAdjustmentPercent: z.number().finite().min(0).max(100),
-    differencePercent: z.number().finite().min(0).max(100),
+    annualAdjustmentPercent: z.number().min(0).max(100),
+    differencePercent: z.number().min(0).max(100),
     ageBrackets: unimedAgeBracketSnapshotSchema,
     planPrices: z
       .array(
@@ -267,6 +267,18 @@ export const unimedConfigurationSchema = z
         });
       }
       prices.add(uniqueKey);
+    }
+
+    const addonCodes = new Set<string>();
+    for (const [index, addon] of input.addonPrices.entries()) {
+      if (addonCodes.has(addon.code)) {
+        context.addIssue({
+          code: "custom",
+          path: ["addonPrices", index, "code"],
+          message: "Código de aditivo duplicado.",
+        });
+      }
+      addonCodes.add(addon.code);
     }
 
     const reasonCodes = new Set<number>();

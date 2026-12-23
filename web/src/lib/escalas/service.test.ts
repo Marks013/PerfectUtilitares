@@ -3257,6 +3257,20 @@ describe("approved operational write boundary", () => {
     expect(mocks.revision.create).toHaveBeenCalledTimes(1);
     expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ revision: 2, approvedPolicyVersionId: "approval-new" }) });
   });
+  it("keeps the training transfer of the draft when linking another approval", async () => {
+    const { baseline } = scopedSavedFixture();
+    const day = baseline.assignments.find(item => item.kind === "OFF") ?? baseline.assignments[0];
+    Object.assign(day, { kind: "OFF", shiftId: undefined, locked: true });
+    const linked: EscalaInput = { ...baseline, trainingTransfers: [{ id: "training-1", direction: "OUTBOUND",
+      peerWorkspaceId: "peer", peerBranchCode: "03", employeeId: day.employeeId, registration: baseline.employees[0].registration,
+      employeeName: baseline.employees[0].name, startDate: day.date, endDate: day.date, days: [{ date: day.date, kind: "OFF" }] }] };
+    mocks.revision.findUnique.mockResolvedValue({ ...version(linked), approvedPolicyVersionId: "approval" });
+
+    const saved = await rebaseEscalaApproval(actor, "w1", 1, "approval-new");
+
+    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval-new" });
+    expect(saved.input.trainingTransfers).toEqual(linked.trainingTransfers);
+  });
   it.each([false, true])("preserves saved municipal dates at rebase when registry writes are paused (concurrent change: %s)", async concurrent => {
     const { baseline } = scopedSavedFixture();
     const date = baseline.startDate;

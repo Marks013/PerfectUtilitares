@@ -4,6 +4,7 @@ import { Building2, Plus } from "lucide-react";
 import { getFormErrorMessages, makeSlug } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
+import { dangerNotice } from "@/components/ui/classes";
 
 export function ManagedTenantsForm({
   model,
@@ -44,7 +45,7 @@ export function ManagedTenantsForm({
           />
         </label>
         {getFormErrorMessages(tenantForm.formState.errors).length ? (
-          <div role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+          <div role="alert" className={dangerNotice}>
             <p className="font-medium">Revise os dados da empresa:</p>
             <ul className="mt-1 list-disc space-y-1 pl-5">
               {getFormErrorMessages(tenantForm.formState.errors).map(
@@ -56,7 +57,7 @@ export function ManagedTenantsForm({
           </div>
         ) : null}
         {tenantMutation.isError ? (
-          <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+          <p role="alert" className={dangerNotice}>
             {tenantMutation.error.message}
           </p>
         ) : null}
@@ -69,7 +70,7 @@ export function ManagedTenantsForm({
           {tenantMutation.isPending ? "Criando..." : "Criar empresa"}
         </button>
       </form>
-      <div className="mt-4 divide-y divide-[color:var(--app-border)] app-radius-md border app-border">
+      <div className="mt-4 divide-y divide-app-border app-radius-md border app-border">
         {tenants.map((tenant) => (
           <div
             key={tenant.id}

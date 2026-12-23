@@ -72,32 +72,32 @@ export function SeoMonitoringDashboard({
 
       {!search.configured ? (
         <section className={`${styles.panel} p-5`}>
-          <SearchCheck className="size-5 text-[color:var(--app-gold)]" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-extrabold text-[color:var(--app-fg)]">
+          <SearchCheck className="size-5 text-app-gold" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-extrabold text-app-fg">
             Search Console aguardando conexão
           </h2>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-[color:var(--app-muted)]">
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-app-muted">
             Verifique o domínio no Google Search Console e autorize a conta de
             leitura do PerfectUtilitares. Depois disso, consultas, cliques, CTR,
             posição e indexação serão atualizados aqui automaticamente.
           </p>
         </section>
       ) : search.error ? (
-        <section className="app-panel border-[color:var(--app-warning-border)] p-5">
-          <h2 className="text-base font-extrabold text-[color:var(--app-fg)]">
+        <section className="app-panel border-app-warning-border p-5">
+          <h2 className="text-base font-extrabold text-app-fg">
             Search Console temporariamente indisponível
           </h2>
-          <p className="mt-2 text-sm text-[color:var(--app-muted)]">{search.error}</p>
+          <p className="mt-2 text-sm text-app-muted">{search.error}</p>
         </section>
       ) : (
         <>
           <section aria-labelledby="search-summary-title">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 id="search-summary-title" className="text-base font-extrabold text-[color:var(--app-fg)]">
+              <h2 id="search-summary-title" className="text-base font-extrabold text-app-fg">
                 Pesquisa orgânica
               </h2>
               {search.period ? (
-                <p className="text-xs text-[color:var(--app-muted)]">
+                <p className="text-xs text-app-muted">
                   {search.period.start.split("-").reverse().join("/")} a{" "}
                   {search.period.end.split("-").reverse().join("/")}
                 </p>
@@ -111,9 +111,9 @@ export function SeoMonitoringDashboard({
                 ["Posição média", formatPosition(summary?.position), Activity],
               ].map(([label, value, Icon]) => (
                 <article key={String(label)} className={styles.metric}>
-                  <Icon className="size-4 text-[color:var(--app-teal)]" aria-hidden="true" />
-                  <p className="mt-3 text-xs font-semibold text-[color:var(--app-muted)]">{String(label)}</p>
-                  <p className="mt-1 text-2xl font-black text-[color:var(--app-fg)]">{String(value)}</p>
+                  <Icon className="size-4 text-app-teal" aria-hidden="true" />
+                  <p className="mt-3 text-xs font-semibold text-app-muted">{String(label)}</p>
+                  <p className="mt-1 text-2xl font-black text-app-fg">{String(value)}</p>
                 </article>
               ))}
             </div>
@@ -125,17 +125,17 @@ export function SeoMonitoringDashboard({
           </div>
 
           <section className={styles.panel}>
-            <div className="border-b border-[color:var(--app-border)] p-4">
-              <h2 className="text-base font-extrabold text-[color:var(--app-fg)]">Indexação principal</h2>
+            <div className="border-b border-app-border p-4">
+              <h2 className="text-base font-extrabold text-app-fg">Indexação principal</h2>
             </div>
-            <div className="divide-y divide-[color:var(--app-border)]">
+            <div className="divide-y divide-app-border">
               {search.indexing.map((item) => (
                 <div key={item.url} className="grid gap-2 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[color:var(--app-fg)]">
+                    <p className="truncate text-sm font-semibold text-app-fg">
                       {new URL(item.url).pathname}
                     </p>
-                    <p className="mt-1 text-xs text-[color:var(--app-muted)]">{item.coverage}</p>
+                    <p className="mt-1 text-xs text-app-muted">{item.coverage}</p>
                   </div>
                   <span className="app-badge">{indexLabel(item.verdict)}</span>
                 </div>
@@ -148,14 +148,14 @@ export function SeoMonitoringDashboard({
       <section aria-labelledby="vitals-title">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 id="vitals-title" className="text-base font-extrabold text-[color:var(--app-fg)]">
+            <h2 id="vitals-title" className="text-base font-extrabold text-app-fg">
               Core Web Vitals e velocidade
             </h2>
-            <p className="mt-1 text-xs text-[color:var(--app-muted)]">
+            <p className="mt-1 text-xs text-app-muted">
               Percentil 75 dos últimos {vitals.days} dias · {formatNumber(vitals.totalSamples)} amostras
             </p>
             {vitals.truncated ? (
-              <p className="mt-1 text-xs text-[color:var(--app-muted)]">
+              <p className="mt-1 text-xs text-app-muted">
                 Limite atingido. Os números usam apenas as {formatNumber(vitals.totalSamples)} amostras mais recentes do período.
               </p>
             ) : null}
@@ -165,15 +165,15 @@ export function SeoMonitoringDashboard({
           {vitals.metrics.map((metric) => (
             <article key={metric.metric} className={styles.metric}>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-[color:var(--app-teal)]">{metric.metric}</span>
+                <span className="text-xs font-black text-app-teal">{metric.metric}</span>
                 <span className={`vital-rating vital-rating-${metric.rating}`}>
                   {RATING_LABELS[metric.rating]}
                 </span>
               </div>
-              <p className="mt-3 text-xl font-black text-[color:var(--app-fg)]">
+              <p className="mt-3 text-xl font-black text-app-fg">
                 {formatVital(metric.metric, metric.p75)}
               </p>
-              <p className="mt-1 text-xs leading-5 text-[color:var(--app-muted)]">
+              <p className="mt-1 text-xs leading-5 text-app-muted">
                 {METRIC_LABELS[metric.metric] ?? metric.metric} · {metric.samples} amostras
               </p>
             </article>
@@ -195,20 +195,20 @@ function SearchTable({
 }) {
   return (
     <section className={styles.panel}>
-      <h2 className="border-b border-[color:var(--app-border)] p-4 text-base font-extrabold text-[color:var(--app-fg)]">
+      <h2 className="border-b border-app-border p-4 text-base font-extrabold text-app-fg">
         {title}
       </h2>
       {rows.length === 0 ? (
-        <p className="p-4 text-sm text-[color:var(--app-muted)]">Ainda não há dados neste período.</p>
+        <p className="p-4 text-sm text-app-muted">Ainda não há dados neste período.</p>
       ) : (
-        <div className="divide-y divide-[color:var(--app-border)]">
+        <div className="divide-y divide-app-border">
           {rows.map((row) => {
             const rawLabel = row.keys?.[0] ?? "Sem identificação";
             const label = kind === "page" ? new URL(rawLabel).pathname : rawLabel;
             return (
               <div key={rawLabel} className={styles.searchRow}>
-                <p className="min-w-0 text-sm font-semibold text-[color:var(--app-fg)]">{label}</p>
-                <p className="text-xs text-[color:var(--app-muted)] sm:text-right">
+                <p className="min-w-0 text-sm font-semibold text-app-fg">{label}</p>
+                <p className="text-xs text-app-muted sm:text-right">
                   {formatNumber(row.clicks)} cliques · {formatNumber(row.impressions)} impressões
                 </p>
               </div>

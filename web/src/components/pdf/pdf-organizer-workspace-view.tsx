@@ -36,11 +36,11 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       </header>
 
       {operation === "PDF_TO_JPG" ? (
-        <fieldset className="flex flex-wrap items-center gap-4 rounded-xl border border-[var(--app-border)] p-4" disabled={processingLocked || Boolean(upload)}>
+        <fieldset className="flex flex-wrap items-center gap-4 rounded-xl border border-app-border p-4" disabled={processingLocked || Boolean(upload)}>
           <legend className="px-2 text-sm font-semibold">Qualidade das imagens</legend>
           <label className="flex items-center gap-2 text-sm">
             Resolução
-            <select aria-label="Resolução JPG" className="rounded border border-[var(--app-border)] bg-[var(--app-surface)] p-2" value={model.jpgOptions.dpi}
+            <select aria-label="Resolução JPG" className="rounded border border-app-border bg-app-surface p-2" value={model.jpgOptions.dpi}
               onChange={(event) => model.setJpgOptions((value) => ({ ...value, dpi: Number(event.target.value) }))}>
               <option value={96}>96 DPI · arquivo leve</option>
               <option value={150}>150 DPI · leitura</option>

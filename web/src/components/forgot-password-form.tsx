@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import styles from "./portal-auth.module.css";
+import { dangerNotice } from "@/components/ui/classes";
 
 const schema = z.object({
   email: z
@@ -84,7 +85,7 @@ export function ForgotPasswordForm() {
       {mutation.isError ? (
         <p
           role="alert"
-          className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger"
+          className={`mt-4 ${dangerNotice}`}
         >
           {mutation.error instanceof TypeError
             ? "Não foi possível conectar. Verifique sua conexão e tente novamente."

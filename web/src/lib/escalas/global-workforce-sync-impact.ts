@@ -1,9 +1,9 @@
+import { assignmentKey } from "./assignment-key";
 import { refreshInformationalCoverage } from "./automatic-coverage";
 import { operationalDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { generationScenarioBasis, isHoursReferenceOnly } from "./hours-reference";
-import { assignmentKey } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
 import { isOperationallyReusable } from "./roster-quality";
 import type { EscalaInput, EscalaIssue } from "./types";

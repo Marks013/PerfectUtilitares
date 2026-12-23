@@ -16,6 +16,14 @@ export function compressionToolTimeoutMs() {
     : 10 * 60 * 1000;
 }
 
+/**
+ * qpdf exits with 3 when it wrote the output but had warnings, as with slightly
+ * damaged PDFs. The candidate validators still decide whether it is usable.
+ */
+export function isToolSuccess(executable: string, code: number | null) {
+  return code === 0 || (executable === "qpdf" && code === 3);
+}
+
 export function runCompressionTool(
   executable: string,
   args: string[],
@@ -78,7 +86,7 @@ export function runCompressionTool(
     );
     child.once("close", (code) =>
       finish(() =>
-        code === 0
+        isToolSuccess(executable, code)
           ? resolve()
           : reject(
               new PdfToolError(

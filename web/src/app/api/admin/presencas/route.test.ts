@@ -46,7 +46,7 @@ describe("/api/admin/presencas route", () => {
     authMock.mockResolvedValue(adminSession);
     findManyMock.mockResolvedValue([{ id: "event-1", title: "Formatura" }]);
 
-    const response = await GET();
+    const response = await GET(new Request(`http://localhost${routePath}`));
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual([
@@ -56,6 +56,24 @@ describe("/api/admin/presencas route", () => {
       expect.objectContaining({ where: { tenantId: "tenant-1" } }),
     );
     expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it.each([
+    ["", 50],
+    ["?limit=101", 101],
+    ["?limit=5000", 50],
+    ["?limit=abc", 50],
+  ])("limits the newest events listed for %j", async (query, take) => {
+    authMock.mockResolvedValue(adminSession);
+    findManyMock.mockResolvedValue([]);
+
+    const response = await GET(new Request(`http://localhost${routePath}${query}`));
+
+    expect(response.status).toBe(200);
+    expect(findManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      take,
+      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+    }));
   });
 
   it("creates a validated event with an activity record", async () => {

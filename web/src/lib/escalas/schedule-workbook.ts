@@ -33,7 +33,7 @@ const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 const weekdays = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
-import { resolveNumericRegistrations } from "./schedule-workbook-registration";
+import { resolveNumericRegistrations, workbookBinding } from "./schedule-workbook-registration";
 export { ScheduleWorkbookContentError, workbookIssuesError } from "./schedule-workbook-errors";
 
 function trainingRows(input: EscalaInput) {
@@ -296,7 +296,8 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
   const activeWeeks = new Set(fullWeeks.flatMap(week => week.dates));
   const closed = new Set(effectiveCalendar.policy.closedDates), holidays = new Set(input.policy.holidayDates);
   const closedHolidays = operationalClosedHolidayDates(effectiveCalendar);
-  const saved = new Map(input.assignments.map(day => [assignmentKey(day), day])), employees = new Map(input.employees.map(person => [person.registration, person]));
+  const saved = new Map(input.assignments.map(day => [assignmentKey(day), day])), employees = new Map(input.employees.map(person => [person.id, person]));
+  const bindingOf = (row: WorkbookRow) => employees.get(workbookBinding(input.employees, row.registration, row.dates)?.id ?? "");
   const local = new Map<string, EscalaInput["shifts"]>();
   const legacyPaidClocks = new Map<string, Set<string>>();
   for (const shift of input.shifts) {
@@ -346,7 +347,7 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
     const assignmentChanges = new Map<string, EscalaAssignment>();
     const rowHolidayRestRemovals: WorkbookHolidayRestRemoval[] = [];
     const shiftChanges = new Map<string, EscalaInput["shifts"][number]>();
-    const registered = employees.get(row.registration);
+    const registered = bindingOf(row);
     if (!registered) throw rowError(row.line, "Matrícula fora da equipe ativa. Confira a matrícula e a equipe da filial.", undefined, "DRAFT");
     if (!isEscalaPlanningParticipant(registered)) {
       throw rowError(row.line, "A matrícula está no rascunho, mas a pessoa não está incluída na escala. Retire esta linha do arquivo ou confira a inclusão em Equipe.", undefined, "DRAFT");
@@ -645,7 +646,7 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
         { enabled: fixed[1] !== undefined, weekday: fixed[1] ?? null },
       ]);
     }
-    employees.set(row.registration, person);
+    employees.set(person.id, person);
     for (const [id, day] of assignmentChanges) saved.set(id, day);
     for (const [id, shift] of shiftChanges) additionalShifts.set(id, shift);
     for (const [key, { marks, code }] of schedules) {
@@ -676,7 +677,7 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
   const clearsLegacyPrefix = !retainsTrainingScope && !issues.length && onlyNewPeriod && importedDates.length === 19 && rows.every(row => row.omitsLegacyPrefix === true);
   if (clearsLegacyPrefix) {
     const importedPeople = new Set(acceptedRows.flatMap(row => {
-      const person = employees.get(row.registration);
+      const person = bindingOf(row);
       return person && !row.training?.only ? [person.id] : [];
     }));
     stats.legacyPrefix = clearImportedLegacyPrefix(saved, importedPeople, protectedAssignment);
@@ -687,10 +688,10 @@ export function planScheduleWorkbook(draft: EscalaInput, fileRows: WorkbookRow[]
     scheduleWorkbookDates: retainsTrainingScope ? input.scheduleWorkbookDates : importedDates && [...importedDates],
     scheduleWorkbookLegacyPrefixOmitted: retainsTrainingScope ? input.scheduleWorkbookLegacyPrefixOmitted
       : clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
-    shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
+    shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.id) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
   const imported = new Set(acceptedRows.flatMap(row => {
-    const person = employees.get(row.registration);
+    const person = bindingOf(row);
     return person ? row.dates.map(date => `${person.id}\0${date}`) : [];
   }));
   const output = restoreSaturdayClocks(draft, next, day => !imported.has(assignmentKey(day)));

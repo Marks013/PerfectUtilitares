@@ -19,8 +19,8 @@ function BuildVersion() {
   const hasBuildTime = Number.isFinite(buildTime.valueOf()) && buildTime.valueOf() > 0;
   return (
     <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 leading-relaxed tabular-nums">
-      <span className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--app-border)] px-2 py-0.5">
-        Build <code className="font-medium text-[color:var(--app-fg)]">{revision.slice(0, 12)}</code>
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-app-border px-2 py-0.5">
+        Build <code className="font-medium text-app-fg">{revision.slice(0, 12)}</code>
       </span>
       {hasBuildTime && <span><time dateTime={buildTime.toISOString()}>{buildTimeFormat.format(buildTime)}</time> (Brasília)</span>}
     </p>
@@ -58,7 +58,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
               <span className={styles.brandName}>
                 PerfectUtilitares
               </span>
-              <span className="block max-w-[13rem] truncate text-xs font-medium text-[color:var(--app-muted)]">
+              <span className="block max-w-[13rem] truncate text-xs font-medium text-app-muted">
                 {userLabel}
               </span>
             </span>
@@ -104,19 +104,19 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <footer className={styles.footer}>
-        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t border-[color:var(--app-border)] pt-5 text-xs leading-relaxed text-[color:var(--app-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t border-app-border pt-5 text-xs leading-relaxed text-app-muted">
           <p>PerfectUtilitares · ferramentas online para tarefas do dia a dia.</p>
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Informações legais">
-            <Link href="/privacidade" className="hover:text-[color:var(--app-fg)]">
+            <Link href="/privacidade" className="hover:text-app-fg">
               Privacidade
             </Link>
-            <Link href="/cookies" className="hover:text-[color:var(--app-fg)]">
+            <Link href="/cookies" className="hover:text-app-fg">
               Cookies
             </Link>
-            <Link href="/termos" className="hover:text-[color:var(--app-fg)]">
+            <Link href="/termos" className="hover:text-app-fg">
               Termos
             </Link>
-            <Link href="/contato" className="hover:text-[color:var(--app-fg)]">
+            <Link href="/contato" className="hover:text-app-fg">
               Contato
             </Link>
           </nav>

@@ -19,7 +19,7 @@ import {
 import { generateJornadaBatchReportPdf } from "@/lib/jornada/batch-pdf";
 import type { JornadaBatchConfig } from "@/lib/jornada/batch-validation";
 import { prisma } from "@/lib/prisma";
-import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
+import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { recordUserUsage } from "@/lib/usage/record";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 
@@ -175,18 +175,20 @@ export async function POST(request: Request) {
       return contentTypeError;
     }
 
-    const capacityError = await requireResourceCapacity({
+    const capacityError = await serverStep("capacity", () => requireResourceCapacity({
       inputBytes: getRequestContentLength(request) || MAX_IMPORT_BYTES,
       multiplier: 3,
-    });
+    }));
     if (capacityError) return capacityError;
 
     const multipart = await readMultipartBody(request, MAX_IMPORT_BYTES);
     if (!multipart.ok) return multipart.response;
     const formData = multipart.data;
     const file = getUploadedFile(formData);
-    const buffer = Buffer.from(await file.arrayBuffer());
-    validateXlsxArchive(buffer);
+    const buffer = prepareXlsxArchive(Buffer.from(await file.arrayBuffer()), {
+      maxEntryUncompressedBytes: 16 * 1024 * 1024,
+      maxTotalUncompressedBytes: 64 * 1024 * 1024,
+    });
     const config = getConfig(formData);
     const [rules, codigos] = await serverStep("rules", () => Promise.all([
       prisma.jornadaRule.findMany({ where: { active: true } }),
@@ -211,13 +213,13 @@ export async function POST(request: Request) {
         .toISOString()
         .replace(/\D/g, "")
         .slice(0, 14);
-      await recordUserUsage({
+      await serverStep("usage", () => recordUserUsage({
         userId: session?.user.id,
         module: "JORNADA",
         operation: "VALIDAR_LOTE_PDF",
         inputBytes: file.size,
         outputBytes: pdf.byteLength,
-      });
+      }));
 
       return new NextResponse(new Uint8Array(pdf), {
         status: 200,
@@ -231,12 +233,12 @@ export async function POST(request: Request) {
       });
     }
 
-    await recordUserUsage({
+    await serverStep("usage", () => recordUserUsage({
       userId: session?.user.id,
       module: "JORNADA",
       operation: "VALIDAR_LOTE",
       inputBytes: file.size,
-    });
+    }));
 
     return NextResponse.json(report);
   } catch (error) {

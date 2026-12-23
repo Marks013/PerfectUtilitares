@@ -35,6 +35,19 @@ describe("/api/account route", () => {
     });
   });
 
+  it("explains why the approver of an Escalas policy cannot delete the account", async () => {
+    mocks.auth.mockResolvedValueOnce({ user: { id: "self-account", role: "OPERATOR", status: "ACTIVE" } });
+    mocks.deleteAccount.mockResolvedValueOnce({ ok: false, reason: "ESCALA_POLICY_APPROVER" });
+    const origin = "http://localhost:3000";
+    const response = await DELETE(new Request(origin + routePath, {
+      method: "DELETE", headers: { origin },
+    }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatchObject({
+      code: "ESCALA_POLICY_APPROVER", message: expect.stringContaining("bloqueie"),
+    });
+  });
+
   it.each([
     { method: "PATCH", handler: PATCH },
     { method: "DELETE", handler: DELETE },

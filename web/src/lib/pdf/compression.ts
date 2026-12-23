@@ -32,6 +32,7 @@ import {
   resolvePdfStorageKey,
 } from "./storage";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
+import { isToolSuccess } from "./compression-process";
 
 export { PdfToolError } from "./compression-types";
 export type {
@@ -102,7 +103,7 @@ function runQpdf(args: string[], timeoutMs = toolTimeoutMs()) {
     );
     child.once("close", (code) =>
       finish(() =>
-        code === 0
+        isToolSuccess("qpdf", code)
           ? resolve()
           : reject(
               new PdfToolError(

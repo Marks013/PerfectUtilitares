@@ -45,7 +45,7 @@ describe("FPRE136 single report import", () => {
   it("still rejects reports from several companies in global branch discovery", () => {
     const file = Buffer.from(csv([...header, ["02.01", "Filial A", "Loja"],
       ...person("001"), ["0002", "-", "Outra empresa", "Pág.:", "1"], ["06.02", "Filial B", "Loja"], ...person("001")]));
-    expect(() => readFpre136WorkforceSource(file)).toThrowError(expect.objectContaining({
+    expect(() => readFpre136WorkforceSource(file)).toThrow(expect.objectContaining({
       code: "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
       message: expect.stringContaining("reúne empresas diferentes"),
     }));
@@ -53,7 +53,7 @@ describe("FPRE136 single report import", () => {
 
   it("distinguishes missing branch sections from several companies", () => {
     const file = Buffer.from(csv([...header, ["02.01", "Filial A", ""]]));
-    expect(() => readFpre136WorkforceSource(file)).toThrowError(/seções de filial e setor/);
+    expect(() => readFpre136WorkforceSource(file)).toThrow(/seções de filial e setor/);
   });
 
   it("uses the FPRE136 40h reference only when five 8h weekdays and a free Saturday are documented", () => {

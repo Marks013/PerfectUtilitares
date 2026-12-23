@@ -77,4 +77,9 @@ describe("jornada rule schema", () => {
 
     expect(parsed.success).toBe(false);
   });
+
+  it("does not reactivate or otherwise fill fields absent from a partial update", () => {
+    expect(jornadaRulePatchSchema.parse({ nome: "Nome atualizado" })).toEqual({ nome: "Nome atualizado" });
+    expect(jornadaRulePatchSchema.parse({})).toEqual({});
+  });
 });

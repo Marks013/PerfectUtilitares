@@ -1,6 +1,6 @@
+import { assignmentKey } from "./assignment-key";
 import { addDays, dayOfWeek, weekStart } from "./dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
-import { assignmentKey } from "./manual-absence";
 import { decemberWorkbookRotationStart } from "./labor-rules";
 
 /** Operational planning quality, not an assertion about legal rest entitlements. */

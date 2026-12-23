@@ -1,7 +1,7 @@
+import { assignmentKey } from "./assignment-key";
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
 import { canUseSingleRestDecemberWeek, dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, minimumMealMinutes, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
-import { assignmentKey } from "./manual-absence";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
 import { isPreservedImportedPartialClock } from "./reduced-clock";
 import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "./rest-configuration";

@@ -20,6 +20,7 @@ import {
 } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
+import { secondaryButtonClass } from "@/components/ui/classes";
 
 export function ManagedUsersList({
   model,
@@ -61,7 +62,7 @@ export function ManagedUsersList({
             className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3"
           />
         </label>
-        <button type="submit" className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+        <button type="submit" className={secondaryButtonClass}>
           Buscar
         </button>
         {page.q ? (

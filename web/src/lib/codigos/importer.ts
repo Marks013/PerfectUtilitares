@@ -2,7 +2,7 @@ import { parse as parseCsv } from "csv-parse/sync";
 import JSZip from "jszip";
 import { readSheet } from "read-excel-file/node";
 import { z } from "zod";
-import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
+import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { firstXlsxWorksheet, parseXlsxXml, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
 import { formatCodigoJornada, invalidCodigoJornada, numericCodigoJornada } from "./code-format";
 import {
@@ -160,13 +160,13 @@ function collectRows(
 export async function parseCodigoXlsxBuffer(
   buffer: Buffer,
 ): Promise<CodigoImportParseResult> {
-  validateXlsxArchive(buffer);
-  const zip = await JSZip.loadAsync(buffer);
+  const archive = prepareXlsxArchive(buffer, { maxEntryUncompressedBytes: 16 * 1024 * 1024, maxTotalUncompressedBytes: 64 * 1024 * 1024 });
+  const zip = await JSZip.loadAsync(archive);
   const { entry } = await firstXlsxWorksheet(zip);
   const [sheet, styles, rows] = await Promise.all([
     readXlsxXml(entry),
     readXlsxXml(zip.file("xl/styles.xml")),
-    readSheet(buffer),
+    readSheet(archive),
   ]);
   const styleXml = styles && parseXlsxXml(styles);
   const customFormats = new Map(styleXml ? Array.from(styleXml.getElementsByTagNameNS("*", "numFmt"),
@@ -215,7 +215,8 @@ export function parseCodigoCsvBuffer(buffer: Buffer): CodigoImportParseResult {
 }
 
 function parseCodigoJsonBuffer(buffer: Buffer): CodigoImportParseResult {
-  return parseCodigoJson(JSON.parse(buffer.toString("utf8")));
+  // Windows editors save JSON with a byte order mark, which JSON.parse rejects.
+  return parseCodigoJson(JSON.parse(buffer.toString("utf8").replace(/^\uFEFF/, "")));
 }
 
 export function parseCodigoJson(payload: unknown): CodigoImportParseResult {

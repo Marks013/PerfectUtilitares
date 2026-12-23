@@ -17,10 +17,10 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
 <div className="grid min-h-[30rem] place-items-center" role="status">
         <div className="text-center">
           <Loader2
-            className="mx-auto size-8 animate-spin text-[color:var(--app-teal)]"
+            className="mx-auto size-8 animate-spin text-app-teal"
             aria-hidden="true"
           />
-          <p className="mt-3 text-sm font-black text-[color:var(--app-fg)]">
+          <p className="mt-3 text-sm font-black text-app-fg">
             Carregando configurações…
           </p>
         </div>
@@ -91,7 +91,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
 
         <nav
           aria-label="Seções das configurações"
-          className="sticky top-2 z-10 grid grid-cols-2 gap-2 rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-2 shadow-[var(--app-shadow)] sm:grid-cols-3 lg:grid-cols-7"
+          className="sticky top-2 z-10 grid grid-cols-2 gap-2 rounded-2xl border border-app-border bg-app-card p-2 shadow-[var(--app-shadow)] sm:grid-cols-3 lg:grid-cols-7"
         >
           {[
             ["config-calculation-section", "Vigência"],
@@ -109,7 +109,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 const section = document.getElementById(href);
                 if (section instanceof HTMLDetailsElement) section.open = true;
               }}
-              className="flex min-h-10 min-w-0 items-center justify-center rounded-xl px-2 py-2 text-center text-xs font-black text-[color:var(--app-fg)] transition hover:bg-[color:var(--app-surface-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--app-teal)]"
+              className="flex min-h-10 min-w-0 items-center justify-center rounded-xl px-2 py-2 text-center text-xs font-black text-app-fg transition hover:bg-app-surface-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-teal"
             >
               {label}
             </a>
@@ -160,7 +160,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                     ? "config-closure-error"
                     : undefined
                 }
-                className={`min-h-11 w-full rounded-xl border bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] ${fieldErrors["config-closure"] ? "border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]" : "border-[color:var(--app-border)] focus:border-[color:var(--app-teal)]"}`}
+                className={`min-h-11 w-full rounded-xl border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg ${fieldErrors["config-closure"] ? "border-app-coral ring-2 ring-app-danger-soft" : "border-app-border focus:border-app-teal"}`}
               >
                 <option value="">Selecione</option>
                 <option value="OPEN">Fatura aberta</option>
@@ -171,7 +171,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               {fieldErrors["config-closure"] ? (
                 <p
                   id="config-closure-error"
-                  className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
+                  className="mt-1.5 text-xs font-bold text-app-danger-text"
                   role="alert"
                 >
                   {fieldErrors["config-closure"]}
@@ -208,7 +208,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               />
             </div>
           </div>
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-[color:var(--app-warning-border)] bg-[color:var(--app-warning-soft)] p-3 text-xs leading-5 text-[color:var(--app-fg)]">
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-app-warning-border bg-app-warning-soft p-3 text-xs leading-5 text-app-fg">
             <Clock3 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             Ao salvar nova vigência, a anterior termina no dia precedente e
             apenas as duas competências mais recentes são mantidas.
@@ -219,7 +219,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
 
         <UnimedConfigurationPlansSection model={model} />
 
-        <section className="hidden rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)] sm:p-6">
+        <section className="hidden rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <SectionHeading
               icon={CircleDollarSign}
@@ -238,14 +238,14 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   ],
                 }))
               }
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2 text-sm font-black text-[color:var(--app-fg)] disabled:opacity-45"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg disabled:opacity-45"
             >
               <Plus className="size-4" aria-hidden="true" />
               Adicionar preço
             </button>
           </div>
           {form.planPrices.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] p-5 text-center text-sm text-[color:var(--app-muted)]">
+            <p className="rounded-xl border border-dashed border-app-border-strong bg-app-surface p-5 text-center text-sm text-app-muted">
               Cadastre faixa etária e depois inclua preços reais.
             </p>
           ) : (
@@ -253,7 +253,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               {form.planPrices.map((price, index) => (
                 <div
                   key={price.localId}
-                  className="grid gap-3 rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr_1fr_auto]"
+                  className="grid gap-3 rounded-2xl border border-app-border bg-app-surface p-4 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr_1fr_auto]"
                 >
                   <div>
                     <FieldLabel htmlFor={`plan-code-${price.localId}`}>
@@ -281,7 +281,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                           event.target.value,
                         )
                       }
-                      className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)]"
+                      className="min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg"
                     >
                       <option value="">Selecione</option>
                       {bracketOptions.map((bracket) => (
@@ -326,7 +326,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                           ),
                         }))
                       }
-                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)]"
+                      className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                       aria-label={`Remover preço ${index + 1}`}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />
@@ -353,14 +353,14 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   addonPrices: [...current.addonPrices, newAddonPrice()],
                 }))
               }
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2 text-sm font-black text-[color:var(--app-fg)]"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
               <Plus className="size-4" aria-hidden="true" />
               Adicionar
             </button>
           </div>
           {form.addonPrices.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] p-5 text-center text-sm text-[color:var(--app-muted)]">
+            <p className="rounded-xl border border-dashed border-app-border-strong bg-app-surface p-5 text-center text-sm text-app-muted">
               Nenhum adicional configurado.
             </p>
           ) : (
@@ -368,7 +368,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               {form.addonPrices.map((price, index) => (
                 <div
                   key={price.localId}
-                  className="grid gap-3 rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1.5fr_1fr_auto]"
+                  className="grid gap-3 rounded-2xl border border-app-border bg-app-surface p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1.5fr_1fr_auto]"
                 >
                   <div>
                     <FieldLabel htmlFor={`addon-code-${price.localId}`}>
@@ -417,7 +417,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                           ),
                         }))
                       }
-                      className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)]"
+                      className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                       aria-label={`Remover adicional ${index + 1}`}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />
@@ -436,7 +436,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           description="Renomeie, adicione ou exclua motivos e vincule o documento obrigatório."
           className={
             fieldErrors["config-reasons-section"]
-              ? "!border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]"
+              ? "!border-app-coral ring-2 ring-app-danger-soft"
               : ""
           }
         >
@@ -449,7 +449,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   reasons: [...current.reasons, newReason(current.reasons)],
                 }))
               }
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2 text-sm font-black text-[color:var(--app-fg)]"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
               <Plus className="size-4" aria-hidden="true" />
               Adicionar motivo
@@ -457,7 +457,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           </div>
           {fieldErrors["config-reasons-section"] ? (
             <p
-              className="mb-4 text-xs font-bold text-[color:var(--app-danger-text)]"
+              className="mb-4 text-xs font-bold text-app-danger-text"
               role="alert"
             >
               {fieldErrors["config-reasons-section"]}
@@ -467,7 +467,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
             {form.reasons.map((reason, index) => (
               <div
                 key={reason.localId}
-                className="grid gap-3 rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 sm:grid-cols-[0.45fr_1.5fr_1fr_auto]"
+                className="grid gap-3 rounded-2xl border border-app-border bg-app-surface p-4 sm:grid-cols-[0.45fr_1.5fr_1fr_auto]"
               >
                 <div>
                   <FieldLabel htmlFor={`reason-code-${reason.localId}`}>
@@ -518,7 +518,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                           ? `reason-document-${reason.localId}-fixed`
                           : undefined
                     }
-                    className={`min-h-11 w-full rounded-xl border bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] ${fieldErrors[`reason-document-${reason.localId}`] ? "border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]" : "border-[color:var(--app-border)]"}`}
+                    className={`min-h-11 w-full rounded-xl border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg ${fieldErrors[`reason-document-${reason.localId}`] ? "border-app-coral ring-2 ring-app-danger-soft" : "border-app-border"}`}
                   >
                     <option value="NONE">Nenhum</option>
                     <option value="RN561">Formulário RN561</option>
@@ -527,7 +527,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   {hasFixedDocument(Number(reason.code)) ? (
                     <p
                       id={`reason-document-${reason.localId}-fixed`}
-                      className="mt-1.5 text-xs text-[color:var(--app-muted)]"
+                      className="mt-1.5 text-xs text-app-muted"
                     >
                       Documento fixo deste motivo.
                     </p>
@@ -535,7 +535,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   {fieldErrors[`reason-document-${reason.localId}`] ? (
                     <p
                       id={`reason-document-${reason.localId}-error`}
-                      className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
+                      className="mt-1.5 text-xs font-bold text-app-danger-text"
                       role="alert"
                     >
                       {fieldErrors[`reason-document-${reason.localId}`]}
@@ -554,7 +554,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                       }))
                     }
                     disabled={form.reasons.length <= 1}
-                    className="grid size-11 place-items-center rounded-xl border border-[color:var(--app-border)] text-[color:var(--app-danger-text)] hover:bg-[color:var(--app-danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label={`Excluir motivo ${index + 1}`}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />
@@ -571,7 +571,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           title="E-mail"
           description="Destinatários fixos e assunto padrão. Nenhum endereço é presumido."
         >
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4">
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-app-border bg-app-surface p-4">
             <input
               type="checkbox"
               checked={form.emailEnabled}
@@ -584,10 +584,10 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               className="mt-1 size-4"
             />
             <span>
-              <span className="block text-sm font-black text-[color:var(--app-fg)]">
+              <span className="block text-sm font-black text-app-fg">
                 Habilitar envio de e-mail
               </span>
-              <span className="mt-1 block text-xs text-[color:var(--app-muted)]">
+              <span className="mt-1 block text-xs text-app-muted">
                 O cálculo continua funcionando quando envio estiver
                 desabilitado.
               </span>
@@ -616,18 +616,18 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                     ? "config-email-recipients-error"
                     : undefined
                 }
-                className={`w-full resize-y rounded-xl border bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] ${fieldErrors["config-email-recipients"] ? "border-[color:var(--app-coral)] ring-2 ring-[color:var(--app-danger-soft)]" : "border-[color:var(--app-border)] focus:border-[color:var(--app-teal)]"}`}
+                className={`w-full resize-y rounded-xl border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg ${fieldErrors["config-email-recipients"] ? "border-app-coral ring-2 ring-app-danger-soft" : "border-app-border focus:border-app-teal"}`}
               />
               {fieldErrors["config-email-recipients"] ? (
                 <p
                   id="config-email-recipients-error"
-                  className="mt-1.5 text-xs font-bold text-[color:var(--app-danger-text)]"
+                  className="mt-1.5 text-xs font-bold text-app-danger-text"
                   role="alert"
                 >
                   {fieldErrors["config-email-recipients"]}
                 </p>
               ) : null}
-              <p className="mt-2 text-xs text-[color:var(--app-fg)]">
+              <p className="mt-2 text-xs text-app-fg">
                 Um por linha, ou separados por vírgula.
               </p>
             </div>
@@ -641,7 +641,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 onChange={() => undefined}
                 disabled
               />
-              <p className="mt-2 text-xs text-[color:var(--app-fg)]">
+              <p className="mt-2 text-xs text-app-fg">
                 O primeiro envio do dia usa este assunto. Os seguintes recebem
                 pontos automáticos para o Gmail não agrupá-los.
               </p>
@@ -651,15 +651,15 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
 
         <UnimedExcelDevices />
 
-        <div className="sticky bottom-4 z-20 flex flex-col gap-3 rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-shell)] p-4 shadow-[var(--app-shell-shadow)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-5 text-[color:var(--app-muted)]">
+        <div className="sticky bottom-4 z-20 flex flex-col gap-3 rounded-2xl border border-app-border bg-app-shell p-4 shadow-[var(--app-shell-shadow)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs leading-5 text-app-muted">
             Salvar cria ou atualiza versão da vigência informada.
           </p>
           <button
             type="button"
             onClick={() => void saveConfiguration()}
             disabled={saving || model.savedReloadPending}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-6 py-3 text-sm font-black text-[color:var(--app-action-text)] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-6 py-3 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
           >
             {saving ? (
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />

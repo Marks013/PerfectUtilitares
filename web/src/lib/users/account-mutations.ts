@@ -27,12 +27,14 @@ type UpdateAdminUserInput = {
   data: AdminUserUpdateData;
 };
 
+type AccountRefusal = "USER_NOT_FOUND" | "LAST_ACTIVE_ADMIN" | "ESCALA_POLICY_APPROVER";
+
 export type UpdateAdminUserResult =
   | {
       ok: true;
       user: Prisma.UserGetPayload<{ select: typeof adminUserSelect }>;
     }
-  | { ok: false; reason: "USER_NOT_FOUND" | "LAST_ACTIVE_ADMIN" };
+  | { ok: false; reason: AccountRefusal };
 
 type DeleteAccountInput = {
   targetUserId: string;
@@ -50,7 +52,12 @@ type DeletedUser = {
 
 export type DeleteAccountResult =
   | { ok: true; user: DeletedUser }
-  | { ok: false; reason: "USER_NOT_FOUND" | "LAST_ACTIVE_ADMIN" };
+  | { ok: false; reason: AccountRefusal };
+
+/** An approved policy keeps its approver by (company, user): the database refuses to delete or move that user. */
+async function approvedEscalaPolicy(transaction: Prisma.TransactionClient, userId: string) {
+  return (await transaction.escalaBranchPolicyVersion.count({ where: { approvedById: userId } })) > 0;
+}
 
 async function lockActiveAdminInvariant(transaction: Prisma.TransactionClient) {
   await transaction.$queryRaw`
@@ -71,10 +78,15 @@ export async function updateUserWithAdminInvariant({
 
       const currentUser = await transaction.user.findUnique({
         where: { id: targetUserId },
-        select: { id: true, role: true, status: true },
+        select: { id: true, tenantId: true, role: true, status: true },
       });
       if (!currentUser) {
         return { ok: false, reason: "USER_NOT_FOUND" } as const;
+      }
+
+      if (data.tenantId !== undefined && data.tenantId !== currentUser.tenantId
+        && await approvedEscalaPolicy(transaction, targetUserId)) {
+        return { ok: false, reason: "ESCALA_POLICY_APPROVER" } as const;
       }
 
       const removesActiveAdmin =
@@ -150,6 +162,10 @@ export async function deleteAccountWithAdminInvariant({
         if (activeAdminCount <= 1) {
           return { ok: false, reason: "LAST_ACTIVE_ADMIN" } as const;
         }
+      }
+
+      if (await approvedEscalaPolicy(transaction, targetUserId)) {
+        return { ok: false, reason: "ESCALA_POLICY_APPROVER" } as const;
       }
 
       await transaction.auditLog.create({

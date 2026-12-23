@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from ortools.sat.python import cp_model
 
+from absence_week import AbsenceWeeks
 from control import SolveTimedOut
 from coverage_comparison import COMPARISON_CONFLICT, CoverageComparison
 from coverage_service_protection import SERVICE_CONFLICT, add_service_protection
@@ -18,9 +19,9 @@ from hints import (balanced_rest_hints, closed_holiday_dates, december_holiday_r
                    saturday_rest_forbidden)
 from holiday_week import approved_holiday_rest_dates, published_holiday_counts, settled_previous_week
 from leadership import PRIORITY, leadership_objective, leadership_summary, movement_priority
-from model_input import (coverage_advisory_estimate_dates, december_workbook_rotation_start, optional_workbook_history_dates,
-                         training_coverage_exclusions, validate_fixed_rest_settings, validate_manual_shifts,
-                         validate_planning_horizon, validate_training_coverage_exclusions)
+from model_input import (ModelInputError, coverage_advisory_estimate_dates, december_workbook_rotation_start,
+                         optional_workbook_history_dates, training_coverage_exclusions, validate_fixed_rest_settings,
+                         validate_manual_shifts, validate_planning_horizon, validate_training_coverage_exclusions)
 from rest_configuration import (add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile,
                                 repeated_variable_pattern, single_rest_december_transition_week)
 from planning_calendar import (is_civil_month_period, is_monthly_planning_period, is_december_cutover, planning_week_end,
@@ -510,7 +511,7 @@ def _solve(data, control=None, started=None):
     unconverted_civil_month = is_civil_month_period(data) and not data.get('planningCalendarSource')
     employees = sorted((p for p in data["employees"] if p.get("planningEnabled") is not False), key=lambda e: e["id"])
     if not 1 <= len(employees) <= 250:
-        raise ValueError("model bounds")
+        raise ModelInputError("employees", "REQUIRED")
     policy = {**data["policy"], "_simulation": data.get("simulation") is True,
               "_visibleMonth": _coverage_month(data),
               "_planningWeekStartsOn": planning_week_starts_on(data),
@@ -551,6 +552,7 @@ def _solve(data, control=None, started=None):
 
     model = cp_model.CpModel()
     conflicts = ConflictRegistry()
+    absence_weeks = AbsenceWeeks()
     work, off, choices, history, active = {}, {}, {}, {}, {}
     preference_terms, stability_terms, people_changed, tie_terms = [], [], [], []
     weekend_totals = {5: {}, 6: {}}
@@ -781,6 +783,13 @@ def _solve(data, control=None, started=None):
                                     == weekly_target - boundary_minutes), "WEEKLY_MINUTES")
             else:
                 conflicts.track(model.add(sum(work[pid, d] for d in group) <= 5 - len(boundary_work)), "DAYS_WORKED")
+            if absences and (complete_week or first_cutover_week or complete_boundary):
+                absent = set(absences)
+                # A holiday covered by the absence reduces the week only once.
+                due = ((3 if first_cutover_week else 5) - len(absent) - len(boundary_work)
+                       - holiday_workday_reduction + len(holidays_in_group & absent))
+                absence_weeks.add(model, [(work[pid, d], [(metrics[s][0], v) for s, v in choices[pid, d].items()])
+                                          for d in group], due, 0 if untimed else round(weekly_target / 5))
             if group and week['startDate'] in mixed_days:
                 boundary_long = sum(a['kind'] == 'WORK' and a.get('shiftId') in mixed_long_shifts
                                     for a in boundary_work)
@@ -1000,13 +1009,14 @@ def _solve(data, control=None, started=None):
                 response["solverDiagnostics"] = diagnostics
                 response["wallTimeSeconds"] = round(time.monotonic() - started, 3)
             return response
-    result = _read_assignments(seed, employees, active, baseline, work, choices,
-                               generated_holidays) + retained_disabled_records(data)
     values = {variable.index: seed.value(variable) for variable in seed_variables}
+    values = absence_weeks.settle(model, seed_variables, values, started + MAX_SECONDS - 1, control)
+    result = _read_assignments(Snapshot(values), employees, active, baseline, work, choices,
+                               generated_holidays) + retained_disabled_records(data)
     feasibility_finished = time.monotonic()
     model.clear_hints()
     for variable in seed_variables:
-        model.add_hint(variable, seed.value(variable))
+        model.add_hint(variable, values[variable.index])
     sunday_recovery = _preserve_daily_timed_presence(model, employees, dates, coverage_choices, shifts,
                                                      guarded_demands, values, control) or {}
     cutover_score, cutover_bound = 0, 0

@@ -1,17 +1,20 @@
 """Reconstruct editable worksheets without interpreting PDF text as formulas."""
 
+import io
 import re
 from bisect import bisect_left
 from decimal import Decimal, InvalidOperation
 
 from openpyxl import Workbook
 from openpyxl.cell.cell import MergedCell
+from openpyxl.drawing.image import Image
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 
 def _value(text):
-    text = str(text or "").strip()
+    # Damaged font maps yield control characters that a workbook cannot store.
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", str(text or "")).strip()
     # Bare integers can be identifiers. Only explicit decimal/currency notation
     # is sufficiently unambiguous to promote to a spreadsheet number.
     match = re.fullmatch(r"(R\$\s*)?(-?(?:[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d*|0),\d{1,6})", text)
@@ -151,7 +154,20 @@ def _write_text(sheet, start, words):
     return start
 
 
-def export_excel(pdf, output_path):
+def _keep_as_image(sheet, page):
+    """Place a page whose scan was not read below whatever text it has."""
+    row = sheet.max_row + 2 if sheet.max_row > 1 or sheet["A1"].value is not None else 1
+    note = ("Página sem texto reconhecível; mantida como imagem." if row == 1
+            else "Parte da página não foi reconhecida; mantida como imagem.")
+    _write(sheet, row, 1, note)
+    resolution = min(96, max(1, int(1600 * 72 / max(page.width, page.height))))
+    data = io.BytesIO()
+    with page.to_image(resolution=resolution).original as rendered, rendered.convert("RGB") as picture:
+        picture.save(data, format="JPEG")
+    sheet.add_image(Image(data), f"A{row + 1}")
+
+
+def export_excel(pdf, output_path, image_pages=frozenset()):
     workbook = Workbook()
     workbook.remove(workbook.active)
     table_count = 0
@@ -185,8 +201,10 @@ def export_excel(pdf, output_path):
                 outside = [word for word in outside if word not in adjacent]
                 row = _write_table(sheet, row, table, adjacent) + 1
             _write_text(sheet, row, outside)
-            if not words and not tables:
+            if not words and not tables and page_number not in image_pages:
                 _write(sheet, 1, 1, "Página sem texto reconhecível.")
+            if page_number in image_pages:
+                _keep_as_image(sheet, original)
             for column in sheet.columns:
                 populated = [cell for cell in column if cell.value is not None]
                 if populated:
@@ -201,7 +219,9 @@ def export_excel(pdf, output_path):
             sheet.page_setup.fitToWidth = 1
             sheet.page_setup.fitToHeight = 0
             sheet.page_setup.orientation = "landscape" if page.width > page.height else "portrait"
-            sheet.print_area = sheet.calculate_dimension()
+            # A fixed print area would cut the picture, which lies outside the cells.
+            if page_number not in image_pages:
+                sheet.print_area = sheet.calculate_dimension()
         finally:
             page.close()
             if page is not original:

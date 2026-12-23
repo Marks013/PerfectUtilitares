@@ -439,7 +439,7 @@ export function EscalasWorkspace() {
           {canConfigureGeneration && <fieldset disabled={!model.canEdit} className={styles.journeyField}>
             <Field label="Jornada semanal">{(id) => <select id={id} value={input.defaultWeeklyHours} className={controlClass} onChange={(event) => model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))}>{weeklyHoursOptions(input.defaultWeeklyHours).map((hours) => <option key={hours} value={hours}>{hours} horas</option>)}</select>}</Field>
           </fieldset>}
-          <p className={styles.muted}>{input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? <>Distribuição de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.<br />Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade, são apenas referências para conferir.</> : <><strong className="text-[color:var(--app-fg)]">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no modelo uniforme, em 5 dias.<br />O intervalo fica à parte.</>} Afastamentos, bloqueios e exceções individuais são preservados.</p>
+          <p className={styles.muted}>{input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? <>Distribuição de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.<br />Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade, são apenas referências para conferir.</> : <><strong className="text-app-fg">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no modelo uniforme, em 5 dias.<br />O intervalo fica à parte.</>} Afastamentos, bloqueios e exceções individuais são preservados.</p>
           <div className={styles.mainActions}>
             {model.dirty && canSaveDraft && <button type="button" className={buttonClass} disabled={!model.canEdit || model.saveState === "saving"} onClick={model.save}>{["error", "conflict", "invalid"].includes(model.saveState) ? "Tentar salvar" : "Salvar agora"}</button>}
             {!importedHoursOnly && <button id="escala-generate-action" ref={generateAction} type="button" className={primaryClass} disabled={!generate || included === 0} onClick={model.generate}>{model.busy ? "Processando…" : fixedWeekend ? fixedWeekendAction : importedClocksActive ? "Gerar folgas" : hoursOnly ? referencesOnly ? "Preparar horários da equipe" : "Gerar proposta de horários" : hasRoster ? "Gerar nova proposta" : generationMode === "REST_ONLY" ? "Gerar folgas" : "Gerar escala e horários"}</button>}
@@ -485,7 +485,7 @@ export function EscalasWorkspace() {
           disabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
           changeAbsence={model.changeAbsence} />}
         {input.employees.length > 0 && <div id="escala-team-restrictions" className={styles.stackSmall}>
-          <div id="escala-team-review" tabIndex={-1} className="scroll-mt-24 rounded-md p-2 focus:outline-2 focus:outline-[color:var(--app-action-blue)]">
+          <div id="escala-team-review" tabIndex={-1} className="scroll-mt-24 rounded-md p-2 focus:outline-2 focus:outline-app-action-blue">
             {reviewContext?.target === "team" && <p className={styles.muted}>Confira as folgas fixas e os horários permitidos do colaborador indicado. Dias bloqueados e ausências aparecem na área Escala. Nada será alterado apenas por abrir esta conferência.</p>}
           </div>
           <TeamEmployees linked={globalTeam && can("employee.manage")} refreshKey={teamRefresh}
@@ -512,7 +512,7 @@ export function EscalasWorkspace() {
           </fieldset>}
           {canImportWorkbook && <button type="button" className={buttonClass} onClick={() => { setFilesTab("import"); setArea("files"); }}>Importar planilha</button>}
         </header>
-        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta se for usar a aprovação interna, que é opcional.</div>}
+        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-app-border bg-app-warning-soft p-4 text-sm"><strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta se for usar a aprovação interna, que é opcional.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
         <TrainingRosterNotice key={`${workspace.id}:${workspace.revision}`} input={input}
           canManage={unrestricted && workspace.status === "DRAFT"}
@@ -535,7 +535,7 @@ export function EscalasWorkspace() {
             changeClosedHolidayRest={model.changeClosedHolidayRest}
             holidayHoursEditDisabled={Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             absenceEditDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
-            onGlobalAbsenceChanged={() => { setWorkforceRefresh(previous => previous + 1); setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} /> : !model.generated && <div className={`${panelClass} ${styles.emptyState}`}><h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2><p className="mt-2 text-sm text-[color:var(--app-muted)]">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>{!included && (canImportTeam || canAddApprovedEmployee) && <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>{canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}</button>}</div>}
+            onGlobalAbsenceChanged={() => { setWorkforceRefresh(previous => previous + 1); setTeamRefresh(previous => previous + 1); refreshCurrentDraft(); }} /> : !model.generated && <div className={`${panelClass} ${styles.emptyState}`}><h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2><p className="mt-2 text-sm text-app-muted">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>{!included && (canImportTeam || canAddApprovedEmployee) && <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>{canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}</button>}</div>}
           {shiftEditor}
           </div>
         </div></AreaContent>

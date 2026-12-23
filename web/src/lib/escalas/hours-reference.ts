@@ -1,9 +1,9 @@
+import { assignmentKey } from "./assignment-key";
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { dayOfWeek, planningWeekDates, workbookHistoryDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { canUseSingleRestDecemberWeek, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
-import { assignmentKey } from "./manual-absence";
 import { referenceNotices } from "./reference-notices";
 import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";

@@ -14,7 +14,7 @@ describe("jornada de 42 horas sem sugestão de horários", () => {
   it("recusa antes do cálculo os modos que sugerem horários e mantém a geração de folgas", () => {
     for (const mode of [undefined, "DAYS_AND_HOURS", "HOURS_ONLY"] as const) {
       expect(() => assertGenerationRosterReady(draft(42, mode)))
-        .toThrowError(expect.objectContaining({ status: 422, code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
+        .toThrow(expect.objectContaining({ status: 422, code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
     }
     expect(() => assertGenerationRosterReady(draft(42, "REST_ONLY"))).not.toThrow();
     expect(() => assertGenerationRosterReady(draft(44, "DAYS_AND_HOURS"))).not.toThrow();

@@ -40,6 +40,7 @@ import {
   MAX_JPG_TO_PDF_IMAGES,
 } from "./images-to-pdf-workspace-model";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
+import { readApiError, triggerDownload } from "./pdf-client";
 
 type ImageItem = {
   id: string;
@@ -55,18 +56,6 @@ type JobResponse = {
   status: string;
   artifacts: Array<JobOutput | { id: string; kind: string }>;
 };
-
-function readApiError(value: unknown, fallback: string) {
-  return (value as ApiError | null)?.error?.message ?? fallback;
-}
-
-function triggerDownload(url: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
 
 function SortableImage({
   item,

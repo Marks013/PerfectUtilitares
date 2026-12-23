@@ -50,3 +50,12 @@ export function resolveNumericRegistrations(rows: readonly unknown[][], firstLin
   });
   return { rows: resolved, problems, corrected };
 }
+
+type Binding = { registration: string; activeFrom: string; activeUntil?: string };
+
+/** A rehired person keeps one registration with two bindings: a row belongs to the latest one working on its dates. */
+export function workbookBinding<Person extends Binding>(people: readonly Person[], registration: string, dates: readonly string[]) {
+  const bindings = people.filter(person => person.registration === registration)
+    .sort((left, right) => right.activeFrom.localeCompare(left.activeFrom));
+  return bindings.find(person => dates.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil))) ?? bindings[0];
+}

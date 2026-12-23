@@ -4,13 +4,7 @@ import { AuthError, CredentialsSignin } from "next-auth";
 import { redirect } from "next/navigation";
 import { signIn, signOut } from "@/auth";
 import { normalizeEmail } from "@/lib/auth/email";
-
-function getSafeCallbackUrl(value: FormDataEntryValue | null) {
-  const callbackUrl = String(value ?? "");
-  return callbackUrl.startsWith("/") && !callbackUrl.startsWith("//")
-    ? callbackUrl
-    : "/dashboard";
-}
+import { safeCallbackUrl } from "./safe-callback-url";
 
 function loginErrorUrl(error: string, callbackUrl: string, code?: string) {
   const params = new URLSearchParams({ error });
@@ -24,7 +18,7 @@ function loginErrorUrl(error: string, callbackUrl: string, code?: string) {
 export async function loginAction(formData: FormData) {
   const email = normalizeEmail(formData.get("email"));
   const password = String(formData.get("password") ?? "");
-  const callbackUrl = getSafeCallbackUrl(formData.get("callbackUrl"));
+  const callbackUrl = safeCallbackUrl(formData.get("callbackUrl"));
 
   if (!email && !password) {
     redirect(loginErrorUrl("missing", callbackUrl));
@@ -50,7 +44,10 @@ export async function loginAction(formData: FormData) {
       redirect(loginErrorUrl("CredentialsSignin", callbackUrl, error.code));
     }
     if (error instanceof AuthError) {
-      redirect(loginErrorUrl("credentials", callbackUrl));
+      // Auth.js wraps anything thrown while authorizing, such as a database
+      // failure; a wrong password arrives as CredentialsSignin instead.
+      const unavailable = error.type === "CallbackRouteError";
+      redirect(loginErrorUrl(unavailable ? "unavailable" : "credentials", callbackUrl));
     }
 
     throw error;

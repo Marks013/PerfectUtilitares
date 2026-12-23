@@ -107,7 +107,8 @@ export async function listTrainingCatalogClocks(db: Pick<Prisma.TransactionClien
   if (codes && !codes.length) return [];
   const rows = await db.globalShiftCatalogEntry.findMany({
     where: { archivedAt: null, ...(codes ? { code: { in: codes } } : {}) },
-    select: clockColumns, orderBy: { code: "asc" }, take: codes ? codes.length : 500,
+    // Without codes the editor needs every active clock: a fixed cap would hide the newest ones.
+    select: clockColumns, orderBy: { code: "asc" }, ...(codes ? { take: codes.length } : {}),
   });
   return rows.map(toEntry);
 }

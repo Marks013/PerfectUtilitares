@@ -22,7 +22,7 @@ export default function ContactPage() {
     >
       <div className="grid gap-5 sm:grid-cols-2">
         <section className="app-panel p-5">
-          <Mail className="size-5 text-[color:var(--app-teal)]" aria-hidden="true" />
+          <Mail className="size-5 text-app-teal" aria-hidden="true" />
           <h2 className="mt-3">Atendimento por e-mail</h2>
           <p>Inclua uma descrição objetiva e, se necessário, a página onde ocorreu o problema.</p>
           <a className="app-button app-button-primary mt-4 inline-flex" href={`mailto:${contactEmail}`}>
@@ -31,7 +31,7 @@ export default function ContactPage() {
         </section>
         <section className="app-panel p-5">
           <MessageCircleQuestion
-            className="size-5 text-[color:var(--app-danger-text)]"
+            className="size-5 text-app-danger-text"
             aria-hidden="true"
           />
           <h2 className="mt-3">Segurança e privacidade</h2>

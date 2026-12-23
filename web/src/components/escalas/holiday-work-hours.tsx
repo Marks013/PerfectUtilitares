@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type SubmitEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { z } from "zod";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
@@ -197,7 +197,7 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
     if (result) onSaved?.(result.entry);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (remove) return;
     if (person?.category === "EMPLOYEE") void save({ mode: "MARKED" });

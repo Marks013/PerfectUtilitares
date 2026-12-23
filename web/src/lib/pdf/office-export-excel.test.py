@@ -72,6 +72,24 @@ class ExcelExportTests(unittest.TestCase):
         self.assertEqual(sheet["A3"].data_type, "s")
         self.assertEqual(sheet["A2"].value, "Texto simples preservado")
 
+    def test_control_characters_from_the_pdf_do_not_stop_the_export(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        path = Path(temporary.name)
+        make_pdf(path / "source.pdf", [(40, 750, "Nota")])
+        with pdfplumber.open(path / "source.pdf") as pdf:
+            page = pdf.pages[0]
+            # A damaged ToUnicode map yields control characters in real words.
+            for char in page.chars:
+                if char["text"] == "o":
+                    char["text"] = "\x02"
+                elif char["text"] == "a":
+                    char["text"] = "\x1f="
+            engine.export_excel(pdf, path / "result.xlsx")
+        book = load_workbook(path / "result.xlsx")
+        self.addCleanup(book.close)
+        self.assertEqual(book.active["A1"].value, "Nt=")
+
     def test_borderless_table_has_real_columns(self):
         texts = [(40, y, left) for y, left in [(750, "Produto"), (720, "Caneta"), (690, "Papel"), (660, "Livro")]]
         texts += [(250, y, right) for y, right in [(750, "Valor"), (720, "12,50"), (690, "25,00"), (660, "30,00")]]

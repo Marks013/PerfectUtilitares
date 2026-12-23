@@ -9,14 +9,11 @@ import {
   PHOTO_DEFAULTS,
   type PhotoSettings,
 } from "@/lib/photos/schema";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 export type ResultFile = {
   blob: Blob;
   fileName: string;
   label: string;
-};
-
-type ApiErrorBody = {
-  error?: string | { message?: string };
 };
 
 type CropMode = "auto" | "manual";
@@ -86,21 +83,8 @@ export function getPhotoSettingsStorageKey(userId: string) {
 
 export class PhotoWorkspaceError extends Error {}
 
-export async function getErrorMessage(response: Response) {
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") {
-      return data.error;
-    }
-
-    return (
-      data.error?.message ??
-      "Não foi possível processar a imagem. Revise a foto e tente novamente."
-    );
-  } catch {
-    return "Não foi possível processar a imagem. Revise a foto e tente novamente.";
-  }
-}
+export const getErrorMessage = (response: Response) =>
+  readResponseErrorMessage(response, "Não foi possível processar a imagem. Revise a foto e tente novamente.");
 
 export function describePhotoZipResult(headers: Headers, requestedCount: number) {
   const readCount = (name: string) => {

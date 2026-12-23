@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { requireReajusteAccess } from "@/lib/reajuste-salarial/access.server";
+import { reajusteDisabledResponse } from "@/lib/reajuste-salarial/feature";
 import { buildIntegratedAdvanceSummary, parseOptionalAdvanceEventSettings } from "@/lib/reajuste-salarial/advance-events";
 import { buildEventAdjustmentReport } from "@/lib/reajuste-salarial/event-adjustments";
 import { parseSalaryEventWorkbook } from "@/lib/reajuste-salarial/event-parser";
@@ -109,6 +110,8 @@ export function GET() {
 }
 
 export async function POST(request: Request) {
+  const disabled = reajusteDisabledResponse();
+  if (disabled) return disabled;
   const originError = requireSameOrigin(request);
   if (originError) return originError;
 

@@ -404,3 +404,15 @@ describe("GET optional operational PDF", () => {
     const body = await response.text(); expect(body).toContain("ESCALA_OPERATIONAL_FONT_UNSUPPORTED"); expect(body).not.toContain("漢");
   });
 });
+
+describe("operational report unexpected failures", () => {
+  it("records only the error class and code, never the message", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "P2024" }));
+    try {
+      const response = await GET(request());
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_operational_report_failure", name: "TypeError", code: "P2024" }));
+    } finally { log.mockRestore(); }
+  });
+});

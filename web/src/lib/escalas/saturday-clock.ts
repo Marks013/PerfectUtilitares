@@ -4,9 +4,9 @@
  * alternative: `shiftIds` never receive it, and everything that learns or compares "the clock of a person" reverts it.
  * A shorter or longer Saturday is left alone, as is any clock chosen by hand or different from the FPRE136 weekday.
  */
+import { manualCatalogShift, manualShiftAt } from "./shift-catalog/manual-shift";
 import { dayOfWeek, workbookHistoryDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
-import { manualCatalogShift, manualShiftAt } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, markingsFromShift, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { readImportedClockMarks } from "./shift-catalog/export-clock-integrity";

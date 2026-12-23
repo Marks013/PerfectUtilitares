@@ -21,6 +21,7 @@ import {
   formatCpf,
 } from "./unimed-calculation-utils";
 import styles from "./unimed.module.css";
+import { panelFieldClass } from "@/components/ui/classes";
 
 type ValuesSectionProps = {
   form: FormValues;
@@ -59,22 +60,22 @@ export function UnimedCalculationValuesSection({
     <section className={styles.section}>
 
       {form.reasonCode !== "1" ? (
-        <details className="group rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)]">
+        <details className="group rounded-xl border border-app-border bg-app-surface">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 marker:hidden">
           <div className="min-w-0">
-            <p className="text-sm font-black text-[color:var(--app-fg)]">Titular</p>
-            <p className="truncate text-xs text-[color:var(--app-muted)]">
+            <p className="text-sm font-black text-app-fg">Titular</p>
+            <p className="truncate text-xs text-app-muted">
               {form.employeeName || "Dados do plano"}
             </p>
           </div>
-          <span className="shrink-0 text-xs font-bold text-[color:var(--app-teal)] group-open:hidden">
+          <span className="shrink-0 text-xs font-bold text-app-teal group-open:hidden">
             Editar
           </span>
-          <span className="hidden shrink-0 text-xs font-bold text-[color:var(--app-muted)] group-open:inline">
+          <span className="hidden shrink-0 text-xs font-bold text-app-muted group-open:inline">
             Recolher
           </span>
         </summary>
-        <div className="grid gap-4 border-t border-[color:var(--app-border)] p-4 md:grid-cols-3">
+        <div className="grid gap-4 border-t border-app-border p-4 md:grid-cols-3">
           <MoneyInput
             id="unimed-invoice"
             label="Plano na fatura"
@@ -114,19 +115,19 @@ export function UnimedCalculationValuesSection({
         tabIndex={-1}
         aria-invalid={Boolean(errors.dependents)}
         aria-describedby={errors.dependents ? "unimed-dependents-error" : undefined}
-        className="mt-7 scroll-mt-24 rounded-xl border-t border-[color:var(--app-border)] pt-6 focus-visible:outline-2 focus-visible:outline-[color:var(--app-coral)]"
+        className="mt-7 scroll-mt-24 rounded-xl border-t border-app-border pt-6 focus-visible:outline-2 focus-visible:outline-app-coral"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <UsersRound
-              className="size-5 text-[color:var(--app-teal)]"
+              className="size-5 text-app-teal"
               aria-hidden="true"
             />
             <div>
-              <h3 className="text-sm font-black text-[color:var(--app-fg)]">
+              <h3 className="text-sm font-black text-app-fg">
                 Dependentes
               </h3>
-              <p className="text-xs text-[color:var(--app-muted)]">
+              <p className="text-xs text-app-muted">
                 Até {MAX_DEPENDENTS} dependentes por cálculo.
               </p>
             </div>
@@ -140,7 +141,7 @@ export function UnimedCalculationValuesSection({
               ])
             }
             disabled={form.dependents.length >= MAX_DEPENDENTS}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-teal)] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg transition hover:border-app-teal disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Plus className="size-4" aria-hidden="true" />
             Adicionar dependente
@@ -150,17 +151,17 @@ export function UnimedCalculationValuesSection({
         <FieldError id="unimed-dependents-error" message={errors.dependents} />
 
         {form.dependents.length === 0 ? (
-          <div className="mt-5 rounded-xl border border-dashed border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-5 text-center text-sm text-[color:var(--app-muted)]">
+          <div className="mt-5 rounded-xl border border-dashed border-app-border-strong bg-app-surface px-4 py-5 text-center text-sm text-app-muted">
             Nenhum dependente incluído neste cálculo.
           </div>
         ) : (
-          <div className="mt-4 overflow-hidden rounded-xl border border-[color:var(--app-border)]">
+          <div className="mt-4 overflow-hidden rounded-xl border border-app-border">
             {form.dependents.map((dependent, index) => {
               const dependentError = errors[`dependent-${dependent.id}`];
               return (
                 <div
                   key={dependent.id}
-                  className="flex items-start gap-3 border-b border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 py-2.5 last:border-b-0"
+                  className="flex items-start gap-3 border-b border-app-border bg-app-surface px-3 py-2.5 last:border-b-0"
                 >
                   <input
                     type="checkbox"
@@ -168,29 +169,29 @@ export function UnimedCalculationValuesSection({
                     onChange={(event) =>
                       updateDependent(dependent.id, "selected", event.target.checked)
                     }
-                    className="mt-1 size-5 shrink-0 accent-[color:var(--app-teal)]"
+                    className="mt-1 size-5 shrink-0 accent-app-teal"
                     aria-label={`Incluir ${dependent.name || `dependente ${index + 1}`} no cálculo`}
                   />
                   <details id={`dependent-${dependent.id}`} className="group min-w-0 flex-1">
                     <summary aria-invalid={Boolean(dependentError)} aria-describedby={dependentError ? `dependent-${dependent.id}-error` : undefined} className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 marker:hidden">
                       <div className="min-w-0">
-                        <h4 className="truncate text-sm font-black text-[color:var(--app-fg)]">
+                        <h4 className="truncate text-sm font-black text-app-fg">
                           {dependent.name || `Dependente ${index + 1}`}
                         </h4>
-                        <p className="text-xs text-[color:var(--app-muted)]">
+                        <p className="text-xs text-app-muted">
                           {dependent.selected ? "Incluído no cálculo" : "Fora deste cálculo"}
                           {dependent.age !== null ? ` · ${dependent.age} anos` : ""}
                         </p>
                       </div>
-                      <span className="shrink-0 text-xs font-bold text-[color:var(--app-teal)] group-open:hidden">
+                      <span className="shrink-0 text-xs font-bold text-app-teal group-open:hidden">
                         Editar
                       </span>
-                      <span className="hidden shrink-0 text-xs font-bold text-[color:var(--app-muted)] group-open:inline">
+                      <span className="hidden shrink-0 text-xs font-bold text-app-muted group-open:inline">
                         Recolher
                       </span>
                     </summary>
                     <FieldError id={`dependent-${dependent.id}-error`} message={dependentError} />
-                    <div className="mt-3 grid gap-4 border-t border-[color:var(--app-border)] pt-3 md:grid-cols-2 xl:grid-cols-4">
+                    <div className="mt-3 grid gap-4 border-t border-app-border pt-3 md:grid-cols-2 xl:grid-cols-4">
                     <div>
                       <FieldLabel
                         htmlFor={`dependent-${dependent.id}-name`}
@@ -209,7 +210,7 @@ export function UnimedCalculationValuesSection({
                             event.target.value,
                           )
                         }
-                        className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+                        className={panelFieldClass}
                       />
                     </div>
                     {dependent.source === "MANUAL" ? (
@@ -235,7 +236,7 @@ export function UnimedCalculationValuesSection({
                               formatCpf(event.target.value),
                             )
                           }
-                          className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+                          className={panelFieldClass}
                         />
                       </div>
                     ) : null}
@@ -259,7 +260,7 @@ export function UnimedCalculationValuesSection({
                               event.target.value || null,
                             )
                           }
-                          className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
+                          className={panelFieldClass}
                         />
                       </div>
                     ) : null}
@@ -282,9 +283,9 @@ export function UnimedCalculationValuesSection({
                             event.target.value,
                           )
                         }
-                        className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)] read-only:cursor-default read-only:opacity-75"
+                        className="min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg transition focus:border-app-teal read-only:cursor-default read-only:opacity-75"
                       />
-                      <p className="mt-1 text-xs text-[color:var(--app-muted)]">
+                      <p className="mt-1 text-xs text-app-muted">
                         {dependent.source === "OFFICIAL"
                           ? "Data da base; usa a inclusão do titular quando ausente."
                           : "Se ficar vazia, será usada a inclusão do titular."}
@@ -306,9 +307,9 @@ export function UnimedCalculationValuesSection({
                             aria-busy={isCalculating}
                             aria-describedby={`dependent-${dependent.id}-pricing-hint`}
                             readOnly
-                            className="min-h-11 w-full cursor-default rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)] opacity-75"
+                            className="min-h-11 w-full cursor-default rounded-xl border border-app-border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg opacity-75"
                           />
-                          <p id={`dependent-${dependent.id}-pricing-hint`} className="mt-1 text-xs text-[color:var(--app-muted)]" role="status">
+                          <p id={`dependent-${dependent.id}-pricing-hint`} className="mt-1 text-xs text-app-muted" role="status">
                             {!dependent.selected
                               ? "Marque este dependente para calcular sua mensalidade."
                               : !selectedBeneficiary
@@ -330,7 +331,7 @@ export function UnimedCalculationValuesSection({
                           >
                             Acessório Funeral
                           </FieldLabel>
-                          <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-semibold text-[color:var(--app-fg)]">
+                          <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-app-border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg">
                             <input
                               id={`dependent-${dependent.id}-has-addon`}
                               type="checkbox"
@@ -342,7 +343,7 @@ export function UnimedCalculationValuesSection({
                                   event.target.checked,
                                 )
                               }
-                              className="size-5 accent-[color:var(--app-teal)]"
+                              className="size-5 accent-app-teal"
                             />
                             {dependent.hasAddon
                               ? dependent.addonAmount || "Calculando..."
@@ -398,7 +399,7 @@ export function UnimedCalculationValuesSection({
                               ),
                             )
                           }
-                          className="inline-flex min-h-9 items-center gap-2 app-radius-lg border border-[color:var(--app-danger-border)] px-3 text-xs font-black text-[color:var(--app-danger-text)] transition hover:bg-[color:var(--app-danger-soft)]"
+                          className="inline-flex min-h-9 items-center gap-2 app-radius-lg border border-app-danger-border px-3 text-xs font-black text-app-danger-text transition hover:bg-app-danger-soft"
                           aria-label={`Remover dependente ${index + 1}`}
                         >
                           <Trash2 className="size-4" aria-hidden="true" />

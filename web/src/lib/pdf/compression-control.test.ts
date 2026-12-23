@@ -97,6 +97,7 @@ import {
   rasterizePdfForCompression,
 } from "@/lib/pdf/compression";
 import { analyzePdfCompressionProfile } from "@/lib/pdf/compression-analyzer";
+import { runCompressionTool } from "@/lib/pdf/compression-process";
 import { validateSemanticCandidate } from "@/lib/pdf/compression-semantic";
 
 function compressionOptions(
@@ -291,6 +292,30 @@ describe("PDF compression control paths", () => {
       artifactId: "output-1",
       sizeBytes: 100n,
     });
+  });
+
+  it("keeps the candidate when qpdf succeeds with warnings (exit code 3)", async () => {
+    mockQpdfClose(3);
+    mocks.stat.mockImplementation(async (filePath: string) => ({
+      size: filePath === "/tmp/input.pdf" ? 200 : 100,
+    }));
+    const result = await compressPdfFile({
+      inputStorageKey: "jobs/job-1/input.pdf",
+      jobId: "job-1",
+      options: compressionOptions("LOSSLESS"),
+      outputName: "compressed.pdf",
+    });
+    expect(result).toMatchObject({ artifactId: "output-1" });
+    expect(mocks.rename).toHaveBeenCalledWith("/tmp/output.partial.structural.pdf", "/tmp/output.partial");
+  });
+
+  it("accepts exit code 3 from qpdf only, and still rejects qpdf errors", async () => {
+    mockQpdfClose(3);
+    await expect(runCompressionTool("qpdf", [])).resolves.toBeUndefined();
+    for (const [executable, code] of [["qpdf", 2], ["gs", 3], ["python3", 3]] as const) {
+      mockQpdfClose(code);
+      await expect(runCompressionTool(executable, [])).rejects.toMatchObject({ code: "PDF_COMPRESSION_FAILED" });
+    }
   });
 
   it("publishes a validated JPEG result without running additional engines", async () => {

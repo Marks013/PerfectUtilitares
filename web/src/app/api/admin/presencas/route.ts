@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { checkCover, missingCover } from "@/lib/presence/cover-access";
 import { Prisma } from "@/generated/prisma/client";
 import {
@@ -21,8 +22,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const DEFAULT_RETENTION_MS = 180 * 24 * 60 * 60 * 1_000;
+// Newest events first; the screen asks for more as needed.
+const listLimitSchema = z.coerce.number().int().min(1).max(1_000).catch(50);
 
-export async function GET() {
+export async function GET(request: Request) {
   const guard = await requireAdmin();
   if (!guard.ok) return guard.response;
 
@@ -35,6 +38,9 @@ export async function GET() {
     );
   }
 
+  const limit = listLimitSchema.parse(
+    new URL(request.url).searchParams.get("limit") ?? undefined,
+  );
   const events = await prisma.presenceEvent.findMany({
     where: { tenantId },
     select: {
@@ -47,7 +53,8 @@ export async function GET() {
       publicRevision: true,
       _count: { select: { guests: true, gifts: true } },
     },
-    orderBy: { startsAt: "desc" },
+    orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+    take: limit,
   });
 
   return NextResponse.json(events, {

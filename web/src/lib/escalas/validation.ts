@@ -1,3 +1,4 @@
+import { assignmentKey } from "./assignment-key";
 import { withoutCoverageAdvisories } from "./coverage-advisories";
 import type { EscalaInput, EscalaIssue, EscalaValidation } from "./types";
 import { applyBranchRestCalendar, variableRestIssues } from "./rest-configuration";
@@ -14,7 +15,6 @@ import { validateCoverage, validateJourney, validateUntimedDuty, workJourney, ty
 import { CCT_FROM, CCT_UNTIL, SUPERMARKET_CCT, transitionWeeks, usesMixed42, usesMixed42Week } from "./labor-rules";
 import { storeClosingIssueMessage, workAfterStoreClosing } from "./store-hours";
 import { referenceExpiryNotice, referenceNotices } from "./reference-notices";
-import { assignmentKey } from "./manual-absence";
 import { inheritedOpenHolidayRestKeys, usesSoftMonthlyCarry } from "./monthly-carry-guard";
 import { requiredMonthlyBoundaryRests } from "./monthly-boundary-rest";
 import { trainingJourneyIssues } from "./training-journey-guard";

@@ -1,6 +1,6 @@
+import { assignmentKey } from "./assignment-key";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { dateRange, operationalDates } from "./dates";
-import { assignmentKey } from "./manual-absence";
 import { openingWeekWithOneOpenDay } from "./monthly-boundary-rest";
 import { isDecember2026Cutover, isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 import { applyBranchRestCalendar } from "./rest-configuration";

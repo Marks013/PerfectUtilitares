@@ -17,6 +17,9 @@ import {
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 import { PdfWorkspaceError } from "./pdf-job-polling";
+import { readApiError, triggerDownload } from "./pdf-client";
+
+export { readApiError, triggerDownload };
 
 export type EditorOperation = "EDIT" | "ANNOTATE";
 export type EditorTool = "SELECT" | "TEXT" | "HIGHLIGHT" | "RECTANGLE" | "DRAW";
@@ -68,18 +71,6 @@ export const TOOL_OPTIONS: Array<{
   { icon: Square, label: "Retângulo", value: "RECTANGLE" },
   { icon: Pencil, label: "Desenhar", value: "DRAW" },
 ];
-
-export function readApiError(value: unknown, fallback: string) {
-  return (value as ApiError | null)?.error?.message ?? fallback;
-}
-
-export function triggerDownload(url: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
 
 export async function createJob(operation: EditorOperation, signal?: AbortSignal) {
   const response = await fetch("/api/pdf/jobs", {

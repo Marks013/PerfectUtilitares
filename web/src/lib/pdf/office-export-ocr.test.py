@@ -27,6 +27,7 @@ def load(name, filename):
 engine = load("office_export_main", "office-export.py")
 make_pdf = load("office_export_word_fixture", "office-export-word.test.py").make_pdf
 BACKGROUND = "q 600 0 0 800 0 0 cm /Im1 Do Q"
+FOOTER = "BT /F1 10 Tf 0 Tr 50 30 Td (Arquivo interno) Tj ET"
 LEGACY = ["A reuniao com a equipe recebeu uma solicitacao para a revisao em 2026.",
           "A comissao verificou os documentos das filiais para uma nova apuracao.",
           "A decisao foi tomada com informacoes da equipe e de todos os setores."]
@@ -191,19 +192,80 @@ class SelectiveOcrTests(unittest.TestCase):
         finally:
             workbook.close()
 
-    def test_rejects_footer_only_or_missing_footer_after_ocr(self):
+    def test_reports_a_mixed_page_whose_scan_was_not_read(self):
         source, target = self.directory / "scan.pdf", self.directory / "recognized.pdf"
-        footer = "BT /F1 10 Tf 0 Tr 50 30 Td (Arquivo interno) Tj ET"
-        mixed_scan = {**sample([]), "commands": [footer]}
-        make_pdf(source, [mixed_scan])
+        make_pdf(source, [{**sample([]), "commands": [FOOTER]}])
         _, _, mixed = engine.inspect_pdf(source, detect_mixed=True)
         self.assertEqual(list(mixed), [1])
-        for result in (mixed_scan, sample(["Balanco consolidado mensal"])):
+        for result in ({**sample([]), "commands": [FOOTER]}, sample(["Balanco consolidado mensal"])):
             with self.subTest(result=result), patch.object(engine, "run_ocr"):
                 make_pdf(target, [result])
-                with self.assertRaisesRegex(engine.ExportError, "PDF_OFFICE_OCR_PARTIAL"):
-                    engine.recognize_mixed_pages(source, target, mixed, 30)
+                self.assertEqual(engine.recognize_mixed_pages(source, target, mixed, 30), [1])
+        with patch.object(engine, "run_ocr"):
+            make_pdf(target, [])
+            with self.assertRaisesRegex(engine.ExportError, "PDF_OFFICE_OCR_PARTIAL"):
+                engine.recognize_mixed_pages(source, target, mixed, 30)
 
+    def run_main(self, pages, extension, recognized=None):
+        """Run the whole export with an OCR stub; `recognized` maps page number to its OCR result."""
+        source, output = self.directory / "source.pdf", self.directory / ("result." + extension)
+        make_pdf(source, pages)
+        current = list(pages)
+
+        def fake_ocr(args, **_):
+            for number in map(int, args[args.index("--pages") + 1].split(",")):
+                current[number - 1] = (recognized or {}).get(number, current[number - 1])
+            make_pdf(Path(args[-1]), current)
+            return SimpleNamespace(returncode=0)
+
+        captured = io.StringIO()
+        limit_runtime = SimpleNamespace(setrlimit=lambda *_: None, RLIMIT_AS=0, RLIMIT_CPU=1)
+        with patch.dict(sys.modules, resource=limit_runtime), patch.object(sys, "argv", ["office-export.py", str(source), str(output), extension]), \
+                patch.object(sys, "stdout", captured), patch.object(engine.logging, "disable"), \
+                patch.object(engine.subprocess, "run", side_effect=fake_ocr) as command:
+            # Font measurement also shells out; keep it away from the OCR stub.
+            command.side_effect = lambda args, **options: fake_ocr(args, **options) if args[0] == "ocrmypdf" \
+                else SimpleNamespace(stdout="", returncode=1)
+            engine.main()
+        return output
+
+    def test_word_recognizes_a_scanned_page_that_has_a_native_footer(self):
+        recognized = sample(["Balanco consolidado mensal"])
+        recognized["commands"].append(FOOTER)
+        output = self.run_main([{**sample([]), "commands": [FOOTER]}], "docx", {1: recognized})
+        body = "".join(text.text or "" for text in Document(output).element.body.xpath(".//w:t"))
+        self.assertIn("Balanco consolidado mensal", body)
+        self.assertEqual(body.count("Arquivo interno"), 1)
+
+    def test_an_unreadable_page_is_kept_as_an_image_beside_the_other_pages(self):
+        pages = [sample(["DIGITAL PAYLOAD 123"], visible=True, background=False),
+                 sample([]), {**sample([]), "commands": [FOOTER]}]
+        word = Document(self.run_main(pages, "docx"))
+        body = "".join(text.text or "" for text in word.element.body.xpath(".//w:t"))
+        self.assertIn("DIGITAL PAYLOAD 123", body)
+        self.assertEqual(body.count("Arquivo interno"), 1)
+        self.assertEqual(len(word.sections), 3)
+        # One full-page picture for the blank scan and one for the unread footer page.
+        self.assertEqual(len(word.element.xpath("//wp:anchor[@behindDoc='1']")), 2)
+        workbook = load_workbook(self.run_main(pages, "xlsx"))
+        try:
+            sheets = workbook.worksheets
+            self.assertEqual([len(sheet._images) for sheet in sheets], [0, 1, 1])
+            self.assertIn("mantida como imagem", sheets[1]["A1"].value)
+            values = [value for row in sheets[2].values for value in row]
+            self.assertIn("Arquivo interno", values)
+        finally:
+            workbook.close()
+
+    def test_fails_only_when_no_page_yields_any_text(self):
+        for extension in ("docx", "xlsx"):
+            with self.subTest(extension=extension), self.assertRaisesRegex(engine.ExportError, "PDF_OFFICE_OCR_NO_TEXT"):
+                self.run_main([sample([]), sample([])], extension)
+
+    def test_a_searchable_scan_with_little_text_keeps_its_normal_layout(self):
+        word = Document(self.run_main([sample(["Recibo 42"])], "docx"))
+        self.assertIn("Recibo 42", "".join(t.text or "" for t in word.element.body.xpath(".//w:t")))
+        self.assertFalse(word.element.xpath("//wp:anchor[@behindDoc='1']"))
 
 if __name__ == "__main__":
     unittest.main()

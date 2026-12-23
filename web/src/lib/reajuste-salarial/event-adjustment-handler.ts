@@ -9,6 +9,7 @@ import { recordUserUsage } from "@/lib/usage/record";
 import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
 import { requireReajusteAccess } from "./access.server";
 import { SalaryAdjustmentError } from "./errors";
+import { reajusteDisabledResponse } from "./feature";
 import { buildEventAdjustmentReport } from "./event-adjustments";
 import { generateEventAdjustmentPdf } from "./event-adjustment-pdf";
 import { parseEventAdjustmentFiles, parseEventAdjustmentSettings, validateEventAdjustmentFiles } from "./event-adjustment-request";
@@ -18,6 +19,8 @@ import { hasDeclaredReajusteContentLength } from "./request-security";
 import { parseExcludeAbsentLatest, parseSalaryAdvanceScope } from "./payroll-scope";
 
 export async function handleEventAdjustment(request: Request, output: "analysis" | "pdf") {
+  const disabled = reajusteDisabledResponse();
+  if (disabled) return disabled;
   const originError = requireSameOrigin(request);
   if (originError) return originError;
   const access = await requireReajusteAccess();

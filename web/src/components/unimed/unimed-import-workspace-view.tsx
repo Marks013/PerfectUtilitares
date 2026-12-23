@@ -20,12 +20,12 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               pronta para uso quando possuir os dados necessários.
             </p>
           </div>
-          <div className="flex items-start gap-3 rounded-2xl border border-[color:var(--app-success-border)] bg-[color:var(--app-success-soft)] p-4 lg:max-w-sm">
+          <div className="flex items-start gap-3 rounded-2xl border border-app-success-border bg-app-success-soft p-4 lg:max-w-sm">
             <LockKeyhole
-              className="mt-0.5 size-5 shrink-0 text-[color:var(--app-teal)]"
+              className="mt-0.5 size-5 shrink-0 text-app-teal"
               aria-hidden="true"
             />
-            <p className="text-xs leading-5 text-[color:var(--app-fg)]">
+            <p className="text-xs leading-5 text-app-fg">
               Originais ficam somente nesta seleção e na requisição ativa. Após
               resposta, referências locais são liberadas.
             </p>
@@ -35,26 +35,26 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-6">
-          <section className="rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)] sm:p-6">
+          <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
             <div className="flex items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-gold)]">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-app-surface-strong text-app-gold">
                 <CalendarDays className="size-5" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="text-lg font-black text-[color:var(--app-fg)]">
+                <h2 className="text-lg font-black text-app-fg">
                   Competência
                 </h2>
-                <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+                <p className="mt-1 text-sm text-app-muted">
                   Mês que será validado e publicado.
                 </p>
               </div>
             </div>
             <label
               htmlFor="unimed-import-competency"
-              className="mt-5 block text-sm font-bold text-[color:var(--app-fg)]"
+              className="mt-5 block text-sm font-bold text-app-fg"
             >
               Mês e ano
-              <span className="ml-1 text-[color:var(--app-danger-text)]">*</span>
+              <span className="ml-1 text-app-danger-text">*</span>
             </label>
             <input
               id="unimed-import-competency"
@@ -72,20 +72,20 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                   setPayrollLoanState({ status: "idle", progress: 0 });
                 }
               }}
-              className="mt-2 min-h-11 w-full max-w-xs rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3 py-2.5 text-sm font-bold text-[color:var(--app-fg)] focus:border-[color:var(--app-teal)] disabled:opacity-50"
+              className="mt-2 min-h-11 w-full max-w-xs rounded-xl border border-app-border bg-app-input px-3 py-2.5 text-sm font-bold text-app-fg focus:border-app-teal disabled:opacity-50"
             />
           </section>
 
-          <section className="rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)] sm:p-6">
+          <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
             <div className="mb-5">
-              <h2 className="text-lg font-black text-[color:var(--app-fg)]">
+              <h2 className="text-lg font-black text-app-fg">
                 Arquivos de origem
               </h2>
-              <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+              <p className="mt-1 text-sm text-app-muted">
                 Importe uma ou mais fontes, em qualquer combinação. Máximo de 50
                 CSVs, 10 MB por arquivo e 20 MB no conjunto.
               </p>
-              <p className="mt-2 text-xs font-semibold text-[color:var(--app-gold)]">
+              <p className="mt-2 text-xs font-semibold text-app-gold">
                 Atenção: os dois conjuntos usam os mesmos nomes de lojas.
                 Confira os cabeçalhos antes de selecionar.
               </p>
@@ -148,12 +148,12 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
             </div>
           </section>
 
-          <section className="rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)] sm:p-6">
+          <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
             <div className="mb-5">
-              <h2 className="text-lg font-black text-[color:var(--app-fg)]">
+              <h2 className="text-lg font-black text-app-fg">
                 Empréstimo Consignado
               </h2>
-              <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+              <p className="mt-1 text-sm text-app-muted">
                 Importação independente por competência. Use preferencialmente o
                 arquivo bruto, na aba Planilha1. A aba GERAL também é aceita
                 quando contém todos os campos essenciais.
@@ -174,7 +174,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               />
             </div>
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-[color:var(--app-muted)]">
+              <p className="text-xs text-app-muted">
                 A importação substitui somente os consignados da competência
                 selecionada.
               </p>
@@ -182,7 +182,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 type="button"
                 onClick={() => requestConfirmation("payrollLoan")}
                 disabled={isBusy}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-4 py-2.5 text-sm font-black text-[color:var(--app-action-text)] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-4 py-2.5 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
               >
                 {isPayrollLoanBusy ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -196,11 +196,11 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
             {payrollLoanState.status === "uploading" ||
             payrollLoanState.status === "processing" ? (
               <div
-                className="mt-4 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4"
+                className="mt-4 rounded-xl border border-app-border bg-app-surface p-4"
                 aria-live="polite"
               >
-                <div className="flex items-center gap-2 text-sm font-black text-[color:var(--app-fg)]">
-                  <Loader2 className="size-4 animate-spin text-[color:var(--app-teal)]" />
+                <div className="flex items-center gap-2 text-sm font-black text-app-fg">
+                  <Loader2 className="size-4 animate-spin text-app-teal" />
                   {payrollLoanState.status === "uploading"
                     ? `${payrollLoanState.progress}% enviado`
                     : "Validando e vinculando contratos"}
@@ -210,14 +210,14 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
 
             {payrollLoanState.status === "error" ? (
               <div
-                className="mt-4 rounded-xl border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-4"
+                className="mt-4 rounded-xl border border-app-danger-border bg-app-danger-soft p-4"
                 role="alert"
               >
-                <div className="flex items-center gap-2 font-black text-[color:var(--app-fg)]">
-                  <AlertCircle className="size-4 text-[color:var(--app-danger-text)]" />
+                <div className="flex items-center gap-2 font-black text-app-fg">
+                  <AlertCircle className="size-4 text-app-danger-text" />
                   Consignados não importados
                 </div>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[color:var(--app-muted)]">
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-app-muted">
                   {payrollLoanState.messages.map((message) => (
                     <li key={message}>{message}</li>
                   ))}
@@ -227,31 +227,31 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
 
             {payrollLoanState.status === "success" ? (
               <div
-                className="mt-4 rounded-xl border border-[color:var(--app-success-border)] bg-[color:var(--app-success-soft)] p-4"
+                className="mt-4 rounded-xl border border-app-success-border bg-app-success-soft p-4"
                 aria-live="polite"
               >
-                <div className="flex items-center gap-2 font-black text-[color:var(--app-fg)]">
-                  <CheckCircle2 className="size-5 text-[color:var(--app-lime)]" />
+                <div className="flex items-center gap-2 font-black text-app-fg">
+                  <CheckCircle2 className="size-5 text-app-lime" />
                   {payrollLoanState.result.idempotent
                     ? "Consignados já estavam atualizados"
                     : "Consignados importados"}
                 </div>
                 <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                   <div>
-                    <dt className="text-xs text-[color:var(--app-muted)]">
+                    <dt className="text-xs text-app-muted">
                       Contratos
                     </dt>
-                    <dd className="font-black text-[color:var(--app-fg)]">
+                    <dd className="font-black text-app-fg">
                       {payrollLoanState.result.summary.payrollLoans.toLocaleString(
                         "pt-BR",
                       )}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[color:var(--app-muted)]">
+                    <dt className="text-xs text-app-muted">
                       Total das parcelas
                     </dt>
-                    <dd className="font-black text-[color:var(--app-fg)]">
+                    <dd className="font-black text-app-fg">
                       {payrollLoanState.result.summary.totalInstallmentAmount.toLocaleString(
                         "pt-BR",
                         { style: "currency", currency: "BRL" },
@@ -259,38 +259,38 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[color:var(--app-muted)]">
+                    <dt className="text-xs text-app-muted">
                       Aba processada
                     </dt>
-                    <dd className="font-black text-[color:var(--app-fg)]">
+                    <dd className="font-black text-app-fg">
                       {payrollLoanState.result.summary.sourceSheet}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[color:var(--app-muted)]">
+                    <dt className="text-xs text-app-muted">
                       Vínculos por CPF
                     </dt>
-                    <dd className="font-black text-[color:var(--app-fg)]">
+                    <dd className="font-black text-app-fg">
                       {payrollLoanState.result.summary.matchedByCpf.toLocaleString(
                         "pt-BR",
                       )}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[color:var(--app-muted)]">
+                    <dt className="text-xs text-app-muted">
                       Vínculos por matrícula
                     </dt>
-                    <dd className="font-black text-[color:var(--app-fg)]">
+                    <dd className="font-black text-app-fg">
                       {payrollLoanState.result.summary.matchedByRegistration.toLocaleString(
                         "pt-BR",
                       )}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[color:var(--app-muted)]">
+                    <dt className="text-xs text-app-muted">
                       Sem vínculo
                     </dt>
-                    <dd className="font-black text-[color:var(--app-fg)]">
+                    <dd className="font-black text-app-fg">
                       {payrollLoanState.result.summary.unmatched.toLocaleString(
                         "pt-BR",
                       )}
@@ -298,7 +298,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                   </div>
                 </dl>
                 {payrollLoanState.result.summary.warnings > 0 ? (
-                  <p className="mt-3 text-xs font-bold text-[color:var(--app-gold)]">
+                  <p className="mt-3 text-xs font-bold text-app-gold">
                     {payrollLoanState.result.summary.warnings.toLocaleString(
                       "pt-BR",
                     )}{" "}
@@ -311,40 +311,40 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
         </div>
 
         <aside className="space-y-5 xl:sticky xl:top-32">
-          <section className="rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)]">
-            <h2 className="font-black text-[color:var(--app-fg)]">
+          <section className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)]">
+            <h2 className="font-black text-app-fg">
               Resumo da seleção
             </h2>
             <dl className="mt-4 space-y-3 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-[color:var(--app-muted)]">Competência</dt>
-                <dd className="font-black text-[color:var(--app-fg)]">
+                <dt className="text-app-muted">Competência</dt>
+                <dd className="font-black text-app-fg">
                   {selectedMonthLabel(competency)}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-[color:var(--app-muted)]">
+                <dt className="text-app-muted">
                   CSVs beneficiários
                 </dt>
-                <dd className="font-black tabular-nums text-[color:var(--app-fg)]">
+                <dd className="font-black tabular-nums text-app-fg">
                   {beneficiaryFiles.length}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-[color:var(--app-muted)]">CSVs faturas</dt>
-                <dd className="font-black tabular-nums text-[color:var(--app-fg)]">
+                <dt className="text-app-muted">CSVs faturas</dt>
+                <dd className="font-black tabular-nums text-app-fg">
                   {invoiceFiles.length}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-[color:var(--app-muted)]">XLSX endereço</dt>
-                <dd className="font-black tabular-nums text-[color:var(--app-fg)]">
+                <dt className="text-app-muted">XLSX endereço</dt>
+                <dd className="font-black tabular-nums text-app-fg">
                   {addressFiles.length}
                 </dd>
               </div>
-              <div className="flex justify-between gap-3 border-t border-[color:var(--app-border)] pt-3">
-                <dt className="text-[color:var(--app-muted)]">Tamanho total</dt>
-                <dd className="font-black tabular-nums text-[color:var(--app-fg)]">
+              <div className="flex justify-between gap-3 border-t border-app-border pt-3">
+                <dt className="text-app-muted">Tamanho total</dt>
+                <dd className="font-black tabular-nums text-app-fg">
                   {bytesLabel(baseBytes)}
                 </dd>
               </div>
@@ -355,7 +355,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 type="button"
                 onClick={() => requestConfirmation("base")}
                 disabled={isBusy}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-4 py-3 text-sm font-black text-[color:var(--app-action-text)] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-4 py-3 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
               >
                 {isBusy ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -367,7 +367,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               <button
                 type="button"
                 onClick={reset}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-black text-[color:var(--app-fg)]"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2.5 text-sm font-black text-app-fg"
               >
                 <RotateCcw className="size-4" aria-hidden="true" />
                 Limpar
@@ -377,21 +377,21 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
 
           {state.status === "uploading" || state.status === "processing" ? (
             <section
-              className="rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)]"
+              className="rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)]"
               aria-live="polite"
             >
               <div className="flex items-center gap-3">
                 <Loader2
-                  className="size-5 animate-spin text-[color:var(--app-teal)]"
+                  className="size-5 animate-spin text-app-teal"
                   aria-hidden="true"
                 />
                 <div>
-                  <h2 className="text-sm font-black text-[color:var(--app-fg)]">
+                  <h2 className="text-sm font-black text-app-fg">
                     {state.status === "uploading"
                       ? "Enviando arquivos"
                       : "Validando e conciliando"}
                   </h2>
-                  <p className="mt-1 text-xs text-[color:var(--app-muted)]">
+                  <p className="mt-1 text-xs text-app-muted">
                     {state.status === "uploading"
                       ? `${state.progress}% enviado`
                       : "Publicação transacional em andamento."}
@@ -399,14 +399,14 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 </div>
               </div>
               <div
-                className="mt-4 h-2 overflow-hidden rounded-full bg-[color:var(--app-surface-strong)]"
+                className="mt-4 h-2 overflow-hidden rounded-full bg-app-surface-strong"
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={state.progress}
               >
                 <div
-                  className={`h-full rounded-full bg-[color:var(--app-teal)] transition-[width] ${
+                  className={`h-full rounded-full bg-app-teal transition-[width] ${
                     state.status === "processing" ? "animate-pulse" : ""
                   }`}
                   style={{ width: `${state.progress}%` }}
@@ -417,17 +417,17 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
 
           {state.status === "error" ? (
             <section
-              className="rounded-(--app-radius-lg) border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-5"
+              className="rounded-(--app-radius-lg) border border-app-danger-border bg-app-danger-soft p-5"
               role="alert"
             >
               <AlertCircle
-                className="size-6 text-[color:var(--app-danger-text)]"
+                className="size-6 text-app-danger-text"
                 aria-hidden="true"
               />
-              <h2 className="mt-3 font-black text-[color:var(--app-fg)]">
+              <h2 className="mt-3 font-black text-app-fg">
                 Importação não publicada
               </h2>
-              <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-5 text-[color:var(--app-muted)]">
+              <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-5 text-app-muted">
                 {state.messages.map((message) => (
                   <li key={message}>{message}</li>
                 ))}
@@ -439,23 +439,23 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
 
       {state.status === "success" ? (
         <section
-          className="rounded-(--app-radius-lg) border border-[color:var(--app-success-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)] sm:p-6"
+          className="rounded-(--app-radius-lg) border border-app-success-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6"
           aria-live="polite"
         >
           <div className="flex items-start gap-3">
             <CheckCircle2
-              className="size-8 shrink-0 text-[color:var(--app-lime)]"
+              className="size-8 shrink-0 text-app-lime"
               aria-hidden="true"
             />
             <div>
-              <h2 className="text-xl font-black text-[color:var(--app-fg)]">
+              <h2 className="text-xl font-black text-app-fg">
                 {state.result.idempotent
                   ? "Competência já estava publicada"
                   : state.result.ready
                     ? "Competência pronta para uso"
                     : "Fontes importadas com sucesso"}
               </h2>
-              <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+              <p className="mt-1 text-sm text-app-muted">
                 {state.result.ready
                   ? "A competência contém todas as fontes necessárias."
                   : "A competência foi preservada como incompleta e ainda não substitui a base ativa."}{" "}
@@ -464,8 +464,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
             </div>
           </div>
           {!state.result.ready && state.result.missingSources.length > 0 ? (
-            <div className="mt-4 rounded-xl border border-[color:var(--app-warning-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm text-[color:var(--app-muted)]">
-              <div className="font-black text-[color:var(--app-fg)]">
+            <div className="mt-4 rounded-xl border border-app-warning-border bg-app-warning-soft p-4 text-sm text-app-muted">
+              <div className="font-black text-app-fg">
                 Fontes ainda necessárias
               </div>
               <p className="mt-1">
@@ -496,12 +496,12 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               value={state.result.summary.skippedRows}
             />
           </div>
-          <div className="mt-4 rounded-xl border border-[color:var(--app-warning-border)] bg-[color:var(--app-warning-soft)] p-4">
-            <div className="flex items-center gap-2 font-black text-[color:var(--app-fg)]">
+          <div className="mt-4 rounded-xl border border-app-warning-border bg-app-warning-soft p-4">
+            <div className="flex items-center gap-2 font-black text-app-fg">
               <Archive className="size-4" aria-hidden="true" />
               Alertas de conciliação
             </div>
-            <ul className="mt-2 grid gap-1 text-sm text-[color:var(--app-muted)] sm:grid-cols-3">
+            <ul className="mt-2 grid gap-1 text-sm text-app-muted sm:grid-cols-3">
               <li>
                 Faturas sem vínculo:{" "}
                 {state.result.summary.warnings.unmatchedInvoiceItems}
@@ -517,8 +517,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
             </ul>
             {(state.result.summary.warningDetails?.unmatchedInvoiceItems
               .length ?? 0) > 0 ? (
-              <details className="mt-3 text-sm text-[color:var(--app-muted)]">
-                <summary className="cursor-pointer font-bold text-[color:var(--app-fg)]">
+              <details className="mt-3 text-sm text-app-muted">
+                <summary className="cursor-pointer font-bold text-app-fg">
                   Ver faturas sem vínculo
                 </summary>
                 <p className="mt-2">
@@ -540,8 +540,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
             ) : null}
             {(state.result.summary.warningDetails?.unmatchedDependents.length ??
               0) > 0 ? (
-              <details className="mt-3 text-sm text-[color:var(--app-muted)]">
-                <summary className="cursor-pointer font-bold text-[color:var(--app-fg)]">
+              <details className="mt-3 text-sm text-app-muted">
+                <summary className="cursor-pointer font-bold text-app-fg">
                   Ver dependentes sem titular seguro
                 </summary>
                 <ul className="mt-2 space-y-1">
@@ -558,8 +558,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
             ) : null}
             {(state.result.summary.warningDetails?.ambiguousPlanCodes.length ??
               0) > 0 ? (
-              <details className="mt-3 text-sm text-[color:var(--app-muted)]">
-                <summary className="cursor-pointer font-bold text-[color:var(--app-fg)]">
+              <details className="mt-3 text-sm text-app-muted">
+                <summary className="cursor-pointer font-bold text-app-fg">
                   Ver planos realmente ambíguos
                 </summary>
                 <ul className="mt-2 space-y-1">
@@ -575,8 +575,8 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               </details>
             ) : null}
           </div>
-          <div className="mt-3 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 text-sm text-[color:var(--app-muted)]">
-            <div className="font-black text-[color:var(--app-fg)]">
+          <div className="mt-3 rounded-xl border border-app-border bg-app-card p-4 text-sm text-app-muted">
+            <div className="font-black text-app-fg">
               Banco de endereços complementar
             </div>
             <p className="mt-1">
@@ -596,36 +596,36 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
           if (!open) setConfirmationTarget(null);
         }}
       >
-        <AlertDialogContent className="border-[color:var(--app-border)] bg-[color:var(--app-card)] text-[color:var(--app-fg)]">
+        <AlertDialogContent className="border-app-border bg-app-card text-app-fg">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-[color:var(--app-fg)]">
+            <AlertDialogTitle className="text-app-fg">
               {confirmationTarget === "payrollLoan"
                 ? "Importar empréstimos consignados"
                 : "Importar fontes selecionadas"}{" "}
               em {selectedMonthLabel(competency)}?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-[color:var(--app-muted)]">
+            <AlertDialogDescription className="text-app-muted">
               {confirmationTarget === "payrollLoan"
                 ? "Os contratos da competência serão substituídos somente após a validação completa da planilha. As demais fontes não serão alteradas."
                 : "Somente as fontes indicadas abaixo serão substituídas. Se a competência ainda estiver incompleta, ela será preservada sem substituir a base ativa."}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 text-sm">
+          <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-app-border bg-app-surface p-4 text-sm">
             <div>
-              <dt className="text-xs text-[color:var(--app-subtle)]">
+              <dt className="text-xs text-app-subtle">
                 Arquivos
               </dt>
-              <dd className="mt-1 font-black text-[color:var(--app-fg)]">
+              <dd className="mt-1 font-black text-app-fg">
                 {confirmationTarget === "payrollLoan"
                   ? payrollLoanFiles.length
                   : baseFiles.length}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-[color:var(--app-subtle)]">
+              <dt className="text-xs text-app-subtle">
                 Tamanho
               </dt>
-              <dd className="mt-1 font-black text-[color:var(--app-fg)]">
+              <dd className="mt-1 font-black text-app-fg">
                 {bytesLabel(
                   confirmationTarget === "payrollLoan"
                     ? payrollLoanBytes
@@ -634,18 +634,18 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               </dd>
             </div>
           </dl>
-          <div className="rounded-xl border border-[color:var(--app-warning-border)] bg-[color:var(--app-warning-soft)] p-4 text-sm">
-            <div className="font-black text-[color:var(--app-fg)]">
+          <div className="rounded-xl border border-app-warning-border bg-app-warning-soft p-4 text-sm">
+            <div className="font-black text-app-fg">
               Fontes que serão substituídas
             </div>
-            <p className="mt-1 text-[color:var(--app-muted)]">
+            <p className="mt-1 text-app-muted">
               {confirmationTarget === "payrollLoan"
                 ? "Empréstimo Consignado"
                 : selectedBaseSources.join(", ")}
             </p>
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancel className="min-h-10 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2 text-sm font-black text-[color:var(--app-fg)]">
+            <AlertDialogCancel className="min-h-10 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg">
               Revisar arquivos
             </AlertDialogCancel>
             <AlertDialogAction
@@ -656,7 +656,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                   publishBase();
                 }
               }}
-              className="min-h-10 rounded-xl bg-[color:var(--app-action-blue)] px-4 py-2 text-sm font-black text-[color:var(--app-action-text)]"
+              className="min-h-10 rounded-xl bg-app-action-blue px-4 py-2 text-sm font-black text-app-action-text"
             >
               Confirmar importação
             </AlertDialogAction>

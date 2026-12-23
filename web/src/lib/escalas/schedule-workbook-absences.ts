@@ -1,3 +1,4 @@
+import { workbookBinding } from "./schedule-workbook-registration";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
@@ -17,14 +18,15 @@ const closedDates = (input: EscalaInput) => new Set(applyBranchRestCalendar(appl
 
 export function reviewWorkbookAbsences(input: EscalaInput, rows: Rows,
   officialDates?: ReadonlyMap<string, ReadonlySet<string>>) {
-  const people = new Map(input.employees.filter(isEscalaPlanningParticipant).map(person => [person.registration, person]));
+  const participants = input.employees.filter(isEscalaPlanningParticipant);
+  const people = new Map(participants.map(person => [person.registration, person]));
   const saved = new Map(input.assignments.map(day => [absKey(day.employeeId, day.date), day.kind]));
   const closed = closedDates(input);
   const pending: PendingAbsence[] = [];
   const registeredDays: WorkbookRegisteredAbsence[] = [];
   const absenceIssues: ScheduleWorkbookDiagnostics["issues"] = [];
   for (const row of rows) {
-    const person = people.get(row.registration);
+    const person = workbookBinding(participants, row.registration, row.dates);
     if (!person || row.training?.only) continue; // Team membership is validated by the workbook planner.
     const official = officialDates?.get(person.registration);
     const mismatches: string[] = [];

@@ -47,11 +47,11 @@ describe("FPRE129 de Escalas", () => {
     ["missing page", report().replace("Pág.,2", "Pág.,3"), /numeração de página inválida/],
     ["truncated report", report().replace(/Total Geral:[\s\S]*$/, ""), /Relatório incompleto/],
   ])("refuses %s", (_scenario, csv, message) => {
-    expect(() => parseFpre129Report(csv)).toThrowError(message);
+    expect(() => parseFpre129Report(csv)).toThrow(message);
   });
 
   it("does not expose the malformed employee payload from a CSV parser error", () => {
     const broken = report().replace(employee("001"), '001,"Nome protegido');
-    expect(() => parseFpre129Report(broken)).toThrowError(/^Linha \d+: Não foi possível ler o CSV\. Exporte de novo o FPRE129 completo, sem editar o CSV\.$/);
+    expect(() => parseFpre129Report(broken)).toThrow(/^Linha \d+: Não foi possível ler o CSV\. Exporte de novo o FPRE129 completo, sem editar o CSV\.$/);
   });
 });

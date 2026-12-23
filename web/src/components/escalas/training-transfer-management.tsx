@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import {
@@ -103,7 +103,7 @@ export function TrainingTransferManagement({ command, employeeName, disabled = f
     setError("");
   }
 
-  function preview(event: FormEvent<HTMLFormElement>) {
+  function preview(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!internalCommand || !changes.length || blocked || needsReload) return;
     setReviewed(undefined);

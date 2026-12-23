@@ -134,6 +134,63 @@ describe("photo processor", () => {
     });
   });
 
+  it.each(["jpeg", "webp"] as const)(
+    "does not recompress a %s input before applying the manual crop",
+    async (format) => {
+      const noise = Buffer.alloc(120 * 160 * 3);
+      for (let index = 0; index < noise.length; index += 1) noise[index] = (index * 7919 + (index >> 3) * 104729) % 256;
+      const input = await sharp(noise, { raw: { width: 120, height: 160, channels: 3 } })
+        .toFormat(format, { quality: 100 })
+        .toBuffer();
+
+      const photo = await processPhoto(
+        { name: `foto.${format}`, type: `image/${format}`, buffer: input },
+        { ...settings, width: 120, height: 160, format: "png" },
+        { x: 0, y: 0, width: 120, height: 160 },
+      );
+
+      const pixels = (buffer: Buffer) => sharp(buffer).removeAlpha().raw().toBuffer();
+      expect((await pixels(photo.buffer)).equals(await pixels(input))).toBe(true);
+    },
+  );
+
+  it("reads the manual crop in the coordinates of the EXIF-oriented image", async () => {
+    const source = Buffer.alloc(160 * 120 * 3);
+    for (let y = 0; y < 60; y += 1) {
+      for (let x = 0; x < 80; x += 1) source.set([255, 0, 0], (y * 160 + x) * 3);
+    }
+    const input = await sharp(source, { raw: { width: 160, height: 120, channels: 3 } })
+      .withMetadata({ orientation: 6 })
+      .jpeg({ quality: 95 })
+      .toBuffer();
+
+    // Rotated 90 degrees, the red top-left quadrant of the file is the top-right one.
+    const photo = await processPhoto(
+      { name: "foto.jpg", type: "image/jpeg", buffer: input },
+      { ...settings, width: 60, height: 80, format: "png" },
+      { x: 60, y: 0, width: 60, height: 80 },
+    );
+
+    const data = await sharp(photo.buffer).removeAlpha().raw().toBuffer();
+    for (const [x, y] of [[4, 4], [55, 75]]) {
+      const start = (y * 60 + x) * 3;
+      expect(data[start]).toBeGreaterThan(247);
+      expect(data[start + 1] + data[start + 2]).toBeLessThan(16);
+    }
+  });
+
+  it("reports a truncated image as unreadable also with a manual crop", async () => {
+    const input = await makeImageBuffer("jpeg");
+
+    await expect(
+      processPhoto(
+        { name: "foto.jpg", type: "image/jpeg", buffer: input.subarray(0, Math.floor(input.length / 2)) },
+        settings,
+        { x: 0, y: 0, width: 300, height: 400 },
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_IMAGE" });
+  });
+
   it("preserves PNG transparency when resizing without a manual crop", async () => {
     const input = await sharp({
       create: {

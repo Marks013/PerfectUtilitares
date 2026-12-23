@@ -1,3 +1,4 @@
+import { civilNightWorkMinutes, preparedShiftSignature } from "./shift-measures";
 import { addDays } from "./dates";
 import { proposeAutomaticCoverage } from "./automatic-coverage";
 import { effectiveWeeklyHours, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
@@ -7,13 +8,15 @@ import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek, withFpre136FortyHourWeek } from "./fpre136-schedule";
 import { FIXED_WEEKEND_STANDARD_MARKS, usesEntryOnlyClockProfile, usesFixedWeekendStandardClock } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./types";
-
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
 import { manualCatalogShift, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { exceedsShiftWorkBlock, MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "./shift-catalog/domain";
 import { workforceClock } from "./workforce-clock";
 import { paidMinutes, reducedClockMinutes } from "./reduced-clock";
 import { EscalaError } from "./errors";
+
+export { preparedShiftSignature };
+
 /** Legacy references below the saved branch default may be individual contracts and are never raised. */
 export function planningWeeklyHours(person: EscalaEmployee, savedDefault: WeeklyHours, requested: WeeklyHours): Pick<EscalaEmployee, "weeklyHours" | "weeklyHoursMode"> {
   if (person.weeklyHoursMode === "INDIVIDUAL") return { weeklyHours: person.weeklyHours, weeklyHoursMode: "INDIVIDUAL" };
@@ -26,11 +29,6 @@ export function planningWeeklyHours(person: EscalaEmployee, savedDefault: Weekly
 }
 
 const minutes = paidMinutes;
-
-export function preparedShiftSignature(shift: EscalaShift): string {
-  // PostgreSQL JSONB may reorder object keys without changing the shift.
-  return JSON.stringify(shift.segments.map(({ start, end, kind }) => ({ start, end, kind })));
-}
 
 function shiftId(shift: EscalaShift): string {
   let hash = 2166136261;
@@ -123,20 +121,6 @@ export function preserveReducedClock(person: EscalaEmployee, shifts: Map<string,
 /** Only untouched generated clocks may be reconstructed from import provenance. */
 export function isAutomaticPreparedShift(shift: EscalaShift): boolean {
   return shift.id === shiftId(shift) || shift.id === shiftId(shift).replace("prep-", "flex-");
-}
-
-/** Civil work only: unpaid meals and paid pauses do not create night attendance. */
-export function civilNightWorkMinutes(shift: EscalaShift): number {
-  return shift.segments.reduce((sum, segment) => {
-    if (segment.kind !== "WORK") return sum;
-    let night = 0;
-    for (let day = Math.floor(segment.start / 1440); day <= Math.floor((segment.end - 1) / 1440); day++) {
-      const midnight = day * 1440;
-      night += Math.max(0, Math.min(segment.end, midnight + 300) - Math.max(segment.start, midnight));
-      night += Math.max(0, Math.min(segment.end, midnight + 1440) - Math.max(segment.start, midnight + 1320));
-    }
-    return sum + night;
-  }, 0);
 }
 
 /** One automatic clock per paid duration, chosen by actual boundary displacement from its source. */

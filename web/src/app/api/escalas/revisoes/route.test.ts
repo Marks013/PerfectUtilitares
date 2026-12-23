@@ -107,6 +107,33 @@ describe("histórico e restauração de revisões", () => {
       metadata: expect.objectContaining({ tenantId, revision: 5, previousRevision: 4, sourceRevision: 2 }) }) });
   });
 
+  it("não desfaz desligamento, setor nem admissão ao restaurar uma revisão antiga", async () => {
+    const { old, now } = inputs();
+    old.shifts = [{ id: "diurno", name: "Diurno", segments: [{ start: 480, end: 720, kind: "WORK" }] }];
+    old.assignments = [
+      { employeeId: "p1", date: "2027-01-03", kind: "OFF" },
+      { employeeId: "p1", date: "2027-01-04", kind: "WORK", shiftId: "diurno", locked: true },
+      { employeeId: "p1", date: "2027-01-20", kind: "WORK", shiftId: "diurno", locked: true },
+    ];
+    now.shifts = structuredClone(old.shifts);
+    now.assignments = [];
+    now.employees = [{ ...now.employees[0], sector: "Depósito", role: "Repositor", activeFrom: "2027-01-04", activeUntil: "2027-01-10" }];
+    mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
+      .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
+    mocks.revision.mockImplementation(async ({ where }) => ({
+      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old, approvedPolicyVersionId: null,
+    }));
+    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
+    expect(response.status).toBe(200);
+    const { input } = mocks.createRevision.mock.calls[0][0].data;
+    expect(input.employees[0]).toEqual(expect.objectContaining({
+      sector: "Depósito", role: "Repositor", activeFrom: "2027-01-04", activeUntil: "2027-01-10",
+    }));
+    expect(input.assignments.map((day: { date: string }) => day.date)).toEqual(["2027-01-04"]);
+    expect(input.needsRegeneration).toBe(true);
+  });
+
   it("recusa operador, publicação sem reabrir, revisão já removida e equipe da Base Global diferente, sem gravar", async () => {
     const { old, now } = inputs();
     mocks.guard.mockImplementationOnce(async () => ({ ok: true, actor: { tenantId, userId: "operator", admin: false } }));

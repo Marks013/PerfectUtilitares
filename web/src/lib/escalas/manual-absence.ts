@@ -1,14 +1,15 @@
+import { stableEscalaJson } from "./stable-json";
+import { assignmentKey } from "./assignment-key";
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaAbsenceCommand } from "./access-contracts";
 import { fixedBoundaryReservations } from "./boundary";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, dateRange, isDate, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
-import { stableEscalaJson } from "./operational-input-policy";
 import { escalaInputSchema } from "./schema";
-import type { EscalaAssignment, EscalaInput } from "./types";
+import type { EscalaInput } from "./types";
 
-export function assignmentKey(item: EscalaAssignment) { return `${item.employeeId}\0${item.date}`; }
+export { assignmentKey };
 
 function conflict(date: string) {
   return new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `O dia ${date} tem feriado, fechamento, bloqueio ou publicação. Nenhum afastamento foi alterado.`);
@@ -101,9 +102,9 @@ export async function assertNoPublishedAbsenceChanges(tx: Prisma.TransactionClie
   const lockKey = `escalas-publication:${JSON.stringify([tenantId, input.branchCode])}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
   const peers = await tx.escalaWorkspace.findMany({
-    // Reopening keeps our publication immutable; only other workspaces constrain this new draft.
+    // Reopening keeps our publication immutable; only other workspaces still published constrain this new draft.
     where: { tenantId, branchCode: input.branchCode, id: { not: workspaceId }, startDate: { lte: last },
-      endDate: { gte: addDays(first, -1) }, revisions: { some: { tenantId, status: "PUBLISHED" } } },
+      endDate: { gte: addDays(first, -1) }, status: "PUBLISHED", revisions: { some: { tenantId, status: "PUBLISHED" } } },
     select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
   for (const peer of peers) {

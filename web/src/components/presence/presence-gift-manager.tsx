@@ -14,7 +14,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type SubmitEvent, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -162,7 +162,7 @@ function GiftForm({
   busy: boolean;
   saving: boolean;
   onCancel: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
 }) {
   const [unlimited, setUnlimited] = useState(gift?.quantity === null);
   return (
@@ -383,7 +383,7 @@ export function PresenceGiftManager({
     else searchInput.current?.focus();
   }
 
-  async function saveGift(event: FormEvent<HTMLFormElement>, gift?: PresenceGiftAdmin) {
+  async function saveGift(event: SubmitEvent<HTMLFormElement>, gift?: PresenceGiftAdmin) {
     event.preventDefault();
     const payload = giftPayload(new FormData(event.currentTarget));
     const saved = gift
@@ -392,7 +392,7 @@ export function PresenceGiftManager({
     if (saved) closeGiftEditor();
   }
 
-  async function saveCategory(event: FormEvent<HTMLFormElement>, category?: GiftCategory) {
+  async function saveCategory(event: SubmitEvent<HTMLFormElement>, category?: GiftCategory) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const payload = { name: String(data.get("name") ?? ""), emoji: String(data.get("emoji") ?? "🏠") || "🏠" };

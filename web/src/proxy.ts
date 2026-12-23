@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isEventsEnabled, isEventsPath } from "@/lib/presence/feature";
-import { isReajusteSalarialEnabled, isReajusteSalarialPath } from "@/lib/reajuste-salarial/feature";
+import { isReajusteSalarialPath, reajusteDisabledResponse } from "@/lib/reajuste-salarial/feature";
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -74,13 +74,14 @@ export function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
   const disabled = !isEventsEnabled() && isEventsPath(pathname)
-    ? { error: "O módulo Eventos está temporariamente desativado.", code: "EVENTS_DISABLED" }
-    : !isReajusteSalarialEnabled() && isReajusteSalarialPath(pathname)
-      ? { error: "O módulo Reajuste está temporariamente desativado.", code: "REAJUSTE_DISABLED" }
+    ? NextResponse.json(
+        { error: "O módulo Eventos está temporariamente desativado.", code: "EVENTS_DISABLED" },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      )
+    : isReajusteSalarialPath(pathname)
+      ? reajusteDisabledResponse()
       : null;
-  const response = disabled
-    ? NextResponse.json(disabled, { status: 503, headers: { "Cache-Control": "no-store" } })
-    : NextResponse.next({ request: { headers: requestHeaders } });
+  const response = disabled ?? NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("x-request-id", requestId);
   if (COMPRESSIBLE_JSON_PATHS.has(pathname) && keepsRequestType(request)) response.headers.set("Content-Type", "application/json");
@@ -98,7 +99,8 @@ export const config = {
     "/p/:path*",
     "/api/webhooks/resend/:path*",
     "/reajuste-salarial/:path*",
-    "/api/reajuste-salarial/:path*",
-    "/((?!api/pdf/jobs/[^/]+/(?:files|images|documents)(?:/|$)|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|mediapipe/face-detection-frame.html|.*\\.(?:css|js|map|png|jpg|jpeg|gif|svg|webp|ico|woff|woff2|ttf|wasm)$).*)",
+    "/api/reajuste-salarial/access/:path*",
+    // Envios de arquivo ficam fora: o proxy só repassa os primeiros 10 MB do corpo. Cada rota limita o tamanho.
+    "/((?!api/(?:pdf/jobs/[^/]+/(?:files|images|documents)|unimed/imports|fotos/lote|reajuste-salarial/(?:gerar|eventos|reajuste))(?:/|$)|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|mediapipe/face-detection-frame.html|.*\\.(?:css|js|map|png|jpg|jpeg|gif|svg|webp|ico|woff|woff2|ttf|wasm)$).*)",
   ],
 };

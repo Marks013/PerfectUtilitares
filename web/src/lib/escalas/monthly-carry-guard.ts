@@ -1,4 +1,4 @@
-import { assignmentKey } from "./manual-absence";
+import { assignmentKey } from "./assignment-key";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { dayOfWeek, workbookHistoryDates } from "./dates";
 import { EscalaError } from "./errors";

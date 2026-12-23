@@ -1,3 +1,7 @@
+import { inflateRawSync } from "node:zlib";
+import { zipSync } from "fflate";
+import { sheetBoundsProblem } from "./xlsx-sheet-bounds";
+
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_FILE_SIGNATURE = 0x02014b50;
 const LOCAL_FILE_SIGNATURE = 0x04034b50;
@@ -40,8 +44,8 @@ function findEndOfCentralDirectory(bytes: Buffer) {
   const minimumOffset = Math.max(0, bytes.length - 22 - 65_535);
   for (let offset = bytes.length - 22; offset >= minimumOffset; offset -= 1) {
     if (bytes.readUInt32LE(offset) !== EOCD_SIGNATURE) continue;
-    const commentLength = bytes.readUInt16LE(offset + 20);
-    if (offset + 22 + commentLength === bytes.length) return offset;
+    // Só vale a última assinatura: outros leitores a usam mesmo com o comprimento errado.
+    return offset + 22 + bytes.readUInt16LE(offset + 20) === bytes.length ? offset : -1;
   }
   return -1;
 }
@@ -89,10 +93,15 @@ function validateStrictProfile(name: string, size: number, allowPrinterSettings 
   }
 }
 
-export function validateXlsxArchive(
-  bytes: Buffer,
-  options: XlsxSecurityOptions = {},
-) {
+type ArchiveEntry = {
+  name: string;
+  method: number;
+  dataOffset: number;
+  compressedSize: number;
+  uncompressedSize: number;
+};
+
+function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
   const maxEntryUncompressedBytes = boundedLimit(
     options.maxEntryUncompressedBytes,
     MAX_ENTRY_UNCOMPRESSED_BYTES,
@@ -151,6 +160,7 @@ export function validateXlsxArchive(
   ]);
   const spans: Array<{ start: number; end: number }> = [];
   let usesLegacyPathSeparators = false;
+  const entries: ArchiveEntry[] = [];
 
   for (let index = 0; index < entryCount; index += 1) {
     if (
@@ -248,6 +258,7 @@ export function validateXlsxArchive(
     }
 
     spans.push({ start: localOffset, end: dataEnd });
+    entries.push({ name, method, dataOffset, compressedSize, uncompressedSize });
     totalCompressed += compressedSize;
     totalUncompressed += uncompressedSize;
     if (totalUncompressed > maxTotalUncompressedBytes) {
@@ -280,6 +291,7 @@ export function validateXlsxArchive(
   }
 
   return {
+    entries,
     entryCount,
     totalCompressedBytes: totalCompressed,
     totalUncompressedBytes: totalUncompressed,
@@ -287,24 +299,52 @@ export function validateXlsxArchive(
   };
 }
 
+/** Confere a estrutura do ZIP. Para ler o conteúdo, use o arquivo devolvido por prepareXlsxArchive. */
+export function validateXlsxArchive(
+  bytes: Buffer,
+  options: XlsxSecurityOptions = {},
+) {
+  const { entries: _entries, ...validation } = inspectXlsxArchive(bytes, options);
+  return validation;
+}
+
+function inflateEntry(bytes: Buffer, entry: ArchiveEntry) {
+  const data = bytes.subarray(entry.dataOffset, entry.dataOffset + entry.compressedSize);
+  if (entry.method === 0) return data;
+  const mismatch = "um item interno não corresponde ao tamanho declarado";
+  let result: { buffer: Buffer; engine: { bytesWritten: number } };
+  try {
+    result = inflateRawSync(data, {
+      info: true,
+      maxOutputLength: Math.max(1, entry.uncompressedSize),
+    }) as unknown as typeof result;
+  } catch {
+    return invalid(mismatch);
+  }
+  if (result.buffer.length !== entry.uncompressedSize || result.engine.bytesWritten !== data.length) {
+    invalid(mismatch);
+  }
+  return result.buffer;
+}
+
+/**
+ * Descompacta cada item dentro do tamanho declarado e devolve um ZIP novo, só com o diretório
+ * conferido. É este arquivo que vai para os leitores de planilha, nunca o enviado.
+ */
 export function prepareXlsxArchive(
   bytes: Buffer,
   options: XlsxSecurityOptions = {},
 ) {
-  const validation = validateXlsxArchive(bytes, options);
-  if (!validation.usesLegacyPathSeparators) return bytes;
-
-  const entries = unzipSync(bytes);
-  const normalized: Record<string, Uint8Array> = {};
-  for (const [name, content] of Object.entries(entries)) {
-    const normalizedName = name.replaceAll("\\", "/");
-    if (normalized[normalizedName]) {
-      invalid("há nomes internos duplicados após normalização");
+  const { entries } = inspectXlsxArchive(bytes, options);
+  const canonical: Record<string, Uint8Array> = Object.create(null);
+  for (const entry of entries) {
+    if (entry.name.endsWith("/")) continue;
+    const content = inflateEntry(bytes, entry);
+    if (entry.name.toLowerCase().endsWith(".xml") && content.includes("sheetData")) {
+      const problem = sheetBoundsProblem(content.toString("utf8"));
+      if (problem) invalid(problem);
     }
-    normalized[normalizedName] = content;
+    canonical[entry.name] = content;
   }
-  const prepared = Buffer.from(zipSync(normalized, { level: 6 }));
-  validateXlsxArchive(prepared, options);
-  return prepared;
+  return Buffer.from(zipSync(canonical, { level: 1 }));
 }
-import { unzipSync, zipSync } from "fflate";

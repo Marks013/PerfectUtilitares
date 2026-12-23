@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { JornadaHistoryTable } from "@/components/jornada-history-table";
 import { prisma } from "@/lib/prisma";
+import { textFieldClass } from "@/components/ui/classes";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -79,7 +80,7 @@ export default async function HistoricoPage({
           <input
             name="q"
             defaultValue={busca}
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+            className={textFieldClass}
             placeholder="Horário, código ou mensagem"
           />
         </label>
@@ -88,7 +89,7 @@ export default async function HistoricoPage({
           <select
             name="status"
             defaultValue={status}
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+            className={textFieldClass}
           >
             <option value="todos">Todos</option>
             <option value="validas">Válidas</option>

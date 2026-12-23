@@ -13,7 +13,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import {
-  type FormEvent,
+  type SubmitEvent,
   type MouseEvent as ReactMouseEvent,
   useEffect,
   useEffectEvent,
@@ -319,7 +319,7 @@ export function useUnimedCalculationWorkspaceController({
     }),
   );
 
-  async function calculate(event: FormEvent<HTMLFormElement>) {
+  async function calculate(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     lastAutomaticCalculationFingerprint.current =
       automaticCalculationFingerprint;

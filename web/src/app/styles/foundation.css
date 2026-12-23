@@ -193,6 +193,36 @@ html[data-theme="light"] {
 @theme inline {
   --color-background: var(--app-bg);
   --color-foreground: var(--app-fg);
+  --color-app-action-blue: var(--app-action-blue);
+  --color-app-action-green: var(--app-action-green);
+  --color-app-action-text: var(--app-action-text);
+  --color-app-amber: var(--app-amber);
+  --color-app-border: var(--app-border);
+  --color-app-border-strong: var(--app-border-strong);
+  --color-app-canvas: var(--app-canvas);
+  --color-app-card: var(--app-card);
+  --color-app-coral: var(--app-coral);
+  --color-app-danger: var(--app-danger);
+  --color-app-danger-border: var(--app-danger-border);
+  --color-app-danger-soft: var(--app-danger-soft);
+  --color-app-danger-text: var(--app-danger-text);
+  --color-app-fg: var(--app-fg);
+  --color-app-gold: var(--app-gold);
+  --color-app-input: var(--app-input);
+  --color-app-lime: var(--app-lime);
+  --color-app-muted: var(--app-muted);
+  --color-app-shell: var(--app-shell);
+  --color-app-subtle: var(--app-subtle);
+  --color-app-success: var(--app-success);
+  --color-app-success-border: var(--app-success-border);
+  --color-app-success-soft: var(--app-success-soft);
+  --color-app-surface: var(--app-surface);
+  --color-app-surface-strong: var(--app-surface-strong);
+  --color-app-teal: var(--app-teal);
+  --color-app-teal-soft: var(--app-teal-soft);
+  --color-app-warning-border: var(--app-warning-border);
+  --color-app-warning-soft: var(--app-warning-soft);
+  --color-app-warning-text: var(--app-warning-text);
 }
 
 * {

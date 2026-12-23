@@ -67,7 +67,7 @@ describe("base global de Escalas", () => {
       ...base, absences: [{ registration, startDate: endDate, endDate: startDate, source: "FPHI105" }],
     }).success).toBe(false);
     expect(() => applyEscalaWorkforceFphi105(base, [{ registration: "7", startDate, endDate: null }]))
-      .toThrowError(expect.objectContaining({ code: "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION" }));
+      .toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION" }));
   });
 
   it("valida somente filiais anteriores distintas, conhecidas e diferentes da atual", () => {
@@ -105,7 +105,7 @@ describe("base global de Escalas", () => {
     expect(projectEscalaWorkforceDraft(closed, "01", "2026-12-06", "2026-12-07").absenceDates.get(registration))
       .toEqual(new Set(["2026-12-06"]));
     expect(() => applyEscalaWorkforceFphi105(opened, [record, { ...record, endDate: endDate }]))
-      .toThrowError(expect.objectContaining({ code: "ESCALA_WORKFORCE_CONFLICTING_ABSENCE" }));
+      .toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_CONFLICTING_ABSENCE" }));
   });
 
   it("permite retorno manual mas mantém indisponibilidade por outro afastamento", () => {
@@ -113,12 +113,12 @@ describe("base global de Escalas", () => {
     const second = { registration, startDate: "2026-12-07", endDate: "2026-12-08" };
     const opened = applyEscalaWorkforceFphi105(fixture(), [first, second]);
     const closed = setEscalaWorkforceReturnDate(opened, first, "2026-12-07");
-    expect(closed.absences[0]).toMatchObject({ endDate: "2026-12-06", source: "MANUAL" });
+    expect(closed.absences[0]).toMatchObject({ endDate: "2026-12-06", source: "FPHI105" });
     expect(projectEscalaWorkforceDraft(closed, "01", "2026-12-05", "2026-12-09").absenceDates.get(registration))
       .toEqual(new Set(["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"]));
     expect(setEscalaWorkforceReturnDate(closed, first, "2026-12-07")).toBe(closed);
     expect(() => setEscalaWorkforceReturnDate(opened, first, first.startDate))
-      .toThrowError(expect.objectContaining({ code: "ESCALA_WORKFORCE_INVALID_RETURN" }));
+      .toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_INVALID_RETURN" }));
   });
 
   it("preserva a parte anterior ao desligamento e não reativa a pessoa com retorno", () => {
@@ -149,6 +149,6 @@ describe("base global de Escalas", () => {
 
   it("limita a projeção ao horizonte do rascunho", () => {
     expect(() => projectEscalaWorkforceDraft(fixture(), "01", endDate, startDate))
-      .toThrowError(expect.objectContaining({ code: "ESCALA_WORKFORCE_INVALID_PERIOD" }));
+      .toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_INVALID_PERIOD" }));
   });
 });

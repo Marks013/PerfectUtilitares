@@ -5,6 +5,8 @@ import { requireSameOrigin, enforcePersistentRateLimit } from "@/lib/api/securit
 import { requireReajusteAccess } from "@/lib/reajuste-salarial/access.server";
 import { GET, POST } from "./route";
 
+beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
+
 vi.mock("@/auth", () => ({ auth: vi.fn().mockResolvedValue({ user: { id: "test" } }) }));
 vi.mock("@/lib/reajuste-salarial/access.server", () => ({ requireReajusteAccess: vi.fn().mockResolvedValue({ ok: true }) }));
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), requireSameOrigin: vi.fn(() => null), enforcePersistentRateLimit: vi.fn().mockResolvedValue(null) }));

@@ -1,5 +1,6 @@
 "use client";
 
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { useMutation } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import {
@@ -14,21 +15,12 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import styles from "./account.module.css";
-
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
+import { dangerNotice } from "@/components/ui/classes";
 
 async function getErrorMessage(response: Response) {
   const fallback = "Não foi possível excluir sua conta agora. Tente novamente em instantes.";
   if (response.status >= 500) return fallback;
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return data.error?.message ?? fallback;
-  } catch {
-    return fallback;
-  }
+  return readResponseErrorMessage(response, fallback);
 }
 
 export function AccountDeletePanel({ email }: { email: string }) {
@@ -87,7 +79,7 @@ export function AccountDeletePanel({ email }: { email: string }) {
       </AlertDialog>
       </div>
       {mutation.isError ? (
-        <p role="alert" className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p role="alert" className={`mt-4 ${dangerNotice}`}>
           {mutation.error instanceof TypeError
             ? "Falha de conexão. Verifique sua internet antes de tentar excluir a conta novamente."
             : mutation.error.message}

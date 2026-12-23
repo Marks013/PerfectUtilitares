@@ -31,7 +31,7 @@ export function RestDistributionSummary({ input, previousInput, search }: {
       .map(person => ({ person, counts: counts.get(person.id) }));
   }, [input.employees, summary]);
   if (!input.assignments.length) return null;
-  return <section aria-label="Distribuição das folgas" className="min-w-0 space-y-3 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3 text-sm">
+  return <section aria-label="Distribuição das folgas" className="min-w-0 space-y-3 rounded-lg border border-app-border bg-app-surface p-3 text-sm">
     <div className="space-y-1">
       <h3 className="font-semibold">Distribuição das folgas</h3>
       <p className={styles.muted}>Preferência: até {summary.targetMonthlyPairs} pares por pessoa no mês. Dois dias seguidos contam como um par; não é uma quantidade a preencher.</p>

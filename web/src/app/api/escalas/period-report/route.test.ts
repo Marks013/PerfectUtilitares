@@ -299,3 +299,15 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
     expect(HEAD().headers.get("allow")).toBe("GET");
   });
 });
+
+describe("period report unexpected failures", () => {
+  it("records only the error class and code, never the message", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "P2024" }));
+    try {
+      const response = await GET(request("&mode=rest"));
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "escalas_period_report_failure", name: "TypeError", code: "P2024" }));
+    } finally { log.mockRestore(); }
+  });
+});

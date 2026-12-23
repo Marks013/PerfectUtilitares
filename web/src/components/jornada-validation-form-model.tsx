@@ -1,4 +1,5 @@
 "use client";
+import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -131,20 +132,10 @@ export type PdfExportEntry = {
   dataAlteracao: string;
 };
 
-type ApiErrorBody = {
-  error?: string | { message?: string };
-};
-
 export async function getErrorMessage(response: Response) {
   if (response.status === 429) return "Aguarde alguns instantes antes de tentar novamente.";
   if (response.status >= 500) return "O serviço está indisponível. Tente novamente em instantes.";
-  try {
-    const data = (await response.json()) as ApiErrorBody;
-    if (typeof data.error === "string") return data.error;
-    return data.error?.message ?? "Não foi possível concluir a operação. Tente novamente.";
-  } catch {
-    return "Não foi possível concluir a operação. Tente novamente.";
-  }
+  return readResponseErrorMessage(response, "Não foi possível concluir a operação. Tente novamente.");
 }
 
 export function isCombinedResponse(value: ValidationResponse): value is CombinedResponse {

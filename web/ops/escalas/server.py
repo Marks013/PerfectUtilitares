@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from model_input import ModelInputError, validate_model_input
-from runtime_settings import REST_PAIR_PROCESS_TIMEOUT_SECONDS
+from runtime_settings import REST_PAIR_PROCESS_TIMEOUT_SECONDS, SearchSettings
 from service_operations import OperationError, Operations, PROCESS_TIMEOUT_SECONDS, run_operation
 from service_security import authorized, load_secret, operation_identity
 from worker import run_worker
@@ -15,6 +15,9 @@ from worker import run_worker
 # public SAVE request; scoped history omits its redundant employee identifiers.
 MAX_BODY = 8 * 1024 * 1024
 MAX_THREADS = 16
+# Total time for the request line and headers. A per-read timeout alone lets a
+# trickling connection hold a handler thread indefinitely.
+HEADER_DEADLINE_SECONDS = 5
 
 
 class SolverHTTPServer(ThreadingHTTPServer):
@@ -64,6 +67,31 @@ class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(5)
+        self.headers_expired = False
+        self.header_deadline = threading.Timer(HEADER_DEADLINE_SECONDS, self._expire_headers)
+        self.header_deadline.daemon = True
+        self.header_deadline.start()
+
+    def _expire_headers(self):
+        self.headers_expired = True
+        try:
+            # Unblocks the pending read; the handler thread then ends normally.
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def parse_request(self):
+        parsed = super().parse_request()
+        self.header_deadline.cancel()
+        # Never act on headers that were cut off by the deadline.
+        if self.headers_expired:
+            self.close_connection = True
+            return False
+        return parsed
+
+    def finish(self):
+        self.header_deadline.cancel()
+        super().finish()
 
     def log_message(self, *_args):
         pass
@@ -158,6 +186,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     try:
         secret = load_secret()
+        # Fail at startup, not as a misleading input error on every solve.
+        SearchSettings.from_environment()
     except (OSError, ValueError):
         raise SystemExit("SOLVER_CONFIG_INVALID") from None
     server = SolverHTTPServer(("0.0.0.0", 8080), secret)

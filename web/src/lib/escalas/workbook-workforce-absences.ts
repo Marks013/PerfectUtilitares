@@ -1,3 +1,4 @@
+import { assignmentKey } from "./assignment-key";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
@@ -8,7 +9,7 @@ import { addDays, isDate, operationalDates, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
 import { inCompanyTeam, addWorkbookWorkforceAbsences, type EscalaWorkforceSnapshot, projectEscalaWorkforceDraft, type WorkforceAbsenceReason } from "./global-workforce-domain";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
-import { assignmentKey, editDraftAbsences } from "./manual-absence";
+import { editDraftAbsences } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
 import { escalaInputSchema } from "./schema";
 import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
@@ -222,7 +223,7 @@ async function assertPublished(tx: Prisma.TransactionClient, tenantId: string, w
   }
   const peers = await tx.escalaWorkspace.findMany({
     where: { tenantId, branchCode, id: { not: workspace.id }, endDate: { gte: addDays(first, -1) },
-      ...(last ? { startDate: { lte: last } } : {}), revisions: { some: { tenantId, status: "PUBLISHED" } } },
+      ...(last ? { startDate: { lte: last } } : {}), status: "PUBLISHED", revisions: { some: { tenantId, status: "PUBLISHED" } } },
     select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
   const blocks: WorkbookAbsenceBlock[] = [];

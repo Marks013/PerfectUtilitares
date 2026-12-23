@@ -23,7 +23,7 @@ const bodySchema = z.object({
     .max(180)
     .regex(/^\/(dashboard|jornada\/validar|fotos|pdf(?:\/[^?#]*)?|privacidade|cookies|termos|contato)$/),
   metric: z.enum(["CLS", "FCP", "INP", "LCP", "TTFB"]),
-  value: z.number().finite().min(0).max(10_000_000),
+  value: z.number().min(0).max(10_000_000),
   rating: z.enum(["good", "needs-improvement", "poor"]),
   navigationType: z.string().trim().max(40).optional(),
 });

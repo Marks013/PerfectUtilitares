@@ -1,3 +1,4 @@
+import { assignmentKey } from "./assignment-key";
 import { isSaturdayClockDay } from "./saturday-clock";
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "./dates";
 import { regularRestQuality } from "./rest-spacing";
@@ -9,7 +10,6 @@ import { canUseSingleRestDecemberWeek, decemberWorkbookRotationStart, effectiveS
 import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
-import { assignmentKey } from "./manual-absence";
 import type { RestProtection } from "./validation";
 function isActive(person: EscalaEmployee, day: string): boolean {
   return day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil);

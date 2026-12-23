@@ -44,7 +44,7 @@ export function HoursReferencePreview({ input }: { input: EscalaInput }) {
     <h2 id="escala-hour-references-title" className={styles.sectionTitle}>{HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}</h2>
     <p className={styles.muted}>Nas datas de vigência, o horário salvo vale se houver trabalho. Nenhum dia de trabalho ou folga foi criado. A cobertura diária depende da grade.</p>
     <ul className="space-y-3">
-      {groups.map(group => <li key={group.key} className="min-w-0 break-words border-t border-[color:var(--app-border)] pt-3 text-sm">
+      {groups.map(group => <li key={group.key} className="min-w-0 break-words border-t border-app-border pt-3 text-sm">
         <h3 className="font-semibold">{group.sector || "Setor não informado"} · {group.role || "Cargo não informado"}</h3>
         {group.imported && <p><strong>Horário original do cadastro:</strong> {group.imported}</p>}
         {group.status && <p>{group.status}</p>}

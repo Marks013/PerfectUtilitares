@@ -41,6 +41,7 @@ export async function listCodigoJornadaPage(prisma: PrismaClient, page = 1, quer
 export async function persistCodigoImport(
   prisma: PrismaClient,
   parsed: CodigoImportParseResult,
+  actorUserId: string,
 ): Promise<CodigoImportPersistResult> {
   const byClock = new Map<string, typeof parsed.importaveis>();
   for (const row of parsed.importaveis) {
@@ -109,6 +110,21 @@ export async function persistCodigoImport(
           ),
         );
       }
+
+      await transaction.auditLog.create({
+        data: {
+          userId: actorUserId,
+          action: "IMPORT",
+          entity: "CodigoJornada",
+          metadata: {
+            importados: result.importados,
+            repetidos,
+            conflitantes,
+            erros: result.erros.length,
+            codigos: rows.map((row) => row.codigo),
+          },
+        },
+      });
 
       return result;
     },
