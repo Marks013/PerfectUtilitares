@@ -357,6 +357,24 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
     expect(text).toContain("08:00-12:00 / 13:00-17:24 Datas: 15/12/2026 a 16/12/2026 12:00-13:00 (pausa remunerada) 09:24");
   });
 
+  it.each(["hours", "rest"] as const)("names the Saturday clock instead of listing applied dates in the %s PDF", async mode => {
+    const workspace = fixture("2026-12");
+    const { input } = workspace;
+    const original = input.shifts.find(shift => shift.id === "day");
+    if (!original) throw new Error("Day shift missing from the fixture");
+    input.scheduleWorkbookDates = dateRange("2026-12-14", "2026-12-26");
+    input.employees = [{ ...input.employees[0], shiftIds: ["day", "saturday"] }];
+    input.shifts = [original, { id: "saturday", name: "Sábado", segments: [{ start: 510, end: 1050, kind: "WORK" }] }];
+    input.assignments = ["2026-12-14", "2026-12-15", "2026-12-19", "2026-12-21", "2026-12-26"].map(date => ({
+      employeeId: "p1", date, kind: "WORK", shiftId: ["2026-12-19", "2026-12-26"].includes(date) ? "saturday" : "day",
+    }));
+    const text = (await pdfContent(await exportEscalaPdf(workspace, mode, { projection: "BASIC_SCHEDULE" })))
+      .flat().map(item => item.str).join(" ").replace(/\s+/g, " ");
+    expect(text).toContain("Segunda a sexta");
+    expect(text).toContain("Sábados");
+    expect(text).not.toMatch(/Datas:|\d{2}\/12\/2026;/);
+  });
+
   it("shows a single current clock instead of a long monthly list in the rest PDF", async () => {
     const workspace = fixture("2026-12");
     const { input } = workspace;

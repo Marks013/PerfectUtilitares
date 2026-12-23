@@ -11,7 +11,7 @@ import { buildCoverageReport } from "../reports/coverage-report";
 import type { CoverageReport } from "../reports/coverage-report-contracts";
 import { coverageObservation, coverageReportRows } from "../reports/operational-report";
 import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDateLabel, escalaDuration, type EscalaExportMode } from "../presentation";
-import { compareDisplayRank, hourEntries, proposedRows, appliedDates, reportPeriod, type ReportPerson } from "./export-hour-rows";
+import { compareDisplayRank, hourEntries, proposedRows, appliedDays, reportPeriod, type ReportPerson } from "./export-hour-rows";
 import { lastChangeLine, latestClockLabel, latestClockOf, saturdayClockAfterChange } from "../imports/latest-clock";
 import { storeClosingLabel } from "../store-hours";
 import { operationalDates, weekStart } from "../dates";
@@ -532,7 +532,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
           variantCodes.some((other, otherIndex) => index !== otherIndex && other.has(code)));
         if (!sharesGridCode) return entry.schedule;
         return [entry.schedule, schedules.some(other => other !== entry && other.schedule === entry.schedule) ? entry.interval : "",
-          appliedDates(entry.dates)].filter(Boolean).join(" · ");
+          appliedDays(entry, schedules)].filter(Boolean).join(" · ");
       }).join(" | ")}` : "Mais de um horário sem aplicação na grade"
       : first ? (first.dates.length ? "Horário: " : "") + (first.changedOn ? latestClockLabel({ schedule: first.schedule, since: first.changedOn }) : first.schedule) : "";
     const scheduleLabel = !days ? nativeSchedule : [...new Set([

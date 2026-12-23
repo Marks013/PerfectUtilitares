@@ -1,5 +1,5 @@
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { addDays } from "../dates";
+import { addDays, dayOfWeek } from "../dates";
 import { isHoursReferenceOnly } from "../hours-reference";
 import { lastChangeLine, latestVariants } from "../imports/latest-clock";
 import { mixedWeeklyApplication } from "../reports/mixed-week-report";
@@ -37,7 +37,7 @@ export function proposedRows(person: ReportPerson, format: "pdf" | "xlsx", draft
   return [{ code, schedule, interval: "Não se aplica", daily: "Não apurada", entry: Infinity, dates: [] as string[], shiftId: undefined, importedReference: undefined, changedOn: undefined }];
 }
 
-export function appliedDates(dates: string[]): string {
+function appliedDates(dates: string[]): string {
   const ranges: { first: string; last: string }[] = [];
   for (const date of [...new Set(dates)].sort()) {
     const last = ranges.at(-1);
@@ -46,6 +46,21 @@ export function appliedDates(dates: string[]): string {
   }
   return ranges.length ? `Datas: ${ranges.map(({ first, last }) =>
     reportPeriod(first === last ? first : `${first} a ${last}`)).join("; ")}` : "";
+}
+
+type Applied = { dates: string[]; changedOn?: string };
+const isWeekend = (date: string) => dayOfWeek(date) > 4;
+
+/** Quem só tem horário próprio no fim de semana dispensa a lista de datas; os demais casos continuam com elas. */
+export function appliedDays(row: Applied, rows: readonly Applied[]): string {
+  const days = new Set(row.dates.map(dayOfWeek));
+  // O horário anterior à última alteração não disputa o dia com o atual.
+  const others = rows.filter(other => other !== row && !other.changedOn).flatMap(other => other.dates);
+  if (row.dates.length && row.dates.every(isWeekend) && !others.some(date => days.has(dayOfWeek(date))))
+    return [days.has(5) && "Sábados", days.has(6) && "Domingos"].filter(Boolean).join(" e ");
+  if (row.dates.length && others.length && others.every(isWeekend))
+    return row.dates.some(isWeekend) ? "Demais dias" : "Segunda a sexta";
+  return appliedDates(row.dates);
 }
 
 /** Flatten before ordering: a person's later variant must not precede someone else's earlier shift. */
@@ -60,7 +75,7 @@ export function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, i
       const meal = segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? segment.end - segment.start : 0), 0);
       return { employee: person.employee, ...row, application,
         baseReferenceOnly: !row.dates.length && (row.importedReference || person.baseReferenceOnly),
-        dateLabel: row.changedOn ? lastChangeLine(row.changedOn) : hasAppliedVariants && !application ? appliedDates(row.dates) : "",
+        dateLabel: row.changedOn ? lastChangeLine(row.changedOn) : hasAppliedVariants && !application ? appliedDays(row, variants) : "",
         interval: application && row.daily === "09:00" && meal ? `${row.interval} (${escalaDuration(meal)})` : row.interval };
     });
   });
