@@ -5,7 +5,6 @@ import { getHashedRateLimitKey, SharedRateLimitUnavailableError } from "@/lib/ap
 const mocks = vi.hoisted(() => ({
   compare: vi.fn(),
   config: null as unknown,
-  findUnique: vi.fn(),
   checkSharedRateLimit: vi.fn(),
 }));
 
@@ -35,15 +34,13 @@ vi.mock("bcryptjs", () => ({
   compare: mocks.compare,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    user: {
-      findUnique: mocks.findUnique,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
+import { dbFake } from "@/test/db-fake";
 import "./auth";
+
+const findUser = dbFake.models.User.first;
+const accountSelect = { id: true, tenantId: true, email: true, name: true, passwordHash: true, role: true, status: true, securityVersion: true };
 
 type AuthUser = {
   id: string;
@@ -98,6 +95,7 @@ function loginRequest() {
 describe("NextAuth beta regression contract", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    dbFake.reset();
     mocks.checkSharedRateLimit.mockResolvedValue({ limited: false, remaining: 7 });
     process.env.APP_URL = "https://perfectutilitares.example";
     process.env.AUTH_URL = "https://perfectutilitares.example";
@@ -108,20 +106,20 @@ describe("NextAuth beta regression contract", () => {
     expect(authorize).toBeDefined();
 
     await expect(authorize?.({ email: "invalid", password: "" }, loginRequest())).resolves.toBeNull();
-    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(findUser).not.toHaveBeenCalled();
     expect(mocks.checkSharedRateLimit).not.toHaveBeenCalled();
 
-    mocks.findUnique.mockResolvedValueOnce({ ...activeUser, status: "BLOCKED" });
+    findUser.mockResolvedValueOnce({ ...activeUser, status: "BLOCKED" });
     await expect(authorize?.({ email: activeUser.email, password: "password" }, loginRequest())).resolves.toBeNull();
     expect(mocks.compare).toHaveBeenCalledOnce();
 
-    mocks.findUnique.mockResolvedValueOnce(activeUser);
+    findUser.mockResolvedValueOnce(activeUser);
     mocks.compare.mockResolvedValueOnce(false);
     await expect(authorize?.({ email: activeUser.email, password: "password" }, loginRequest())).resolves.toBeNull();
   });
 
   it("returns only session-safe fields for valid credentials", async () => {
-    mocks.findUnique.mockResolvedValueOnce(activeUser);
+    findUser.mockResolvedValueOnce(activeUser);
     mocks.compare.mockResolvedValueOnce(true);
 
     const result = await authConfig().providers[0]?.authorize(
@@ -132,8 +130,9 @@ describe("NextAuth beta regression contract", () => {
       loginRequest(),
     );
 
-    expect(mocks.findUnique).toHaveBeenCalledWith({
+    expect(findUser).toHaveBeenCalledWith({
       where: { email: activeUser.email },
+      select: accountSelect,
     });
     expect(result).toEqual({
       securityStamp: getSecurityStamp(activeUser),
@@ -152,7 +151,7 @@ describe("NextAuth beta regression contract", () => {
   });
 
   it("runs one bcrypt comparison for an unknown account", async () => {
-    mocks.findUnique.mockResolvedValueOnce(null);
+    findUser.mockResolvedValueOnce(null);
     mocks.compare.mockResolvedValueOnce(false);
     await expect(
       authConfig().providers[0]?.authorize(
@@ -168,7 +167,7 @@ describe("NextAuth beta regression contract", () => {
   });
 
   it("uses the same account limit across source IPs", async () => {
-    mocks.findUnique.mockResolvedValue(null);
+    findUser.mockResolvedValue(null);
     for (const ip of ["203.0.113.10", "203.0.113.11"]) {
       await authConfig().providers[0]?.authorize(
         { email: activeUser.email, password: "password" },
@@ -196,7 +195,7 @@ describe("NextAuth beta regression contract", () => {
         loginRequest(),
       ),
     ).rejects.toMatchObject({ code: "rate-180" });
-    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(findUser).not.toHaveBeenCalled();
     expect(mocks.compare).not.toHaveBeenCalled();
   });
 
@@ -213,7 +212,7 @@ describe("NextAuth beta regression contract", () => {
         loginRequest(),
       ),
     ).rejects.toBe(error);
-    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(findUser).not.toHaveBeenCalled();
     expect(mocks.compare).not.toHaveBeenCalled();
   });
 
@@ -241,9 +240,10 @@ describe("NextAuth beta regression contract", () => {
     const second = await callback({ token: {}, user: { ...activeUser, securityStamp: getSecurityStamp(activeUser) } });
     expect(first?.escalaSessionId).toEqual(expect.any(String));
     expect(first?.escalaSessionId).not.toBe(second?.escalaSessionId);
-    mocks.findUnique.mockResolvedValue(activeUser);
+    findUser.mockResolvedValue(activeUser);
     const renewed = await callback({ token: { ...first, jti: "new-encrypted-token-id" } });
     expect(renewed?.escalaSessionId).toBe(first?.escalaSessionId);
+    expect(findUser).toHaveBeenLastCalledWith({ where: { id: activeUser.id }, select: accountSelect });
     const old = { id: activeUser.id, securityStamp: getSecurityStamp(activeUser), jti: "legacy-random-token-id" };
     const migrated = await callback({ token: { ...old } });
     const readAgain = await callback({ token: { ...old } });
@@ -252,7 +252,7 @@ describe("NextAuth beta regression contract", () => {
   });
 
   it("refreshes cosmetic fields while preserving an existing JWT", async () => {
-    mocks.findUnique.mockResolvedValueOnce({
+    findUser.mockResolvedValueOnce({
       ...activeUser,
       name: "Operador",
     });
@@ -279,7 +279,7 @@ describe("NextAuth beta regression contract", () => {
     { passwordHash: "changed-hash" },
     { securityVersion: 2 },
   ])("invalidates an existing JWT after a security change: %j", async change => {
-    mocks.findUnique.mockResolvedValueOnce({ ...activeUser, ...change });
+    findUser.mockResolvedValueOnce({ ...activeUser, ...change });
     await expect(
       authConfig().callbacks.jwt({
         token: { id: activeUser.id, securityStamp: getSecurityStamp(activeUser) },
@@ -288,7 +288,7 @@ describe("NextAuth beta regression contract", () => {
   });
 
   it("invalidates a legacy JWT without a security stamp", async () => {
-    mocks.findUnique.mockResolvedValueOnce(activeUser);
+    findUser.mockResolvedValueOnce(activeUser);
     await expect(
       authConfig().callbacks.jwt({
         token: { id: activeUser.id },
@@ -297,7 +297,7 @@ describe("NextAuth beta regression contract", () => {
   });
 
   it("invalidates a deleted JWT subject", async () => {
-    mocks.findUnique.mockResolvedValueOnce(null);
+    findUser.mockResolvedValueOnce(null);
 
     const token = await authConfig().callbacks.jwt({
       token: { id: activeUser.id, securityStamp: getSecurityStamp(activeUser) },

@@ -4,9 +4,10 @@ import { auth } from "@/auth";
 import { UsersManager } from "@/components/users-manager";
 import { UserUsagePanel } from "@/components/user-usage-panel";
 import styles from "@/components/portal-admin.module.css";
-import { adminUserPageArgs, adminUserPageResult, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
-import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
-import { prisma } from "@/lib/prisma";
+import { adminUserPageQuery, adminUserPageResult, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
+import { invitationHistory } from "@/lib/auth/invitation-retention";
+import { db } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -24,41 +25,20 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
   const parsed = adminUserPaginationSchema.safeParse({ q, after, before });
   const pagination = parsed.success ? parsed.data : { q: "" };
   const [rows, tenants, invitations] = await Promise.all([
-    prisma.user.findMany({
-      ...adminUserPageArgs(pagination),
-      select: {
-        id: true,
-        tenantId: true,
-        tenant: { select: { id: true, name: true, slug: true } },
-        email: true,
-        name: true,
-        role: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    }),
-    prisma.tenant.findMany({
-      select: { id: true, name: true, slug: true, createdAt: true, updatedAt: true },
-      orderBy: { name: "asc" },
-      take: 200,
-    }),
-    prisma.userInvitation.findMany({
-      where: invitationHistoryWhere(),
-      select: {
-        id: true,
-        tenantId: true,
-        tenant: { select: { name: true, slug: true } },
-        email: true,
-        name: true,
-        role: true,
-        expiresAt: true,
-        acceptedAt: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
+    adminUserPageQuery(pagination)
+      .select("id", "tenantId", "email", "name", "role", "status", "createdAt", "updatedAt")
+      .include("tenant", tenant => tenant.select("id", "name", "slug"))
+      .all(),
+    db.orm.public.Tenant.select("id", "name", "slug", "createdAt", "updatedAt")
+      .orderBy(tenant => tenant.name.asc())
+      .limit(200)
+      .all(),
+    invitationHistory()
+      .select("id", "tenantId", "email", "name", "role", "expiresAt", "acceptedAt", "createdAt")
+      .include("tenant", tenant => tenant.select("name", "slug"))
+      .orderBy(invitation => invitation.createdAt.desc())
+      .limit(50)
+      .all(),
   ]);
   const { users, nextCursor, previousCursor } = adminUserPageResult(rows, pagination);
 
@@ -81,6 +61,8 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
           }}
           initialInvitations={invitations.map(invitation => ({
             ...invitation,
+            // A empresa do convite é obrigatória no banco; o tipo do include é que admite nulo.
+            tenant: requireRecord(invitation.tenant),
             createdAt: invitation.createdAt.toISOString(),
             expiresAt: invitation.expiresAt.toISOString(),
             acceptedAt: invitation.acceptedAt?.toISOString() ?? null,

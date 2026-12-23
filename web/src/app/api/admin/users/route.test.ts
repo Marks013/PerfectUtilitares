@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { DELETE, GET, PATCH, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null), findUsers: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null) }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findMany: mocks.findUsers } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const routePath = "/api/admin/users";
 
@@ -16,13 +17,16 @@ describe("/api/admin/users route", () => {
       { id: "employee-1", tenantId: "tenant-1", role: "OPERATOR", status: "ACTIVE" },
       { id: "employee-2", tenantId: "tenant-2", role: "OPERATOR", status: "ACTIVE" },
     ];
-    mocks.findUsers.mockResolvedValueOnce(members);
+    const findUsers = dbFake.models.User.all;
+    findUsers.mockResolvedValueOnce(members);
 
     const response = await GET();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(members);
-    expect(mocks.findUsers).toHaveBeenCalledOnce();
-    expect(mocks.findUsers.mock.calls[0]?.[0]).not.toHaveProperty("where");
+    expect(findUsers).toHaveBeenCalledOnce();
+    expect(findUsers.mock.calls[0]?.[0]).not.toHaveProperty("where");
+    expect(findUsers.mock.calls[0]?.[0]).toMatchObject({ orderBy: [{ status: "asc" }, { name: "asc" }] });
+    expect(findUsers.mock.calls[0]?.[0]?.select).not.toHaveProperty("passwordHash");
   });
 
   it.each([{ method: "GET", handler: GET }])("rejects unauthenticated $method requests", async ({ method, handler }) => {

@@ -1,104 +1,76 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake, uniqueViolation } from "@/test/db-fake";
 import { DELETE, GET, PATCH, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({
-  auth: vi.fn(async (): Promise<unknown> => null),
-  findTenants: vi.fn(),
-  createTenant: vi.fn(),
-  createAuditLog: vi.fn(),
-  transaction: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null) }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/api/rate-limit", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkSharedRateLimit: vi.fn().mockResolvedValue({ limited: false }),
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-    tenant: { findMany: mocks.findTenants, create: mocks.createTenant },
-    auditLog: { create: mocks.createAuditLog },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const routePath = "/api/admin/tenants";
+const origin = "http://localhost:3000";
+const user = { id: "admin", tenantId: null, role: "ADMIN", status: "ACTIVE" };
+const fields = { id: true, name: true, slug: true, createdAt: true, updatedAt: true };
+
+function createRequest(data: unknown) {
+  return new Request(origin + routePath, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
 
 describe("/api/admin/tenants route", () => {
+  beforeEach(() => dbFake.reset());
+
   it("lets any active administrator list and create companies", async () => {
-    const user = { id: "admin", tenantId: null, role: "ADMIN", status: "ACTIVE" };
     const companies = [{ id: "tenant-existing", name: "Empresa Sede", slug: "sede" }];
     mocks.auth.mockResolvedValueOnce({ user });
-    mocks.findTenants.mockResolvedValueOnce(companies);
+    dbFake.models.Tenant.all.mockResolvedValueOnce(companies.map(company => ({ ...company, users: 3 })));
     const listed = await GET();
     expect(listed.status).toBe(200);
-    expect(await listed.json()).toEqual(companies);
-    expect(mocks.findTenants).toHaveBeenCalledOnce();
-    expect(mocks.findTenants.mock.calls[0]?.[0]).not.toHaveProperty("where");
+    expect(await listed.json()).toEqual(companies.map(company => ({ ...company, _count: { users: 3 } })));
+    expect(dbFake.models.Tenant.all).toHaveBeenCalledExactlyOnceWith({ select: { ...fields, users: { _count: true } }, orderBy: { name: "asc" } });
 
-    const origin = "http://localhost:3000";
     const data = { name: "Empresa Nova", slug: "nova" };
-    const createRequest = () =>
-      new Request(origin + routePath, {
-        method: "POST",
-        headers: { origin, "content-type": "application/json" },
-        body: JSON.stringify(data),
-      });
     const created = { id: "tenant-new", ...data };
     mocks.auth.mockResolvedValueOnce({ user });
-    mocks.createTenant.mockResolvedValueOnce(created);
-    mocks.transaction.mockImplementationOnce(run =>
-      run({
-        tenant: { create: mocks.createTenant },
-        auditLog: { create: mocks.createAuditLog },
-      }),
-    );
-    const result = await POST(createRequest());
+    dbFake.models.Tenant.create.mockResolvedValueOnce(created);
+    const result = await POST(createRequest(data));
     expect(result.status).toBe(201);
     expect(await result.json()).toEqual(created);
-    expect(mocks.createTenant).toHaveBeenCalledExactlyOnceWith({ data });
-    expect(mocks.createAuditLog).toHaveBeenCalledExactlyOnceWith(
+    expect(dbFake.models.Tenant.create).toHaveBeenCalledExactlyOnceWith({ select: fields, data });
+    expect(dbFake.models.AuditLog.create).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         data: expect.objectContaining({ action: "CREATE", entityId: created.id }),
       }),
     );
   });
 
-  it("does not keep a company if its audit record fails", async () => {
-    const user = { id: "admin", tenantId: null, role: "ADMIN", status: "ACTIVE" };
-    const origin = "http://localhost:3000";
+  it("writes the company and its audit record in one transaction", async () => {
     const data = { name: "Empresa Segura", slug: "segura" };
-    const pending = { id: "tenant-pending", ...data };
     const failure = new Error("trilha indisponível");
-    const committed: (typeof pending)[] = [];
-    const request = () =>
-      new Request(origin + routePath, {
-        method: "POST",
-        headers: { origin, "content-type": "application/json" },
-        body: JSON.stringify(data),
-      });
-    const tx = async (run: (db: unknown) => unknown) => {
-      const staged: (typeof pending)[] = [];
-      const result = await run({
-        tenant: {
-          create: async () => {
-            staged.push(pending);
-            return pending;
-          },
-        },
-        auditLog: { create: mocks.createAuditLog },
-      });
-      committed.push(...staged);
-      return result;
-    };
-    mocks.transaction.mockImplementationOnce(tx).mockImplementationOnce(tx);
-    mocks.auth.mockResolvedValueOnce({ user }).mockResolvedValueOnce({ user });
-    mocks.createAuditLog.mockRejectedValueOnce(failure).mockResolvedValueOnce({});
-    await expect(POST(request())).rejects.toBe(failure);
-    expect(committed).toEqual([]);
-    expect((await POST(request())).status).toBe(201);
-    expect(committed).toEqual([pending]);
+    mocks.auth.mockResolvedValueOnce({ user });
+    dbFake.models.Tenant.create.mockResolvedValueOnce({ id: "tenant-pending", ...data });
+    dbFake.models.AuditLog.create.mockRejectedValueOnce(failure);
+    await expect(POST(createRequest(data))).rejects.toBe(failure);
+    expect(dbFake.calls.map(call => [call.model, call.terminal, call.inTransaction])).toEqual([
+      ["Tenant", "create", true],
+      ["AuditLog", "create", true],
+    ]);
+  });
+
+  it("reports a repeated slug as a conflict", async () => {
+    mocks.auth.mockResolvedValueOnce({ user });
+    dbFake.models.Tenant.create.mockRejectedValueOnce(uniqueViolation("Tenant_slug_key"));
+    const response = await POST(createRequest({ name: "Empresa Sede", slug: "sede" }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe("TENANT_SLUG_EXISTS");
   });
 
   it.each([

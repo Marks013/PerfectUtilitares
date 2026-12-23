@@ -3,7 +3,7 @@ import NextAuth, { CredentialsSignin, type DefaultSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { normalizeEmail } from "@/lib/auth/email";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
 import { getSecurityStamp } from "@/lib/auth/security-stamp";
@@ -55,6 +55,9 @@ const credentialsSchema = z.object({
 // This value is not an account credential and is never accepted for login.
 const DUMMY_PASSWORD_HASH = "$2b$12$9.Gr/l7nnkQ8zLyDDU7.8OdefMiA02tk3ugaiDv29H0aZalB/HVgm";
 const LOGIN_ATTEMPT_WINDOW_MS = 5 * 60_000;
+
+/** O que o login e o selo de segurança leem da conta. */
+const accountFields = ["id", "tenantId", "email", "name", "passwordHash", "role", "status", "securityVersion"] as const;
 
 class LoginRateLimit extends CredentialsSignin {
   constructor(seconds: number) {
@@ -108,9 +111,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           throw new LoginRateLimit(seconds);
         }
 
-        const user = await prisma.user.findUnique({
-          where: { email },
-        });
+        const user = await db.orm.public.User.select(...accountFields).first({ email });
 
         const validPassword = await compare(parsed.data.password, user?.status === "ACTIVE" ? user.passwordHash : DUMMY_PASSWORD_HASH);
 
@@ -160,9 +161,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.role = user.role;
         token.status = user.status;
       } else if (token.id) {
-        const currentUser = await prisma.user.findUnique({
-          where: { id: String(token.id) },
-        });
+        const currentUser = await db.orm.public.User.select(...accountFields).first({ id: String(token.id) });
 
         if (currentUser && token.securityStamp === getSecurityStamp(currentUser)) {
           token.email = currentUser.email;

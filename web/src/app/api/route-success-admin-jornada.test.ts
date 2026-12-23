@@ -9,7 +9,6 @@ vi.mock("next/server", async importOriginal => ({
 const mocks = vi.hoisted(() => ({
   calls: [] as string[],
   overrides: new Map<string, unknown>(),
-  queryRaw: vi.fn(async (_query: TemplateStringsArray, ..._values: unknown[]) => []),
 }));
 
 const session = {
@@ -180,12 +179,6 @@ vi.mock("@/lib/prisma", () => {
     {},
     {
       get: (_target, property) => {
-        if (property === "$queryRaw") {
-          return (...args: Parameters<typeof mocks.queryRaw>) => {
-            mocks.calls.push("$queryRaw");
-            return mocks.queryRaw(...args);
-          };
-        }
         if (property === "$transaction") {
           return async (work: unknown) => {
             if (typeof work === "function") {
@@ -210,6 +203,7 @@ vi.mock("@/lib/prisma", () => {
   return { prisma };
 });
 
+import { dbFake } from "@/test/db-fake";
 import { PATCH as patchAccount } from "@/app/api/account/route";
 import { GET as getInvitations } from "@/app/api/admin/invitations/route";
 import { GET as getTenants } from "@/app/api/admin/tenants/route";
@@ -231,6 +225,7 @@ import { POST as validarLote } from "@/app/api/jornada/validar-lote/route";
 import { POST as requestPasswordReset } from "@/app/api/password-reset/request/route";
 
 const origin = "http://localhost:3000";
+const dbCalls = () => dbFake.calls.map(call => `${call.inTransaction ? "tx " : ""}${call.model}.${call.terminal}`);
 
 function jsonRequest(path: string, data: unknown) {
   return new Request(`${origin}${path}`, {
@@ -274,9 +269,9 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/account/route.ts",
     expectedStatus: 200,
-    persistence: "user.updateMany",
     run: async () => {
-      mocks.overrides.set("user.updateMany", { count: 1 });
+      dbFake.models.User.first.mockResolvedValueOnce({ id: "test-admin-id", name: "Nome anterior", passwordHash: "hash", updatedAt: new Date() });
+      dbFake.models.User.updateAndCount.mockResolvedValueOnce(1);
       const response = await patchAccount(
         new Request(`${origin}/api/account`, {
           method: "PATCH",
@@ -284,7 +279,7 @@ const cases: FunctionalRouteCase[] = [
           body: JSON.stringify({ name: "Nome atualizado" }),
         }),
       );
-      expect(mocks.calls).toContain("auditLog.create");
+      expect(dbCalls()).toEqual(["User.first", "tx User.updateAndCount", "tx AuditLog.create"]);
       return response;
     },
   },
@@ -306,10 +301,12 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/admin/users/[id]/route.ts",
     expectedStatus: 200,
-    run: () =>
-      getAdminUser(getRequest("/api/admin/users/test-resource-id"), {
+    run: () => {
+      dbFake.models.User.first.mockResolvedValueOnce({ id: "test-resource-id" });
+      return getAdminUser(getRequest("/api/admin/users/test-resource-id"), {
         params: Promise.resolve({ id: "test-resource-id" }),
-      }),
+      });
+    },
   },
   {
     route: "src/app/api/admin/users/route.ts",
@@ -319,9 +316,8 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/invitations/accept/route.ts",
     expectedStatus: 201,
-    persistence: "user.create",
     run: async () => {
-      mocks.overrides.set("userInvitation.findUnique", {
+      dbFake.models.UserInvitation.first.mockResolvedValueOnce({
         id: "invite-id",
         tenantId: "test-tenant-id",
         email: "invited@example.test",
@@ -331,25 +327,21 @@ const cases: FunctionalRouteCase[] = [
         acceptedAt: null,
         expiresAt: new Date("2099-01-01T00:00:00.000Z"),
       });
-      mocks.overrides.set("user.findUnique", null);
-      mocks.overrides.set("userInvitation.updateMany", { count: 1 });
+      dbFake.models.UserInvitation.updateAndCount.mockResolvedValueOnce(1);
       const response = await acceptInvitation(
         jsonRequest("/api/invitations/accept", {
           token: "a".repeat(48),
           password: "StrongPassword!123",
         }),
       );
-      expect(mocks.queryRaw).toHaveBeenCalledWith(expect.arrayContaining(['SELECT "id" FROM "User" WHERE "email" = ', " FOR UPDATE"]), "invited@example.test");
-      expect(mocks.calls).toEqual([
-        "userInvitation.findUnique",
-        "BEGIN",
-        "$queryRaw",
-        "user.findUnique",
-        "userInvitation.updateMany",
-        "user.create",
-        "userInvitation.updateMany",
-        "auditLog.create",
-        "COMMIT",
+      expect(dbFake.query).toHaveBeenCalledWith({ sql: 'SELECT "id" FROM "User" WHERE "email" = ? FOR UPDATE', values: ["invited@example.test"] });
+      expect(dbCalls()).toEqual([
+        "UserInvitation.first",
+        "tx User.first",
+        "tx UserInvitation.updateAndCount",
+        "tx User.create",
+        "tx UserInvitation.updateAndCount",
+        "tx AuditLog.create",
       ]);
       return response;
     },
@@ -579,7 +571,6 @@ const cases: FunctionalRouteCase[] = [
       vi.stubEnv("RESEND_API_KEY", "test-placeholder");
       vi.stubEnv("RESEND_FROM_EMAIL", "sender@example.test");
       vi.stubEnv("APP_URL", "https://recovery.example.test");
-      mocks.overrides.set("user.findUnique", null);
       return requestPasswordReset(
         jsonRequest("/api/password-reset/request", {
           email: "missing@example.test",
@@ -593,7 +584,7 @@ describe("functional success paths for account, admin and Jornada routes", () =>
   beforeEach(() => {
     mocks.calls.length = 0;
     mocks.overrides.clear();
-    mocks.queryRaw.mockClear();
+    dbFake.reset();
     delete process.env.JORNADA_EXCEL_API_KEY;
     delete process.env.RESEND_API_KEY;
     delete process.env.RESEND_FROM_EMAIL;

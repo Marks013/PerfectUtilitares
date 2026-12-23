@@ -1,20 +1,8 @@
 import { NextResponse } from "next/server";
 import { methodNotAllowed, requireAdmin } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
+import { adminUsers } from "@/lib/users/account-mutations";
 
 export const runtime = "nodejs";
-
-const userSelect = {
-  id: true,
-  tenantId: true,
-  tenant: { select: { id: true, name: true, slug: true } },
-  email: true,
-  name: true,
-  role: true,
-  status: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
 
 export async function GET() {
   const guard = await requireAdmin();
@@ -22,10 +10,9 @@ export async function GET() {
     return guard.response;
   }
 
-  const users = await prisma.user.findMany({
-    select: userSelect,
-    orderBy: [{ status: "asc" }, { name: "asc" }],
-  });
+  const users = await adminUsers()
+    .orderBy([user => user.status.asc(), user => user.name.asc()])
+    .all();
 
   return NextResponse.json(users);
 }

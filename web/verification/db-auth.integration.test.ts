@@ -400,6 +400,15 @@ describe("consumidor da recuperação", () => {
     expect(harness.sent).toEqual([]);
   });
 
+  // Com o Prisma 7 o upsert era leitura seguida de inserção e a segunda entrega
+  // simultânea falhava por unicidade (a fila repetia); o ON CONFLICT resolve na hora.
+  it("aceita duas primeiras entregas simultâneas", async () => {
+    const payload = await job();
+    await Promise.all([processPasswordRecovery(payload, secret), processPasswordRecovery(payload, secret)]);
+    expect(await stored()).toHaveLength(1);
+    expect(harness.sent).toHaveLength(2);
+  });
+
   it.each([{ tenantId: OTHER_TENANT }, { securityVersion: 1 }, { userId: "authdb-nobody" }])("não cria link quando a conta não corresponde: %j", async change => {
     await processPasswordRecovery(await job(change), secret);
     expect(await stored()).toEqual([]);

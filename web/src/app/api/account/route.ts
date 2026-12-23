@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@/generated/prisma/client";
 import { compare, hash } from "bcryptjs";
 import { z } from "zod";
 import {
@@ -13,7 +12,7 @@ import {
   requireSession,
 } from "@/lib/api/security";
 import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { deleteAccountWithAdminInvariant } from "@/lib/users/account-mutations";
 
 export const runtime = "nodejs";
@@ -96,10 +95,7 @@ export async function PATCH(request: Request) {
   }
 
   const userId = guard.session.user.id;
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true, name: true, passwordHash: true, updatedAt: true },
-  });
+  const user = await db.orm.public.User.select("id", "name", "passwordHash", "updatedAt").first({ id: userId });
 
   if (!user) {
     return jsonError(404, "USER_NOT_FOUND", "Usuário não encontrado. Entre novamente e tente outra vez.");
@@ -128,16 +124,13 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: true, name: user.name });
   }
 
-  const updated = await prisma.$transaction(async tx => {
-    const { count } = await tx.user.updateMany({
-      where: { id: userId, status: "ACTIVE", updatedAt: user.updatedAt, passwordHash: user.passwordHash },
+  const updated = await db.transaction(async tx => {
+    const count = await tx.orm.public.User.where({ id: userId, status: "ACTIVE", updatedAt: user.updatedAt, passwordHash: user.passwordHash }).updateAndCount(
       data,
-    });
+    );
     if (count !== 1) return false;
 
-    await tx.auditLog.create({
-      data: { userId, action: "SELF_UPDATE", entity: "User", entityId: userId, metadata: metadata satisfies Prisma.InputJsonObject },
-    });
+    await tx.orm.public.AuditLog.create({ userId, action: "SELF_UPDATE", entity: "User", entityId: userId, metadata });
     return true;
   });
 

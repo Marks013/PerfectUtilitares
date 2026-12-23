@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -10,8 +9,8 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
-import { adminUserSelect as userSelect, deleteAccountWithAdminInvariant, updateUserWithAdminInvariant } from "@/lib/users/account-mutations";
+import { isForeignKeyViolation, isRecordNotFound, isUniqueViolation } from "@/lib/db-errors";
+import { adminUsers, deleteAccountWithAdminInvariant, updateUserWithAdminInvariant } from "@/lib/users/account-mutations";
 import { userPatchSchema, zodIssueDetails } from "@/lib/users/schema";
 
 export const runtime = "nodejs";
@@ -32,18 +31,16 @@ function approverResponse() {
   );
 }
 
-function prismaErrorResponse(error: unknown) {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === "P2025") {
-      return jsonError(404, "USER_NOT_FOUND", "Usuário não encontrado. Atualize a lista e tente novamente.");
-    }
-
-    if (error.code === "P2002") {
-      return jsonError(409, "USER_EMAIL_EXISTS", "Este e-mail já está cadastrado em outro usuário.");
-    }
+function databaseErrorResponse(error: unknown) {
+  if (isRecordNotFound(error)) {
+    return jsonError(404, "USER_NOT_FOUND", "Usuário não encontrado. Atualize a lista e tente novamente.");
   }
 
-  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+  if (isUniqueViolation(error)) {
+    return jsonError(409, "USER_EMAIL_EXISTS", "Este e-mail já está cadastrado em outro usuário.");
+  }
+
+  if (isForeignKeyViolation(error)) {
     return jsonError(404, "TENANT_NOT_FOUND", "Empresa não encontrada. Selecione uma empresa cadastrada.");
   }
 
@@ -61,7 +58,7 @@ export async function GET(_request: Request, context: RouteContext) {
     return jsonError(400, "INVALID_USER_ID", "Usuário inválido. Atualize a lista e selecione o usuário novamente.");
   }
 
-  const user = await prisma.user.findUnique({ where: { id }, select: userSelect });
+  const user = await adminUsers().first({ id });
   if (!user) {
     return jsonError(404, "USER_NOT_FOUND", "Usuário não encontrado. Atualize a lista e tente novamente.");
   }
@@ -138,7 +135,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     return NextResponse.json(result.user);
   } catch (error) {
-    return prismaErrorResponse(error);
+    return databaseErrorResponse(error);
   }
 }
 
@@ -187,6 +184,6 @@ export async function DELETE(request: Request, context: RouteContext) {
 
     return NextResponse.json({ id });
   } catch (error) {
-    return prismaErrorResponse(error);
+    return databaseErrorResponse(error);
   }
 }

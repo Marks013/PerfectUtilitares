@@ -1,19 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
+import { dbFake } from "@/test/db-fake";
 import { DELETE, GET, PATCH, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null), findUsers: vi.fn(), groupBy: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null) }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { user: { findMany: mocks.findUsers }, userUsageDaily: { groupBy: mocks.groupBy } },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
+const findUsers = dbFake.models.User.all;
+const groupBy = dbFake.models.UserUsageDaily.aggregate;
 
 const routePath = "/api/admin/usage";
 const user = { id: "admin", tenantId: null, role: "ADMIN", status: "ACTIVE" };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   mocks.auth.mockResolvedValue(null);
 });
 
@@ -22,14 +25,14 @@ describe("/api/admin/usage route", () => {
     const request = new Request(`http://localhost:3000${routePath}?period=month`);
     mocks.auth.mockResolvedValueOnce({ user: { ...user, role: "OPERATOR" } });
     expect((await GET(request)).status).toBe(403);
-    expect(mocks.findUsers).not.toHaveBeenCalled();
-    expect(mocks.groupBy).not.toHaveBeenCalled();
+    expect(findUsers).not.toHaveBeenCalled();
+    expect(groupBy).not.toHaveBeenCalled();
 
     mocks.auth.mockResolvedValueOnce({ user });
-    mocks.findUsers.mockResolvedValueOnce([{ id: "employee", name: "Operador", tenant: { name: "Empresa A" } }]);
-    mocks.groupBy.mockResolvedValueOnce([
-      { userId: "employee", module: "PDF", _sum: { count: 3, inputBytes: 10n, outputBytes: 8n } },
-      { userId: "employee", module: "FOTOS", _sum: { count: 2, inputBytes: 4n, outputBytes: 2n } },
+    findUsers.mockResolvedValueOnce([{ id: "employee", name: "Operador", tenant: { name: "Empresa A" } }]);
+    groupBy.mockResolvedValueOnce([
+      { userId: "employee", module: "PDF", count: 3, inputBytes: 10n, outputBytes: 8n },
+      { userId: "employee", module: "FOTOS", count: 2, inputBytes: 4n, outputBytes: 2n },
     ]);
 
     const response = await GET(request);
@@ -44,8 +47,8 @@ describe("/api/admin/usage route", () => {
   it("keeps the search and period when aggregating a page by stable user IDs", async () => {
     mocks.auth.mockResolvedValue({ user });
     const rows = Array.from({ length: 51 }, (_, i) => ({ id: `member-${i + 100}`, name: "Nome" }));
-    mocks.findUsers.mockResolvedValueOnce(rows);
-    mocks.groupBy.mockResolvedValueOnce([]);
+    findUsers.mockResolvedValueOnce(rows);
+    groupBy.mockResolvedValueOnce([]);
     const req = new Request(`http://localhost:3000${routePath}?period=year&q=Nome%5F&after=member-099`);
     const response = await GET(req);
     expect(response.status).toBe(200);
@@ -56,21 +59,23 @@ describe("/api/admin/usage route", () => {
       nextCursor: "member-149",
     });
     expect(body.users).toHaveLength(50);
-    expect(mocks.findUsers).toHaveBeenCalledWith(
+    expect(findUsers).toHaveBeenCalledWith(
       expect.objectContaining({
         take: 51,
         orderBy: { id: "asc" },
         where: {
           id: { gt: "member-099" },
-          OR: [{ name: { contains: "Nome\\_", mode: "insensitive" } }, { email: { contains: "Nome\\_", mode: "insensitive" } }],
+          OR: [{ name: { ilike: "%Nome\\_%" } }, { email: { ilike: "%Nome\\_%" } }],
         },
       }),
     );
-    expect(mocks.groupBy).toHaveBeenCalledWith(
+    expect(groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
+        by: ["userId", "module"],
+        aggregate: { count: { sum: "count" }, inputBytes: { sumBigInt: "inputBytes" }, outputBytes: { sumBigInt: "outputBytes" } },
         where: {
           userId: { in: rows.slice(0, 50).map(({ id }) => id) },
-          date: { gte: expect.any(Date), lt: expect.any(Date) },
+          date: { gte: expect.stringMatching(/^\d{4}-01-01$/), lt: expect.stringMatching(/^\d{4}-01-01$/) },
         },
       }),
     );
@@ -78,8 +83,8 @@ describe("/api/admin/usage route", () => {
 
   it("walks back from a page and denies the same query after an admin is blocked", async () => {
     mocks.auth.mockResolvedValueOnce({ user });
-    mocks.findUsers.mockResolvedValueOnce([{ id: "member-102" }, { id: "member-101" }]);
-    mocks.groupBy.mockResolvedValueOnce([]);
+    findUsers.mockResolvedValueOnce([{ id: "member-102" }, { id: "member-101" }]);
+    groupBy.mockResolvedValueOnce([]);
     const req = new Request(`http://localhost:3000${routePath}?period=month&before=member-103`);
     const response = await GET(req);
     expect(response.status).toBe(200);
@@ -88,7 +93,7 @@ describe("/api/admin/usage route", () => {
       nextCursor: "member-102",
       users: [{ id: "member-101" }, { id: "member-102" }],
     });
-    expect(mocks.findUsers).toHaveBeenCalledWith(
+    expect(findUsers).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: { lt: "member-103" } },
         orderBy: { id: "desc" },
@@ -96,19 +101,19 @@ describe("/api/admin/usage route", () => {
     );
     mocks.auth.mockResolvedValueOnce({ user: { ...user, status: "BLOCKED" } });
     expect((await GET(req)).status).toBe(403);
-    expect(mocks.findUsers).toHaveBeenCalledTimes(1);
+    expect(findUsers).toHaveBeenCalledTimes(1);
   });
 
   it("rejects conflicting cursors and skips usage reads when no user matches", async () => {
     mocks.auth.mockResolvedValue({ user });
     const url = `http://localhost:3000${routePath}`;
     expect((await GET(new Request(`${url}?after=a&before=b`))).status).toBe(400);
-    expect(mocks.findUsers).not.toHaveBeenCalled();
-    mocks.findUsers.mockResolvedValueOnce([]);
+    expect(findUsers).not.toHaveBeenCalled();
+    findUsers.mockResolvedValueOnce([]);
     const response = await GET(new Request(`${url}?q=nenhum`));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ users: [], nextCursor: null, previousCursor: null });
-    expect(mocks.groupBy).not.toHaveBeenCalled();
+    expect(groupBy).not.toHaveBeenCalled();
   });
 
   it.each([{ method: "GET", handler: GET }])("rejects unauthenticated $method requests", async ({ method, handler }) => {

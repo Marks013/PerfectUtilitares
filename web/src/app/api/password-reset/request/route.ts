@@ -13,7 +13,7 @@ import { normalizeEmail } from "@/lib/auth/email";
 import { getSecurityStamp } from "@/lib/auth/security-stamp";
 import { checkSharedRateLimit, getHashedRateLimitKey } from "@/lib/api/rate-limit";
 import { enqueuePasswordRecovery, getRecoveryConfiguration } from "@/lib/auth/password-recovery";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -76,10 +76,7 @@ export async function POST(request: Request) {
     }
     // The same lookup and durable enqueue run for known and unknown addresses.
     // Sending email never happens on the HTTP response path.
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true, passwordHash: true, securityVersion: true, tenantId: true, email: true, name: true, role: true, status: true },
-    });
+    const user = await db.orm.public.User.select("id", "passwordHash", "securityVersion", "tenantId", "email", "name", "role", "status").first({ email });
     const eligible = user?.status === "ACTIVE" && user.tenantId;
     await enqueuePasswordRecovery({
       ...configuration,

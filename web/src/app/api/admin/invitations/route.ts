@@ -13,44 +13,27 @@ import {
 } from "@/lib/api/security";
 import { getAppUrl, invitationEmailFingerprint, sendInvitationEmail } from "@/lib/email/resend";
 import { invitationCreateSchema, zodIssueDetails } from "@/lib/users/schema";
-import { prisma } from "@/lib/prisma";
-import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
+import { and, db } from "@/lib/db";
+import { invitationHistory } from "@/lib/auth/invitation-retention";
 
 export const runtime = "nodejs";
 
 const SAFE_RETRY_MS = 23 * 60 * 60_000;
-const invitationRetrySelect = {
-  invitationOrigin: true,
-  deliveryFingerprint: true,
-  deliverySentAt: true,
-  tokenHash: true,
-} as const;
-
-const invitationSelect = {
-  id: true,
-  tenantId: true,
-  tenant: { select: { name: true, slug: true } },
-  invitedBy: { select: { name: true, email: true } },
-  email: true,
-  name: true,
-  role: true,
-  expiresAt: true,
-  acceptedAt: true,
-  createdAt: true,
-} as const;
-
+const retryFields = ["invitationOrigin", "deliveryFingerprint", "deliverySentAt", "tokenHash"] as const;
+const invitationFields = ["id", "tenantId", "email", "name", "role", "expiresAt", "acceptedAt", "createdAt"] as const;
 export async function GET() {
   const guard = await requireAdmin();
   if (!guard.ok) {
     return guard.response;
   }
 
-  const invitations = await prisma.userInvitation.findMany({
-    where: invitationHistoryWhere(),
-    select: invitationSelect,
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+  const invitations = await invitationHistory()
+    .select(...invitationFields)
+    .include("tenant", tenant => tenant.select("name", "slug"))
+    .include("invitedBy", user => user.select("name", "email"))
+    .orderBy(invitation => invitation.createdAt.desc())
+    .limit(200)
+    .all();
 
   return NextResponse.json(invitations);
 }
@@ -103,9 +86,7 @@ export async function POST(request: Request) {
     return jsonError(400, "VALIDATION_ERROR", "Revise os dados do convite.", zodIssueDetails(parsed.error));
   }
 
-  const tenant = await prisma.tenant.findUnique({
-    where: { id: parsed.data.tenantId },
-  });
+  const tenant = await db.orm.public.Tenant.select("name").first({ id: parsed.data.tenantId });
 
   if (!tenant) {
     return jsonError(404, "TENANT_NOT_FOUND", "Empresa não encontrada. Selecione uma empresa cadastrada.");
@@ -125,26 +106,22 @@ export async function POST(request: Request) {
     tenantName: tenant.name,
     inviteUrl,
   });
-  const prepared = await prisma.$transaction(async tx => {
+  const prepared = await db.transaction(async tx => {
     // Serialize submissions for the same account without keeping a DB lock during delivery.
     const accountLock = `account-invitation:${hashToken(parsed.data.email)}`;
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${accountLock}, 0))::text AS "lock"`;
-    const existingUser = await tx.user.findUnique({ where: { email: parsed.data.email }, select: { id: true } });
+    await tx.query(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${accountLock}, 0))::text AS "lock"`.returnsRow({ lock: "pg/text@1" }).build());
+    const existingUser = await tx.orm.public.User.select("id").first({ email: parsed.data.email });
     if (existingUser) return null;
     const now = new Date();
+    const invitations = tx.orm.public.UserInvitation.select(...invitationFields, ...retryFields)
+      .include("tenant", tenant => tenant.select("name", "slug"))
+      .include("invitedBy", user => user.select("name", "email"));
     const previous = secret
-      ? await tx.userInvitation.findFirst({
-          where: {
-            ...parsed.data,
-            invitedById: actor,
-            purpose: "INVITATION",
-            acceptedAt: null,
-            expiresAt: { gt: now },
-            invitationOrigin: { not: null },
-          },
-          orderBy: { createdAt: "desc" },
-          select: { ...invitationSelect, ...invitationRetrySelect },
-        })
+      ? await invitations
+          .where({ ...parsed.data, invitedById: actor, purpose: "INVITATION", acceptedAt: null })
+          .where(row => and(row.expiresAt.gt(now), row.invitationOrigin.isNotNull()))
+          .orderBy(row => row.createdAt.desc())
+          .first()
       : null;
     if (previous) {
       const token = tokenFor(previous.id);
@@ -157,26 +134,21 @@ export async function POST(request: Request) {
     const id = randomUUID();
     const token = tokenFor(id);
     const inviteUrl = `${origin}/convite/${token}`;
-    const invitation = await tx.userInvitation.create({
-      data: {
-        ...parsed.data,
-        id,
-        invitedById: actor,
-        tokenHash: hashToken(token),
-        expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60_000),
-        invitationOrigin: secret ? origin : null,
-        deliveryFingerprint: invitationEmailFingerprint(payloadFor(inviteUrl)),
-      },
-      select: { ...invitationSelect, ...invitationRetrySelect },
+    const invitation = await invitations.create({
+      ...parsed.data,
+      id,
+      invitedById: actor,
+      tokenHash: hashToken(token),
+      expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60_000),
+      invitationOrigin: secret ? origin : null,
+      deliveryFingerprint: invitationEmailFingerprint(payloadFor(inviteUrl)),
     });
-    await tx.auditLog.create({
-      data: {
-        userId: actor,
-        action: "INVITE",
-        entity: "UserInvitation",
-        entityId: invitation.id,
-        metadata: { tenantId: invitation.tenantId, role: invitation.role },
-      },
+    await tx.orm.public.AuditLog.create({
+      userId: actor,
+      action: "INVITE",
+      entity: "UserInvitation",
+      entityId: invitation.id,
+      metadata: { tenantId: invitation.tenantId, role: invitation.role },
     });
     return { invitation, inviteUrl, created: true };
   });
@@ -197,24 +169,16 @@ export async function POST(request: Request) {
   }
   if (deliveryStatus === "PENDING" && payload && deliveryFingerprint) {
     try {
-      const active = await prisma.userInvitation.findFirst({
-        where: {
-          id: invitation.id,
-          purpose: "INVITATION",
-          acceptedAt: null,
-          expiresAt: { gt: now },
-        },
-        select: { deliverySentAt: true },
-      });
+      const active = await db.orm.public.UserInvitation.where({ id: invitation.id, purpose: "INVITATION", acceptedAt: null })
+        .where(row => row.expiresAt.gt(now))
+        .select("deliverySentAt")
+        .first();
       if (!active) {
         return jsonError(409, "INVITATION_NO_LONGER_ACTIVE", "Este convite foi aceito ou expirou antes do envio. Confira a lista de convites.");
       }
       if (!active.deliverySentAt) {
         await sendInvitationEmail(payload, { idempotencyKey: `account-invitation/${invitation.id}`, fingerprint: deliveryFingerprint });
-        await prisma.userInvitation.updateMany({
-          where: { id: invitation.id, deliverySentAt: null },
-          data: { deliverySentAt: new Date() },
-        });
+        await db.orm.public.UserInvitation.where({ id: invitation.id, deliverySentAt: null }).updateAndCount({ deliverySentAt: new Date() });
       }
       deliveryStatus = "SENT";
     } catch (error) {

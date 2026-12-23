@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { PgBoss } from "pg-boss";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { sendPasswordResetEmail } from "@/lib/email/resend";
 import {
   ensurePasswordRecoveryQueue,
@@ -53,16 +53,13 @@ export async function processPasswordRecovery(payload: unknown, secret: Buffer, 
   if (!configuration || request.baseUrl !== configuration.baseUrl || request.from !== configuration.from) {
     throw new Error("PASSWORD_RECOVERY_CONFIGURATION_UNAVAILABLE");
   }
-  const user = await prisma.user.findUnique({
-    where: { id: request.userId },
-    select: { id: true, tenantId: true, status: true, securityVersion: true, email: true, name: true, role: true },
-  });
+  const user = await db.orm.public.User.select("id", "tenantId", "status", "securityVersion", "email", "name", "role").first({ id: request.userId });
   if (!user?.tenantId || user.status !== "ACTIVE" || user.tenantId !== request.tenantId || user.securityVersion !== request.securityVersion) return;
   const token = recoveryToken(request, secret);
   const tokenHash = createHash("sha256").update(token).digest("hex");
   // Empty update preserves expiry, identity and consumption on at-least-once delivery.
-  const invitation = await prisma.userInvitation.upsert({
-    where: { tokenHash },
+  const invitation = await db.orm.public.UserInvitation.upsert({
+    conflictOn: ["tokenHash"],
     update: {},
     create: {
       purpose: "PASSWORD_RESET",

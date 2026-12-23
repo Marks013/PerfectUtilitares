@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { adminUserPageArgs, adminUserPageResult, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
+import { adminUserPageQuery, adminUserPageResult, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
 import { methodNotAllowed, requireAdmin } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
+import { and, db } from "@/lib/db";
+import { toDateOnly } from "@/lib/db-values";
 import { getUsagePeriodRange, type UsagePeriod } from "@/lib/usage/period";
 
 export const runtime = "nodejs";
@@ -40,28 +41,17 @@ export async function GET(request: Request) {
   }
   const { start, end } = getUsagePeriodRange(period);
   const { users, nextCursor, previousCursor } = adminUserPageResult(
-    await prisma.user.findMany({
-      ...adminUserPageArgs(pagination.data),
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        status: true,
-        tenant: { select: { name: true } },
-      },
-    }),
+    await adminUserPageQuery(pagination.data)
+      .select("id", "name", "email", "role", "status")
+      .include("tenant", tenant => tenant.select("name"))
+      .all(),
     pagination.data,
   );
+  const userIds = users.map(({ id }) => id);
   const totals = users.length
-    ? await prisma.userUsageDaily.groupBy({
-        by: ["userId", "module"],
-        where: {
-          userId: { in: users.map(({ id }) => id) },
-          date: { gte: start, lt: end },
-        },
-        _sum: { count: true, inputBytes: true, outputBytes: true },
-      })
+    ? await db.orm.public.UserUsageDaily.where(usage => and(usage.userId.in(userIds), usage.date.gte(toDateOnly(start)), usage.date.lt(toDateOnly(end))))
+        .groupBy("userId", "module")
+        .aggregate(usage => ({ count: usage.sum("count"), inputBytes: usage.sumBigInt("inputBytes"), outputBytes: usage.sumBigInt("outputBytes") }))
     : [];
 
   const usageByUser = new Map<
@@ -81,11 +71,11 @@ export async function GET(request: Request) {
       inputBytes: 0n,
       outputBytes: 0n,
     };
-    const count = item._sum.count ?? 0;
+    const count = item.count ?? 0;
     current.total += count;
     current.modules[item.module] += count;
-    current.inputBytes += item._sum.inputBytes ?? 0n;
-    current.outputBytes += item._sum.outputBytes ?? 0n;
+    current.inputBytes += item.inputBytes ?? 0n;
+    current.outputBytes += item.outputBytes ?? 0n;
     usageByUser.set(item.userId, current);
   }
 

@@ -3,10 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PgBoss } from "pg-boss";
 import { processPasswordRecovery, readPasswordRecoverySecret, recoveryToken, registerPasswordRecoveryWorker } from "./password-recovery-worker";
 import { PASSWORD_RECOVERY_TTL_MS, type RecoveryRequest } from "./password-recovery";
+import { dbFake } from "@/test/db-fake";
 
-const mocks = vi.hoisted(() => ({ findUser: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn(), send: vi.fn(), readFile: vi.fn() }));
+const findUser = dbFake.models.User.first;
+const upsert = dbFake.models.UserInvitation.upsert;
+const deleteInvitations = dbFake.models.UserInvitation.deleteAndCount;
+
+const mocks = vi.hoisted(() => ({ send: vi.fn(), readFile: vi.fn() }));
 vi.mock("node:fs/promises", () => ({ readFile: mocks.readFile }));
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: mocks.findUser }, userInvitation: { upsert: mocks.upsert, deleteMany: mocks.deleteMany } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/email/resend", () => ({ sendPasswordResetEmail: mocks.send }));
 
 const now = new Date("2026-11-07T12:00:00.000Z");
@@ -28,18 +33,19 @@ const invitations = new Map<string, Record<string, unknown>>();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   invitations.clear();
   vi.stubEnv("APP_URL", request.baseUrl);
   vi.stubEnv("RESEND_API_KEY", "test-key");
   vi.stubEnv("RESEND_FROM_EMAIL", request.from);
-  mocks.findUser.mockResolvedValue({ ...user });
+  findUser.mockResolvedValue({ ...user });
   mocks.send.mockResolvedValue(undefined);
-  mocks.deleteMany.mockResolvedValue({ count: 1 });
-  mocks.upsert.mockImplementation(async ({ where, create }) => {
-    const existing = invitations.get(where.tokenHash);
+  upsert.mockImplementation(async ({ create }) => {
+    const { tokenHash } = create as { tokenHash: string };
+    const existing = invitations.get(tokenHash);
     if (existing) return existing;
-    const row = { id: "invitation-1", ...create, acceptedAt: null };
-    invitations.set(where.tokenHash, row);
+    const row = { id: "invitation-1", ...(create as Record<string, unknown>), acceptedAt: null };
+    invitations.set(tokenHash, row);
     return row;
   });
   mocks.readFile.mockResolvedValue(`${secret.toString("base64url")}\n`);
@@ -61,7 +67,8 @@ describe("password recovery consumer", () => {
       expiresAt: new Date(request.expiresAt),
       purpose: "PASSWORD_RESET",
     });
-    expect(JSON.stringify(mocks.upsert.mock.calls)).not.toContain(token);
+    expect(JSON.stringify(upsert.mock.calls)).not.toContain(token);
+    expect(upsert.mock.calls[0]?.[0]).toMatchObject({ conflictOn: ["tokenHash"], update: {} });
     expect(mocks.send).toHaveBeenCalledWith({
       to: user.email,
       name: user.name,
@@ -74,12 +81,12 @@ describe("password recovery consumer", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.send.mockRejectedValueOnce(new Error("RESEND_DELIVERY_TRANSIENT"));
     await expect(processPasswordRecovery(request, secret, now)).rejects.toThrow("PASSWORD_RECOVERY_DELIVERY_RETRY");
-    mocks.findUser.mockResolvedValueOnce({ ...user, name: "Cosmetic new name" });
+    findUser.mockResolvedValueOnce({ ...user, name: "Cosmetic new name" });
     await processPasswordRecovery(request, secret, new Date(now.getTime() + 20_000));
     expect(invitations.size).toBe(1);
     expect(mocks.send.mock.calls[1]?.[0]).toEqual(mocks.send.mock.calls[0]?.[0]);
-    expect(mocks.upsert.mock.calls[1]?.[0].update).toEqual({});
-    expect(mocks.deleteMany).not.toHaveBeenCalled();
+    expect(upsert.mock.calls[1]?.[0].update).toEqual({});
+    expect(deleteInvitations).not.toHaveBeenCalled();
   });
   it("does not resend a consumed token", async () => {
     await processPasswordRecovery(request, secret, now);
@@ -94,9 +101,9 @@ describe("password recovery consumer", () => {
   it.each([null, { ...user, status: "BLOCKED" }, { ...user, tenantId: "other" }, { ...user, securityVersion: 2 }])(
     "preserves security invalidation: %j",
     async found => {
-      mocks.findUser.mockResolvedValueOnce(found);
+      findUser.mockResolvedValueOnce(found);
       await processPasswordRecovery(request, secret, now);
-      expect(mocks.upsert).not.toHaveBeenCalled();
+      expect(upsert).not.toHaveBeenCalled();
       expect(mocks.send).not.toHaveBeenCalled();
     },
   );
@@ -108,24 +115,24 @@ describe("password recovery consumer", () => {
     { ...request, issuedAt: now.getTime() + 1, expiresAt: now.getTime() + 1 + PASSWORD_RECOVERY_TTL_MS },
   ])("ignores malformed or future payload without persistence", async payload => {
     await processPasswordRecovery(payload, secret, now);
-    expect(mocks.findUser).not.toHaveBeenCalled();
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(findUser).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
   });
   it("does not recreate expired invitations or query accounts for null-user requests", async () => {
     await processPasswordRecovery(request, secret, new Date(request.expiresAt));
     await processPasswordRecovery({ ...request, userId: null, tenantId: null, securityVersion: null, resetStamp: null }, secret, now);
-    expect(mocks.findUser).not.toHaveBeenCalled();
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(findUser).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
   });
   it("rejects changed origins before creating a link", async () => {
     await expect(processPasswordRecovery({ ...request, baseUrl: "https://attacker.example.test" }, secret, now)).rejects.toThrow("CONFIGURATION_UNAVAILABLE");
-    expect(mocks.findUser).not.toHaveBeenCalled();
+    expect(findUser).not.toHaveBeenCalled();
   });
   it("ends definitive refusals without invalidating a possibly delivered link or exposing personal logs", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.send.mockRejectedValueOnce(new Error("RESEND_DELIVERY_REJECTED"));
     await processPasswordRecovery(request, secret, now);
-    expect(mocks.deleteMany).not.toHaveBeenCalled();
+    expect(deleteInvitations).not.toHaveBeenCalled();
     expect(invitations.size).toBe(1);
     expect(JSON.stringify(log.mock.calls)).not.toContain(user.email);
   });
@@ -137,7 +144,7 @@ describe("password recovery consumer", () => {
     mocks.send.mockRejectedValueOnce(new Error("RESEND_DELIVERY_REJECTED"));
     await processPasswordRecovery(request, secret, now);
     expect([...invitations.values()][0]).toBe(stored);
-    expect(mocks.deleteMany).not.toHaveBeenCalled();
+    expect(deleteInvitations).not.toHaveBeenCalled();
   });
 });
 

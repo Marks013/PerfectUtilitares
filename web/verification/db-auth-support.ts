@@ -7,7 +7,7 @@ import { openSql } from "./db-test-support";
 
 export type Sql = Awaited<ReturnType<typeof openSql>>;
 
-export const ORIGIN = "http://localhost:3002";
+const ORIGIN = "http://localhost:3002";
 export const PASSWORD = "Senha-Sintetica-2026!";
 
 export function request(path: string, body?: unknown, method = "POST", ip = "198.51.100.7") {
