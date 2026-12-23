@@ -132,8 +132,8 @@ export function RosterArea(props: {
         {model.outdated && hasRoster && (
           <div role="status" className="app-radius-lg border border-app-border bg-app-warning-soft p-4 text-sm">
             <strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última
-            proposta. A grade salva continua válida para conferência e exportação. Só gere e aplique uma nova proposta
-            se for usar a aprovação interna, que é opcional.
+            proposta. A grade salva foi preservada e o PDF do rascunho serve para conferência. A planilha XLSX e a
+            aprovação interna são liberadas depois de gerar e aplicar uma nova proposta.
           </div>
         )}
         <Proposals
