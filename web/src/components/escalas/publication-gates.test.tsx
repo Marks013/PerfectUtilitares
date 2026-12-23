@@ -1,5 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import { renderAsAdministrator } from "./access-test-support";
+import { renderAsAdministrator, renderWithQueries } from "./access-test-support";
 import { EscalaAccessProvider } from "./access-context";
 import { describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
@@ -33,7 +32,7 @@ function render(options: { workspace?: EscalaWorkspace; dirty?: boolean; busy?: 
     view={options.view} onPublish={vi.fn()} onReopen={vi.fn()} candidatePending={options.candidatePending}
     canUseCandidate={options.canUseCandidate} onUseCandidate={vi.fn()} />;
   return options.anonymous || options.access
-    ? renderToStaticMarkup(<EscalaAccessProvider value={options.access ?? null}>{publication}</EscalaAccessProvider>)
+    ? renderWithQueries(<EscalaAccessProvider value={options.access ?? null}>{publication}</EscalaAccessProvider>)
     : renderAsAdministrator(publication);
 }
 

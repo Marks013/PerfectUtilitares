@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { type FixedRestChanges, summarizeFixedRest } from "@/lib/escalas/rest/fixed-rest-summary";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { FixedRestNotice } from "./fixed-rest-notice";
@@ -10,17 +10,21 @@ const display = (date: string) => date.split("-").reverse().join("/");
 
 /** Informational: changes against the previous published month, falling back to the current summary. Never blocks publication. */
 export function FixedRestPublicationNotice({ workspace }: { workspace: Pick<EscalaWorkspace, "id" | "revision" | "input"> }) {
-  const [comparison, setComparison] = useState<Comparison>();
   const { id, revision } = workspace;
-  useEffect(() => {
-    const abort = new AbortController();
-    setComparison(undefined);
-    fetch(`/api/escalas/fixed-rest-changes?id=${encodeURIComponent(id)}&revision=${revision}`, { signal: abort.signal, cache: "no-store" })
-      .then(response => response.ok ? response.json() : undefined)
-      .then(value => { if (!abort.signal.aborted && value && typeof value === "object" && "previous" in value) setComparison(value as Comparison); })
-      .catch(() => undefined);
-    return () => abort.abort();
-  }, [id, revision]);
+  // Informational only: a failed read falls back to the current summary without an error message.
+  const { data: comparison } = useQuery({
+    queryKey: ["escalas", "fixed-rest-changes", id, revision],
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`/api/escalas/fixed-rest-changes?id=${encodeURIComponent(id)}&revision=${revision}`, { signal, cache: "no-store" });
+      const value: unknown = response.ok ? await response.json() : null;
+      return value && typeof value === "object" && "previous" in value ? (value as Comparison) : null;
+    },
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
   if (comparison?.previous && comparison.changes) {
     return <>
       <FixedRestNotice summary={comparison.changes} changes

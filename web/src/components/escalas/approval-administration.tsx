@@ -1,7 +1,9 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import type { EscalaApprovedPolicyView, EscalaApprovePolicyCommand } from "@/lib/escalas/access/access-contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
@@ -9,6 +11,8 @@ import { useApprovedPolicies } from "./approved-forms";
 import { accessRequest } from "./operational-client";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+
+type ApprovalFields = { models: Record<string, string>; includeProtectedDays: boolean; reviewed: boolean; selected: string };
 
 export function ApprovalAdministration({
   workspace,
@@ -25,84 +29,71 @@ export function ApprovalAdministration({
   const administrative = access?.channel === "ACCOUNT" && access.administrator && access.allBranches;
   const input = workspace.input;
   const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, administrative, workspace.revision, input.periodMode);
-  const [models, setModels] = useState<Record<string, string>>({});
-  const [includeProtectedDays, setIncludeProtectedDays] = useState(false);
-  const [reviewed, setReviewed] = useState(false);
-  const [selected, setSelected] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+  const form = useForm<ApprovalFields>({ defaultValues: { models: {}, includeProtectedDays: false, reviewed: false, selected: "" } });
+  const [models = {}, includeProtectedDays, reviewed, selected] = useWatch({ control: form.control, name: ["models", "includeProtectedDays", "reviewed", "selected"] });
   const running = useRef(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  const operation = useMutation({
+    mutationFn: ({ kind, signal }: { kind: "approve" | "revoke"; signal: AbortSignal; policyId?: string }) =>
+      kind === "approve" ? approve(signal) : revoke(signal),
+    gcTime: 0,
+    onSettled: (_data, _error, variables) => {
+      if (!variables.signal.aborted) running.current = false;
+    },
+  });
+  const busy = operation.isPending;
+  const notice = operation.data ?? "";
+  const error = operation.isError
+    ? clientErrorMessage(operation.error, operation.variables.kind === "approve" ? "Não foi possível aprovar." : "Não foi possível revogar.")
+    : "";
   const selectedPolicy = policies.policies.find((policy) => policy.id === selected);
   if (!administrative) return null;
-  async function approve() {
-    if (disabled || running.current || !reviewed) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    const abort = new AbortController();
-    active.current = abort;
-    try {
-      const saved = await prepare();
-      if (!saved || abort.signal.aborted) return;
-      if (saved.id !== workspace.id || saved.revision !== workspace.revision)
-        throw new Error("A revisão mudou durante a conferência. Confira a revisão salva e marque a conferência novamente.");
-      const regimeModelSelections = saved.input.employees
-        .filter((person) => Boolean(models[person.id]?.trim()))
-        .map((person) => ({ id: crypto.randomUUID(), employeeId: person.id, label: models[person.id].trim() }));
-      const command: EscalaApprovePolicyCommand = {
-        action: "APPROVE",
-        input: saved.input,
-        origin: { workspaceId: saved.id, revision: saved.revision },
-        regimeModelSelections,
-        selectedSeedAssignments: includeProtectedDays
-          ? saved.input.assignments.flatMap((day) =>
-              day.kind === "ABSENCE" || day.kind === "HOLIDAY" ? [{ employeeId: day.employeeId, date: day.date, kind: day.kind }] : [],
-            )
-          : [],
-      };
-      const result = await accessRequest<{ policy: EscalaApprovedPolicyView }>("/api/escalas/approved-policy", command, abort.signal);
-      if (abort.signal.aborted) return;
-      if (!result.policy?.id) throw new Error("O servidor não confirmou a versão aprovada. Consulte as versões antes de repetir.");
-      setSelected(result.policy.id);
-      setReviewed(false);
-      policies.refresh();
-      setNotice("Configuração aprovada. Para este planejamento usar a nova versão, confira e vincule-a abaixo. A aprovação não aplicou uma proposta à grade.");
-    } catch (cause) {
-      if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível aprovar."));
-    } finally {
-      if (active.current === abort && !abort.signal.aborted) {
-        running.current = false;
-        setBusy(false);
-      }
-    }
+  /** Any change to what would be approved withdraws the authorization. */
+  function change(field: "models" | "includeProtectedDays", value: Record<string, string> | boolean) {
+    form.setValue(field, value);
+    form.setValue("reviewed", false);
   }
-  async function revoke() {
-    if (disabled || running.current || !selectedPolicy) return;
+  function run(kind: "approve" | "revoke") {
+    if (disabled || running.current || (kind === "approve" ? !form.getValues("reviewed") : !selectedPolicy)) return;
     running.current = true;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    const abort = new AbortController();
-    active.current = abort;
-    try {
-      await accessRequest("/api/escalas/approved-policy", { action: "REVOKE", id: selectedPolicy.id }, abort.signal);
-      if (!abort.signal.aborted) {
-        setSelected("");
-        policies.refresh();
-        setNotice("Versão revogada. O histórico foi preservado; novos usos operacionais dessa versão ficam bloqueados.");
-      }
-    } catch (cause) {
-      if (!abort.signal.aborted) setError(clientErrorMessage(cause, "Não foi possível revogar."));
-    } finally {
-      if (active.current === abort && !abort.signal.aborted) {
-        running.current = false;
-        setBusy(false);
-      }
-    }
+    active.current = new AbortController();
+    operation.mutate({ kind, signal: active.current.signal });
+  }
+  async function approve(signal: AbortSignal) {
+    const saved = await prepare();
+    if (!saved || signal.aborted) return "";
+    if (saved.id !== workspace.id || saved.revision !== workspace.revision)
+      throw new Error("A revisão mudou durante a conferência. Confira a revisão salva e marque a conferência novamente.");
+    const chosen = form.getValues("models");
+    const regimeModelSelections = saved.input.employees
+      .filter((person) => Boolean(chosen[person.id]?.trim()))
+      .map((person) => ({ id: crypto.randomUUID(), employeeId: person.id, label: chosen[person.id].trim() }));
+    const command: EscalaApprovePolicyCommand = {
+      action: "APPROVE",
+      input: saved.input,
+      origin: { workspaceId: saved.id, revision: saved.revision },
+      regimeModelSelections,
+      selectedSeedAssignments: form.getValues("includeProtectedDays")
+        ? saved.input.assignments.flatMap((day) =>
+            day.kind === "ABSENCE" || day.kind === "HOLIDAY" ? [{ employeeId: day.employeeId, date: day.date, kind: day.kind }] : [],
+          )
+        : [],
+    };
+    const result = await accessRequest<{ policy: EscalaApprovedPolicyView }>("/api/escalas/approved-policy", command, signal);
+    if (signal.aborted) return "";
+    if (!result.policy?.id) throw new Error("O servidor não confirmou a versão aprovada. Consulte as versões antes de repetir.");
+    form.setValue("selected", result.policy.id);
+    form.setValue("reviewed", false);
+    policies.refresh();
+    return "Configuração aprovada. Para este planejamento usar a nova versão, confira e vincule-a abaixo. A aprovação não aplicou uma proposta à grade.";
+  }
+  async function revoke(signal: AbortSignal) {
+    await accessRequest("/api/escalas/approved-policy", { action: "REVOKE", id: form.getValues("selected") }, signal);
+    if (signal.aborted) return "";
+    form.setValue("selected", "");
+    policies.refresh();
+    return "Versão revogada. O histórico foi preservado; novos usos operacionais dessa versão ficam bloqueados.";
   }
   return (
     <section className={panelClass} aria-labelledby="escala-approval-title">
@@ -121,15 +112,12 @@ export function ApprovalAdministration({
             <Check
               label={`Liberar modelo a partir de ${person.name} · ${person.registration}`}
               checked={person.id in models}
-              onChange={(value) =>
-                setModels((previous) => {
-                  const next = { ...previous };
-                  if (value) next[person.id] = `${person.sector} · ${person.role}`;
-                  else delete next[person.id];
-                  setReviewed(false);
-                  return next;
-                })
-              }
+              onChange={(value) => {
+                const next = { ...form.getValues("models") };
+                if (value) next[person.id] = `${person.sector} · ${person.role}`;
+                else delete next[person.id];
+                change("models", next);
+              }}
             />
             {person.id in models && (
               <Field label={`Nome do modelo de ${person.name}`}>
@@ -140,10 +128,7 @@ export function ApprovalAdministration({
                     maxLength={120}
                     className={controlClass}
                     value={models[person.id]}
-                    onChange={(event) => {
-                      setModels((previous) => ({ ...previous, [person.id]: event.target.value }));
-                      setReviewed(false);
-                    }}
+                    onChange={(event) => change("models", { ...form.getValues("models"), [person.id]: event.target.value })}
                   />
                 )}
               </Field>
@@ -153,23 +138,20 @@ export function ApprovalAdministration({
         <Check
           label="Incluir os afastamentos e feriados já registrados como dados iniciais aprovados"
           checked={includeProtectedDays}
-          onChange={(value) => {
-            setIncludeProtectedDays(value);
-            setReviewed(false);
-          }}
+          onChange={(value) => change("includeProtectedDays", value)}
         />
-        <Check label="Autorizo esta filial a usar a configuração, os modelos e os dados iniciais desta revisão" checked={reviewed} onChange={setReviewed} />
+        <Check label="Autorizo esta filial a usar a configuração, os modelos e os dados iniciais desta revisão" checked={reviewed} onChange={(value) => form.setValue("reviewed", value)} />
         <button
           type="button"
           className={primaryClass}
           disabled={!reviewed || Object.keys(models).length === 0 || Object.values(models).some((label) => !label.trim())}
-          onClick={() => void approve()}
+          onClick={() => run("approve")}
         >
           Liberar esta configuração para a filial
         </button>
         <Field label="Versão aprovada deste período">
           {(id) => (
-            <select id={id} className={controlClass} value={selectedPolicy?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
+            <select id={id} className={controlClass} value={selectedPolicy?.id ?? ""} onChange={(event) => form.setValue("selected", event.target.value)}>
               <option value="">Escolha a versão</option>
               {policies.policies.map((policy) => (
                 <option key={policy.id} value={policy.id}>
@@ -197,7 +179,7 @@ export function ApprovalAdministration({
         <details>
           <summary className={styles.disclosureTrigger}>Revogar uma versão aprovada</summary>
           <p>Revogar bloqueia novos usos operacionais desta versão, sem apagar o histórico. Selecione a versão acima e confira o número antes de continuar.</p>
-          <button type="button" className={buttonClass} disabled={!selectedPolicy} onClick={() => void revoke()}>
+          <button type="button" className={buttonClass} disabled={!selectedPolicy} onClick={() => run("revoke")}>
             Revogar versão {selectedPolicy?.version ?? "selecionada"}
           </button>
         </details>
