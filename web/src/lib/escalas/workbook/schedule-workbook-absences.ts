@@ -7,6 +7,7 @@ import { workbookIssuesError, type readScheduleWorkbook } from "./schedule-workb
 import type { ScheduleWorkbookAbsenceConfirmation, ScheduleWorkbookAbsenceRequest, ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import type { EscalaEmployee, EscalaInput } from "../types";
 import type { WorkbookRegisteredAbsence } from "./workbook-workforce-absences";
+import type { EscalaWorkforceSnapshot } from "../workforce/global-workforce-domain";
 
 type Rows = Awaited<ReturnType<typeof readScheduleWorkbook>>;
 type PendingAbsence = ScheduleWorkbookAbsenceRequest & { person: EscalaEmployee; row: Rows[number] };
@@ -17,7 +18,7 @@ const active = (person: EscalaEmployee, date: string) => person.activeFrom <= da
 const closedDates = (input: EscalaInput) => new Set(applyBranchRestCalendar(applyLocalHolidayCalendar(input)).policy.closedDates);
 
 export function reviewWorkbookAbsences(input: EscalaInput, rows: Rows,
-  officialDates?: ReadonlyMap<string, ReadonlySet<string>>) {
+  officialDates?: ReadonlyMap<string, ReadonlySet<string>>, officialAbsences: EscalaWorkforceSnapshot["absences"] = []) {
   const participants = input.employees.filter(isEscalaPlanningParticipant);
   const people = new Map(participants.map(person => [person.registration, person]));
   const saved = new Map(input.assignments.map(day => [absKey(day.employeeId, day.date), day.kind]));
@@ -67,10 +68,25 @@ export function reviewWorkbookAbsences(input: EscalaInput, rows: Rows,
   }
   const missing = [...people.values()].filter(person => !inFile.has(person.registration)
     && dates.some(date => active(person, date) && !outbound.get(person.registration)?.has(date)));
+  // Afastados sem data de retorno vão identificados e no fim, para não se misturarem a quem precisa de conferência.
+  const openSince = new Map<string, string>();
+  const lastDate = dates.at(-1) ?? "";
+  for (const { registration, startDate, endDate } of officialAbsences) {
+    const since = openSince.get(registration);
+    if (endDate === null && startDate <= lastDate && (!since || startDate < since)) openSince.set(registration, startDate);
+  }
+  missing.sort((a, b) => Number(openSince.has(a.registration)) - Number(openSince.has(b.registration)));
   const missingPeopleWarnings: ScheduleWorkbookDiagnostics | undefined = missing.length ? {
     issues: [],
-    general: missing.map(person => ({ source: "DRAFT", title: `${person.registration} - ${person.name}`,
-      message: "Este colaborador faz parte do rascunho e não veio no arquivo. As marcações salvas serão preservadas; as folgas e os horários dele não vêm da planilha e, se foram sugeridos pelo sistema, continuam sugeridos." })),
+    general: missing.map(person => {
+      const since = openSince.get(person.registration);
+      const title = `${person.registration} - ${person.name}`;
+      return since
+        ? { source: "DRAFT", title: `${title} (Afastado, sem data de retorno informada)`,
+          message: `Afastado desde ${labelDate(since)}. As marcações salvas serão preservadas.` }
+        : { source: "DRAFT", title,
+          message: "Este colaborador faz parte do rascunho e não veio no arquivo. As marcações salvas serão preservadas; as folgas e os horários dele não vêm da planilha e, se foram sugeridos pelo sistema, continuam sugeridos." };
+    }),
   } : undefined;
   return {
     pending,

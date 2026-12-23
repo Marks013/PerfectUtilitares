@@ -160,10 +160,10 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   const dates = rows[0].dates;
   await requireCurrentMunicipalHolidays(actor.tenantId, current.input, undefined, dates);
   const configured = applyFixedWeekendProfile(current.input);
-  const base = rows.some(row => row.absenceMarks?.size)
-    ? await readWorkforceForDraft(prisma, actor.tenantId, branch) : null;
+  const base = await readWorkforceForDraft(prisma, actor.tenantId, branch);
   const officialDates = base && projectEscalaWorkforceDraft(base.snapshot, branch, configured.startDate, configured.endDate).absenceDates;
-  const { pending, absenceRequests, registeredDays, ...absenceNotices } = reviewWorkbookAbsences(configured, rows, officialDates ?? undefined);
+  const { pending, absenceRequests, registeredDays, ...absenceNotices } = reviewWorkbookAbsences(configured, rows, officialDates ?? undefined,
+    base?.snapshot.absences);
   // Cargo e setor da planilha diferentes do cadastro: aparecem na prévia e só mudam com a confirmação do administrador.
   const identityPeople = workbookIdentityChanges(configured.employees, rows);
   const confirmedIdentity = command.action === "APPLY" && command.confirmIdentityChanges === true && !issues.length
