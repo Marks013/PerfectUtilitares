@@ -120,7 +120,7 @@ describe("cadastro global de horários", () => {
     await expectToWaitForLock(catalogLock, () => createTurnoCatalogEntry(admin, marks("10:00 14:00 00:00 00:00")));
     await expectToWaitForLock(accessLock, () => createTurnoCatalogEntry(admin, marks("11:00 15:00 00:00 00:00")));
     expect(await nextCode()).toBe(1506);
-    const audits = await sql.rows(`SELECT "metadata" FROM "AuditLog" WHERE "entity" = 'EscalaShiftCatalog' AND "userId" = $1`, [adminId]);
+    const audits = await sql.rows(`SELECT "metadata" FROM "AuditLog" WHERE "entity" = 'EscalaShiftCatalog' AND "userId" = $1 ORDER BY "createdAt", "id"`, [adminId]);
     expect(audits).toHaveLength(6);
     expect(audits[0]).toEqual({ metadata: { tenantId, createdCodes: [1500], sourceCount: 1 } });
   });

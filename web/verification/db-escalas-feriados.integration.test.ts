@@ -4,17 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const workforce = vi.hoisted(() => ({ source: null as unknown }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
-vi.mock("@/lib/escalas/workforce/global-workforce-draft", async original => ({
-  ...(await original<typeof import("@/lib/escalas/workforce/global-workforce-draft")>()),
-  readWorkforceForDraft: vi.fn(async () => workforce.source),
-}));
-vi.mock("@/lib/escalas/workforce/global-workforce-binding", async original => ({
-  ...(await original<typeof import("@/lib/escalas/workforce/global-workforce-binding")>()),
-  checkWorkforceWrite: vi.fn(async () => undefined),
-  workforceDraftInfo: vi.fn(async () => undefined),
-}));
 
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { db } from "@/lib/db";
@@ -220,15 +210,13 @@ describe("treinamento entre filiais", () => {
     destination.employees = [];
     await insertWorkspace(sql, fixture, uid("origin"), source);
     await insertWorkspace(sql, fixture, uid("destination"), destination);
-    workforce.source = {
-      revision: 3,
-      snapshot: {
-        version: 1,
-        people: [{ branchCode: "06", employee: source.employees[0], dismissedFrom: null }],
-        catalogs: [source, destination].map(input => ({ branchCode: input.branchCode, shifts: input.shifts })),
-        absences: [],
-      },
+    const snapshot = {
+      version: 1,
+      people: [{ branchCode: "06", employee: source.employees[0], dismissedFrom: null }],
+      catalogs: [source, destination].map(input => ({ branchCode: input.branchCode, shifts: input.shifts })),
+      absences: [],
     };
+    await sql.rows(`INSERT INTO "EscalaWorkforce" ("tenantId", "revision", "snapshot", "updatedAt") VALUES ($1, 3, $2, now())`, [tenantId, JSON.stringify(snapshot)]);
 
     const review = await previewEscalaTraining(actor, command);
     expect(review).toMatchObject({ conflicts: [], sourceDrafts: 1, destinationDrafts: 1, confirmationToken: expect.any(String) });
@@ -255,6 +243,8 @@ describe("treinamento entre filiais", () => {
       { id: uid("destination"), revision: 3 },
       { id: uid("origin"), revision: 3 },
     ]);
+    // A base é uma por empresa: sai daqui para não alcançar os demais cenários.
+    await sql.rows(`DELETE FROM "EscalaWorkforce" WHERE "tenantId" = $1`, [tenantId]);
   });
 });
 
