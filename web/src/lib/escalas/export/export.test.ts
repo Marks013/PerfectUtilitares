@@ -373,6 +373,16 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
     expect(text).toContain("Segunda a sexta");
     expect(text).toContain("Sábados");
     expect(text).not.toMatch(/Datas:|\d{2}\/12\/2026;/);
+    if (mode !== "hours") return;
+    const bytes = exportEscalaXlsx(workspace, mode);
+    const sheet = strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"]);
+    expect(sheet).toContain("08:00-12:00 / 13:00-17:24\nSegunda a sexta");
+    expect(sheet).toContain("\nSábados");
+    // Horário que cabe na coluna fica numa linha só, sem altura de sobra.
+    const plain = fixture("2026-12");
+    plain.input.employees = [{ ...plain.input.employees[0], sector: "ADMINISTRATIVO" }];
+    const single = unzipSync(exportEscalaXlsx(plain, "hours"))["xl/worksheets/sheet1.xml"];
+    expect(strFromU8(single)).toContain('<row r="5" ht="22"');
   });
 
   it("shows a single current clock instead of a long monthly list in the rest PDF", async () => {
