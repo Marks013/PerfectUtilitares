@@ -97,6 +97,17 @@ describe("published overlap preservation", () => {
     expect(input.assignments).toEqual([]);
     expect(previous.assignments[0].locked).toBeUndefined();
   });
+  it("keeps a published workday as presence for someone who lost clock control", () => {
+    const peer = fixture(); const input = fixture();
+    peer.assignments = [{ employeeId: "e", date: "2026-11-30", kind: "WORK", shiftId: peer.shifts[0].id }];
+    input.employees[0].scheduleMode = "UNTIMED"; input.employees[0].shiftIds = [];
+    const result = preservePublishedDays(input, [peer]);
+    expect(result.assignments).toEqual([{ employeeId: "e", date: "2026-11-30", kind: "DUTY", locked: true }]);
+    expect(result.employees[0].shiftIds).toEqual([]);
+    input.employees[0].scheduleMode = "MISSING";
+    expect(() => preservePublishedDays(input, [peer])).toThrow("sem jornada definida");
+  });
+
   it("preserves the stored manual absence when a published day already has that absence", () => {
     const input = fixture(), peer = fixture();
     const date = "2026-11-05";

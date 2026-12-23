@@ -1,5 +1,6 @@
 import { isSaturdayClockDay } from "../rest/saturday-clock";
 import { canonicalBranchCode } from "../branch-code";
+import { presenceDay, withoutDatedClocks } from "../clock-control";
 import { applyLocalHolidayCalendar } from "../calendar";
 import { missingClosedHolidayAssignments } from "../closed-holiday-assignments";
 import { addDays, planningWeekDates, workbookHistoryDates } from "../dates";
@@ -155,7 +156,8 @@ function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, active
   // A source without an explicit clock reference does not erase a draft's local choice.
   if (!source.sourceSchedule && !source.scheduleMode && !source.shiftIds.length) return next;
   const newIds = source.shiftIds;
-  if (old.manualShiftOverrides?.length) {
+  const untimed = source.scheduleMode === "UNTIMED";
+  if (old.manualShiftOverrides?.length && !untimed) {
     const oldBase = old.manualShiftBaseIds ?? old.shiftIds;
     if (updateAroundManualShift && newIds.length && (!source.scheduleMode || source.scheduleMode === "TIMED")) {
       return { ...next, shiftIds: newIds, manualShiftBaseIds: newIds, originalShiftIds: source.originalShiftIds,
@@ -168,7 +170,7 @@ function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, active
     return { ...next, sourceSchedule: source.sourceSchedule ?? old.sourceSchedule };
   }
   return {
-    ...next,
+    ...(untimed ? withoutDatedClocks(next) : next),
     shiftIds: newIds,
     originalShiftIds: source.originalShiftIds,
     fixedImportedShiftId: source.fixedImportedShiftId,
@@ -361,6 +363,11 @@ export function materializeEscalaWorkforceDraft(
       }
       assignments.set(key, requested);
       managedAbsenceKeys.add(key);
+      continue;
+    }
+    // The base says there is no clock control: saved workdays, locked or not, stay as presence.
+    if (entry.kind === "WORK" && !absencesOnly && person.scheduleMode === "UNTIMED") {
+      assignments.set(key, presenceDay(entry));
       continue;
     }
     if (entry.kind === "WORK" && !absencesOnly && !isSaturdayClockDay(person, entry, localShiftById)) {

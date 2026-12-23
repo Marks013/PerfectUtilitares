@@ -1,6 +1,7 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
+import { presenceDaysFor } from "@/lib/escalas/clock-control";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
 import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/validation/labor-rules";
@@ -351,7 +352,7 @@ export function EmployeeEditor({
       {draft.scheduleMode === "MISSING" && <p className="text-sm">{input.generationMode === "HOURS_ONLY" ? "Nenhuma referência fictícia será atribuída." : "Essa pessoa participa das folgas."} Se o arquivo trouxe horários zerados, eles ficam identificados como sem horário fixo (ENC). Acrescente um horário somente se houver uma referência real.</p>}
       {draft.scheduleMode === "UNTIMED" && <p className="text-sm">
         {input.generationMode === "HOURS_ONLY" ? "Os dias já registrados são mantidos. Sem grade, não são criadas presenças ou folgas." : fixedWeekend ? "Participa da grade com as folgas fixas da filial." : "Incluído no rodízio 5×2 e descanso quinzenal protetivo, com no máximo cinco dias seguidos de trabalho."}
-        Os dias de trabalho não recebem turno nem horas fictícias. A carga semanal é apenas uma referência cadastral.
+        Os dias de trabalho não recebem turno nem horas fictícias: os já marcados viram presença e os horários salvos com data saem ao aplicar. A carga semanal é apenas uma referência cadastral.
       </p>}
       {isAdministrativeEscalaSector(draft.sector) ? <p className={styles.muted}>Setor administrativo: o cadastro fica salvo, mas não entra na escala nem na cobertura.</p> : <Check
         label="Incluir colaborador no planejamento desta proposta"
@@ -594,13 +595,16 @@ export function Employees({
         const previous = input.employees.find((item) => item.id === edited.id);
         const { holidayRestStanding: _stale, ...rest } = edited;
         const saved: EscalaEmployee = previous?.holidayRestStanding ? { ...rest, holidayRestStanding: true } : rest;
+        const assignments = administrative ? presenceDaysFor(input, saved) : input.assignments;
         // Reapplying the form without a change must not create a revision or mark the proposal as outdated.
-        if (previous && stableEscalaJson(previous) === stableEscalaJson(saved)) { closeDrawer(); return; }
+        if (previous && stableEscalaJson(previous) === stableEscalaJson(saved)
+          && stableEscalaJson(input.assignments) === stableEscalaJson(assignments)) { closeDrawer(); return; }
         onChange({
           ...input,
           employees: administrative
             ? [...input.employees.filter((item) => item.id !== saved.id), saved]
             : input.employees.map((item) => item.id === saved.id ? saved : item),
+          assignments,
         });
         closeDrawer();
       }}
