@@ -14,6 +14,7 @@ import {
   getPhotoSettingsStorageKey,
   isSameFileName,
   loadImage,
+  mergePhotoFiles,
   type EditorState,
   type ResultFile,
 } from "./photo-3x4-workspace-model";
@@ -373,5 +374,22 @@ describe("photo 3x4 workspace model helpers", () => {
     vi.runAllTimers();
     expect(revokeObjectURL).toHaveBeenNthCalledWith(1, "blob:primeiro");
     expect(revokeObjectURL).toHaveBeenNthCalledWith(2, "blob:segundo");
+  });
+});
+
+describe("mergePhotoFiles", () => {
+  const photo = (name: string, content = "a") => new File([content], name, { type: "image/png" });
+
+  it("replaces a photo with the same name, appends the others and keeps the selected one", () => {
+    const current = [photo("ana.png"), photo("bia.png")];
+    const newer = photo("ANA.PNG", "nova");
+    const merged = mergePhotoFiles(current, [newer, photo("caio.png")], 1);
+    expect(merged.files.map((file) => file.name)).toEqual(["ANA.PNG", "bia.png", "caio.png"]);
+    expect(merged.files[0]).toBe(newer);
+    expect(merged.selectedIndex).toBe(1);
+  });
+
+  it("selects the first photo of the first selection", () => {
+    expect(mergePhotoFiles([], [photo("ana.png"), photo("bia.png")], 0).selectedIndex).toBe(0);
   });
 });

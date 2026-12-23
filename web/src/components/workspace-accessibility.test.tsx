@@ -1,6 +1,5 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { PHOTO_DEFAULTS } from "@/lib/photos/schema";
 import { JornadaValidationFormView } from "./jornada-validation-form-view";
 import { Photo3x4WorkspaceView } from "./photo-3x4-workspace-view";
 
@@ -17,8 +16,6 @@ function text(root: ReactNode): string {
   if (Array.isArray(root)) return root.map(text).join("");
   return isValidElement<Props>(root) ? text(root.props.children) : "";
 }
-
-const Icon = () => null;
 
 function jornadaModel(errors: Record<string, { message: string }>, mode: string) {
   return {
@@ -38,10 +35,6 @@ function jornadaModel(errors: Record<string, { message: string }>, mode: string)
 
 function photoModel(addBorder: boolean, borderWidth: number) {
   return {
-    Archive: Icon, ChevronLeft: Icon, ChevronRight: Icon, Cropper: Icon,
-    Download: Icon, ImageIcon: Icon, Loader2: Icon, RotateCcw: Icon,
-    ScanFace: Icon, Scissors: Icon, SlidersHorizontal: Icon, Upload: Icon, X: Icon,
-    PHOTO_DEFAULTS,
     files: [],
     hasFiles: false,
     selectedEditor: { contrast: 1, brightness: 1 },

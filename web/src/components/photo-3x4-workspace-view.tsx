@@ -1,8 +1,17 @@
 "use client";
 
+import { Archive, ChevronLeft, ChevronRight, Download, Image as ImageIcon, Loader2, RotateCcw, ScanFace, Scissors, Upload, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { maxPhotoBorderWidth, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
-import { PhotoWorkspaceError } from "./photo-3x4-workspace-model";
+import Cropper from "react-easy-crop";
+import { maxPhotoBorderWidth, PHOTO_DEFAULTS, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
+import {
+  downloadResult,
+  getEditorState,
+  getFileKey,
+  getPhotoFormErrorMessages,
+  PHOTO_ASPECT,
+  PhotoWorkspaceError,
+} from "./photo-3x4-workspace-model";
 import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 
@@ -27,33 +36,15 @@ function PhotoLotThumbnail({ file }: { file: File }) {
 
 export function Photo3x4WorkspaceView({ model }: { model: Model }) {
   const {
-    Archive,
-    ChevronLeft,
-    ChevronRight,
-    Cropper,
-    Download,
-    ImageIcon,
-    Loader2,
-    PHOTO_ASPECT,
-    PHOTO_DEFAULTS,
-    RotateCcw,
-    ScanFace,
-    Scissors,
-    Upload,
-    X,
     clearFiles,
     cropAreaBorderWidth,
     cropModeDescription,
     detectFace,
     detectFacesInBatch,
-    downloadResult,
     editorStates,
     faceStatus,
     files,
     form,
-    getEditorState,
-    getFileKey,
-    getPhotoFormErrorMessages,
     goToPhoto,
     hasFiles,
     isBatch,

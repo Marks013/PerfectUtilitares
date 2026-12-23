@@ -5,7 +5,7 @@ import { getPendingFaceCropInitialization } from "@/lib/photos/editor-crop";
 import {
   getEditorState,
   getFileKey,
-  isSameFileName,
+  mergePhotoFiles,
   type FilePreview,
   type EditorState,
   type CropGeometry,
@@ -135,35 +135,13 @@ export function usePhotoEditor(resetWork: () => void) {
 
   function updateFiles(nextFiles: File[]) {
     resetWork();
-    setFiles((current) => {
-      const merged = [...current];
-      for (const file of nextFiles) {
-        const existingIndex = merged.findIndex((item) =>
-          isSameFileName(item.name, file.name),
-        );
-        if (existingIndex >= 0) {
-          merged[existingIndex] = file;
-        } else {
-          merged.push(file);
-        }
-      }
-
-      const selectedName = current[selectedIndex]?.name;
-      const nextIndex = selectedName
-        ? merged.findIndex((file) => isSameFileName(file.name, selectedName))
-        : 0;
-      setSelectedIndex(
-        nextIndex >= 0 ? nextIndex : Math.max(0, merged.length - 1),
-      );
-      setEditorStates((currentStates) => {
-        const nextStates = { ...currentStates };
-        nextFiles.forEach((file) => {
-          delete nextStates[getFileKey(file)];
-        });
-        return nextStates;
-      });
-
-      return merged;
+    const merged = mergePhotoFiles(files, nextFiles, selectedIndex);
+    setFiles(merged.files);
+    setSelectedIndex(merged.selectedIndex);
+    setEditorStates((current) => {
+      const nextStates = { ...current };
+      for (const file of nextFiles) delete nextStates[getFileKey(file)];
+      return nextStates;
     });
   }
 

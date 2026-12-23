@@ -31,8 +31,27 @@ test("photo workspace selects a portrait and downloads the configured format and
   await page.getByLabel("Formato", { exact: true }).selectOption("png");
   await page.getByLabel("Adicionar borda").uncheck();
 
+  // Selecting a file with a name already in the list replaces it and keeps the selection.
+  await page.getByLabel("Selecionar fotos").setInputFiles([{ name: "primeira.png", mimeType: "image/png", buffer }]);
+  await expect(page.getByRole("button", { name: "primeira.png", exact: true })).toHaveCount(1);
+  await expect(secondPhoto).toHaveAttribute("aria-pressed", "true");
+
+  // Chromium only exposes a multipart body with files for intercepted requests.
+  const bodies = new Map<string, string>();
+  await page.route("**/api/fotos/**", async (route) => {
+    bodies.set(new URL(route.request().url()).pathname, route.request().postData() ?? "");
+    await route.continue();
+  });
+  const field = (body: string | undefined, name: string) => new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(body ?? "")?.[1];
+  const settings = (body: string | undefined) => Object.fromEntries(
+    ["format", "quality", "contrast", "brightness", "addBorder", "borderWidth", "borderColor", "replaceOriginal", "convertToJpg"].map((name) => [name, field(body, name)]),
+  );
+  const chosen = { format: "png", quality: expect.any(String), contrast: "1", brightness: "1", addBorder: "false",
+    borderWidth: expect.any(String), borderColor: expect.any(String), replaceOriginal: "true", convertToJpg: "false" };
+
   const photoDownload = page.waitForEvent("download");
   await downloadPhoto.tap();
+  await expect.poll(() => settings(bodies.get("/api/fotos/processar"))).toEqual(chosen);
   const photo = await photoDownload;
   expect(photo.suggestedFilename()).toMatch(/^segunda.*\.png$/i);
   const photoPath = await photo.path();
@@ -41,6 +60,7 @@ test("photo workspace selects a portrait and downloads the configured format and
 
   const zipDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Baixar ZIP", exact: true }).tap();
+  await expect.poll(() => settings(bodies.get("/api/fotos/lote"))).toEqual(chosen);
   const zip = await zipDownload;
   expect(zip.suggestedFilename()).toMatch(/\.zip$/i);
   expect((await readFile((await zip.path())!)).subarray(0, 4)).toEqual(Buffer.from("504b0304", "hex"));

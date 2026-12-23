@@ -285,6 +285,19 @@ export function isSameFileName(a: string, b: string) {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+/** Junta a nova seleção à lista: mesmo nome substitui a foto, e a selecionada continua selecionada. */
+export function mergePhotoFiles(current: File[], incoming: File[], selectedIndex: number) {
+  const files = [...current];
+  for (const file of incoming) {
+    const existing = files.findIndex((item) => isSameFileName(item.name, file.name));
+    if (existing >= 0) files[existing] = file;
+    else files.push(file);
+  }
+  const selectedName = current[selectedIndex]?.name;
+  const index = selectedName ? files.findIndex((file) => isSameFileName(file.name, selectedName)) : 0;
+  return { files, selectedIndex: index >= 0 ? index : Math.max(0, files.length - 1) };
+}
+
 export function getPhotoFormErrorMessages(errors: Record<string, unknown>) {
   const messages = Object.values(errors)
     .map((error) => {

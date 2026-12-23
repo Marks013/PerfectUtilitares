@@ -1,37 +1,13 @@
 "use client";
 
-import {
-  Archive,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Image as ImageIcon,
-  Loader2,
-  RotateCcw,
-  ScanFace,
-  Scissors,
-  SlidersHorizontal,
-  Upload,
-  X,
-} from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import Cropper from "react-easy-crop";
 import { PHOTO_DEFAULTS } from "@/lib/photos/schema";
-import {
-  PHOTO_ASPECT,
-  downloadResult,
-  getEditorState,
-  getFileKey,
-  getPhotoFormErrorMessages,
-  type WorkProgress,
-  type WorkPreview,
-} from "./photo-3x4-workspace-model";
+import { getEditorState, type WorkProgress, type WorkPreview } from "./photo-3x4-workspace-model";
 import { Photo3x4WorkspaceView } from "./photo-3x4-workspace-view";
 import { usePhotoSettings } from "./use-photo-settings";
 import { usePhotoEditor } from "./use-photo-editor";
 import { usePhotoProcessing } from "./use-photo-processing";
 import { usePhotoFaceDetection } from "./use-photo-face-detection";
-export * from "./photo-3x4-workspace-model";
 
 export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
   const form = usePhotoSettings(userId);
@@ -157,34 +133,15 @@ export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
     isDetectingBatchFaces;
 
   return {
-    Archive,
-    ChevronLeft,
-    ChevronRight,
-    Cropper,
-    Download,
-    ImageIcon,
-    Loader2,
-    PHOTO_ASPECT,
-    PHOTO_DEFAULTS,
-    RotateCcw,
-    ScanFace,
-    Scissors,
-    SlidersHorizontal,
-    Upload,
-    X,
     clearFiles,
     cropAreaBorderWidth,
     cropModeDescription,
     detectFace,
     detectFacesInBatch,
-    downloadResult,
     editorStates,
     faceStatus,
     files,
     form,
-    getEditorState,
-    getFileKey,
-    getPhotoFormErrorMessages,
     goToPhoto,
     hasFiles,
     isBatch,
