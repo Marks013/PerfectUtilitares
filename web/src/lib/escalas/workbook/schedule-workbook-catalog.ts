@@ -11,8 +11,7 @@ type Geometry = { firstIn: number; firstOut: number; secondIn: number; secondOut
 const geometryKey = ({ firstIn, firstOut, secondIn, secondOut }: Geometry) => `${firstIn}|${firstOut}|${secondIn}|${secondOut}`;
 
 /** Match the same exact geometry before preview and under the catalog lock when applying. */
-export async function readWorkbookCatalog(clocks: ReadonlyMap<string, TurnoClockMarks>,
-  db: WorkbookCatalogDatabase = prisma) {
+export async function readWorkbookCatalog(clocks: ReadonlyMap<string, TurnoClockMarks>, db: WorkbookCatalogDatabase = prisma) {
   const catalog = new Map<string, { code: number; archived: boolean }>();
   const geometries = [...clocks].map(([key, markings]) => {
     const [firstIn, firstOut, secondIn, secondOut] = markings.map(clockMinutes);
@@ -29,7 +28,8 @@ export async function readWorkbookCatalog(clocks: ReadonlyMap<string, TurnoClock
       const batch = entries.slice(index, index + batchSize);
       const requested = new Map(batch.map(([key, markings]) => [markings.join(" "), key]));
       const rows = await db.escalaPayrollShiftReference.findMany({
-        where: { markings: { in: [...requested.keys()] } }, select: { code: true, markings: true },
+        where: { markings: { in: [...requested.keys()] } },
+        select: { code: true, markings: true },
       });
       for (const row of rows) {
         const key = requested.get(row.markings);

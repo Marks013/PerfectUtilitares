@@ -15,40 +15,84 @@ const audit = vi.fn(async (): Promise<{ metadata: unknown }[]> => []);
 const db = { auditLog: { findMany: audit } } as unknown as Prisma.TransactionClient;
 const admin = { tenantId: "company-one", userId: "u1", admin: true };
 const selection: EscalaManualShiftOverride = {
-  catalogCode: 1600, shiftId: "catalog-1600", markings: ["07:00", "11:00", "12:00", "16:24"],
-  effectiveFrom: "2026-12-10", effectiveUntil: "2026-12-31", continues: true,
+  catalogCode: 1600,
+  shiftId: "catalog-1600",
+  markings: ["07:00", "11:00", "12:00", "16:24"],
+  effectiveFrom: "2026-12-10",
+  effectiveUntil: "2026-12-31",
+  continues: true,
 };
 function fixture(month: string): EscalaInput {
   const input = newInput("07", "Synthetic", month, 42);
   input.startDate = `${month}-01`;
   input.endDate = `${month}-31`;
   input.visibleMonth = month;
-  input.policy.validFrom = input.startDate; input.policy.validUntil = input.endDate;
+  input.policy.validFrom = input.startDate;
+  input.policy.validUntil = input.endDate;
   input.policy.compensationAuthorized = true;
-  input.shifts = [{ id: "base", name: "Base", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] }];
-  input.employees = [{ ...newEmployee(42, "base"), id: "e1", registration: "0010", name: "Synthetic",
-    role: "Operador", sector: "Caixa", scheduleMode: "TIMED", activeFrom: "2020-01-01" }];
+  input.shifts = [
+    {
+      id: "base",
+      name: "Base",
+      segments: [
+        { start: 480, end: 720, kind: "WORK" },
+        { start: 720, end: 780, kind: "BREAK" },
+        { start: 780, end: 1044, kind: "WORK" },
+      ],
+    },
+  ];
+  input.employees = [
+    {
+      ...newEmployee(42, "base"),
+      id: "e1",
+      registration: "0010",
+      name: "Synthetic",
+      role: "Operador",
+      sector: "Caixa",
+      scheduleMode: "TIMED",
+      activeFrom: "2020-01-01",
+    },
+  ];
   input.assignments = [];
   return input;
 }
 
 describe("monthly catalog clock continuity", () => {
   it("does not replace the continuing home clock with an exception on the last day of training", async () => {
-    const december = fixture("2026-12"), january = fixture("2027-01");
-    const end = { ...selection, catalogCode: 1601, shiftId: "catalog-1601",
-      markings: ["08:00", "12:00", "13:00", "17:24"] as const, effectiveFrom: "2026-12-31", continues: undefined };
+    const december = fixture("2026-12"),
+      january = fixture("2027-01");
+    const end = {
+      ...selection,
+      catalogCode: 1601,
+      shiftId: "catalog-1601",
+      markings: ["08:00", "12:00", "13:00", "17:24"] as const,
+      effectiveFrom: "2026-12-31",
+      continues: undefined,
+    };
     const person = december.employees[0];
     person.manualShiftOverrides = [{ ...selection, effectiveUntil: "2026-12-30" }, end];
-    december.trainingTransfers = [{ id: "training", direction: "OUTBOUND", employeeId: person.id, employeeName: person.name,
-      registration: person.registration, peerBranchCode: "11", peerWorkspaceId: "dest", startDate: "2026-12-31", endDate: "2026-12-31",
-      days: [{ date: "2026-12-31", kind: "WORK", clockLabel: "08:00–17:24", paidMinutes: 504 }] }];
+    december.trainingTransfers = [
+      {
+        id: "training",
+        direction: "OUTBOUND",
+        employeeId: person.id,
+        employeeName: person.name,
+        registration: person.registration,
+        peerBranchCode: "11",
+        peerWorkspaceId: "dest",
+        startDate: "2026-12-31",
+        endDate: "2026-12-31",
+        days: [{ date: "2026-12-31", kind: "WORK", clockLabel: "08:00–17:24", paidMinutes: 504 }],
+      },
+    ];
     catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
     const result = await inheritMonthlyCatalogClocks(db, admin, january, materializeManualShiftOverrides(december), undefined, true);
     expect(result.employees[0].manualShiftOverrides?.[0]).toMatchObject({ catalogCode: selection.catalogCode, effectiveFrom: "2027-01-01" });
   });
 
   it("carries a single ongoing choice for the same binding without copying attendance", async () => {
-    const december = fixture("2026-12"), january = fixture("2027-01");
+    const december = fixture("2026-12"),
+      january = fixture("2027-01");
     december.employees[0] = withManualShiftOverride(december.employees[0], selection);
     december.assignments.push({ employeeId: "e1", date: "2026-12-20", kind: "OFF", locked: true });
     january.employees[0].id = "new-local-id";
@@ -66,7 +110,8 @@ describe("monthly catalog clock continuity", () => {
   });
 
   it("follows a code renumbered by the administrator when the clock did not change", async () => {
-    const december = fixture("2026-12"), january = fixture("2027-01");
+    const december = fixture("2026-12"),
+      january = fixture("2027-01");
     december.employees[0] = withManualShiftOverride(december.employees[0], selection);
     audit.mockResolvedValueOnce([{ metadata: { previousCode: 1600, code: 1700, previousMarkings: selection.markings, markings: selection.markings } }]);
     catalog.mockResolvedValue({ code: 1700, markings: selection.markings });
@@ -76,7 +121,8 @@ describe("monthly catalog clock continuity", () => {
   });
 
   it("does not inherit a fixed interval, an archived code, a new admission or an unapproved operator choice", async () => {
-    const december = fixture("2026-12"), january = fixture("2027-01");
+    const december = fixture("2026-12"),
+      january = fixture("2027-01");
     december.employees[0] = withManualShiftOverride(december.employees[0], { ...selection, continues: undefined });
     expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
     december.employees[0] = withManualShiftOverride(december.employees[0], selection);
@@ -88,7 +134,8 @@ describe("monthly catalog clock continuity", () => {
   });
 
   it("uses a published clock by default only with consistent observed work at the end of the month", async () => {
-    const prior = fixture("2026-12"), january = fixture("2027-01");
+    const prior = fixture("2026-12"),
+      january = fixture("2027-01");
     prior.employees[0] = withManualShiftOverride(prior.employees[0], { ...selection, continues: undefined });
     prior.scheduleWorkbookDates = ["2026-12-23", "2026-12-30", "2026-12-31"];
     prior.assignments = [
@@ -96,7 +143,8 @@ describe("monthly catalog clock continuity", () => {
       { date: "2026-12-30", employeeId: "e1", kind: "WORK", shiftId: selection.shiftId },
       { date: "2026-12-31", employeeId: "e1", kind: "OFF" },
     ];
-    const published = materializeManualShiftOverrides(prior), before = structuredClone(published);
+    const published = materializeManualShiftOverrides(prior),
+      before = structuredClone(published);
     catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
     const inherited = await inheritMonthlyCatalogClocks(db, admin, january, published, undefined, true);
     expect(inherited.employees[0].manualShiftOverrides).toEqual([{ ...selection, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31" }]);
@@ -109,15 +157,20 @@ describe("monthly catalog clock continuity", () => {
   });
 
   it("carries a valid global code for an authorized next month even if the code was not in the policy seed", async () => {
-    const december = fixture("2026-12"), calendar = newInput("07", "Synthetic", "2027-01", 42);
+    const december = fixture("2026-12"),
+      calendar = newInput("07", "Synthetic", "2027-01", 42);
     const january = fixture("2027-01");
     const { startDate, endDate } = calendar;
     Object.assign(january, { startDate, endDate });
     Object.assign(january.policy, { validFrom: startDate, validUntil: endDate });
     december.employees[0] = withManualShiftOverride(december.employees[0], selection);
-    const approval = buildEscalaApprovedPolicy({ input: january, version: 1, selectedSeedAssignments: [],
+    const approval = buildEscalaApprovedPolicy({
+      input: january,
+      version: 1,
+      selectedSeedAssignments: [],
       regimeModelSelections: [{ id: "model", employeeId: "e1", label: "Referência de jornada" }],
-      provenance: { tenantId: admin.tenantId, approvedById: "u1", approvedAt: "2027-01-01T12:00:00.000Z", origin: null } });
+      provenance: { tenantId: admin.tenantId, approvedById: "u1", approvedAt: "2027-01-01T12:00:00.000Z", origin: null },
+    });
     if (!approval.ok) throw new Error("Fixture de aprovação inválida");
     expect(approval.value.snapshot.seed.shifts.map(shift => shift.id)).not.toContain(selection.shiftId);
     catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });

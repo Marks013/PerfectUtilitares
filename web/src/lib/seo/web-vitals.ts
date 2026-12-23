@@ -42,10 +42,8 @@ export async function getWebVitalsSnapshot(days = 28) {
   const truncated = samples.length > limit;
   if (truncated) samples.pop();
 
-  const metrics = ["LCP", "INP", "CLS", "FCP", "TTFB"].map((metric) => {
-    const values = samples
-      .filter((sample) => sample.metric === metric)
-      .map((sample) => sample.value);
+  const metrics = ["LCP", "INP", "CLS", "FCP", "TTFB"].map(metric => {
+    const values = samples.filter(sample => sample.metric === metric).map(sample => sample.value);
     const p75 = percentile75(values);
     return { metric, p75, samples: values.length, rating: rateVital(metric, p75) };
   });

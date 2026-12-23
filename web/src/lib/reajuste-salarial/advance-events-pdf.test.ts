@@ -14,13 +14,45 @@ function reports(count = 1, monthCount = 3, blocked = false, absent = false) {
   const eventFiles: ParsedSalaryEventFile[] = [];
   for (const [index, month] of ["06", "07", "08", "09"].slice(0, monthCount).entries()) {
     const competency = parseCompetencyFileName(`${month}-2026.xlsx`);
-    const rows = absent && index === 1 ? [] : Array.from({ length: count }, (_, i) => ({ registration: String(i + 1), employeeName: `COLABORADOR FICTICIO ${i + 1}`, branchAlias: "MATRIZ", employmentStatus: blocked && index === 0 ? "Demitido" : "Trabalhando", role: "OPERADOR" }));
-    advanceFiles.push({ competency, sourceFile: `${month}-2026.xlsx`, sourceSheet: "Plan1", rows: rows.map(row => ({ ...row, competency, sourceFile: `${month}-2026.xlsx`, sourceSheet: "Plan1", sourceRow: 1, baseCents: 100_000n })) });
-    eventFiles.push({ competency, sourceFile: `${month}-2026.xlsx`, sourceSheet: "Plan1", company: "1 - EMPRESA FICTICIA", rows: rows.map(row => ({ ...row, events: { "565": [{ paidCents: "8000", reference: "1", sourceRow: 2 }], "901": [{ paidCents: ["17000", "8500", "25500", "8500"][index], reference: "", sourceRow: 3 }] } })) });
+    const rows =
+      absent && index === 1
+        ? []
+        : Array.from({ length: count }, (_, i) => ({
+            registration: String(i + 1),
+            employeeName: `COLABORADOR FICTICIO ${i + 1}`,
+            branchAlias: "MATRIZ",
+            employmentStatus: blocked && index === 0 ? "Demitido" : "Trabalhando",
+            role: "OPERADOR",
+          }));
+    advanceFiles.push({
+      competency,
+      sourceFile: `${month}-2026.xlsx`,
+      sourceSheet: "Plan1",
+      rows: rows.map(row => ({ ...row, competency, sourceFile: `${month}-2026.xlsx`, sourceSheet: "Plan1", sourceRow: 1, baseCents: 100_000n })),
+    });
+    eventFiles.push({
+      competency,
+      sourceFile: `${month}-2026.xlsx`,
+      sourceSheet: "Plan1",
+      company: "1 - EMPRESA FICTICIA",
+      rows: rows.map(row => ({
+        ...row,
+        events: {
+          "565": [{ paidCents: "8000", reference: "1", sourceRow: 2 }],
+          "901": [{ paidCents: ["17000", "8500", "25500", "8500"][index], reference: "", sourceRow: 3 }],
+        },
+      })),
+    });
   }
   return {
     advance: consolidateSalaryAdvanceFiles(advanceFiles, 500n),
-    events: buildEventAdjustmentReport(eventFiles, { bonusOldValueCents: "8000", bonusNewValueCents: "9000", sundayOldValueCents: "8500", sundayNewValueCents: "9000", historicOverrides: [] }),
+    events: buildEventAdjustmentReport(eventFiles, {
+      bonusOldValueCents: "8000",
+      bonusNewValueCents: "9000",
+      sundayOldValueCents: "8500",
+      sundayNewValueCents: "9000",
+      historicOverrides: [],
+    }),
   };
 }
 
@@ -78,7 +110,10 @@ describe("optional events in the advance PDF", () => {
     const eventEmployee = events.employees[0];
     const month = eventEmployee.months[0];
     month.exclusionReason = reason;
-    for (const event of [month.bonus565, month.indemnity901]) { event.exclusionReason = reason; event.differenceCents = "0"; }
+    for (const event of [month.bonus565, month.indemnity901]) {
+      event.exclusionReason = reason;
+      event.differenceCents = "0";
+    }
     eventEmployee.bonusDifferenceCents = "2000";
     eventEmployee.sundayDifferenceCents = "2000";
     eventEmployee.totalDifferenceCents = "4000";
@@ -162,7 +197,12 @@ describe("optional events in the advance PDF", () => {
     if (!first) throw new Error("Missing fixture employee");
     advance.groups[0].subtotalCents -= first.totalAdjustmentCents;
     advance.groups[0].employeeCount -= 1;
-    advance.groups.unshift({ branchAlias: "FILIAL Z", employees: [{ ...first, branchAlias: "FILIAL Z" }], employeeCount: 1, subtotalCents: first.totalAdjustmentCents });
+    advance.groups.unshift({
+      branchAlias: "FILIAL Z",
+      employees: [{ ...first, branchAlias: "FILIAL Z" }],
+      employeeCount: 1,
+      subtotalCents: first.totalAdjustmentCents,
+    });
     events.employees.reverse();
     const summary = buildSalaryAdvanceSummary(advance, events);
     expect(summary.groups.map(group => group.branchAlias)).toEqual(["FILIAL Z", "Matriz"]);
@@ -241,9 +281,18 @@ describe("optional events in the advance PDF", () => {
       const rect = vi.spyOn(PDFDocument.prototype, "rect");
       const size = vi.spyOn(PDFDocument.prototype, "fontSize");
       const pdf = await LoadedPdf.load(await generateSalaryAdvancePdf(advance, events, kind));
-      const printedName = text.mock.calls.map(call => String(call[0])).filter(value => /^N+$/.test(value)).join("");
+      const printedName = text.mock.calls
+        .map(call => String(call[0]))
+        .filter(value => /^N+$/.test(value))
+        .join("");
       if (kind === "summary") expect(printedName).toBe(name);
-      else expect(text.mock.calls.map(call => String(call[0])).join("").replace(/\s+/g, "")).toContain(name);
+      else
+        expect(
+          text.mock.calls
+            .map(call => String(call[0]))
+            .join("")
+            .replace(/\s+/g, ""),
+        ).toContain(name);
       expect(rect.mock.calls.filter(call => Number(call[1]) + Number(call[3]) > 549.29)).toEqual([]);
       expect(size.mock.calls.every(call => Number(call[0]) >= 6.5)).toBe(true);
       expect(text.mock.calls.filter(call => /^Página \d+ de \d+ \|/.test(String(call[0])))).toHaveLength(pdf.getPageCount());

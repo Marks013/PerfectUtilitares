@@ -1,10 +1,4 @@
-import {
-  isAbortError,
-  PdfOutputMissingError,
-  PdfWorkspaceError,
-  pollPdfJob,
-  type PollablePdfJob,
-} from "./pdf-job-polling";
+import { isAbortError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob, type PollablePdfJob } from "./pdf-job-polling";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const STATUSES = new Set(["DRAFT", "QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"]);
@@ -17,29 +11,23 @@ function readErrorMessage(body: unknown, fallback: string) {
 function containsSubmittedOptions(saved: unknown, submitted: unknown): boolean {
   if (Object.is(saved, submitted)) return true;
   if (Array.isArray(submitted)) {
-    return Array.isArray(saved) && saved.length === submitted.length &&
-      submitted.every((value, index) => containsSubmittedOptions(saved[index], value));
+    return Array.isArray(saved) && saved.length === submitted.length && submitted.every((value, index) => containsSubmittedOptions(saved[index], value));
   }
   if (!submitted || typeof submitted !== "object" || !saved || typeof saved !== "object" || Array.isArray(saved)) {
     return false;
   }
   const fields = saved as Record<string, unknown>;
-  return Object.entries(submitted).every(([key, value]) => Object.hasOwn(fields, key) &&
-    containsSubmittedOptions(fields[key], value));
+  return Object.entries(submitted).every(([key, value]) => Object.hasOwn(fields, key) && containsSubmittedOptions(fields[key], value));
 }
 
-async function requestEditingJob<TArtifact>(
-  jobId: string,
-  method: "GET" | "PATCH" | "POST",
-  signal: AbortSignal | undefined,
-  body?: string,
-) {
+async function requestEditingJob<TArtifact>(jobId: string, method: "GET" | "PATCH" | "POST", signal: AbortSignal | undefined, body?: string) {
   const deadline = new AbortController();
   const timer = globalThis.setTimeout(() => deadline.abort(), REQUEST_TIMEOUT_MS);
   const requestSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
-  const fallback = method === "PATCH"
-    ? "Não foi possível confirmar o salvamento. Suas alterações continuam nesta página. Tente novamente."
-    : "Não foi possível confirmar o processamento. Tente novamente para consultar o mesmo trabalho.";
+  const fallback =
+    method === "PATCH"
+      ? "Não foi possível confirmar o salvamento. Suas alterações continuam nesta página. Tente novamente."
+      : "Não foi possível confirmar o processamento. Tente novamente para consultar o mesmo trabalho.";
   try {
     requestSignal.throwIfAborted();
     const response = await fetch(`/api/pdf/jobs/${jobId}${method === "POST" ? "/queue" : ""}`, {
@@ -48,8 +36,7 @@ async function requestEditingJob<TArtifact>(
       ...(body === undefined ? {} : { body, headers: { "Content-Type": "application/json" } }),
       signal: requestSignal,
     });
-    const payload = await response.json().catch(() => null) as
-      { job?: PollablePdfJob<TArtifact> & { id: string; options?: unknown } } | null;
+    const payload = (await response.json().catch(() => null)) as { job?: PollablePdfJob<TArtifact> & { id: string; options?: unknown } } | null;
     requestSignal.throwIfAborted();
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
@@ -63,8 +50,7 @@ async function requestEditingJob<TArtifact>(
     if (job?.id !== jobId || !STATUSES.has(job.status) || !Number.isFinite(job.progress) || !Array.isArray(job.artifacts)) {
       throw new PdfWorkspaceError(fallback);
     }
-    if (method === "PATCH" && (job.status !== "DRAFT" ||
-      body === undefined || !containsSubmittedOptions(job.options, JSON.parse(body)))) {
+    if (method === "PATCH" && (job.status !== "DRAFT" || body === undefined || !containsSubmittedOptions(job.options, JSON.parse(body)))) {
       throw new PdfWorkspaceError(fallback);
     }
     return job;
@@ -128,9 +114,10 @@ export async function finishPdfEditingJob<TArtifact, TOutput extends TArtifact>(
     throw new PdfWorkspaceError(
       job.status === "EXPIRED"
         ? "Este trabalho expirou. Abra os arquivos novamente."
-        : job.errorMessage ?? (job.status === "DRAFT"
-          ? "O processamento não começou. Tente novamente sem sair da página."
-          : "Este processamento terminou sem um arquivo. Abra os arquivos novamente para tentar de novo."),
+        : (job.errorMessage ??
+            (job.status === "DRAFT"
+              ? "O processamento não começou. Tente novamente sem sair da página."
+              : "Este processamento terminou sem um arquivo. Abra os arquivos novamente para tentar de novo.")),
     );
   }
   onUpdate(job, []);

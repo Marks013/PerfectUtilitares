@@ -8,29 +8,60 @@ import { newEmployee, newInput } from "../workspace/workspace-model";
 
 function fixture(): EscalaWorkspace {
   const input = newInput("08", "Filial sintética", "2026-11", 42);
-  input.shifts = [{ id: "clock", name: "Turno sintético", segments: [
-    { kind: "WORK", start: 480, end: 720 },
-    { kind: "BREAK", start: 720, end: 780 },
-    { kind: "WORK", start: 780, end: 1044 },
-  ] }];
-  input.employees = [{ ...newEmployee(42, "clock"), id: "p", name: "Pessoa sintética",
-    registration: "0001", sector: "Setor A", role: "Operador", activeFrom: "2024-01-01" }];
+  input.shifts = [
+    {
+      id: "clock",
+      name: "Turno sintético",
+      segments: [
+        { kind: "WORK", start: 480, end: 720 },
+        { kind: "BREAK", start: 720, end: 780 },
+        { kind: "WORK", start: 780, end: 1044 },
+      ],
+    },
+  ];
+  input.employees = [
+    { ...newEmployee(42, "clock"), id: "p", name: "Pessoa sintética", registration: "0001", sector: "Setor A", role: "Operador", activeFrom: "2024-01-01" },
+  ];
   input.assignments = [{ employeeId: "p", date: "2026-11-04", kind: "WORK", shiftId: "clock" }];
   const validation = {
-    valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null,
+    valid: true,
+    readyToPublish: true,
+    issues: [],
+    summaries: [],
+    minimumCoverageMargin: null,
   };
-  return { id: "synthetic", revision: 4, status: "DRAFT", canEdit: true, canPublish: true,
-    updatedAt: "2026-11-20T00:00:00.000Z", input, validation };
+  return { id: "synthetic", revision: 4, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-11-20T00:00:00.000Z", input, validation };
 }
 
-function render(options: { workspace?: EscalaWorkspace; dirty?: boolean; busy?: boolean; outdated?: boolean;
-  candidatePending?: boolean; canUseCandidate?: boolean; anonymous?: boolean; access?: EscalaClientAccess;
-  view?: "files" | "review" } = {}) {
+function render(
+  options: {
+    workspace?: EscalaWorkspace;
+    dirty?: boolean;
+    busy?: boolean;
+    outdated?: boolean;
+    candidatePending?: boolean;
+    canUseCandidate?: boolean;
+    anonymous?: boolean;
+    access?: EscalaClientAccess;
+    view?: "files" | "review";
+  } = {},
+) {
   const workspace = options.workspace ?? fixture();
-  const publication = <Publication workspace={workspace} validation={workspace.validation}
-    dirty={options.dirty ?? false} busy={options.busy ?? false} outdated={options.outdated ?? false}
-    view={options.view} onPublish={vi.fn()} onReopen={vi.fn()} candidatePending={options.candidatePending}
-    canUseCandidate={options.canUseCandidate} onUseCandidate={vi.fn()} />;
+  const publication = (
+    <Publication
+      workspace={workspace}
+      validation={workspace.validation}
+      dirty={options.dirty ?? false}
+      busy={options.busy ?? false}
+      outdated={options.outdated ?? false}
+      view={options.view}
+      onPublish={vi.fn()}
+      onReopen={vi.fn()}
+      candidatePending={options.candidatePending}
+      canUseCandidate={options.canUseCandidate}
+      onUseCandidate={vi.fn()}
+    />
+  );
   return options.anonymous || options.access
     ? renderWithQueries(<EscalaAccessProvider value={options.access ?? null}>{publication}</EscalaAccessProvider>)
     : renderAsAdministrator(publication);
@@ -70,7 +101,10 @@ describe("dedicated publication views", () => {
 
   it("respects branch-scoped download and approval permissions in both views", () => {
     const access: EscalaClientAccess = {
-      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      channel: "USERNAME",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
       branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.read", "export.schedule.pdf"] }],
     };
     const files = render({ view: "files", access });
@@ -119,9 +153,7 @@ describe("internal publication UI preserves permissions and explicit review", ()
     expect(html).not.toContain(">Gerar XLSX<");
   });
 
-  it.each([
-    { dirty: true }, { busy: true }, { outdated: true },
-  ])("blocks acknowledgement and publish while revision is not ready (%o)", state => {
+  it.each([{ dirty: true }, { busy: true }, { outdated: true }])("blocks acknowledgement and publish while revision is not ready (%o)", state => {
     const area = approval(render(state));
     expect(area).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
     expect(area).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
@@ -198,14 +230,21 @@ describe("publication accessibility guidance", () => {
     const validation = workspace.validation;
     if (!validation) throw new Error("Expected synthetic validation");
     workspace.input.scheduleWorkbookDates = ["2026-11-04", "2026-11-28"];
-    workspace.validation = { ...validation, readyToPublish: false, issues: [
-      { code: "DAY_PENDING", severity: "PENDING", message: "Dia sem definição.", employeeId: "p", date: "2026-11-28" },
-      ...["Caixa", "Padaria", "Reposição", "Açougue"].map(sector => ({
-        code: "COVERAGE_DEFICIT", severity: "ERROR" as const, message: `Setor ${sector}: presença 1, mínimo 2.`, date: "2026-11-28",
-      })),
-      { code: "COVERAGE_PENDING", severity: "WARNING", message: "Setor Deli: sem estimativa." },
-      { code: "POLICY_PENDING", severity: "WARNING", message: "Referência documental." },
-    ] };
+    workspace.validation = {
+      ...validation,
+      readyToPublish: false,
+      issues: [
+        { code: "DAY_PENDING", severity: "PENDING", message: "Dia sem definição.", employeeId: "p", date: "2026-11-28" },
+        ...["Caixa", "Padaria", "Reposição", "Açougue"].map(sector => ({
+          code: "COVERAGE_DEFICIT",
+          severity: "ERROR" as const,
+          message: `Setor ${sector}: presença 1, mínimo 2.`,
+          date: "2026-11-28",
+        })),
+        { code: "COVERAGE_PENDING", severity: "WARNING", message: "Setor Deli: sem estimativa." },
+        { code: "POLICY_PENDING", severity: "WARNING", message: "Referência documental." },
+      ],
+    };
     const area = approval(render({ workspace }));
     expect(area).toContain("28/11/2026 · Pessoa sintética");
     expect(area).toContain("Confira a planilha e ajuste somente os dias indicados na grade");
@@ -216,7 +255,9 @@ describe("publication accessibility guidance", () => {
     expect(area).toContain("Setor Deli: sem estimativa.");
     expect(area).toContain("Confira a equipe e os horários das faixas indicadas.");
     expect(area).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
-    expect(area).toMatch(/<button[^>]*aria-describedby="escala-publication-guidance escala-publication-blockers escala-publication-estimates"[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
+    expect(area).toMatch(
+      /<button[^>]*aria-describedby="escala-publication-guidance escala-publication-blockers escala-publication-estimates"[^>]*disabled=""[^>]*>Publicar proposta<\/button>/,
+    );
 
     expect(approval(render({ workspace, dirty: true }))).not.toContain("Mínimos confirmados não atendidos");
   });
@@ -229,10 +270,18 @@ describe("publication accessibility guidance", () => {
       { code: "ESTIMATED_SECTOR_EMPTY", severity: "WARNING", message: "Setor Deli: sem presença horária conhecida." },
       { code: "ESTIMATED_COVERAGE_GAP", severity: "WARNING", message: "Setor Padaria: 1 presente(s), estimativa 2." },
     ];
-    const operator = approval(render({ workspace, access: {
-      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-      branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.publish"] }],
-    } }));
+    const operator = approval(
+      render({
+        workspace,
+        access: {
+          channel: "USERNAME",
+          roleLabel: "Operador",
+          administrator: false,
+          allBranches: false,
+          branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.publish"] }],
+        },
+      }),
+    );
     expect(operator).toContain("Confira a revisão salva e marque a confirmação antes de publicar.");
     expect(operator).toContain("Avisos de cobertura estimada (3)");
     expect(operator).toContain("Setor Caixa: sem estimativa.");
@@ -280,7 +329,11 @@ describe("publication accessibility guidance", () => {
   it("guides a branch operator who can export but cannot update the draft team", () => {
     const workspace = fixture();
     workspace.workforce = { needsSync: true };
-    const access: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+    const access: EscalaClientAccess = {
+      channel: "USERNAME",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
       branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.read", "export.schedule.pdf"] }],
     };
     const html = render({ workspace, access });
@@ -300,9 +353,12 @@ describe("publication accessibility guidance", () => {
     const workspace = fixture();
     workspace.input.needsRegeneration = needsRegeneration;
     if (!workspace.validation) throw new Error("Expected synthetic validation");
-    workspace.validation = { ...workspace.validation, valid: false, readyToPublish: false, issues: [
-      { code: "WEEKLY_LIMIT", message: "Jornada de referência acima do limite.", severity: "ERROR" },
-    ] };
+    workspace.validation = {
+      ...workspace.validation,
+      valid: false,
+      readyToPublish: false,
+      issues: [{ code: "WEEKLY_LIMIT", message: "Jornada de referência acima do limite.", severity: "ERROR" }],
+    };
     const html = render({ workspace, outdated: true });
     expect(html).toContain("Rascunho para conferência.");
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF do rascunho<\/button>/);

@@ -15,12 +15,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import {
-  buildUnimedDocumentValues,
-  generateUnimedDocument,
-  renderUnimedDocumentTemplate,
-  UnimedDocumentError,
-} from "@/lib/unimed/documents";
+import { buildUnimedDocumentValues, generateUnimedDocument, renderUnimedDocumentTemplate, UnimedDocumentError } from "@/lib/unimed/documents";
 import { openZip, type ZipArchive } from "@/lib/zip-archive";
 import { tamperZip } from "@/lib/zip-test-support";
 
@@ -63,15 +58,21 @@ function complexMergeField(field: string) {
 function syntheticTemplate(fields = rn561Fields) {
   const files: Record<string, Uint8Array> = {};
   files["[Content_Types].xml"] = strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
-  files["word/document.xml"] = strToU8([
+  files["word/document.xml"] = strToU8(
+    [
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
       "<w:body><w:tbl><w:tr><w:tc><w:p>",
       ...fields.map(complexMergeField),
       "</w:p></w:tc></w:tr></w:tbl></w:body></w:document>",
-    ].join(""));
-  files["word/settings.xml"] = strToU8('<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:zoom w:percent="100"/><w:mailMerge><w:mainDocumentType w:val="formLetters"/></w:mailMerge></w:settings>');
-  files["word/_rels/settings.xml.rels"] = strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/mailMergeSource" Target="source.xlsx" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme.xml"/></Relationships>');
+    ].join(""),
+  );
+  files["word/settings.xml"] = strToU8(
+    '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:zoom w:percent="100"/><w:mailMerge><w:mainDocumentType w:val="formLetters"/></w:mailMerge></w:settings>',
+  );
+  files["word/_rels/settings.xml.rels"] = strToU8(
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/mailMergeSource" Target="source.xlsx" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme.xml"/></Relationships>',
+  );
   files["word/header1.xml"] = strToU8("<w:hdr>LAYOUT_HEADER</w:hdr>");
   files["word/media/image1.png"] = Uint8Array.from([1, 2, 3, 4, 5]);
   return Buffer.from(zipSync(files));
@@ -87,9 +88,7 @@ function zipText(zip: ZipArchive, fileName: string) {
   return file.read().toString("utf8");
 }
 
-function beneficiary(
-  overrides: Partial<Parameters<typeof buildUnimedDocumentValues>[0]> = {},
-) {
+function beneficiary(overrides: Partial<Parameters<typeof buildUnimedDocumentValues>[0]> = {}) {
   return {
     fullName: "Pessoa Titular Teste",
     cpf: "52998224725",
@@ -126,17 +125,10 @@ beforeEach(() => {
 
 describe("Unimed DOCX documents", () => {
   it("keeps the complete deterministic RN561 DATA placeholder", async () => {
-    const template = await readFile(
-      path.resolve(
-        process.cwd(),
-        "scripts/unimed/templates/MODELO_RN561_FORMULARIO _EXCLUSAO.docx",
-      ),
-    );
+    const template = await readFile(path.resolve(process.cwd(), "scripts/unimed/templates/MODELO_RN561_FORMULARIO _EXCLUSAO.docx"));
     const zip = openZip(template);
     const documentXml = zipText(zip, "word/document.xml");
-    const dateParagraph = [
-      ...documentXml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g),
-    ].find((match) => match[0].includes("<w:t>DATA</w:t>"))?.[0];
+    const dateParagraph = [...documentXml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g)].find(match => match[0].includes("<w:t>DATA</w:t>"))?.[0];
 
     expect(dateParagraph).toContain("______/______/________");
     expect(dateParagraph).not.toContain("<w:tab/>");
@@ -209,14 +201,8 @@ describe("Unimed DOCX documents", () => {
   });
 
   it("blocks category mismatch, missing CPF and more than six dependents", () => {
-    expect(() => buildUnimedDocumentValues(beneficiary(), 1)).toThrow(
-      expect.objectContaining({ code: "UNIMED_DOCUMENT_REASON_MISMATCH" }),
-    );
-    expect(() =>
-      buildUnimedDocumentValues(beneficiary({ cpf: null }), 8),
-    ).toThrow(
-      expect.objectContaining({ code: "UNIMED_DOCUMENT_CPF_REQUIRED" }),
-    );
+    expect(() => buildUnimedDocumentValues(beneficiary(), 1)).toThrow(expect.objectContaining({ code: "UNIMED_DOCUMENT_REASON_MISMATCH" }));
+    expect(() => buildUnimedDocumentValues(beneficiary({ cpf: null }), 8)).toThrow(expect.objectContaining({ code: "UNIMED_DOCUMENT_CPF_REQUIRED" }));
     expect(() =>
       buildUnimedDocumentValues(
         beneficiary({
@@ -227,42 +213,27 @@ describe("Unimed DOCX documents", () => {
         }),
         2,
       ),
-    ).toThrow(
-      expect.objectContaining({ code: "UNIMED_DOCUMENT_DEPENDENT_LIMIT" }),
-    );
+    ).toThrow(expect.objectContaining({ code: "UNIMED_DOCUMENT_DEPENDENT_LIMIT" }));
   });
 
-  it.each([0, 1, 4, 5, 6])(
-    "maps every CPF without omission for %i holder dependents",
-    (dependentCount) => {
-      const dependents = Array.from({ length: dependentCount }, (_, index) => ({
-        fullName: `Dependente Teste ${index + 1}`,
-        cpf: index % 2 === 0 ? "11144477735" : "52998224725",
-      }));
+  it.each([0, 1, 4, 5, 6])("maps every CPF without omission for %i holder dependents", dependentCount => {
+    const dependents = Array.from({ length: dependentCount }, (_, index) => ({
+      fullName: `Dependente Teste ${index + 1}`,
+      cpf: index % 2 === 0 ? "11144477735" : "52998224725",
+    }));
 
-      const result = buildUnimedDocumentValues(beneficiary({ dependents }), 2);
+    const result = buildUnimedDocumentValues(beneficiary({ dependents }), 2);
 
-      for (let index = 0; index < 6; index += 1) {
-        expect(result.values[`DEPENDENTE${index + 1}`]).toBe(
-          dependents[index]?.fullName ?? "",
-        );
-        expect(result.values[`CPF${index + 1}`]).toBe(
-          dependents[index]
-            ? index % 2 === 0
-              ? "111.444.777-35"
-              : "529.982.247-25"
-            : "",
-        );
-      }
-    },
-  );
+    for (let index = 0; index < 6; index += 1) {
+      expect(result.values[`DEPENDENTE${index + 1}`]).toBe(dependents[index]?.fullName ?? "");
+      expect(result.values[`CPF${index + 1}`]).toBe(dependents[index] ? (index % 2 === 0 ? "111.444.777-35" : "529.982.247-25") : "");
+    }
+  });
 
   it("maps a manually supplied dependent into RN561 values", () => {
     const result = buildUnimedDocumentValues(
       beneficiary({
-        dependents: [
-          { fullName: "Dependente Manual", cpf: "11144477735" },
-        ],
+        dependents: [{ fullName: "Dependente Manual", cpf: "11144477735" }],
       }),
       1,
     );
@@ -275,9 +246,7 @@ describe("Unimed DOCX documents", () => {
 
   it("replaces cached merge results, removes data links and preserves layout parts", async () => {
     const input = syntheticTemplate();
-    const values = Object.fromEntries(
-      rn561Fields.map((field) => [field, `VALOR_${field}`]),
-    );
+    const values = Object.fromEntries(rn561Fields.map(field => [field, `VALOR_${field}`]));
     values.NOME = "Pessoa & Teste";
 
     const output = await renderUnimedDocumentTemplate(input, "RN561", values);
@@ -295,17 +264,13 @@ describe("Unimed DOCX documents", () => {
     expect(relationships).toContain("theme.xml");
     expect(relationships).not.toContain("mailMergeSource");
     expect([...image]).toEqual([1, 2, 3, 4, 5]);
-    expect(zipText(zip, "word/header1.xml")).toBe(
-      "<w:hdr>LAYOUT_HEADER</w:hdr>",
-    );
+    expect(zipText(zip, "word/header1.xml")).toBe("<w:hdr>LAYOUT_HEADER</w:hdr>");
   });
 
   it("blocks a template whose merge field structure differs", async () => {
     const template = syntheticTemplate(rn561Fields.slice(0, -1));
 
-    await expect(
-      renderUnimedDocumentTemplate(template, "RN561", {}),
-    ).rejects.toMatchObject({
+    await expect(renderUnimedDocumentTemplate(template, "RN561", {})).rejects.toMatchObject({
       code: "UNIMED_DOCUMENT_TEMPLATE_INVALID",
       status: 503,
     });
@@ -319,22 +284,31 @@ describe("Unimed DOCX documents", () => {
     ["arquivo truncado", (zip: Buffer) => zip.subarray(0, zip.length - 30)],
   ])("recusa modelo com %s", async (_label, damage) => {
     const template = damage(syntheticTemplate());
-    const values = Object.fromEntries(rn561Fields.map((field) => [field, "x"]));
+    const values = Object.fromEntries(rn561Fields.map(field => [field, "x"]));
 
-    await expect(renderUnimedDocumentTemplate(template, "RN561", values))
-      .rejects.toMatchObject({ code: "UNIMED_DOCUMENT_TEMPLATE_INVALID", status: 503 });
+    await expect(renderUnimedDocumentTemplate(template, "RN561", values)).rejects.toMatchObject({ code: "UNIMED_DOCUMENT_TEMPLATE_INVALID", status: 503 });
   });
 
   it("keeps the part order of the template in a deflated DOCX", async () => {
     const template = syntheticTemplate();
-    const values = Object.fromEntries(rn561Fields.map((field) => [field, "x"]));
+    const values = Object.fromEntries(rn561Fields.map(field => [field, "x"]));
 
     const output = await renderUnimedDocumentTemplate(template, "RN561", values);
 
     const methods: Record<string, number> = {};
-    unzipSync(output, { filter: (file) => { methods[file.name] = file.compression; return false; } });
+    unzipSync(output, {
+      filter: file => {
+        methods[file.name] = file.compression;
+        return false;
+      },
+    });
     const source: string[] = [];
-    unzipSync(template, { filter: (file) => { source.push(file.name); return false; } });
+    unzipSync(template, {
+      filter: file => {
+        source.push(file.name);
+        return false;
+      },
+    });
     expect(Object.keys(methods)).toEqual(source);
     expect(methods["word/document.xml"]).toBe(8);
   });
@@ -342,9 +316,7 @@ describe("Unimed DOCX documents", () => {
   it("queries beneficiary from the two retained competencies", async () => {
     mocks.findFirst.mockResolvedValue(null);
 
-    await expect(
-      generateUnimedDocument("tenant-test-123", "beneficiary-test-123", 8),
-    ).rejects.toEqual(
+    await expect(generateUnimedDocument("tenant-test-123", "beneficiary-test-123", 8)).rejects.toEqual(
       new UnimedDocumentError("UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND", 404),
     );
     expect(mocks.findFirst).toHaveBeenCalledWith(
@@ -376,39 +348,23 @@ describe("Unimed DOCX documents", () => {
           {
             reasonCode: 2 as const,
             fileName: "MODELO_RN561_FORMULARIO _EXCLUSAO.docx",
-            expectedValues: [
-              "Pessoa Titular Teste",
-              "Empresa Teste",
-              "11.222.333/0001-81",
-            ],
+            expectedValues: ["Pessoa Titular Teste", "Empresa Teste", "11.222.333/0001-81"],
           },
           {
             reasonCode: 8 as const,
             fileName: "MODELO_TERMO_INATIVO.docx",
-            expectedValues: [
-              "Pessoa Titular Teste",
-              "Rua de Teste",
-              "Cidade Teste",
-            ],
+            expectedValues: ["Pessoa Titular Teste", "Rua de Teste", "Cidade Teste"],
           },
         ];
         for (const realCase of realCases) {
-          const sourceBytes = await readFile(
-            path.join(process.env.UNIMED_TEMPLATE_DIR, realCase.fileName),
-          );
+          const sourceBytes = await readFile(path.join(process.env.UNIMED_TEMPLATE_DIR, realCase.fileName));
           const sourceZip = openZip(sourceBytes);
-          const generated = await generateUnimedDocument(
-            "tenant-test-123",
-            "beneficiary-test-123",
-            realCase.reasonCode,
-          );
+          const generated = await generateUnimedDocument("tenant-test-123", "beneficiary-test-123", realCase.reasonCode);
           const zip = openZip(generated.bytes);
           const sourceDocumentXml = zipText(sourceZip, "word/document.xml");
           const documentXml = zipText(zip, "word/document.xml");
           const settingsXml = zipText(zip, "word/settings.xml");
-          const cpfValues = [
-            ...documentXml.matchAll(/\d{3}\.\d{3}\.\d{3}-\d{2}/g),
-          ].map((match) => match[0]);
+          const cpfValues = [...documentXml.matchAll(/\d{3}\.\d{3}\.\d{3}-\d{2}/g)].map(match => match[0]);
 
           expect(generated.bytes.byteLength).toBeGreaterThan(50_000);
           for (const value of realCase.expectedValues) {
@@ -416,15 +372,10 @@ describe("Unimed DOCX documents", () => {
           }
           expect(new Set(cpfValues)).toEqual(new Set(["529.982.247-25"]));
           expect(settingsXml).not.toContain("mailMerge");
-          expect(documentXml.match(/<w:tbl\b/g)?.length ?? 0).toBe(
-            sourceDocumentXml.match(/<w:tbl\b/g)?.length ?? 0,
-          );
-          expect(documentXml.match(/<w:drawing\b/g)?.length ?? 0).toBe(
-            sourceDocumentXml.match(/<w:drawing\b/g)?.length ?? 0,
-          );
+          expect(documentXml.match(/<w:tbl\b/g)?.length ?? 0).toBe(sourceDocumentXml.match(/<w:tbl\b/g)?.length ?? 0);
+          expect(documentXml.match(/<w:drawing\b/g)?.length ?? 0).toBe(sourceDocumentXml.match(/<w:drawing\b/g)?.length ?? 0);
 
-          const preservedPart = (name: string) =>
-            /^word\/media\/[^/]+$/.test(name) || /^word\/(?:header|footer)\d+\.xml$/.test(name);
+          const preservedPart = (name: string) => /^word\/media\/[^/]+$/.test(name) || /^word\/(?:header|footer)\d+\.xml$/.test(name);
           const preservedParts = [...sourceZip.keys()].filter(preservedPart);
           expect([...zip.keys()].filter(preservedPart)).toEqual(preservedParts);
           for (const partName of preservedParts) {

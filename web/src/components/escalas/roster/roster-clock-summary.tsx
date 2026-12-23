@@ -21,9 +21,9 @@ export function RosterClockSummary({ person }: { person?: ReturnType<typeof buil
         <details className="font-normal">
           <summary className="min-h-11 cursor-pointer py-1 text-xs">Ver variação dos horários</summary>
           <ul className="max-w-64 whitespace-normal text-xs">
-            {variants.map((variant) => (
+            {variants.map(variant => (
               <li key={variant.shiftId}>
-                {variant.code} · {variant.schedule} · dias {variant.dates.map((date) => date.slice(8)).join(", ")}
+                {variant.code} · {variant.schedule} · dias {variant.dates.map(date => date.slice(8)).join(", ")}
               </li>
             ))}
           </ul>

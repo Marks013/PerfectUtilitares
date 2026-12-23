@@ -31,7 +31,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = process.env.APP_URL ?? "http://localhost:3002";
   const lastModified = new Date();
 
-  return routes.map((route) => ({
+  return routes.map(route => ({
     url: `${baseUrl}${route}`,
     lastModified,
     changeFrequency: "monthly",

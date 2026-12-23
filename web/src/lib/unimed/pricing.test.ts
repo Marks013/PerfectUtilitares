@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  approximateUnimedAge,
-  resolveUnimedPlanPrice,
-} from "@/lib/unimed/pricing";
+import { approximateUnimedAge, resolveUnimedPlanPrice } from "@/lib/unimed/pricing";
 
 const ageBrackets = [
   { code: "00-18", minAge: 0, maxAge: 18 },
@@ -12,12 +9,7 @@ const ageBrackets = [
 
 describe("Unimed configured pricing", () => {
   it("uses the workbook 365.25-day age rule", () => {
-    expect(
-      approximateUnimedAge(
-        new Date("2000-01-01T00:00:00.000Z"),
-        new Date("2026-01-01T00:00:00.000Z"),
-      ),
-    ).toBe(26);
+    expect(approximateUnimedAge(new Date("2000-01-01T00:00:00.000Z"), new Date("2026-01-01T00:00:00.000Z"))).toBe(26);
   });
 
   it("resolves official company and employee values by plan and age", () => {

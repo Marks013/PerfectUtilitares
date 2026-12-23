@@ -1,19 +1,19 @@
 import { PdfWorkspaceError } from "./pdf-job-polling";
 
-function bindPdfUploadAbort(
-  request: XMLHttpRequest,
-  signal: AbortSignal | undefined,
-  reject: (reason: unknown) => void,
-) {
+function bindPdfUploadAbort(request: XMLHttpRequest, signal: AbortSignal | undefined, reject: (reason: unknown) => void) {
   signal?.throwIfAborted();
   const abort = () => {
     request.abort();
     reject(new DOMException("Envio cancelado.", "AbortError"));
   };
   signal?.addEventListener("abort", abort, { once: true });
-  request.addEventListener("loadend", () => {
-    signal?.removeEventListener("abort", abort);
-  }, { once: true });
+  request.addEventListener(
+    "loadend",
+    () => {
+      signal?.removeEventListener("abort", abort);
+    },
+    { once: true },
+  );
 }
 
 function uploadFallbackMessage(fileName: string, status: number) {
@@ -46,11 +46,7 @@ async function retryTransientUpload<T>(
     try {
       return await attempt();
     } catch (error) {
-      if (
-        signal?.aborted ||
-        !(error instanceof Error) ||
-        !transientErrors.has(error)
-      ) {
+      if (signal?.aborted || !(error instanceof Error) || !transientErrors.has(error)) {
         throw error;
       }
       // The response can be rewritten on the way to the browser (a 499 was
@@ -59,7 +55,7 @@ async function retryTransientUpload<T>(
       const stored = await reconcile?.();
       if (stored) return stored.value;
       if (remaining <= 0) throw error;
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await new Promise(resolve => setTimeout(resolve, delayMs));
       signal?.throwIfAborted();
     }
   }
@@ -78,7 +74,7 @@ const COMPARED_NAME_LENGTH = 170;
 
 function comparableName(name: string) {
   const base = Array.from(name.split(/[\\/]/).pop() ?? name)
-    .filter((character) => character > "\u001f" && character !== "\u007f")
+    .filter(character => character > "\u001f" && character !== "\u007f")
     .join("")
     .trim()
     .replace(/\.(?:pdf|jpe?g|png|webp|docx|xlsx)$/i, "");
@@ -91,11 +87,7 @@ function comparableName(name: string) {
  * proof: scans from the same device often have files of equal size.
  */
 function storedUploadReconciler(
-  {
-    file,
-    jobId,
-    claimedArtifactIds,
-  }: { file: File; jobId: string; claimedArtifactIds: ReadonlySet<string> },
+  { file, jobId, claimedArtifactIds }: { file: File; jobId: string; claimedArtifactIds: ReadonlySet<string> },
   signal: AbortSignal | undefined,
 ): () => Promise<StoredUpload<string>> {
   return async () => {
@@ -110,7 +102,7 @@ function storedUploadReconciler(
       };
       const expectedName = comparableName(file.name);
       const match = (body.job?.artifacts ?? []).find(
-        (artifact) =>
+        artifact =>
           artifact.kind === "INPUT" &&
           typeof artifact.id === "string" &&
           !claimedArtifactIds.has(artifact.id) &&
@@ -118,9 +110,7 @@ function storedUploadReconciler(
           typeof artifact.originalName === "string" &&
           comparableName(artifact.originalName) === expectedName,
       );
-      return match && typeof match.id === "string"
-        ? { value: match.id }
-        : null;
+      return match && typeof match.id === "string" ? { value: match.id } : null;
     } catch {
       return null;
     }
@@ -143,11 +133,9 @@ type PdfInputUpload = {
 /** Sends one input file and returns the id of the stored artifact. */
 export async function uploadPdfInput(upload: PdfInputUpload) {
   const { claimedArtifactIds = new Set(), file, jobId, signal } = upload;
-  const artifactId = await retryTransientUpload(
-    () => sendPdfInput(upload),
-    signal,
-    { reconcile: storedUploadReconciler({ claimedArtifactIds, file, jobId }, signal) },
-  );
+  const artifactId = await retryTransientUpload(() => sendPdfInput(upload), signal, {
+    reconcile: storedUploadReconciler({ claimedArtifactIds, file, jobId }, signal),
+  });
   claimedArtifactIds.add(artifactId);
   return artifactId;
 }
@@ -163,21 +151,13 @@ function parseUploadResponse(text: string) {
   }
 }
 
-function sendPdfInput({
-  contentType,
-  file,
-  jobId,
-  onProgress,
-  retryDroppedConnection = true,
-  route = "files",
-  signal,
-}: PdfInputUpload) {
+function sendPdfInput({ contentType, file, jobId, onProgress, retryDroppedConnection = true, route = "files", signal }: PdfInputUpload) {
   return new Promise<string>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", `/api/pdf/jobs/${jobId}/${route}`);
     request.setRequestHeader("Content-Type", contentType);
     request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-    request.upload.addEventListener("progress", (event) => {
+    request.upload.addEventListener("progress", event => {
       if (event.lengthComputable) {
         onProgress(Math.round((event.loaded / event.total) * 100));
       }
@@ -190,9 +170,7 @@ function sendPdfInput({
         return;
       }
       const message = body?.error?.message;
-      const error = new PdfWorkspaceError(
-        message ?? uploadFallbackMessage(file.name, request.status),
-      );
+      const error = new PdfWorkspaceError(message ?? uploadFallbackMessage(file.name, request.status));
       // An unreadable success is a response changed on the way: ask the job.
       if (!message && (succeeded || TRANSIENT_UPLOAD_STATUSES.has(request.status))) {
         transientErrors.add(error);
@@ -200,9 +178,7 @@ function sendPdfInput({
       reject(error);
     });
     request.addEventListener("error", () => {
-      const error = new PdfWorkspaceError(
-        `A conexão foi interrompida ao enviar “${file.name}”.`,
-      );
+      const error = new PdfWorkspaceError(`A conexão foi interrompida ao enviar “${file.name}”.`);
       if (retryDroppedConnection) transientErrors.add(error);
       reject(error);
     });

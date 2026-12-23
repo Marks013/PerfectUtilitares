@@ -54,13 +54,11 @@ function codewords(bytes: Uint8Array, capacity: (typeof versions)[number]) {
   for (let pad = 0; data.length < dataCount; pad++) {
     data.push(pad % 2 === 0 ? 0xec : 0x11);
   }
-  const dataBlocks = Array.from({ length: blocks }, (_, index) =>
-    data.slice(index * dataPerBlock, (index + 1) * dataPerBlock),
-  );
-  const errorBlocks = dataBlocks.map((block) => correctionWords(block, correction));
+  const dataBlocks = Array.from({ length: blocks }, (_, index) => data.slice(index * dataPerBlock, (index + 1) * dataPerBlock));
+  const errorBlocks = dataBlocks.map(block => correctionWords(block, correction));
   return [
-    ...dataBlocks[0].flatMap((_, index) => dataBlocks.map((block) => block[index])),
-    ...errorBlocks[0].flatMap((_, index) => errorBlocks.map((block) => block[index])),
+    ...dataBlocks[0].flatMap((_, index) => dataBlocks.map(block => block[index])),
+    ...errorBlocks[0].flatMap((_, index) => errorBlocks.map(block => block[index])),
   ];
 }
 
@@ -70,9 +68,9 @@ const masks = [
   (x: number) => x % 3 === 0,
   (x: number, y: number) => (x + y) % 3 === 0,
   (x: number, y: number) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
-  (x: number, y: number) => (x * y) % 2 + (x * y) % 3 === 0,
-  (x: number, y: number) => ((x * y) % 2 + (x * y) % 3) % 2 === 0,
-  (x: number, y: number) => ((x + y) % 2 + (x * y) % 3) % 2 === 0,
+  (x: number, y: number) => ((x * y) % 2) + ((x * y) % 3) === 0,
+  (x: number, y: number) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0,
+  (x: number, y: number) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0,
 ];
 
 function drawFormat(matrix: (boolean | null)[][], mask: number) {
@@ -96,7 +94,7 @@ function drawFormat(matrix: (boolean | null)[][], mask: number) {
 
 function penalty(matrix: boolean[][]) {
   const size = matrix.length;
-  const lines = [...matrix, ...matrix[0].map((_, column) => matrix.map((row) => row[column]))];
+  const lines = [...matrix, ...matrix[0].map((_, column) => matrix.map(row => row[column]))];
   let score = 0;
   let dark = 0;
   for (const line of lines) {
@@ -135,7 +133,11 @@ export function invitationQrMatrix(link: string): boolean[][] | null {
     cells[6][index] = dark;
     cells[index][6] = dark;
   }
-  for (const [centerX, centerY] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+  for (const [centerX, centerY] of [
+    [3, 3],
+    [size - 4, 3],
+    [3, size - 4],
+  ]) {
     for (let dy = -4; dy <= 4; dy++) {
       for (let dx = -4; dx <= 4; dx++) {
         const x = centerX + dx;
@@ -177,7 +179,7 @@ export function invitationQrMatrix(link: string): boolean[][] | null {
   let best = data;
   let bestPenalty = Infinity;
   masks.forEach((mask, index) => {
-    const matrix = cells.map((row, y) => row.map((module, x) => module ?? (data[y][x] !== mask(x, y))));
+    const matrix = cells.map((row, y) => row.map((module, x) => module ?? data[y][x] !== mask(x, y)));
     drawFormat(matrix, index);
     const score = penalty(matrix);
     if (score < bestPenalty) {
@@ -194,9 +196,7 @@ export function invitationQrGraphic(link: string) {
 
   // The four-module white border is part of the graphic and survives printing.
   const size = matrix.length + 8;
-  const path = matrix.flatMap((row, y) =>
-    row.flatMap((module, x) => module ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []),
-  ).join("");
+  const path = matrix.flatMap((row, y) => row.flatMap((module, x) => (module ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))).join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size * 16}" height="${size * 16}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path fill="#000" d="${path}"/></svg>`;
   return { size, path, downloadUrl: `data:image/svg+xml,${encodeURIComponent(svg)}` };
 }

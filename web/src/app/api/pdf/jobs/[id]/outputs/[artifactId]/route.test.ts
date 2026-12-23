@@ -2,17 +2,14 @@ import { mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, type TestRouteHandler } from "@/test/api-route-contract";
 import { DELETE, GET, POST } from "./route";
 
 const { findFirst } = vi.hoisted(() => ({ findFirst: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: { pdfArtifact: { findFirst } },
 }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforceSharedRateLimit: vi.fn(async () => null),
 }));
@@ -41,7 +38,9 @@ describe("/api/pdf/jobs/test-id/outputs/test-artifactId route", () => {
       const bytes = Buffer.from("arquivo disponível pela referência já aberta");
       await writeFile(key, bytes);
       findFirst.mockResolvedValue({
-        originalName: "artifact.pdf", mimeType: "application/pdf", storageKey: key,
+        originalName: "artifact.pdf",
+        mimeType: "application/pdf",
+        storageKey: key,
       });
       const request = new Request(`http://localhost${routePath}`);
       const context = { params: Promise.resolve({ id: "test-id", artifactId: "test-artifactId" }) };
@@ -60,11 +59,6 @@ describe("/api/pdf/jobs/test-id/outputs/test-artifactId route", () => {
     { method: "POST", handler: POST, allow: "GET" },
     { method: "DELETE", handler: DELETE, allow: "GET" },
   ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

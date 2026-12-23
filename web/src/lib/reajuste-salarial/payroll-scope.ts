@@ -4,8 +4,13 @@ import type { SalaryAdvanceScope } from "./types";
 
 export function isDriversForkliftRole(role: string | null | undefined): boolean {
   if (!role) return false;
-  const value = role.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()
-    .replace(/^\s*\d+\s*[-.:]?\s*/, "").replace(/\s+/g, " ").trim();
+  const value = role
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/^\s*\d+\s*[-.:]?\s*/, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return /^MOTORISTA(?:[\s/–—-]|$)/.test(value) || /^OPERADOR(?:\s+DE)?\s+EMPILHADEIRA(?:[\s/–—-]|$)/.test(value);
 }
 
@@ -15,7 +20,8 @@ export function payrollScopeEligible(role: string | null | undefined, scope: Sal
 
 export function payrollScopeExclusionReason(role: string | null | undefined, scope: SalaryAdvanceScope): string | null {
   if (payrollScopeEligible(role, scope)) return null;
-  return scope === "standard" ? "Cargo de outro sindicato: Motorista ou Operador de Empilhadeira."
+  return scope === "standard"
+    ? "Cargo de outro sindicato: Motorista ou Operador de Empilhadeira."
     : "Cargo fora da apuração exclusiva de Motoristas e Operadores de Empilhadeira.";
 }
 
@@ -31,7 +37,10 @@ export function parseSalaryAdvanceScope(form: FormData): SalaryAdvanceScope {
   const values = form.getAll("salaryScope");
   const value = values[0] ?? "standard";
   if (values.length > 1 || (value !== "standard" && value !== "drivers-forklift")) {
-    throw new SalaryAdjustmentError("REAJUSTE_SCOPE_INVALID", "Escolha uma única apuração: sindicato principal ou somente Motoristas e Operadores de Empilhadeira.");
+    throw new SalaryAdjustmentError(
+      "REAJUSTE_SCOPE_INVALID",
+      "Escolha uma única apuração: sindicato principal ou somente Motoristas e Operadores de Empilhadeira.",
+    );
   }
   return value;
 }
@@ -61,7 +70,10 @@ export function parseExcludeAbsentLatest(form: FormData): boolean {
   const values = form.getAll("excludeAbsentLatest");
   if (values.length === 0) return false;
   if (values.length !== 1 || (values[0] !== "true" && values[0] !== "false")) {
-    throw new SalaryAdjustmentError("REAJUSTE_PRESENCE_FILTER_INVALID", "Escolha uma única opção válida para excluir colaboradores sem base na última competência.");
+    throw new SalaryAdjustmentError(
+      "REAJUSTE_PRESENCE_FILTER_INVALID",
+      "Escolha uma única opção válida para excluir colaboradores sem base na última competência.",
+    );
   }
   return values[0] === "true";
 }

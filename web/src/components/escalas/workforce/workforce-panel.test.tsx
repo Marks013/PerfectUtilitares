@@ -2,14 +2,38 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithQueries as renderToStaticMarkup } from "../access-test-support";
 import { EscalaAccessProvider } from "../access-context";
 import { EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
-import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, type WorkforceImportPreview } from "./workforce-panel-client";
+import {
+  applyWorkforceImport,
+  changeWorkforce,
+  previewWorkforceImport,
+  readWorkforce,
+  WorkforceImportFeedbackError,
+  type WorkforceImportPreview,
+} from "./workforce-panel-client";
 
 const ui = vi.hoisted(() => {
-  type Control = { type?: string; disabled?: boolean; ref?: { current: { value: string; focus: () => void } | null };
-    onChange?: (event: { target: { files: File[] } }) => void; onSubmit?: (event: { preventDefault: () => void }) => Promise<void>;
-    missing?: string[]; creatable?: string[]; reviewKey?: string; onCancel?: () => void; onClick?: () => void; "aria-label"?: string; children?: unknown };
+  type Control = {
+    type?: string;
+    disabled?: boolean;
+    ref?: { current: { value: string; focus: () => void } | null };
+    onChange?: (event: { target: { files: File[] } }) => void;
+    onSubmit?: (event: { preventDefault: () => void }) => Promise<void>;
+    missing?: string[];
+    creatable?: string[];
+    reviewKey?: string;
+    onCancel?: () => void;
+    onClick?: () => void;
+    "aria-label"?: string;
+    children?: unknown;
+  };
   const controls: { file?: Control; form?: Control; submit?: Control; journeyBlocker?: Control; create?: Control; confirmCreation?: Control } = {};
-  return { active: false, cursor: 0, refCursor: 0, state: [] as unknown[], refs: [] as { current: unknown }[], controls,
+  return {
+    active: false,
+    cursor: 0,
+    refCursor: 0,
+    state: [] as unknown[],
+    refs: [] as { current: unknown }[],
+    controls,
     capture(element: unknown, value: unknown, reactKey?: unknown) {
       if (!ui.active || !value || typeof value !== "object") return;
       const props = value as Control;
@@ -31,9 +55,12 @@ vi.mock("react", async original => {
       if (!ui.active) return real;
       const slot = ui.cursor++;
       if (!(slot in ui.state)) ui.state[slot] = typeof initial === "function" ? (initial as () => T)() : initial;
-      return [ui.state[slot] as T, (next: T | ((old: T) => T)) => {
-        ui.state[slot] = typeof next === "function" ? (next as (old: T) => T)(ui.state[slot] as T) : next;
-      }] as const;
+      return [
+        ui.state[slot] as T,
+        (next: T | ((old: T) => T)) => {
+          ui.state[slot] = typeof next === "function" ? (next as (old: T) => T)(ui.state[slot] as T) : next;
+        },
+      ] as const;
     },
     useRef<T>(initial: T) {
       const real = actual.useRef(initial);
@@ -53,38 +80,50 @@ vi.mock("@tanstack/react-query", async original => {
   type State = { isPending: boolean; variables?: unknown; error: unknown };
   const useStoredMutation = ({ mutationFn }: Options) => {
     const [state, setState] = useState<State>({ isPending: false, error: null });
-    return { ...state, reset: () => setState({ isPending: false, error: null }), mutateAsync: async (variables: unknown) => {
-      setState({ isPending: true, variables, error: null });
-      try {
-        const result = await mutationFn(variables);
-        setState({ isPending: false, variables, error: null });
-        return result;
-      } catch (error) {
-        setState({ isPending: false, variables, error });
-        throw error;
-      }
-    } };
+    return {
+      ...state,
+      reset: () => setState({ isPending: false, error: null }),
+      mutateAsync: async (variables: unknown) => {
+        setState({ isPending: true, variables, error: null });
+        try {
+          const result = await mutationFn(variables);
+          setState({ isPending: false, variables, error: null });
+          return result;
+        } catch (error) {
+          setState({ isPending: false, variables, error });
+          throw error;
+        }
+      },
+    };
   };
-  return { ...actual, useMutation(options: Options) {
-    const real = actual.useMutation(options as never);
-    const stored = useStoredMutation(options);
-    return ui.active ? stored : real;
-  } };
+  return {
+    ...actual,
+    useMutation(options: Options) {
+      const real = actual.useMutation(options as never);
+      const stored = useStoredMutation(options);
+      return ui.active ? stored : real;
+    },
+  };
 });
 vi.mock("react/jsx-runtime", async original => {
   const actual = await original<typeof import("react/jsx-runtime")>();
-  const capture = (factory: typeof actual.jsx) => (...args: Parameters<typeof actual.jsx>) => {
-    ui.capture(args[0], args[1], args[2]);
-    return factory(...args);
-  };
+  const capture =
+    (factory: typeof actual.jsx) =>
+    (...args: Parameters<typeof actual.jsx>) => {
+      ui.capture(args[0], args[1], args[2]);
+      return factory(...args);
+    };
   return { ...actual, jsx: capture(actual.jsx), jsxs: capture(actual.jsxs) };
 });
 vi.mock("react/jsx-dev-runtime", async original => {
   const actual = await original<typeof import("react/jsx-dev-runtime")>();
-  return { ...actual, jsxDEV: (...args: Parameters<typeof actual.jsxDEV>) => {
-    ui.capture(args[0], args[1], args[2]);
-    return actual.jsxDEV(...args);
-  } };
+  return {
+    ...actual,
+    jsxDEV: (...args: Parameters<typeof actual.jsxDEV>) => {
+      ui.capture(args[0], args[1], args[2]);
+      return actual.jsxDEV(...args);
+    },
+  };
 });
 
 const signal = new AbortController().signal;
@@ -110,33 +149,65 @@ describe("workforce panel", () => {
   it("separa a importação global da filial e só a apresenta para administrador", () => {
     const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
     const operator = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador", branches: [] } as const;
-    expect(renderToStaticMarkup(<EscalaAccessProvider value={operator}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>)).toBe("");
-    const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>);
+    expect(
+      renderToStaticMarkup(
+        <EscalaAccessProvider value={operator}>
+          <EscalaCompanyImports purpose="EMPLOYEES" />
+        </EscalaAccessProvider>,
+      ),
+    ).toBe("");
+    const html = renderToStaticMarkup(
+      <EscalaAccessProvider value={admin}>
+        <EscalaCompanyImports purpose="EMPLOYEES" />
+      </EscalaAccessProvider>,
+    );
     expect(html).toContain("com uma ou várias filiais");
     expect(html).toContain("Conferir todas as filiais do arquivo");
     expect(html).toContain("Código da empresa na origem");
-    expect(renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="DEMOGRAPHICS" /></EscalaAccessProvider>)).toContain("FPRE129");
+    expect(
+      renderToStaticMarkup(
+        <EscalaAccessProvider value={admin}>
+          <EscalaCompanyImports purpose="DEMOGRAPHICS" />
+        </EscalaAccessProvider>,
+      ),
+    ).toContain("FPRE129");
     expect(html).not.toContain("Base de pessoal · filial");
     expect(html).not.toContain("Confirmar importação");
   });
 
   it("preserva na prévia os afastamentos por filial e a contagem separada das faltas ignoradas", async () => {
-    const recordsByBranch = [{ branchCode: "02", rowCount: 1, openRowCount: 1 }, { branchCode: "03", rowCount: 1, openRowCount: 0 }];
+    const recordsByBranch = [
+      { branchCode: "02", rowCount: 1, openRowCount: 1 },
+      { branchCode: "03", rowCount: 1, openRowCount: 0 },
+    ];
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, recordsByBranch, ignoredAttendanceRows: 3 } })));
     await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).resolves.toMatchObject({ rowCount: 2, recordsByBranch, ignoredAttendanceRows: 3 });
   });
 
   it("permite cancelar a prévia de códigos sem gravar, limpa o arquivo e devolve o foco", async () => {
-    const regular = "08:00 12:00 13:00 17:24", partial = "07:00 13:00 00:00 00:00";
+    const regular = "08:00 12:00 13:00 17:24",
+      partial = "07:00 13:00 00:00 00:00";
     const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
-    const fetch = vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, changed: false, canApply: false,
-      missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } }));
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ preview: { ...preview, changed: false, canApply: false, missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } }),
+      );
     vi.stubGlobal("fetch", fetch);
     function render() {
-      ui.cursor = 0; ui.refCursor = 0; ui.active = true;
+      ui.cursor = 0;
+      ui.refCursor = 0;
+      ui.active = true;
       for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
-      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>); }
-      finally { ui.active = false; }
+      try {
+        return renderToStaticMarkup(
+          <EscalaAccessProvider value={admin}>
+            <EscalaCompanyImports purpose="EMPLOYEES" />
+          </EscalaAccessProvider>,
+        );
+      } finally {
+        ui.active = false;
+      }
     }
     render();
     const report = new File(["synthetic"], `FPRE136-${"MATRIZEFILIAIS".repeat(10)}.csv`, { type: "text/csv" });
@@ -163,20 +234,33 @@ describe("workforce panel", () => {
   });
 
   it("cadastra as quatro marcações somente após confirmação e não aplica a importação", async () => {
-    const regular = "08:00 12:00 13:00 17:24", partial = "07:00 13:00 00:00 00:00";
+    const regular = "08:00 12:00 13:00 17:24",
+      partial = "07:00 13:00 00:00 00:00";
     const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
-    const pendingReview = () => Response.json({ preview: { ...preview, changed: false, canApply: false,
-      missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } });
-    const fetch = vi.fn().mockResolvedValueOnce(pendingReview())
+    const pendingReview = () =>
+      Response.json({ preview: { ...preview, changed: false, canApply: false, missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(pendingReview())
       .mockResolvedValueOnce(Response.json({ code: 1500, markings: regular.split(" ") }, { status: 201 }))
       .mockResolvedValueOnce(pendingReview());
     vi.stubGlobal("fetch", fetch);
-    ui.state = []; ui.refs = [];
+    ui.state = [];
+    ui.refs = [];
     function render() {
-      ui.cursor = 0; ui.refCursor = 0; ui.active = true;
+      ui.cursor = 0;
+      ui.refCursor = 0;
+      ui.active = true;
       for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
-      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports purpose="EMPLOYEES" /></EscalaAccessProvider>); }
-      finally { ui.active = false; }
+      try {
+        return renderToStaticMarkup(
+          <EscalaAccessProvider value={admin}>
+            <EscalaCompanyImports purpose="EMPLOYEES" />
+          </EscalaAccessProvider>,
+        );
+      } finally {
+        ui.active = false;
+      }
     }
     render();
     ui.controls.file?.onChange?.({ target: { files: [file] } });
@@ -208,36 +292,67 @@ describe("workforce panel", () => {
   it("preserva as marcações sem código na prévia e nunca envia a confirmação com pendências", async () => {
     const missingJourneyCodes = ["08:00 12:00 13:00 17:24", "07:00 13:00 00:00 00:00"];
     const creatableJourneyCodes = [missingJourneyCodes[0]];
-    const fetch = vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, canApply: false, changed: false, missingJourneyCodes, creatableJourneyCodes } }));
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ preview: { ...preview, canApply: false, changed: false, missingJourneyCodes, creatableJourneyCodes } }));
     vi.stubGlobal("fetch", fetch);
     const blocked = await previewWorkforceImport(file, "EMPLOYEES", [], signal);
     expect(blocked).toMatchObject({ canApply: false, missingJourneyCodes, creatableJourneyCodes });
-    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...blocked, canApply: true, changed: true }, signal))
-      .toThrow("Cadastre ou restaure os códigos faltantes");
+    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...blocked, canApply: true, changed: true }, signal)).toThrow(
+      "Cadastre ou restaure os códigos faltantes",
+    );
     expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("recusa um campo de marcações que mistura horário com dados livres", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
-      preview: { ...preview, missingJourneyCodes: ["08:00 12:00 13:00 registro não autorizado"] },
-    })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          preview: { ...preview, missingJourneyCodes: ["08:00 12:00 13:00 registro não autorizado"] },
+        }),
+      ),
+    );
     await expect(previewWorkforceImport(file, "EMPLOYEES", [], signal)).rejects.toThrow("A resposta da base de pessoal não pôde ser conferida.");
   });
 
   it("recusa jornada oferecida para cadastro que não está na lista de pendências", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
-      preview: { ...preview, missingJourneyCodes: ["08:00 12:00 13:00 17:24"], creatableJourneyCodes: ["08:00 12:00 14:00 18:24"] },
-    })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          preview: { ...preview, missingJourneyCodes: ["08:00 12:00 13:00 17:24"], creatableJourneyCodes: ["08:00 12:00 14:00 18:24"] },
+        }),
+      ),
+    );
     await expect(previewWorkforceImport(file, "EMPLOYEES", [], signal)).rejects.toThrow("A resposta da base de pessoal não pôde ser conferida.");
   });
 
   it("recebe as linhas e causas de um CSV recusado, descartando dados não usados pela interface", async () => {
-    const issues = [{ line: 4, branchCode: "03", message: "Confira a data de início na origem." }, { line: 8, message: "Confira o término." }];
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: { message: "Relatório recusado.", details: {
-      issues: issues.map(issue => ({ ...issue, raw: "conteúdo privado" })),
-    } } }, { status: 422 })));
+    const issues = [
+      { line: 4, branchCode: "03", message: "Confira a data de início na origem." },
+      { line: 8, message: "Confira o término." },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            error: {
+              message: "Relatório recusado.",
+              details: {
+                issues: issues.map(issue => ({ ...issue, raw: "conteúdo privado" })),
+              },
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
     await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).rejects.toMatchObject({
-      name: WorkforceImportFeedbackError.name, message: "Relatório recusado.", issues,
+      name: WorkforceImportFeedbackError.name,
+      message: "Relatório recusado.",
+      issues,
     });
   });
 
@@ -252,13 +367,16 @@ describe("workforce panel", () => {
     const record = { ...absence, reason: "MEDICAL_CERTIFICATE", diagnosis: "privado" };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ ...snapshot, absences: [record] })));
     await expect(readWorkforce("02", signal)).resolves.toEqual({
-      ...snapshot, absences: [{ ...absence, reason: "MEDICAL_CERTIFICATE" }],
+      ...snapshot,
+      absences: [{ ...absence, reason: "MEDICAL_CERTIFICATE" }],
     });
   });
 
   it("reads the sex and admission date for manual editing and sends those fields when creating or updating a person", async () => {
     const professional = { ...employee, sex: "F" as const };
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...snapshot, people: [{ ...person, employee: professional }] }))
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...snapshot, people: [{ ...person, employee: professional }] }))
       .mockImplementation(async () => Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
     await expect(readWorkforce("02", signal)).resolves.toMatchObject({ people: [{ employee: professional }] });
@@ -283,19 +401,36 @@ describe("workforce panel", () => {
   it("preserves the textual registration, expected revision and indefinite absence in a branch edit", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
-    await expect(changeWorkforce("02", 3, {
-      action: "SET_ABSENCE", registration: "0007", startDate: "2026-12-02", endDate: null, previousStartDate: "2026-12-01",
-    }, signal)).resolves.toEqual({ revision: 4, changed: true });
+    await expect(
+      changeWorkforce(
+        "02",
+        3,
+        {
+          action: "SET_ABSENCE",
+          registration: "0007",
+          startDate: "2026-12-02",
+          endDate: null,
+          previousStartDate: "2026-12-01",
+        },
+        signal,
+      ),
+    ).resolves.toEqual({ revision: 4, changed: true });
     const [, request] = fetch.mock.calls[0];
     expect(request).toMatchObject({ method: "POST", headers: { "Content-Type": "application/json" }, signal });
     expect(JSON.parse(request.body)).toEqual({
-      action: "SET_ABSENCE", branchCode: "02", expectedRevision: 3, registration: "0007",
-      startDate: "2026-12-02", endDate: null, previousStartDate: "2026-12-01",
+      action: "SET_ABSENCE",
+      branchCode: "02",
+      expectedRevision: 3,
+      registration: "0007",
+      startDate: "2026-12-02",
+      endDate: null,
+      previousStartDate: "2026-12-01",
     });
   });
 
   it("posts the same file, revisions, corrections and impact hash from preview to confirmation", async () => {
-    const fetch = vi.fn()
+    const fetch = vi
+      .fn()
       .mockResolvedValueOnce(Response.json({ preview: { ...preview, missingRegistrations: [{ line: 10, branchCode: "03", resolved: true }] } }))
       .mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
@@ -320,7 +455,10 @@ describe("workforce panel", () => {
     [{ ...preview, canApply: false }, "A prévia ainda não permite importar"],
     [{ ...preview, changed: false }, "O arquivo não traz mudanças"],
     [{ ...preview, missingRegistrations: [{ line: 10, resolved: false }] }, "Preencha as matrículas indicadas"],
-    [{ ...preview, missingEmployeeDetails: [{ branchCode: "02", registration: "0007", name: "Pessoa A", needsSex: true, needsAdmission: true }] }, "Preencha os dados pendentes"],
+    [
+      { ...preview, missingEmployeeDetails: [{ branchCode: "02", registration: "0007", name: "Pessoa A", needsSex: true, needsAdmission: true }] },
+      "Preencha os dados pendentes",
+    ],
   ] satisfies [WorkforceImportPreview, string][])("does not send a blocked, unchanged or incomplete import", (blocked, message) => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -332,7 +470,9 @@ describe("workforce panel", () => {
     const missingEmployeeDetails = [{ branchCode: "02", registration: "0007", name: "Pessoa A", needsSex: true, needsAdmission: true }];
     const initial = { ...preview, canApply: false, missingEmployeeDetails };
     const checked = { ...preview, impactHash: "d".repeat(64), missingEmployeeDetails: [] };
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: initial }))
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ preview: initial }))
       .mockResolvedValueOnce(Response.json({ preview: checked }))
       .mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
@@ -353,13 +493,19 @@ describe("workforce panel", () => {
 
   it("preserves aggregate FPRE129 preview counters through explicit confirmation", async () => {
     const result = { ...preview, matchedCount: 3, unmatchedCount: 1, updatedCount: 2 };
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: result })).mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ preview: result }))
+      .mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
     const checked = await previewWorkforceImport(file, "DEMOGRAPHICS", [], signal);
     expect(checked).toEqual(result);
     await applyWorkforceImport(file, "DEMOGRAPHICS", [], checked, signal);
     expect(JSON.parse(String((fetch.mock.calls[1][1].body as FormData).get("command")))).toEqual({
-      action: "IMPORT_APPLY", purpose: "DEMOGRAPHICS", expectedRevision: 3, impactHash: checked.impactHash,
+      action: "IMPORT_APPLY",
+      purpose: "DEMOGRAPHICS",
+      expectedRevision: 3,
+      impactHash: checked.impactHash,
     });
   });
 
@@ -371,22 +517,34 @@ describe("workforce panel", () => {
   });
 
   it("binds the manually confirmed source company and explicit removal confirmation to the approved preview", async () => {
-    const impact = { ...preview, requiresRemovalConfirmation: true, impactByBranch: [
-      { branchCode: "02", added: 0, removed: 2, transferredIn: 0, transferredOut: 1, replacedAbsences: 0 },
-    ] };
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: impact })).mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
+    const impact = {
+      ...preview,
+      requiresRemovalConfirmation: true,
+      impactByBranch: [{ branchCode: "02", added: 0, removed: 2, transferredIn: 0, transferredOut: 1, replacedAbsences: 0 }],
+    };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ preview: impact }))
+      .mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
     const approved = await previewWorkforceImport(file, "EMPLOYEES", [], signal, { sourceCompanyCode: "0007" });
     expect(approved.impactByBranch).toEqual(impact.impactByBranch);
     expect(() => applyWorkforceImport(file, "EMPLOYEES", [], approved, signal, { sourceCompanyCode: "0007" })).toThrow("marque a confirmação das saídas");
-    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...approved, impactByBranch: [] }, signal, { confirmRemovals: true })).toThrow("A prévia não listou as saídas por filial");
+    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...approved, impactByBranch: [] }, signal, { confirmRemovals: true })).toThrow(
+      "A prévia não listou as saídas por filial",
+    );
     expect(fetch).toHaveBeenCalledTimes(1);
     await applyWorkforceImport(file, "EMPLOYEES", [], approved, signal, { sourceCompanyCode: "0007", confirmRemovals: true });
     const first = fetch.mock.calls[0][1].body as FormData;
     const second = fetch.mock.calls[1][1].body as FormData;
     expect(JSON.parse(String(first.get("command")))).toMatchObject({ sourceCompanyCode: "0007", action: "IMPORT_PREVIEW" });
-    expect(JSON.parse(String(second.get("command")))).toMatchObject({ sourceCompanyCode: "0007", action: "IMPORT_APPLY",
-      confirmRemovals: true, expectedRevision: 3, impactHash: preview.impactHash });
+    expect(JSON.parse(String(second.get("command")))).toMatchObject({
+      sourceCompanyCode: "0007",
+      action: "IMPORT_APPLY",
+      confirmRemovals: true,
+      expectedRevision: 3,
+      impactHash: preview.impactHash,
+    });
   });
 
   it("sends the adjusted last day of each person missing from the new file and the suggested day for the rest", async () => {
@@ -394,18 +552,31 @@ describe("workforce panel", () => {
       { branchCode: "02", registration: "0007", name: "Pessoa A", activeFrom: "2020-01-01", suggestedLastDay: "2026-11-30" },
       { branchCode: "02", registration: "0008", name: "Pessoa B", activeFrom: "2020-01-01", suggestedLastDay: "2026-11-30" },
     ];
-    const impact = { ...preview, requiresRemovalConfirmation: true, removedPeople, impactByBranch: [
-      { branchCode: "02", added: 0, removed: 2, transferredIn: 0, transferredOut: 0, replacedAbsences: 0 },
-    ] };
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: impact })).mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
+    const impact = {
+      ...preview,
+      requiresRemovalConfirmation: true,
+      removedPeople,
+      impactByBranch: [{ branchCode: "02", added: 0, removed: 2, transferredIn: 0, transferredOut: 0, replacedAbsences: 0 }],
+    };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ preview: impact }))
+      .mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
     const approved = await previewWorkforceImport(file, "EMPLOYEES", [], signal, { sourceCompanyCode: "0007" });
     expect(approved.removedPeople).toEqual(removedPeople);
-    await applyWorkforceImport(file, "EMPLOYEES", [], approved, signal,
-      { sourceCompanyCode: "0007", confirmRemovals: true, dismissals: [{ registration: "0007", lastDay: "2026-12-05" }] });
+    await applyWorkforceImport(file, "EMPLOYEES", [], approved, signal, {
+      sourceCompanyCode: "0007",
+      confirmRemovals: true,
+      dismissals: [{ registration: "0007", lastDay: "2026-12-05" }],
+    });
     expect(JSON.parse(String((fetch.mock.calls[1][1].body as FormData).get("command")))).toMatchObject({
-      action: "IMPORT_APPLY", confirmRemovals: true,
-      dismissals: [{ registration: "0007", lastDay: "2026-12-05" }, { registration: "0008", lastDay: "2026-11-30" }],
+      action: "IMPORT_APPLY",
+      confirmRemovals: true,
+      dismissals: [
+        { registration: "0007", lastDay: "2026-12-05" },
+        { registration: "0008", lastDay: "2026-11-30" },
+      ],
     });
   });
 });

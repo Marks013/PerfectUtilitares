@@ -1,10 +1,5 @@
 /** Altera o diretório central de um ZIP de teste: simula arquivo corrompido, cifrado ou de método desconhecido. */
-export function tamperZip(
-  zip: Uint8Array,
-  name: string,
-  field: "crc" | "flags" | "method" | "size",
-  value?: number,
-) {
+export function tamperZip(zip: Uint8Array, name: string, field: "crc" | "flags" | "method" | "size", value?: number) {
   const bytes = Buffer.from(zip);
   for (let at = bytes.indexOf("PK\x01\x02", 0, "latin1"); at >= 0; at = bytes.indexOf("PK\x01\x02", at + 4, "latin1")) {
     if (bytes.toString("utf8", at + 46, at + 46 + bytes.readUInt16LE(at + 28)) !== name) continue;

@@ -1,15 +1,11 @@
 import { canonicalBranchCode } from "../branch-code";
 import { decideEscalaPermission, type EscalaPermissionContext, type EscalaPrincipal } from "./permissions";
 
-export type EscalaPermissionScope = Readonly<{ kind: "all"; tenantId: string }>
-  | Readonly<{ kind: "branches"; tenantId: string; branchCodes: readonly string[] }>
-  | Readonly<{ kind: "none" }>;
+export type EscalaPermissionScope =
+  Readonly<{ kind: "all"; tenantId: string }> | Readonly<{ kind: "branches"; tenantId: string; branchCodes: readonly string[] }> | Readonly<{ kind: "none" }>;
 
 /** Explicit collection scope. Empty/revoked grants never mean every branch. */
-export function resolveEscalaPermissionScope(
-  context: Omit<EscalaPermissionContext, "branchCode">,
-  capability: string,
-): EscalaPermissionScope {
+export function resolveEscalaPermissionScope(context: Omit<EscalaPermissionContext, "branchCode">, capability: string): EscalaPermissionScope {
   const initial = decideEscalaPermission({ ...context, branchCode: undefined }, capability);
   if (initial.allowed) {
     return Object.freeze({ kind: "all", tenantId: context.tenantId });
@@ -36,9 +32,13 @@ export function resolveEscalaPermissionScope(
       else groups.set(branch, { ...principal, branchGrants: [grant] });
     }
   }
-  const branchCodes = [...groups].filter(([branchCode, scopedPrincipal]) =>
-    scopedPrincipal !== null && decideEscalaPermission({ ...context, principal: scopedPrincipal, branchCode }, capability).allowed)
-    .map(([branchCode]) => branchCode).sort();
+  const branchCodes = [...groups]
+    .filter(
+      ([branchCode, scopedPrincipal]) =>
+        scopedPrincipal !== null && decideEscalaPermission({ ...context, principal: scopedPrincipal, branchCode }, capability).allowed,
+    )
+    .map(([branchCode]) => branchCode)
+    .sort();
   return branchCodes.length
     ? Object.freeze({ kind: "branches", tenantId: context.tenantId, branchCodes: Object.freeze(branchCodes) })
     : Object.freeze({ kind: "none" });

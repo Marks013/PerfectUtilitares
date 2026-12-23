@@ -10,5 +10,9 @@ export function renderWithQueries(element: ReactNode, client = new QueryClient()
 
 /** Existing UI scenarios explicitly exercise the administrator view. */
 export function renderAsAdministrator(element: ReactNode) {
-  return renderWithQueries(<EscalaAccessProvider value={{ channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] }}>{element}</EscalaAccessProvider>);
+  return renderWithQueries(
+    <EscalaAccessProvider value={{ channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] }}>
+      {element}
+    </EscalaAccessProvider>,
+  );
 }

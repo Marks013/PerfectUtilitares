@@ -95,8 +95,8 @@ export function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIM
     setPayrollLoans(null);
     document.invalidate();
     await calculation.run(buildUnimedCalculationRequest(current, selectedBeneficiary.id), {
-      onSuccess: (answer) => {
-        setForm((latest) => mergeOfficialCalculationInput(latest, answer.officialInput));
+      onSuccess: answer => {
+        setForm(latest => mergeOfficialCalculationInput(latest, answer.officialInput));
         setResult(answer.calculation);
         setPayrollLoans(answer.payrollLoans ?? null);
       },
@@ -137,16 +137,16 @@ export function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIM
     const manualDependents =
       selectedReason.documentKind === "RN561"
         ? current.dependents
-            .filter((dependent) => dependent.selected && dependent.source === "MANUAL")
-            .map((dependent) => ({
+            .filter(dependent => dependent.selected && dependent.source === "MANUAL")
+            .map(dependent => ({
               clientId: dependent.id,
               fullName: dependent.name.trim(),
               cpf: dependent.cpf?.replace(/\D/g, "") ?? "",
             }))
         : [];
-    const invalid = manualDependents.find((dependent) => dependent.cpf.length !== 11);
+    const invalid = manualDependents.find(dependent => dependent.cpf.length !== 11);
     if (invalid) {
-      setErrors((errors) => ({ ...errors, [`dependent-${invalid.clientId}`]: "Informe o CPF do dependente com 11 dígitos para gerar o documento." }));
+      setErrors(errors => ({ ...errors, [`dependent-${invalid.clientId}`]: "Informe o CPF do dependente com 11 dígitos para gerar o documento." }));
       document.fail(`Informe o CPF de ${invalid.fullName || "dependente manual"} para gerar o documento.`);
       return;
     }
@@ -154,7 +154,7 @@ export function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIM
     await document.generate(
       {
         beneficiaryId: selectedBeneficiary.id,
-        dependentIds: current.dependents.filter((dependent) => dependent.selected && dependent.source === "OFFICIAL").map((dependent) => dependent.id),
+        dependentIds: current.dependents.filter(dependent => dependent.selected && dependent.source === "OFFICIAL").map(dependent => dependent.id),
         manualDependents,
         reasonCode: Number(current.reasonCode),
         confirmed: true,

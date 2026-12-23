@@ -8,7 +8,7 @@ describe("compression safety boundaries", () => {
     { preserveTextLayer: true, allowSemanticLoss: false },
     { preserveTextLayer: false, allowSemanticLoss: false },
     { preserveTextLayer: true, allowSemanticLoss: true },
-  ])("requires explicit consent and disabled preservation for flattening: %o", (flags) => {
+  ])("requires explicit consent and disabled preservation for flattening: %o", flags => {
     const options = pdfCompressionOptionsSchema.parse({ method: "RASTER", ...flags });
     expect(planPdfCompression(options, null)).toMatchObject({
       strategy: "IMAGE_RECOMPRESSION",
@@ -18,18 +18,19 @@ describe("compression safety boundaries", () => {
 
   it("retains deliberate rasterization with explicit consent", () => {
     const options = pdfCompressionOptionsSchema.parse({
-      method: "RASTER", preserveTextLayer: false, allowSemanticLoss: true,
+      method: "RASTER",
+      preserveTextLayer: false,
+      allowSemanticLoss: true,
     });
     expect(planPdfCompression(options, null)).toMatchObject({
-      strategy: "RASTER", preservesSemantics: false,
+      strategy: "RASTER",
+      preservesSemantics: false,
     });
   });
 
-  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
-    "never selects an empty or invalid candidate size: %s", (size) => {
-      expect(hasRequiredPdfSavings(10_000, size, 0.03)).toBe(false);
-    },
-  );
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])("never selects an empty or invalid candidate size: %s", size => {
+    expect(hasRequiredPdfSavings(10_000, size, 0.03)).toBe(false);
+  });
 
   it("retains positive candidates with real savings", () => {
     expect(hasRequiredPdfSavings(10_000, 8_000, 0.03)).toBe(true);

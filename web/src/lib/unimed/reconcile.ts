@@ -1,18 +1,6 @@
-import type {
-  ParsedAddress,
-  ParsedBeneficiary,
-  ParsedInvoiceItem,
-} from "@/lib/unimed/importer";
-import {
-  isFuneralAddonDescription,
-  key,
-  mergeAddress,
-  uniqueMap,
-} from "./reconcile-support";
-import type {
-  PreviousUnimedDependentLink,
-  UnimedReconciliation,
-} from "./reconcile-types";
+import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem } from "@/lib/unimed/importer";
+import { isFuneralAddonDescription, key, mergeAddress, uniqueMap } from "./reconcile-support";
+import type { PreviousUnimedDependentLink, UnimedReconciliation } from "./reconcile-types";
 
 export type {
   PreviousUnimedDependentLink,
@@ -25,18 +13,12 @@ export function reconcileUnimedSources(
   addresses: ParsedAddress[],
   previousLinks: PreviousUnimedDependentLink[] = [],
 ): UnimedReconciliation {
-  const beneficiariesByCpf = uniqueMap(
-    beneficiaries,
-    (beneficiary) => beneficiary.cpf,
-  );
+  const beneficiariesByCpf = uniqueMap(beneficiaries, beneficiary => beneficiary.cpf);
   const beneficiariesGroupedByCpf = new Map<string, ParsedBeneficiary[]>();
   for (const beneficiary of beneficiaries) {
     const cpf = key(beneficiary.cpf);
     if (!cpf) continue;
-    beneficiariesGroupedByCpf.set(cpf, [
-      ...(beneficiariesGroupedByCpf.get(cpf) ?? []),
-      beneficiary,
-    ]);
+    beneficiariesGroupedByCpf.set(cpf, [...(beneficiariesGroupedByCpf.get(cpf) ?? []), beneficiary]);
   }
   const registrationCountsByBranch = new Map<string, Map<string, number>>();
   const registrations = new Map<string, ParsedBeneficiary[]>();
@@ -55,50 +37,26 @@ export function reconcileUnimedSources(
     else registrations.set(registration, [beneficiary]);
   }
   const beneficiariesByRegistration = new Map(
-    [...registrations.entries()]
-      .filter(([, matches]) => matches.length === 1)
-      .map(([registration, matches]) => [registration, matches[0]]),
+    [...registrations.entries()].filter(([, matches]) => matches.length === 1).map(([registration, matches]) => [registration, matches[0]]),
   );
-  const beneficiariesByBranchAndRegistration = uniqueMap(
-    beneficiaries,
-    (beneficiary) =>
-      beneficiary.registration
-        ? `${key(beneficiary.branchCode)}|${key(beneficiary.registration)}`
-        : null,
+  const beneficiariesByBranchAndRegistration = uniqueMap(beneficiaries, beneficiary =>
+    beneficiary.registration ? `${key(beneficiary.branchCode)}|${key(beneficiary.registration)}` : null,
   );
   const holdersByBranchAndName = uniqueMap(
-    beneficiaries.filter((beneficiary) => beneficiary.category === "HOLDER"),
-    (beneficiary) =>
-      `${key(beneficiary.branchCode)}|${key(beneficiary.fullName)}`,
+    beneficiaries.filter(beneficiary => beneficiary.category === "HOLDER"),
+    beneficiary => `${key(beneficiary.branchCode)}|${key(beneficiary.fullName)}`,
   );
-  const currentHolders = beneficiaries.filter(
-    (beneficiary) => beneficiary.category === "HOLDER",
-  );
-  const holdersByCpf = uniqueMap(currentHolders, (holder) => holder.cpf);
-  const holdersByBranchAndRegistration = uniqueMap(
-    currentHolders,
-    (holder) =>
-      holder.registration
-        ? `${key(holder.branchCode)}|${key(holder.registration)}`
-        : null,
+  const currentHolders = beneficiaries.filter(beneficiary => beneficiary.category === "HOLDER");
+  const holdersByCpf = uniqueMap(currentHolders, holder => holder.cpf);
+  const holdersByBranchAndRegistration = uniqueMap(currentHolders, holder =>
+    holder.registration ? `${key(holder.branchCode)}|${key(holder.registration)}` : null,
   );
 
-  const previousByDependentCpf = uniqueMap(
-    previousLinks,
-    (link) => link.dependent.cpf,
+  const previousByDependentCpf = uniqueMap(previousLinks, link => link.dependent.cpf);
+  const previousByDependentRegistration = uniqueMap(previousLinks, link =>
+    link.dependent.registration ? `${key(link.dependent.branchCode)}|${key(link.dependent.registration)}` : null,
   );
-  const previousByDependentRegistration = uniqueMap(
-    previousLinks,
-    (link) =>
-      link.dependent.registration
-        ? `${key(link.dependent.branchCode)}|${key(link.dependent.registration)}`
-        : null,
-  );
-  const previousByDependentName = uniqueMap(
-    previousLinks,
-    (link) =>
-      `${key(link.dependent.branchCode)}|${key(link.dependent.fullName)}`,
-  );
+  const previousByDependentName = uniqueMap(previousLinks, link => `${key(link.dependent.branchCode)}|${key(link.dependent.fullName)}`);
 
   const matchBeneficiary = (
     branchCode: string,
@@ -123,21 +81,14 @@ export function reconcileUnimedSources(
     if (registration) {
       const branch = key(branchCode);
       const normalizedRegistration = key(registration);
-      const byRegistration = beneficiariesByBranchAndRegistration.get(
-        `${branch}|${normalizedRegistration}`,
-      );
+      const byRegistration = beneficiariesByBranchAndRegistration.get(`${branch}|${normalizedRegistration}`);
       if (byRegistration) {
         return { beneficiary: byRegistration, reason: null };
       }
-      const registrationCount =
-        registrationCountsByBranch.get(branch)?.get(normalizedRegistration) ??
-        0;
+      const registrationCount = registrationCountsByBranch.get(branch)?.get(normalizedRegistration) ?? 0;
       return {
         beneficiary: null,
-        reason:
-          registrationCount > 1
-            ? "REGISTRATION_AMBIGUOUS"
-            : "REGISTRATION_NOT_FOUND",
+        reason: registrationCount > 1 ? "REGISTRATION_AMBIGUOUS" : "REGISTRATION_NOT_FOUND",
       };
     }
     return { beneficiary: null, reason: "SAFE_IDENTIFIER_MISSING" };
@@ -158,37 +109,20 @@ export function reconcileUnimedSources(
     }
   }
 
-  const invoiceMatches = invoiceItems.map((item) => {
-    const match = matchBeneficiary(
-      item.branchCode,
-      item.cpf,
-      item.registration,
-    );
+  const invoiceMatches = invoiceItems.map(item => {
+    const match = matchBeneficiary(item.branchCode, item.cpf, item.registration);
     return { item, ...match };
   });
-  const planItemsBySourceKey = new Map<
-    string,
-    Array<{ planCode: string; priority: number }>
-  >();
+  const planItemsBySourceKey = new Map<string, Array<{ planCode: string; priority: number }>>();
   for (const { item, beneficiary } of invoiceMatches) {
     if (!beneficiary || !item.planCode) continue;
     const description = key(item.itemDescription);
-    const priority = description.includes("MENSALIDADE")
-      ? 3
-      : description.includes("PRO-RATA")
-        ? 2
-        : 1;
-    planItemsBySourceKey.set(beneficiary.sourceKey, [
-      ...(planItemsBySourceKey.get(beneficiary.sourceKey) ?? []),
-      { planCode: item.planCode, priority },
-    ]);
+    const priority = description.includes("MENSALIDADE") ? 3 : description.includes("PRO-RATA") ? 2 : 1;
+    planItemsBySourceKey.set(beneficiary.sourceKey, [...(planItemsBySourceKey.get(beneficiary.sourceKey) ?? []), { planCode: item.planCode, priority }]);
   }
-  const authoritativePlanCodesBySourceKey = new Map<
-    string,
-    Map<string, string>
-  >();
+  const authoritativePlanCodesBySourceKey = new Map<string, Map<string, string>>();
   for (const [sourceKey, items] of planItemsBySourceKey) {
-    const highestPriority = Math.max(...items.map((item) => item.priority));
+    const highestPriority = Math.max(...items.map(item => item.priority));
     const codes = new Map<string, string>();
     for (const item of items) {
       if (item.priority === highestPriority) {
@@ -198,16 +132,10 @@ export function reconcileUnimedSources(
     authoritativePlanCodesBySourceKey.set(sourceKey, codes);
   }
   const uniquePlanCodeBySourceKey = new Map(
-    [...authoritativePlanCodesBySourceKey.entries()]
-      .filter(([, codes]) => codes.size === 1)
-      .map(([sourceKey, codes]) => [sourceKey, [...codes.values()][0]]),
+    [...authoritativePlanCodesBySourceKey.entries()].filter(([, codes]) => codes.size === 1).map(([sourceKey, codes]) => [sourceKey, [...codes.values()][0]]),
   );
   const addonSourceKeys = new Set(
-    invoiceMatches.flatMap(({ item, beneficiary }) =>
-      beneficiary && isFuneralAddonDescription(item.itemDescription)
-        ? [beneficiary.sourceKey]
-        : [],
-    ),
+    invoiceMatches.flatMap(({ item, beneficiary }) => (beneficiary && isFuneralAddonDescription(item.itemDescription) ? [beneficiary.sourceKey] : [])),
   );
 
   const invoiceHasHolderNameBySourceKey = new Map<string, boolean>();
@@ -216,19 +144,12 @@ export function reconcileUnimedSources(
     if (!beneficiary) continue;
     invoiceHasHolderNameBySourceKey.set(
       beneficiary.sourceKey,
-      Boolean(item.holderName) ||
-        (invoiceHasHolderNameBySourceKey.get(beneficiary.sourceKey) ?? false),
+      Boolean(item.holderName) || (invoiceHasHolderNameBySourceKey.get(beneficiary.sourceKey) ?? false),
     );
-    if (
-      beneficiary.category !== "DEPENDENT" ||
-      !item.holderName ||
-      holderByDependentSourceKey.has(beneficiary.sourceKey)
-    ) {
+    if (beneficiary.category !== "DEPENDENT" || !item.holderName || holderByDependentSourceKey.has(beneficiary.sourceKey)) {
       continue;
     }
-    const holder = holdersByBranchAndName.get(
-      `${key(item.branchCode)}|${key(item.holderName)}`,
-    );
+    const holder = holdersByBranchAndName.get(`${key(item.branchCode)}|${key(item.holderName)}`);
     if (holder?.category === "HOLDER") {
       holderByDependentSourceKey.set(beneficiary.sourceKey, holder.sourceKey);
     }
@@ -237,60 +158,33 @@ export function reconcileUnimedSources(
   let dependentsLinkedByRegistration = 0;
   let dependentsLinkedFromPreviousCompetency = 0;
   for (const dependent of beneficiaries) {
-    if (
-      dependent.category !== "DEPENDENT" ||
-      holderByDependentSourceKey.has(dependent.sourceKey)
-    ) {
+    if (dependent.category !== "DEPENDENT" || holderByDependentSourceKey.has(dependent.sourceKey)) {
       continue;
     }
 
     const holderByRegistration = dependent.registration
-      ? holdersByBranchAndRegistration.get(
-          `${key(dependent.branchCode)}|${key(dependent.registration)}`,
-        )
+      ? holdersByBranchAndRegistration.get(`${key(dependent.branchCode)}|${key(dependent.registration)}`)
       : undefined;
     if (holderByRegistration) {
-      holderByDependentSourceKey.set(
-        dependent.sourceKey,
-        holderByRegistration.sourceKey,
-      );
+      holderByDependentSourceKey.set(dependent.sourceKey, holderByRegistration.sourceKey);
       dependentsLinkedByRegistration += 1;
       continue;
     }
 
     const previousLink =
-      (dependent.cpf
-        ? previousByDependentCpf.get(key(dependent.cpf))
-        : undefined) ??
-      (dependent.registration
-        ? previousByDependentRegistration.get(
-            `${key(dependent.branchCode)}|${key(dependent.registration)}`,
-          )
-        : undefined) ??
-      previousByDependentName.get(
-        `${key(dependent.branchCode)}|${key(dependent.fullName)}`,
-      );
+      (dependent.cpf ? previousByDependentCpf.get(key(dependent.cpf)) : undefined) ??
+      (dependent.registration ? previousByDependentRegistration.get(`${key(dependent.branchCode)}|${key(dependent.registration)}`) : undefined) ??
+      previousByDependentName.get(`${key(dependent.branchCode)}|${key(dependent.fullName)}`);
     if (!previousLink) continue;
 
     const previousHolder = previousLink.holder;
     const currentHolder =
-      (previousHolder.cpf
-        ? holdersByCpf.get(key(previousHolder.cpf))
-        : undefined) ??
-      (previousHolder.registration
-        ? holdersByBranchAndRegistration.get(
-            `${key(previousHolder.branchCode)}|${key(previousHolder.registration)}`,
-          )
-        : undefined) ??
-      holdersByBranchAndName.get(
-        `${key(previousHolder.branchCode)}|${key(previousHolder.fullName)}`,
-      );
+      (previousHolder.cpf ? holdersByCpf.get(key(previousHolder.cpf)) : undefined) ??
+      (previousHolder.registration ? holdersByBranchAndRegistration.get(`${key(previousHolder.branchCode)}|${key(previousHolder.registration)}`) : undefined) ??
+      holdersByBranchAndName.get(`${key(previousHolder.branchCode)}|${key(previousHolder.fullName)}`);
     if (!currentHolder) continue;
 
-    holderByDependentSourceKey.set(
-      dependent.sourceKey,
-      currentHolder.sourceKey,
-    );
+    holderByDependentSourceKey.set(dependent.sourceKey, currentHolder.sourceKey);
     dependentsLinkedFromPreviousCompetency += 1;
   }
 
@@ -313,15 +207,9 @@ export function reconcileUnimedSources(
     }));
 
   const unmatchedDependentDetails = beneficiaries
-    .filter(
-      (beneficiary) =>
-        beneficiary.category === "DEPENDENT" &&
-        !holderByDependentSourceKey.has(beneficiary.sourceKey),
-    )
-    .map((beneficiary) => {
-      const hasHolderName = invoiceHasHolderNameBySourceKey.get(
-        beneficiary.sourceKey,
-      );
+    .filter(beneficiary => beneficiary.category === "DEPENDENT" && !holderByDependentSourceKey.has(beneficiary.sourceKey))
+    .map(beneficiary => {
+      const hasHolderName = invoiceHasHolderNameBySourceKey.get(beneficiary.sourceKey);
       const reason =
         hasHolderName === undefined
           ? ("INVOICE_REFERENCE_MISSING" as const)
@@ -336,7 +224,7 @@ export function reconcileUnimedSources(
       };
     });
 
-  const ambiguousPlanDetails = beneficiaries.flatMap((beneficiary) => {
+  const ambiguousPlanDetails = beneficiaries.flatMap(beneficiary => {
     const codes = authoritativePlanCodesBySourceKey.get(beneficiary.sourceKey);
     if (!codes || codes.size <= 1) return [];
     return [
@@ -349,27 +237,19 @@ export function reconcileUnimedSources(
     ];
   });
 
-  const reconciledBeneficiaries = beneficiaries.map((beneficiary) => {
-    const externalAddress = externalAddressBySourceKey.get(
-      beneficiary.sourceKey,
-    );
+  const reconciledBeneficiaries = beneficiaries.map(beneficiary => {
+    const externalAddress = externalAddressBySourceKey.get(beneficiary.sourceKey);
     return {
       ...beneficiary,
       registration: externalAddress?.registration ?? beneficiary.registration,
-      holderSourceKey:
-        beneficiary.category === "DEPENDENT"
-          ? (holderByDependentSourceKey.get(beneficiary.sourceKey) ?? null)
-          : null,
+      holderSourceKey: beneficiary.category === "DEPENDENT" ? (holderByDependentSourceKey.get(beneficiary.sourceKey) ?? null) : null,
       hasAddon: addonSourceKeys.has(beneficiary.sourceKey),
       planCode: uniquePlanCodeBySourceKey.get(beneficiary.sourceKey) ?? null,
       address: mergeAddress(beneficiary.address, externalAddress),
     };
   });
 
-  const branchesByCode = new Map<
-    string,
-    { code: string; cnpj: string }
-  >();
+  const branchesByCode = new Map<string, { code: string; cnpj: string }>();
 
   for (const beneficiary of beneficiaries) {
     const companyCnpj = beneficiary.companyCnpj;

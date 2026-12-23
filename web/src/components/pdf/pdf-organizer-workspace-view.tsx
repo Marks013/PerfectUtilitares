@@ -2,7 +2,24 @@
 
 import { closestCenter, DndContext, DragOverlay } from "@dnd-kit/core";
 import { rectSortingStrategy, SortableContext } from "@dnd-kit/sortable";
-import { Archive, ArrowDownUp, ArrowLeft, Check, Copy, Crop, Download, GripVertical, Loader2, Redo2, RotateCw, Save, Trash2, Undo2, Upload, X } from "lucide-react";
+import {
+  Archive,
+  ArrowDownUp,
+  ArrowLeft,
+  Check,
+  Copy,
+  Crop,
+  Download,
+  GripVertical,
+  Loader2,
+  Redo2,
+  RotateCw,
+  Save,
+  Trash2,
+  Undo2,
+  Upload,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { PDF_RESULT_RETENTION_MINUTES } from "@/lib/pdf/constants";
 import type { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspace";
@@ -86,7 +103,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
               aria-label="Resolução JPG"
               className="rounded border border-app-border bg-app-surface p-2"
               value={model.jpgOptions.dpi}
-              onChange={(event) => model.setJpgDpi(Number(event.target.value))}
+              onChange={event => model.setJpgDpi(Number(event.target.value))}
             >
               <option value={96}>96 DPI · arquivo leve</option>
               <option value={150}>150 DPI · leitura</option>
@@ -103,7 +120,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
               max={100}
               step={1}
               value={model.jpgOptions.quality}
-              onChange={(event) => model.setJpgQuality(Number(event.target.value))}
+              onChange={event => model.setJpgQuality(Number(event.target.value))}
             />
           </label>
           <p className="w-full text-sm">Maior resolução preserva detalhes e aumenta o arquivo. Páginas muito grandes podem exigir menos DPI.</p>
@@ -172,7 +189,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
                 <Crop className="size-4" aria-hidden="true" />
                 Aplicar nas selecionadas
               </button>
-              <button type="button" disabled={processingLocked} onClick={() => void applyCrop(new Set(pages.map((page) => page.id)))}>
+              <button type="button" disabled={processingLocked} onClick={() => void applyCrop(new Set(pages.map(page => page.id)))}>
                 Aplicar em todas
               </button>
             </div>
@@ -243,7 +260,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           </div>
 
           <div className="pdf-output-list">
-            {processing.outputs.map((output) => (
+            {processing.outputs.map(output => (
               <a key={output.id} href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className="pdf-output-row">
                 <span>
                   <strong>{output.originalName}</strong>
@@ -293,7 +310,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           onDragEnd={handleDragEnd}
           onDragCancel={() => setActiveId(null)}
         >
-          <SortableContext items={pages.map((page) => page.id)} strategy={rectSortingStrategy}>
+          <SortableContext items={pages.map(page => page.id)} strategy={rectSortingStrategy}>
             <section className="pdf-page-grid" aria-label="Páginas do documento">
               {pages.map((page, index) => (
                 <SortablePage
@@ -308,9 +325,9 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
                   locked={processingLocked}
                   onSelect={handleSelect}
                   onMenu={setMenuPageId}
-                  onRotate={(id) => rotate(new Set([id]))}
-                  onDuplicate={(id) => duplicate(new Set([id]))}
-                  onDelete={(id) => remove(new Set([id]))}
+                  onRotate={id => rotate(new Set([id]))}
+                  onDuplicate={id => duplicate(new Set([id]))}
+                  onDelete={id => remove(new Set([id]))}
                 />
               ))}
             </section>

@@ -32,12 +32,19 @@ describe("upload stream safety", () => {
   it.each(uploaders)("stops a stalled $format body after 30 seconds", async ({ upload }) => {
     vi.useFakeTimers();
     let notifyStarted: () => void = () => undefined;
-    const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    const started = new Promise<void>(resolve => {
+      notifyStarted = resolve;
+    });
     const cancel = vi.fn();
-    const stream = new ReadableStream<Uint8Array>({
-      pull() { notifyStarted(); },
-      cancel,
-    }, { highWaterMark: 0 });
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          notifyStarted();
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
     const result = upload(stream);
     const rejected = expect(result).rejects.toMatchObject({
       code: "UPLOAD_FAILED",
@@ -56,19 +63,33 @@ describe("upload stream safety", () => {
     vi.useFakeTimers();
     const deferredPull = () => {
       let resolve!: (controller: ReadableStreamDefaultController<Uint8Array>) => void;
-      const promise = new Promise<ReadableStreamDefaultController<Uint8Array>>((done) => { resolve = done; });
+      const promise = new Promise<ReadableStreamDefaultController<Uint8Array>>(done => {
+        resolve = done;
+      });
       return { promise, resolve };
     };
     let nextPull = deferredPull();
     const cancel = vi.fn();
-    const stream = new ReadableStream<Uint8Array>({
-      pull(controller) { nextPull.resolve(controller); },
-      cancel,
-    }, { highWaterMark: 0 });
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          nextPull.resolve(controller);
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
     const result = writePdfUpload(stream, "job-drip");
     const rejected = expect(result).rejects.toMatchObject({ code: "UPLOAD_FAILED" });
     let settled = false;
-    void result.then(() => { settled = true; }, () => { settled = true; });
+    void result.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
     for (let index = 0; index < 14; index += 1) {
       const controller = await nextPull.promise;
       nextPull = deferredPull();
@@ -87,28 +108,39 @@ describe("upload stream safety", () => {
     await expect(readdir(path.join(directory, "job-drip", "input"))).resolves.toEqual([]);
   });
 
-  it.each(uploaders)("rejects a bad $format header without waiting for the rest or a stalled cancel", async ({ code, upload }) => {
-    const cancel = vi.fn(() => new Promise<void>(() => undefined));
-    let pulls = 0;
-    const stream = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        pulls += 1;
-        if (pulls === 1) controller.enqueue(strToU8("not a supported file"));
-      },
-      cancel,
-    }, { highWaterMark: 0 });
+  it.each(uploaders)(
+    "rejects a bad $format header without waiting for the rest or a stalled cancel",
+    async ({ code, upload }) => {
+      const cancel = vi.fn(() => new Promise<void>(() => undefined));
+      let pulls = 0;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulls += 1;
+            if (pulls === 1) controller.enqueue(strToU8("not a supported file"));
+          },
+          cancel,
+        },
+        { highWaterMark: 0 },
+      );
 
-    await expect(upload(stream)).rejects.toMatchObject({ code });
-    expect(pulls).toBe(1);
-    expect(cancel).toHaveBeenCalledOnce();
-    expect(stream.locked).toBe(false);
-    await expect(readdir(path.join(directory, "job-invalid", "input"))).resolves.toEqual([]);
-  }, 1_000);
+      await expect(upload(stream)).rejects.toMatchObject({ code });
+      expect(pulls).toBe(1);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(stream.locked).toBe(false);
+      await expect(readdir(path.join(directory, "job-invalid", "input"))).resolves.toEqual([]);
+    },
+    1_000,
+  );
 
   it.each(uploaders)("preserves the $format error when the source rejects cancellation", async ({ code, upload }) => {
-    const cancel = vi.fn(async () => { throw new Error("source cancellation failed"); });
+    const cancel = vi.fn(async () => {
+      throw new Error("source cancellation failed");
+    });
     const stream = new ReadableStream<Uint8Array>({
-      start(controller) { controller.enqueue(strToU8("not a supported file")); },
+      start(controller) {
+        controller.enqueue(strToU8("not a supported file"));
+      },
       cancel,
     });
     await expect(upload(stream)).rejects.toMatchObject({ code });
@@ -122,8 +154,12 @@ describe("upload stream safety", () => {
     const pdf = await PDFDocument.create();
     pdf.addPage([120, 160]).drawText("Upload completo", { x: 5, y: 100, size: 10 });
     const pdfBytes = await pdf.save();
-    const pngBytes = await sharp({ create: { background: "white", channels: 3, width: 12, height: 9 } }).png().toBuffer();
-    const documentXml = strToU8('<document xmlns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><body><p><r><t>Upload completo</t></r></p></body></document>');
+    const pngBytes = await sharp({ create: { background: "white", channels: 3, width: 12, height: 9 } })
+      .png()
+      .toBuffer();
+    const documentXml = strToU8(
+      '<document xmlns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><body><p><r><t>Upload completo</t></r></p></body></document>',
+    );
     const officeBytes = zipSync({
       "[Content_Types].xml": strToU8("<Types />"),
       "word/document.xml": documentXml,
@@ -139,7 +175,10 @@ describe("upload stream safety", () => {
       const cancel = vi.fn();
       const stream = new ReadableStream<Uint8Array>({
         pull(controller) {
-          if (offset === bytes.length) { controller.close(); return; }
+          if (offset === bytes.length) {
+            controller.close();
+            return;
+          }
           const next = Math.min(offset + 3, bytes.length);
           controller.enqueue(bytes.subarray(offset, next));
           offset = next;

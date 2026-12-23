@@ -10,11 +10,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  jornadaRulePatchSchema,
-  mergedJornadaRuleIssues,
-  zodIssueDetails,
-} from "@/lib/jornada/rule-schema";
+import { jornadaRulePatchSchema, mergedJornadaRuleIssues, zodIssueDetails } from "@/lib/jornada/rule-schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -113,12 +109,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   const parsed = jornadaRulePatchSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   if (Object.keys(parsed.data).length === 0) {
@@ -126,7 +117,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const rule = await prisma.$transaction(async (tx) => {
+    const rule = await prisma.$transaction(async tx => {
       const changed = await tx.jornadaRule.update({
         where: { id },
         data: parsed.data,
@@ -183,7 +174,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const rule = await prisma.$transaction(async (tx) => {
+    const rule = await prisma.$transaction(async tx => {
       const changed = await tx.jornadaRule.update({
         where: { id },
         data: { active: false },

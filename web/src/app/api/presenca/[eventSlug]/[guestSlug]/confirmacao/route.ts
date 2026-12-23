@@ -9,11 +9,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { updatePresenceConfirmation } from "@/lib/presence/mutations";
-import {
-  presenceConfirmationSchema,
-  presencePublicRouteSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { presenceConfirmationSchema, presencePublicRouteSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { resolvePresenceSession } from "@/lib/presence/session";
 
 export const runtime = "nodejs";
@@ -43,11 +39,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!route.success) {
     return jsonError(404, "INVITATION_NOT_FOUND", "Convite não encontrado.");
   }
-  const session = await resolvePresenceSession(
-    request,
-    route.data.eventSlug,
-    route.data.guestSlug,
-  );
+  const session = await resolvePresenceSession(request, route.data.eventSlug, route.data.guestSlug);
   if (!session) {
     return jsonError(404, "INVITATION_NOT_FOUND", "Convite não encontrado.");
   }
@@ -56,22 +48,13 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!body.ok) return body.response;
   const parsed = presenceConfirmationSchema.safeParse(body.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Informe ao menos um adulto para confirmar a presença.",
-      zodPresenceIssues(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Informe ao menos um adulto para confirmar a presença.", zodPresenceIssues(parsed.error));
   }
 
   const result = await updatePresenceConfirmation(session, parsed.data);
   if (!result.ok) {
     if (result.code === "CLOSED") {
-      return jsonError(
-        409,
-        "CONFIRMATION_CLOSED",
-        "O prazo de confirmação terminou. Fale com o responsável pelo evento para ajustar sua resposta.",
-      );
+      return jsonError(409, "CONFIRMATION_CLOSED", "O prazo de confirmação terminou. Fale com o responsável pelo evento para ajustar sua resposta.");
     }
     return jsonError(404, "INVITATION_NOT_FOUND", "Convite não encontrado.");
   }

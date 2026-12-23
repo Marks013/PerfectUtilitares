@@ -10,10 +10,11 @@ import type { EscalaInput } from "../types";
  */
 export function inheritSundayExceptions(target: EscalaInput, source: EscalaInput, sourceStatus: "DRAFT" | "PUBLISHED" | undefined): EscalaInput {
   if (sourceStatus !== "PUBLISHED" || target.branchCode !== source.branchCode) return target;
-  const stillActive = (person: EscalaInput["employees"][number], input: EscalaInput) => isEscalaPlanningParticipant(person)
-    && (!person.activeUntil || person.activeUntil >= input.startDate);
-  const granted = new Set(source.employees.filter(person => person.allowTwoConsecutiveSundays === true && stillActive(person, source))
-    .map(person => person.registration.trim()));
+  const stillActive = (person: EscalaInput["employees"][number], input: EscalaInput) =>
+    isEscalaPlanningParticipant(person) && (!person.activeUntil || person.activeUntil >= input.startDate);
+  const granted = new Set(
+    source.employees.filter(person => person.allowTwoConsecutiveSundays === true && stillActive(person, source)).map(person => person.registration.trim()),
+  );
   if (!granted.size) return target;
   let changed = false;
   const employees = target.employees.map(person => {

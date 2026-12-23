@@ -6,11 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type FileRejection, useDropzone } from "react-dropzone";
 import { useForm, useWatch } from "react-hook-form";
-import {
-  deriveCompressionRecommendation,
-  type CompressionColorMode,
-  type PdfCompressionAnalysis,
-} from "@/lib/pdf/client-compression-analysis";
+import { deriveCompressionRecommendation, type CompressionColorMode, type PdfCompressionAnalysis } from "@/lib/pdf/client-compression-analysis";
 import { MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
 import { analyzeCompressionFiles, mapClientWithConcurrency } from "./pdf-compress-analysis";
 import { triggerDownload } from "../download-blob";
@@ -55,7 +51,7 @@ export function usePdfCompressWorkspaceController() {
       analyzeCompressionFiles(files, {
         signal,
         cache: analysisCache.current,
-        onProgress: (completed) => setAnalysisProgress({ completed, total: files.length }),
+        onProgress: completed => setAnalysisProgress({ completed, total: files.length }),
       }),
   });
   useEffect(() => () => analysisAbort.current?.abort(), []);
@@ -140,8 +136,8 @@ export function usePdfCompressWorkspaceController() {
 
   function onDrop(acceptedFiles: File[], rejections: FileRejection[]) {
     if (acceptedFiles.length && !run.isRunning()) {
-      const next = new Map(form.getValues("files").map((file) => [getFileKey(file), file]));
-      acceptedFiles.forEach((file) => {
+      const next = new Map(form.getValues("files").map(file => [getFileKey(file), file]));
+      acceptedFiles.forEach(file => {
         next.set(getFileKey(file), file);
       });
       const nextFiles = [...next.values()];
@@ -162,7 +158,7 @@ export function usePdfCompressWorkspaceController() {
   }
 
   function removeFile(fileKey: string) {
-    const nextFiles = form.getValues("files").filter((file) => getFileKey(file) !== fileKey);
+    const nextFiles = form.getValues("files").filter(file => getFileKey(file) !== fileKey);
     setError(null);
     // The warning counts files of the previous selection.
     setWarning(null);
@@ -186,18 +182,18 @@ export function usePdfCompressWorkspaceController() {
   const analysisSummary = useMemo(() => {
     if (!analyses.length) return null;
     const sourceDpis = analyses
-      .map((analysis) => analysis.sourceDpi)
+      .map(analysis => analysis.sourceDpi)
       .filter((dpi): dpi is number => dpi !== null)
       .sort((left, right) => left - right);
     const sourceDpi = getMedianRounded(sourceDpis);
-    const contentKind = analyses.some((analysis) => analysis.contentKind === "SCANNED" || analysis.contentKind === "SCANNED_OCR")
+    const contentKind = analyses.some(analysis => analysis.contentKind === "SCANNED" || analysis.contentKind === "SCANNED_OCR")
       ? "Documento digitalizado"
-      : analyses.some((analysis) => analysis.contentKind === "MIXED")
+      : analyses.some(analysis => analysis.contentKind === "MIXED")
         ? "Conteúdo misto"
         : "Texto e vetores";
-    const colorMode: CompressionColorMode = analyses.some((analysis) => analysis.colorMode === "COLOR")
+    const colorMode: CompressionColorMode = analyses.some(analysis => analysis.colorMode === "COLOR")
       ? "COLOR"
-      : analyses.some((analysis) => analysis.colorMode === "GRAYSCALE")
+      : analyses.some(analysis => analysis.colorMode === "GRAYSCALE")
         ? "GRAYSCALE"
         : "MONOCHROME";
 
@@ -297,7 +293,7 @@ export function usePdfCompressWorkspaceController() {
         signal: pollController.signal,
         isOutput: (artifact): artifact is PdfOutput =>
           typeof artifact === "object" && artifact !== null && "kind" in artifact && (artifact as { kind?: unknown }).kind === "OUTPUT",
-        onConnectionIssue: (message) => {
+        onConnectionIssue: message => {
           setWarning(message);
         },
         onUpdate: (job, currentOutputs) => {
@@ -364,7 +360,7 @@ export function usePdfCompressWorkspaceController() {
     setError(null);
     setWarning(null);
     setOutputs([]);
-    run.start((controller) => compress(files, settings, controller));
+    run.start(controller => compress(files, settings, controller));
   }
 
   return {

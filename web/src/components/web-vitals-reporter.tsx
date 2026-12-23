@@ -4,16 +4,7 @@ import { useReportWebVitals } from "next/web-vitals";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
 
-const PUBLIC_PATHS = new Set([
-  "/dashboard",
-  "/jornada/validar",
-  "/fotos",
-  "/pdf",
-  "/privacidade",
-  "/cookies",
-  "/termos",
-  "/contato",
-]);
+const PUBLIC_PATHS = new Set(["/dashboard", "/jornada/validar", "/fotos", "/pdf", "/privacidade", "/cookies", "/termos", "/contato"]);
 
 const TRACKED_METRICS = new Set(["CLS", "FCP", "INP", "LCP", "TTFB"]);
 
@@ -29,11 +20,8 @@ export function WebVitalsReporter() {
   const pathname = usePathname();
   const initialPath = useRef(pathname);
 
-  useReportWebVitals((metric) => {
-    if (
-      !isStablePerformancePath(initialPath.current, window.location.pathname) ||
-      !TRACKED_METRICS.has(metric.name)
-    ) {
+  useReportWebVitals(metric => {
+    if (!isStablePerformancePath(initialPath.current, window.location.pathname) || !TRACKED_METRICS.has(metric.name)) {
       return;
     }
 

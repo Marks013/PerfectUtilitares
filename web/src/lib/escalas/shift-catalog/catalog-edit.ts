@@ -5,8 +5,25 @@ import { EscalaError } from "../errors";
 import { lockGlobalTurnoCatalog } from "./catalog";
 import { readShiftCodeUsage } from "./catalog-maintenance";
 import { SHIFT_CODE_EDIT_ENTITY } from "./code-renumbering";
-import type { TurnoCatalogDeleteRequest, TurnoCatalogEditRequest, TurnoCatalogEditableEntry, TurnoRegistryFilter, TurnoRegistryPageDto, TurnoClockMarks } from "./contracts";
-import { clockMinutes, fitsTurnoWorkBlockLimit, isValidatorIntegrationCode, markingKey, minutesClock, readTurnoClockMarks, TURNO_EDITABLE_CATALOG_MAX_CODE, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
+import type {
+  TurnoCatalogDeleteRequest,
+  TurnoCatalogEditRequest,
+  TurnoCatalogEditableEntry,
+  TurnoRegistryFilter,
+  TurnoRegistryPageDto,
+  TurnoClockMarks,
+} from "./contracts";
+import {
+  clockMinutes,
+  fitsTurnoWorkBlockLimit,
+  isValidatorIntegrationCode,
+  markingKey,
+  minutesClock,
+  readTurnoClockMarks,
+  TURNO_EDITABLE_CATALOG_MAX_CODE,
+  TURNO_WORK_BLOCK_LIMIT_CLOCK,
+  turnoClockMealIssue,
+} from "./domain";
 import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
 
 type Database = Pick<Prisma.TransactionClient, "globalShiftCatalogEntry" | "escalaPayrollShiftReference">;
@@ -59,8 +76,12 @@ export async function listShiftRegistry(actor: EscalaActor, search: string, filt
       const markings = readTurnoClockMarks(row.markings);
       return markings ? [{ code: row.code, markings, source: "PAYROLL" as const }] : [];
     }),
-    ...catalog.map(row => ({ code: row.code, markings: catalogMarkings(row), source: "CATALOG" as const,
-      ...(row.archivedAt ? { archived: true as const } : {}) })),
+    ...catalog.map(row => ({
+      code: row.code,
+      markings: catalogMarkings(row),
+      source: "CATALOG" as const,
+      ...(row.archivedAt ? { archived: true as const } : {}),
+    })),
   ];
   const typed = search.trim();
   const query = /^\d{2}:\d{2}[\s/–—-]/u.test(typed) ? typed.replace(/\s*[/–—-]\s*|\s+/gu, " ") : typed;
@@ -77,31 +98,44 @@ export async function listShiftRegistry(actor: EscalaActor, search: string, filt
 export async function deleteTurnoCatalogEntry(actor: EscalaActor, request: TurnoCatalogDeleteRequest): Promise<{ code: number }> {
   await requireAdministrator(actor);
   const { code } = request;
-  return prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    await requireAdministrator(actor, tx);
-    await lockGlobalTurnoCatalog(tx);
-    requirePayrollReferenceCutoverComplete();
-    const current = await readEntry(code, tx);
-    if (markingKey(current.markings) !== markingKey(request.expectedMarkings)) throw stale();
-    const used = await readShiftCodeUsage(tx, current.source === "PAYROLL");
-    if (used(code, current.markings)) {
-      throw new EscalaError(409, "TURNO_IN_USE", `O código ${code} ou o seu horário está em escalas salvas ou na base e não pode ser excluído. ${
-        current.source === "CATALOG" ? "Arquive para tirar das novas escolhas, ou altere o código ou o horário." : "Altere o código ou o horário."}`);
-    }
-    if (current.source === "PAYROLL") {
-      await tx.escalaPayrollShiftReference.delete({ where: { code } });
-    } else {
-      // Read by the database guard; it ends with this transaction.
-      await tx.$executeRaw`SELECT set_config('escalas.catalog_admin_edit', 'on', true)`;
-      await tx.globalShiftCatalogEntry.delete({ where: { id: current.id } });
-    }
-    await tx.auditLog.create({ data: {
-      userId: actor.userId, action: "DELETE", entity: "EscalaShiftCodeDelete", entityId: String(code),
-      metadata: { tenantId: actor.tenantId, registry: current.source, code, markings: [...current.markings] },
-    } });
-    return { code };
-  }, { timeout: 35_000 });
+  return prisma.$transaction(
+    async tx => {
+      await lockEscalaAccess(tx, actor.tenantId);
+      await requireAdministrator(actor, tx);
+      await lockGlobalTurnoCatalog(tx);
+      requirePayrollReferenceCutoverComplete();
+      const current = await readEntry(code, tx);
+      if (markingKey(current.markings) !== markingKey(request.expectedMarkings)) throw stale();
+      const used = await readShiftCodeUsage(tx, current.source === "PAYROLL");
+      if (used(code, current.markings)) {
+        throw new EscalaError(
+          409,
+          "TURNO_IN_USE",
+          `O código ${code} ou o seu horário está em escalas salvas ou na base e não pode ser excluído. ${
+            current.source === "CATALOG" ? "Arquive para tirar das novas escolhas, ou altere o código ou o horário." : "Altere o código ou o horário."
+          }`,
+        );
+      }
+      if (current.source === "PAYROLL") {
+        await tx.escalaPayrollShiftReference.delete({ where: { code } });
+      } else {
+        // Read by the database guard; it ends with this transaction.
+        await tx.$executeRaw`SELECT set_config('escalas.catalog_admin_edit', 'on', true)`;
+        await tx.globalShiftCatalogEntry.delete({ where: { id: current.id } });
+      }
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          action: "DELETE",
+          entity: "EscalaShiftCodeDelete",
+          entityId: String(code),
+          metadata: { tenantId: actor.tenantId, registry: current.source, code, markings: [...current.markings] },
+        },
+      });
+      return { code };
+    },
+    { timeout: 35_000 },
+  );
 }
 
 /**
@@ -114,9 +148,12 @@ export async function updateTurnoCatalogEntry(actor: EscalaActor, request: Turno
   const markings = readTurnoClockMarks(request.markings.join(" "));
   if (!markings) throw new EscalaError(422, "TURNO_INVALID_MARKINGS", "Informe marcações válidas na ordem: entrada, saída, retorno e saída final.");
   const payroll = isValidatorIntegrationCode(code);
-  if (payroll !== isValidatorIntegrationCode(nextCode) || !payroll && nextCode > TURNO_EDITABLE_CATALOG_MAX_CODE) {
-    throw new EscalaError(422, "TURNO_CODE_RANGE", payroll ? "Um código da folha continua entre 1 e 1499."
-      : `Um código de Escalas continua entre 1500 e ${TURNO_EDITABLE_CATALOG_MAX_CODE}.`);
+  if (payroll !== isValidatorIntegrationCode(nextCode) || (!payroll && nextCode > TURNO_EDITABLE_CATALOG_MAX_CODE)) {
+    throw new EscalaError(
+      422,
+      "TURNO_CODE_RANGE",
+      payroll ? "Um código da folha continua entre 1 e 1499." : `Um código de Escalas continua entre 1500 e ${TURNO_EDITABLE_CATALOG_MAX_CODE}.`,
+    );
   }
   return prisma.$transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
@@ -147,7 +184,8 @@ export async function updateTurnoCatalogEntry(actor: EscalaActor, request: Turno
       // A payroll code wins over an archived Escalas code with the same clock.
       if (catalogRow && !(payroll && catalogRow.archivedAt)) throw duplicate(catalogRow.code);
       if (!payroll) {
-        if (!fitsTurnoWorkBlockLimit(markings)) throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
+        if (!fitsTurnoWorkBlockLimit(markings))
+          throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
         const meal = turnoClockMealIssue(markings);
         if (meal) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", meal);
       }
@@ -161,11 +199,22 @@ export async function updateTurnoCatalogEntry(actor: EscalaActor, request: Turno
       await tx.globalShiftCatalogEntry.update({ where: { id: current.id }, data: { code: nextCode, ...tuple } });
       await tx.globalShiftCatalogSequence.updateMany({ where: { id: "global", nextCode: { lte: nextCode } }, data: { nextCode: nextCode + 1 } });
     }
-    await tx.auditLog.create({ data: {
-      userId: actor.userId, action: "UPDATE", entity: SHIFT_CODE_EDIT_ENTITY, entityId: String(nextCode),
-      metadata: { tenantId: actor.tenantId, registry: current.source, previousCode: code, code: nextCode,
-        previousMarkings: [...current.markings], markings: [...markings] },
-    } });
+    await tx.auditLog.create({
+      data: {
+        userId: actor.userId,
+        action: "UPDATE",
+        entity: SHIFT_CODE_EDIT_ENTITY,
+        entityId: String(nextCode),
+        metadata: {
+          tenantId: actor.tenantId,
+          registry: current.source,
+          previousCode: code,
+          code: nextCode,
+          previousMarkings: [...current.markings],
+          markings: [...markings],
+        },
+      },
+    });
     return { ...unchanged, code: nextCode, markings };
   });
 }

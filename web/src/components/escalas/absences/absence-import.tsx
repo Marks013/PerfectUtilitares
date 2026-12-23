@@ -4,7 +4,9 @@ import { ImportReplacement, type ImportReplacementProps } from "../imports/impor
 import type { EscalaAssignment } from "@/lib/escalas/types";
 
 export function absencePeriods(assignments: EscalaAssignment[]) {
-  const sorted = [...assignments].filter((item) => item.kind === "ABSENCE").sort((a, b) => a.employeeId.localeCompare(b.employeeId) || a.date.localeCompare(b.date));
+  const sorted = [...assignments]
+    .filter(item => item.kind === "ABSENCE")
+    .sort((a, b) => a.employeeId.localeCompare(b.employeeId) || a.date.localeCompare(b.date));
   const periods: { employeeId: string; startDate: string; endDate: string }[] = [];
   for (const item of sorted) {
     const previous = periods.at(-1);

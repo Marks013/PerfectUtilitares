@@ -6,8 +6,7 @@ function clocks(weekday: string, saturday = "00:00-00:00 / 00:00-00:00") {
 }
 
 function catalog() {
-  return { escalaPayrollShiftReference: { findMany: vi.fn().mockResolvedValue([]) },
-    globalShiftCatalogEntry: { findMany: vi.fn().mockResolvedValue([]) } };
+  return { escalaPayrollShiftReference: { findMany: vi.fn().mockResolvedValue([]) }, globalShiftCatalogEntry: { findMany: vi.fn().mockResolvedValue([]) } };
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -22,11 +21,14 @@ describe("vínculo por marcações do FPRE136", () => {
     ];
     db.escalaPayrollShiftReference.findMany.mockResolvedValue(payroll);
     db.globalShiftCatalogEntry.findMany.mockResolvedValue([{ code: 1502, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }]);
-    const result = await reviewFpre136JourneyCodes([
-      clocks("08:00-12:00 / 13:00-17:24", "00:00-00:00 / 13:00-19:00"),
-      clocks("08:00-12:00 / 13:00-17:00", "08:00-12:00 / 13:00-16:20"),
-      clocks("08:00-12:00 / 13:00-17:00"),
-    ], db);
+    const result = await reviewFpre136JourneyCodes(
+      [
+        clocks("08:00-12:00 / 13:00-17:24", "00:00-00:00 / 13:00-19:00"),
+        clocks("08:00-12:00 / 13:00-17:00", "08:00-12:00 / 13:00-16:20"),
+        clocks("08:00-12:00 / 13:00-17:00"),
+      ],
+      db,
+    );
     expect(result).toEqual([
       { ...payroll[1], code: "0041", source: "PAYROLL" },
       { ...payroll[2], code: "0108", source: "PAYROLL" },
@@ -35,7 +37,8 @@ describe("vínculo por marcações do FPRE136", () => {
     ]);
     expect(db.escalaPayrollShiftReference.findMany.mock.lastCall?.[0].where.markings.in).toContain("08:00 12:00 13:00 17:24");
     expect(db.globalShiftCatalogEntry.findMany.mock.lastCall?.[0].where).toEqual({
-      code: { gte: 1500 }, OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }],
+      code: { gte: 1500 },
+      OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }],
     });
   });
 
@@ -44,7 +47,9 @@ describe("vínculo por marcações do FPRE136", () => {
     const entries = [clocks("08:00-12:00 / 13:00-17:24"), clocks("08:00-12:30 / 13:00-16:54"), clocks("13:00-19:00 / 00:00-00:00")];
     const pending = await reviewFpre136JourneyCodes(entries, db);
     expect(pending.filter(clock => clock.canCreate).map(clock => clock.markings)).toEqual(["08:00 12:00 13:00 17:24"]);
-    db.globalShiftCatalogEntry.findMany.mockResolvedValue([{ code: 1502, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: new Date("2026-12-08") }]);
+    db.globalShiftCatalogEntry.findMany.mockResolvedValue([
+      { code: 1502, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: new Date("2026-12-08") },
+    ]);
     expect((await reviewFpre136JourneyCodes(entries, db)).every(clock => !clock.canCreate)).toBe(true);
     db.escalaPayrollShiftReference.findMany.mockResolvedValue([{ code: 855, markings: "08:00 12:00 13:00 17:24" }]);
     expect(await reviewFpre136JourneyCodes(entries, db)).toContainEqual({ markings: "08:00 12:00 13:00 17:24", code: "0855", source: "PAYROLL" });

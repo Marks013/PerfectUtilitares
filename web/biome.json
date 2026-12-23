@@ -8,14 +8,14 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": [
-      "src/**/*.ts",
-      "src/**/*.tsx",
-      "!src/generated/**"
-    ]
+    "includes": ["src/**/*.ts", "src/**/*.tsx", "!src/generated/**"]
   },
   "formatter": {
-    "enabled": false
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 160,
+    "lineEnding": "lf"
   },
   "assist": {
     "enabled": false
@@ -62,6 +62,11 @@
       "complexity": {
         "useMathMinMax": "off"
       }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "arrowParentheses": "asNeeded"
     }
   }
 }

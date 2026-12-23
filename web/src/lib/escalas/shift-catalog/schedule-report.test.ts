@@ -4,31 +4,87 @@ import type { EscalaAssignment, EscalaShift, EscalaWorkspace } from "../types";
 import { buildScheduleReport } from "./schedule-report";
 import { exportScheduleReportPdf } from "./schedule-report-pdf";
 
-const state = vi.hoisted(() => ({ getEscala: vi.fn(), catalog: vi.fn(), payroll: vi.fn(), fpre113: vi.fn(), workforce: vi.fn(), capability: vi.fn(), edits: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalog },
-  escalaPayrollShiftReference: { findMany: state.payroll }, auditLog: { findFirst: state.fpre113, findMany: state.edits }, escalaWorkforce: { findUnique: state.workforce } } }));
+const state = vi.hoisted(() => ({
+  getEscala: vi.fn(),
+  catalog: vi.fn(),
+  payroll: vi.fn(),
+  fpre113: vi.fn(),
+  workforce: vi.fn(),
+  capability: vi.fn(),
+  edits: vi.fn(),
+}));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    globalShiftCatalogEntry: { findMany: state.catalog },
+    escalaPayrollShiftReference: { findMany: state.payroll },
+    auditLog: { findFirst: state.fpre113, findMany: state.edits },
+    escalaWorkforce: { findUnique: state.workforce },
+  },
+}));
 vi.mock("../service", () => ({ getEscala: state.getEscala }));
 vi.mock("../access/access", () => ({ requireEscalaCapability: state.capability }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
-const shift = (id: string, start: number, end: number, second?: [number, number]): EscalaShift => ({ id, name: id, segments: [
-  { start, end, kind: "WORK" }, ...second ? [{ start: end, end: second[0], kind: "BREAK" as const }, { start: second[0], end: second[1], kind: "WORK" as const }] : [],
-] });
-const regular = shift("regular", 480, 720, [840, 1104]), later = shift("later", 540, 780, [900, 1164]), saturday = shift("saturday", 480, 720);
+const shift = (id: string, start: number, end: number, second?: [number, number]): EscalaShift => ({
+  id,
+  name: id,
+  segments: [
+    { start, end, kind: "WORK" },
+    ...(second
+      ? [
+          { start: end, end: second[0], kind: "BREAK" as const },
+          { start: second[0], end: second[1], kind: "WORK" as const },
+        ]
+      : []),
+  ],
+});
+const regular = shift("regular", 480, 720, [840, 1104]),
+  later = shift("later", 540, 780, [900, 1164]),
+  saturday = shift("saturday", 480, 720);
 const employee = {
-  id: "e1", registration: "0007", name: "Pessoa Exemplo", sector: "Loja", role: "Repositor", weeklyHours: 44 as const,
-  shiftIds: ["regular"], activeFrom: "2020-01-01", offMode: "VARIABLE" as const, fixedOffDays: [], offPattern: "ANY" as const,
-  maxConsecutiveSundays: 1 as const, preferredOffDays: [], historyKnown: false, history: [],
+  id: "e1",
+  registration: "0007",
+  name: "Pessoa Exemplo",
+  sector: "Loja",
+  role: "Repositor",
+  weeklyHours: 44 as const,
+  shiftIds: ["regular"],
+  activeFrom: "2020-01-01",
+  offMode: "VARIABLE" as const,
+  fixedOffDays: [],
+  offPattern: "ANY" as const,
+  maxConsecutiveSundays: 1 as const,
+  preferredOffDays: [],
+  historyKnown: false,
+  history: [],
   sourceSchedule: { report: "FPRE136" as const, code: "7", description: "", weekday: "08:00-12:00 / 14:00-18:24", saturday: "08:00-12:00 / 00:00-00:00" },
 };
 const work = (date: string, shiftId: string): EscalaAssignment => ({ employeeId: "e1", date, kind: "WORK", shiftId });
 
 function workspace(assignments: EscalaAssignment[], person: Partial<typeof employee> = {}): EscalaWorkspace {
-  return { id: "w1", revision: 3, status: "PUBLISHED", canEdit: true, canPublish: false, updatedAt: "2026-12-01T00:00:00Z",
+  return {
+    id: "w1",
+    revision: 3,
+    status: "PUBLISHED",
+    canEdit: true,
+    canPublish: false,
+    updatedAt: "2026-12-01T00:00:00Z",
     validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null },
-    input: { schemaVersion: 1, branchCode: "01", branchName: "Matriz", startDate: "2026-12-13", endDate: "2026-12-31",
-      defaultWeeklyHours: 44, timeZone: "America/Sao_Paulo", policy: {} as never,
-      employees: [{ ...employee, ...person }], shifts: [regular, later, saturday], assignments, demands: [] } };
+    input: {
+      schemaVersion: 1,
+      branchCode: "01",
+      branchName: "Matriz",
+      startDate: "2026-12-13",
+      endDate: "2026-12-31",
+      defaultWeeklyHours: 44,
+      timeZone: "America/Sao_Paulo",
+      policy: {} as never,
+      employees: [{ ...employee, ...person }],
+      shifts: [regular, later, saturday],
+      assignments,
+      demands: [],
+    },
+  };
 }
 const report = () => buildScheduleReport(actor, "2026-12", [{ workspaceId: "w1", revision: 3 }]);
 
@@ -44,17 +100,36 @@ beforeEach(() => {
 describe("payroll schedule report", () => {
   it("dates each change and keeps the usual Saturday clock out of it", async () => {
     // 14/12 is Monday; 19/12 and 26/12 are Saturdays.
-    state.getEscala.mockResolvedValue(workspace([work("2026-12-14", "regular"), work("2026-12-19", "saturday"),
-      work("2026-12-21", "later"), work("2026-12-26", "saturday"), work("2026-12-28", "later")]));
+    state.getEscala.mockResolvedValue(
+      workspace([
+        work("2026-12-14", "regular"),
+        work("2026-12-19", "saturday"),
+        work("2026-12-21", "later"),
+        work("2026-12-26", "saturday"),
+        work("2026-12-28", "later"),
+      ]),
+    );
     const result = await report();
-    expect(result.changes).toEqual([{ branchCode: "01", registration: "0007", name: "Pessoa Exemplo", role: "Repositor",
-      code: "1510", clock: "09:00-13:00 / 15:00-19:24", date: "2026-12-21", previousCode: "0007", previousClock: "08:00-12:00 / 14:00-18:24" }]);
+    expect(result.changes).toEqual([
+      {
+        branchCode: "01",
+        registration: "0007",
+        name: "Pessoa Exemplo",
+        role: "Repositor",
+        code: "1510",
+        clock: "09:00-13:00 / 15:00-19:24",
+        date: "2026-12-21",
+        previousCode: "0007",
+        previousClock: "08:00-12:00 / 14:00-18:24",
+      },
+    ]);
     expect(result.newShifts).toEqual([{ code: "1510", clock: "09:00-13:00 / 15:00-19:24", minutes: 504, branches: ["01"], people: 1, since: "2026-12-21" }]);
     expect(result.pending).toEqual([]);
   });
 
   it("follows a code the administrator renumbered and drops a code whose clock changed", async () => {
-    const before = ["08:00", "12:00", "14:00", "18:24"], after = ["09:00", "13:00", "15:00", "19:24"];
+    const before = ["08:00", "12:00", "14:00", "18:24"],
+      after = ["09:00", "13:00", "15:00", "19:24"];
     state.getEscala.mockResolvedValue(workspace([work("2026-12-14", "regular"), work("2026-12-21", "later")]));
     state.edits.mockResolvedValue([{ metadata: { previousCode: 7, code: 9, previousMarkings: before, markings: before } }]);
     expect((await report()).changes.map(row => row.previousCode)).toEqual(["0009"]);
@@ -64,11 +139,16 @@ describe("payroll schedule report", () => {
   });
 
   it("reports one row when weekdays and Saturday move together, and the return to the old clock", async () => {
-    state.getEscala.mockResolvedValue(workspace([work("2026-12-14", "later"), work("2026-12-19", "later"), work("2026-12-21", "regular"),
-      work("2026-12-26", "regular")], { sourceSchedule: { ...employee.sourceSchedule, saturday: "" } }));
+    state.getEscala.mockResolvedValue(
+      workspace([work("2026-12-14", "later"), work("2026-12-19", "later"), work("2026-12-21", "regular"), work("2026-12-26", "regular")], {
+        sourceSchedule: { ...employee.sourceSchedule, saturday: "" },
+      }),
+    );
     const result = await report();
     expect(result.changes.map(row => [row.date, row.code, row.day, row.previousCode])).toEqual([
-      ["2026-12-14", "1510", undefined, "0007"], ["2026-12-21", "0007", undefined, "1510"]]);
+      ["2026-12-14", "1510", undefined, "0007"],
+      ["2026-12-21", "0007", undefined, "1510"],
+    ]);
   });
 
   it("labels a Saturday-only change and lists a clock without code as pending", async () => {
@@ -88,7 +168,13 @@ describe("payroll schedule report", () => {
   });
 
   it("takes the manual reference date when the planning has no roster and skips people on leave", async () => {
-    const override = { shiftId: "later", effectiveFrom: "2026-12-16", effectiveUntil: "2026-12-31", catalogCode: 1510, markings: ["09:00", "13:00", "15:00", "19:24"] };
+    const override = {
+      shiftId: "later",
+      effectiveFrom: "2026-12-16",
+      effectiveUntil: "2026-12-31",
+      catalogCode: 1510,
+      markings: ["09:00", "13:00", "15:00", "19:24"],
+    };
     state.getEscala.mockResolvedValue(workspace([], { manualShiftOverrides: [override] } as never));
     expect((await report()).changes).toMatchObject([{ date: "2026-12-16", code: "1510" }]);
     state.getEscala.mockResolvedValue(workspace([{ employeeId: "e1", date: "2026-12-16", kind: "ABSENCE" }], { manualShiftOverrides: [override] } as never));

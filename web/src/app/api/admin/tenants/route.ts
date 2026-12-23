@@ -74,16 +74,11 @@ export async function POST(request: Request) {
 
   const parsed = tenantCreateSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise os dados da empresa.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise os dados da empresa.", zodIssueDetails(parsed.error));
   }
 
   try {
-    const tenant = await prisma.$transaction(async (tx) => {
+    const tenant = await prisma.$transaction(async tx => {
       const created = await tx.tenant.create({ data: parsed.data });
       await tx.auditLog.create({
         data: {
@@ -99,15 +94,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json(tenant, { status: 201 });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return jsonError(
-        409,
-        "TENANT_SLUG_EXISTS",
-        "Já existe uma empresa com este identificador. Escolha outro identificador.",
-      );
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return jsonError(409, "TENANT_SLUG_EXISTS", "Já existe uma empresa com este identificador. Escolha outro identificador.");
     }
 
     throw error;

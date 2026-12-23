@@ -73,16 +73,11 @@ export async function POST(request: Request) {
 
   const parsed = jornadaRuleSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   try {
-    const rule = await prisma.$transaction(async (tx) => {
+    const rule = await prisma.$transaction(async tx => {
       const changed = await tx.jornadaRule.create({
         data: parsed.data,
       });
@@ -101,10 +96,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(rule, { status: 201 });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return jsonError(409, "RULE_NAME_EXISTS", "Já existe regra com este nome");
     }
 

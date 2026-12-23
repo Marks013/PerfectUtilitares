@@ -6,14 +6,23 @@ afterEach(() => vi.useRealTimers());
 
 describe("server-confirmed generation cancellation", () => {
   it("never sends a calculation when cancelled before registration", async () => {
-    const post = vi.fn(); const operation = new GenerationOperation(post);
+    const post = vi.fn();
+    const operation = new GenerationOperation(post);
     expect(await operation.cancel()).toBeNull();
     expect(await operation.start("plan", 2)).toBeNull();
     expect(post).not.toHaveBeenCalled();
   });
   it("waits for a pending registration and cancels that exact operation", async () => {
     let resolveStart: (value: typeof started) => void = () => {};
-    const post = vi.fn().mockImplementationOnce(() => new Promise(resolve => { resolveStart = resolve; })).mockResolvedValueOnce(stopped);
+    const post = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            resolveStart = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(stopped);
     const operation = new GenerationOperation(post);
     const beginning = operation.start("plan", 2);
     const cancel = operation.cancel();
@@ -27,10 +36,15 @@ describe("server-confirmed generation cancellation", () => {
     expect(post.mock.calls[1][1].aborted).toBe(false);
   });
   it("deduplicates simultaneous cancellation and polls a pending request until confirmed", async () => {
-    const post = vi.fn().mockResolvedValueOnce(started).mockResolvedValueOnce({ operationId: started.operationId, state: "CANCEL_REQUESTED" }).mockResolvedValueOnce(stopped);
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(started)
+      .mockResolvedValueOnce({ operationId: started.operationId, state: "CANCEL_REQUESTED" })
+      .mockResolvedValueOnce(stopped);
     const operation = new GenerationOperation(post, async () => undefined);
     await operation.start("plan", 2);
-    const first = operation.cancel(); const second = operation.cancel();
+    const first = operation.cancel();
+    const second = operation.cancel();
     expect(first).toBe(second);
     expect(await first).toEqual(stopped);
     expect(post.mock.calls.map(([body]) => body.action)).toEqual(["START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS"]);
@@ -51,7 +65,8 @@ describe("server-confirmed generation cancellation", () => {
     const operation = new GenerationOperation(post);
     await operation.start("plan", 2);
     const rejected = expect(operation.cancel()).rejects.toThrow("ainda não foi confirmado");
-    await vi.advanceTimersByTimeAsync(10_100); await rejected;
+    await vi.advanceTimersByTimeAsync(10_100);
+    await rejected;
     expect(operation.cancellationPending).toBe(true);
     post.mockResolvedValue(stopped);
     expect(await operation.cancel()).toEqual(stopped);

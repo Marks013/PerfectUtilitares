@@ -1,18 +1,9 @@
 "use client";
 
-import {
-  useSortable,
-} from "@dnd-kit/sortable";
+import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import {
-  Check,
-  Copy,
-  GripVertical,
-  MoreVertical,
-  RotateCw,
-  Trash2,
-} from "lucide-react";
+import { Check, Copy, GripVertical, MoreVertical, RotateCw, Trash2 } from "lucide-react";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
@@ -80,17 +71,8 @@ export type PdfJobResult = {
   id: string;
   errorMessage: string | null;
   progress: number;
-  status:
-    | "DRAFT"
-    | "QUEUED"
-    | "RUNNING"
-    | "SUCCEEDED"
-    | "FAILED"
-    | "CANCELLED"
-    | "EXPIRED";
-  artifacts: Array<
-    PdfOutput | { id: string; kind: string; originalName: string }
-  >;
+  status: "DRAFT" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "EXPIRED";
+  artifacts: Array<PdfOutput | { id: string; kind: string; originalName: string }>;
 };
 
 export type RecoverableJob = Omit<PdfJobResult, "artifacts"> & {
@@ -110,15 +92,7 @@ export type ProcessingState = {
   outputs: PdfOutput[];
 };
 
-export type StructuralPdfOperation =
-  | "MERGE"
-  | "SPLIT"
-  | "ROTATE"
-  | "DELETE_PAGES"
-  | "EXTRACT_PAGES"
-  | "CROP"
-  | "PDF_TO_JPG"
-  | "ORGANIZE";
+export type StructuralPdfOperation = "MERGE" | "SPLIT" | "ROTATE" | "DELETE_PAGES" | "EXTRACT_PAGES" | "CROP" | "PDF_TO_JPG" | "ORGANIZE";
 
 export const WORKSPACE_COPY: Record<
   StructuralPdfOperation,
@@ -134,16 +108,14 @@ export const WORKSPACE_COPY: Record<
     eyebrow: "Juntar PDF",
     title: "Combine documentos na ordem certa",
     emptyTitle: "Adicione os PDFs que serão unidos",
-    emptyDescription:
-      "As páginas aparecerão juntas para você conferir e ordenar.",
+    emptyDescription: "As páginas aparecerão juntas para você conferir e ordenar.",
     finishLabel: "Juntar PDFs",
   },
   SPLIT: {
     eyebrow: "Dividir PDF",
     title: "Separe cada página em um novo PDF",
     emptyTitle: "Adicione o PDF que será dividido",
-    emptyDescription:
-      "Organize ou exclua páginas antes de gerar os arquivos individuais.",
+    emptyDescription: "Organize ou exclua páginas antes de gerar os arquivos individuais.",
     finishLabel: "Dividir PDF",
   },
   ROTATE: {
@@ -157,40 +129,35 @@ export const WORKSPACE_COPY: Record<
     eyebrow: "Excluir páginas",
     title: "Remova páginas antes de salvar",
     emptyTitle: "Adicione o PDF que será ajustado",
-    emptyDescription:
-      "Selecione as páginas desnecessárias e use o botão Excluir.",
+    emptyDescription: "Selecione as páginas desnecessárias e use o botão Excluir.",
     finishLabel: "Salvar sem as páginas",
   },
   EXTRACT_PAGES: {
     eyebrow: "Extrair páginas",
     title: "Monte um PDF apenas com as páginas necessárias",
     emptyTitle: "Adicione o PDF de origem",
-    emptyDescription:
-      "Exclua o que não será extraído e organize as páginas restantes.",
+    emptyDescription: "Exclua o que não será extraído e organize as páginas restantes.",
     finishLabel: "Extrair páginas",
   },
   CROP: {
     eyebrow: "Recortar PDF",
     title: "Ajuste a área visível das páginas",
     emptyTitle: "Adicione o PDF que será recortado",
-    emptyDescription:
-      "Selecione páginas, ajuste as margens e confira a área preservada.",
+    emptyDescription: "Selecione páginas, ajuste as margens e confira a área preservada.",
     finishLabel: "Salvar PDF recortado",
   },
   PDF_TO_JPG: {
     eyebrow: "PDF para JPG",
     title: "Transforme páginas em imagens JPG",
     emptyTitle: "Adicione o PDF que será convertido",
-    emptyDescription:
-      "Organize ou exclua páginas antes de gerar as imagens individuais.",
+    emptyDescription: "Organize ou exclua páginas antes de gerar as imagens individuais.",
     finishLabel: "Converter para JPG",
   },
   ORGANIZE: {
     eyebrow: "Organizar PDF",
     title: "Organizar páginas",
     emptyTitle: "Adicione o primeiro PDF",
-    emptyDescription:
-      "Mova páginas ou inverta a ordem de todas de uma vez. Confira a prévia antes de finalizar.",
+    emptyDescription: "Mova páginas ou inverta a ordem de todas de uma vez. Confira a prévia antes de finalizar.",
     finishLabel: "Finalizar PDF",
   },
 };
@@ -220,7 +187,12 @@ export function rotateWorkspacePage(page: WorkspacePage): WorkspacePage {
   };
 }
 
-function MoveToPositionForm({ current, pageCount, onMove, onCancel }: {
+function MoveToPositionForm({
+  current,
+  pageCount,
+  onMove,
+  onCancel,
+}: {
   current: number;
   pageCount: number;
   onMove: (position: number) => void;
@@ -233,9 +205,23 @@ function MoveToPositionForm({ current, pageCount, onMove, onCancel }: {
   return (
     <form className="grid gap-1 p-1 text-sm" onSubmit={handleSubmit(({ position }) => onMove(position))}>
       <label htmlFor={inputId}>Posição (1 a {pageCount})</label>
-      <input id={inputId} type="number" inputMode="numeric" min={1} max={pageCount} step={1} required className="min-h-11 w-full rounded border app-border app-bg-card px-2" {...register("position", { valueAsNumber: true })} />
-      <button type="submit" className="min-h-11">Mover</button>
-      <button type="button" className="min-h-11" onClick={onCancel}>Cancelar</button>
+      <input
+        id={inputId}
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={pageCount}
+        step={1}
+        required
+        className="min-h-11 w-full rounded border app-border app-bg-card px-2"
+        {...register("position", { valueAsNumber: true })}
+      />
+      <button type="submit" className="min-h-11">
+        Mover
+      </button>
+      <button type="button" className="min-h-11" onClick={onCancel}>
+        Cancelar
+      </button>
     </form>
   );
 }
@@ -274,14 +260,7 @@ export function SortablePage({
   const actionsButton = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const [choosingPosition, setChoosingPosition] = useState(false);
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: page.id, disabled: locked });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: page.id, disabled: locked });
 
   return (
     <article
@@ -315,7 +294,7 @@ export function SortablePage({
           aria-expanded={menuOpen}
           aria-controls={menuOpen && !locked ? menuId : undefined}
           disabled={locked}
-          onClick={(event) => {
+          onClick={event => {
             event.stopPropagation();
             setChoosingPosition(false);
             onMenu(menuOpen ? null : page.id);
@@ -332,18 +311,13 @@ export function SortablePage({
         aria-description={`Página original ${page.sourcePage}`}
         aria-pressed={selected}
         disabled={locked}
-        onClick={(event) => onSelect(event, page.id)}
+        onClick={event => onSelect(event, page.id)}
       >
         <span className="pdf-page-card__check" aria-hidden="true">
           {selected ? <Check className="size-4" /> : null}
         </span>
       </button>
-      <PdfPageThumbnail
-        document={document}
-        pageNumber={page.sourcePage}
-        rotation={page.rotation}
-        cropMargins={page.cropMargins}
-      />
+      <PdfPageThumbnail document={document} pageNumber={page.sourcePage} rotation={page.rotation} cropMargins={page.cropMargins} />
 
       <footer className="pdf-page-card__footer">
         <strong>Página {index + 1}</strong>
@@ -353,40 +327,42 @@ export function SortablePage({
       </footer>
 
       {menuOpen && !locked ? (
-        <div
-          id={menuId}
-          className="pdf-page-menu"
-        >
+        <div id={menuId} className="pdf-page-menu">
           {choosingPosition ? (
             <MoveToPositionForm
               current={index + 1}
               pageCount={pageCount}
-              onMove={(position) => {
+              onMove={position => {
                 onMove(page.id, position);
                 onMenu(null);
                 requestAnimationFrame(() => actionsButton.current?.focus());
               }}
-              onCancel={() => { onMenu(null); actionsButton.current?.focus(); }}
+              onCancel={() => {
+                onMenu(null);
+                actionsButton.current?.focus();
+              }}
             />
-          ) : <>
-          {pageCount > 1 && <button type="button" className="min-h-11" onClick={() => setChoosingPosition(true)}>Mover para posição</button>}
-          <button type="button" onClick={() => onRotate(page.id)}>
-            <RotateCw className="size-4" aria-hidden="true" />
-            Girar
-          </button>
-          <button type="button" onClick={() => onDuplicate(page.id)}>
-            <Copy className="size-4" aria-hidden="true" />
-            Duplicar
-          </button>
-          <button
-            type="button"
-            className="pdf-page-menu__danger"
-            onClick={() => onDelete(page.id)}
-          >
-            <Trash2 className="size-4" aria-hidden="true" />
-            Excluir
-          </button>
-          </>}
+          ) : (
+            <>
+              {pageCount > 1 && (
+                <button type="button" className="min-h-11" onClick={() => setChoosingPosition(true)}>
+                  Mover para posição
+                </button>
+              )}
+              <button type="button" onClick={() => onRotate(page.id)}>
+                <RotateCw className="size-4" aria-hidden="true" />
+                Girar
+              </button>
+              <button type="button" onClick={() => onDuplicate(page.id)}>
+                <Copy className="size-4" aria-hidden="true" />
+                Duplicar
+              </button>
+              <button type="button" className="pdf-page-menu__danger" onClick={() => onDelete(page.id)}>
+                <Trash2 className="size-4" aria-hidden="true" />
+                Excluir
+              </button>
+            </>
+          )}
         </div>
       ) : null}
     </article>

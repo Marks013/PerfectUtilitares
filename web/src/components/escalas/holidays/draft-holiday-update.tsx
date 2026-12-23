@@ -19,10 +19,15 @@ const previewSchema = z.object({
   changedAssignments: z.number().int().nonnegative(),
   conflicts: z.array(z.object({ date: z.iso.date(), reason: z.string().min(1) })),
   calendar: z.array(z.object({ date: z.iso.date(), name: z.string().min(1), state: z.enum(["OPEN", "CLOSED"]) })).optional(),
-  impactToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  impactToken: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
 });
 const stateLabel: Record<z.infer<typeof holidayState>, string> = {
-  NONE: "Sem feriado", OPEN: "Feriado · loja aberta", CLOSED: "Feriado · loja fechada",
+  NONE: "Sem feriado",
+  OPEN: "Feriado · loja aberta",
+  CLOSED: "Feriado · loja fechada",
 };
 const municipalityLabel = { ICARAIMA: "Icaraíma-PR", UMUARAMA: "Umuarama-PR" };
 
@@ -35,22 +40,36 @@ type Props = {
 export function DraftHolidayUpdate(props: Props) {
   const { workspace } = props;
   if (workspace.status !== "DRAFT") return null;
-  return <DraftHolidayPanel key={JSON.stringify([workspace.id, workspace.revision])} {...props}
-    applyDisabledReason={props.applyDisabledReason ?? (workspace.canEdit ? undefined : "Rascunho disponível apenas para consulta.")} />;
+  return (
+    <DraftHolidayPanel
+      key={JSON.stringify([workspace.id, workspace.revision])}
+      {...props}
+      applyDisabledReason={props.applyDisabledReason ?? (workspace.canEdit ? undefined : "Rascunho disponível apenas para consulta.")}
+    />
+  );
 }
 
-async function requestHolidayUpdate(workspace: EscalaWorkspace, command: { action: "PREVIEW" } | { action: "APPLY"; impactToken: string }, signal: AbortSignal) {
+async function requestHolidayUpdate(
+  workspace: EscalaWorkspace,
+  command: { action: "PREVIEW" } | { action: "APPLY"; impactToken: string },
+  signal: AbortSignal,
+) {
   const result = await requestWorkspaceJson<unknown>(endpoint, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-    body: JSON.stringify({ action: command.action, workspaceId: workspace.id, expectedRevision: workspace.revision,
-      ...(command.action === "APPLY" ? { impactToken: command.impactToken } : {}) }),
+    body: JSON.stringify({
+      action: command.action,
+      workspaceId: workspace.id,
+      expectedRevision: workspace.revision,
+      ...(command.action === "APPLY" ? { impactToken: command.impactToken } : {}),
+    }),
   });
   signal.throwIfAborted();
   return result;
 }
 
-const serverReason = (cause: unknown) => cause instanceof EscalaRequestError && cause.code !== "INVALID_RESPONSE" ? cause.message : undefined;
+const serverReason = (cause: unknown) => (cause instanceof EscalaRequestError && cause.code !== "INVALID_RESPONSE" ? cause.message : undefined);
 
 function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props) {
   const request = useRef<AbortController | null>(null);
@@ -75,22 +94,34 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
   // Uma gravação encerrada (aceita ou recusada) consome a prévia: o token não é reaproveitado.
   const preview = applying.isIdle || applying.isPending ? consulting.data : undefined;
   const pending = consulting.isPending ? "PREVIEW" : applying.isPending ? "APPLY" : null;
-  const error = consulting.error ? serverReason(consulting.error) ?? "Não foi possível conferir os feriados agora. Tente novamente."
-    : applying.error ? serverReason(applying.error) ?? "Não foi possível confirmar o salvamento. Confira a última revisão antes de tentar novamente."
-    : applying.data === false ? "A revisão em tela mudou durante a gravação. Reabra o rascunho após resolver as edições locais para conferir o resultado." : "";
+  const error = consulting.error
+    ? (serverReason(consulting.error) ?? "Não foi possível conferir os feriados agora. Tente novamente.")
+    : applying.error
+      ? (serverReason(applying.error) ?? "Não foi possível confirmar o salvamento. Confira a última revisão antes de tentar novamente.")
+      : applying.data === false
+        ? "A revisão em tela mudou durante a gravação. Reabra o rascunho após resolver as edições locais para conferir o resultado."
+        : "";
   const calendarNames = new Map(preview?.calendar?.map(day => [day.date, day.name]));
   useEffect(() => () => request.current?.abort(), []);
-  useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
-  useEffect(() => { if (error) errorMessage.current?.focus(); }, [error]);
+  useEffect(() => {
+    if (preview) previewHeading.current?.focus();
+  }, [preview]);
+  useEffect(() => {
+    if (error) errorMessage.current?.focus();
+  }, [error]);
 
   /** Uma consulta ou gravação por vez, cancelada se o painel sair da tela. */
   async function run(operation: (signal: AbortSignal) => Promise<unknown>) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    try { await operation(controller.signal); }
-    catch { /* A falha fica na própria mutação e é mostrada no painel. */ }
-    finally { if (request.current === controller) request.current = null; }
+    try {
+      await operation(controller.signal);
+    } catch {
+      /* A falha fica na própria mutação e é mostrada no painel. */
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
   }
 
   function consult() {
@@ -106,47 +137,101 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
     void run(signal => applying.mutateAsync({ impactToken, signal }));
   }
 
-  return <section className={styles.secondaryPanel} aria-label="Feriados do rascunho" aria-busy={Boolean(pending)}>
-    <div className={styles.stackSmall}>
-      <div>
-        <h3 className={styles.sectionTitle}>Feriados do rascunho</h3>
-        <p className={styles.muted}>Compare o calendário da filial com a revisão salva. Conferir não muda a escala.</p>
-      </div>
-      <div className={styles.actions}>
-        <button type="button" className={buttonClass} disabled={Boolean(pending)} onClick={consult}>
-          {pending === "PREVIEW" ? "Conferindo feriados…" : "Conferir feriados"}
-        </button>
-      </div>
-      {error && <p className={styles.errorText} ref={errorMessage} tabIndex={-1} role="alert">{error}</p>}
-      {preview && <div className={styles.stackSmall}>
-        <h4 className={styles.sectionTitle} ref={previewHeading} tabIndex={-1}>Prévia dos feriados · {municipalityLabel[preview.municipality]}</h4>
-        {preview.dates.length > 0 ? <>
-          <p className={styles.muted}>
-            {preview.conflicts.length ? "A grade fica como está até os conflitos serem resolvidos."
-              : preview.changedAssignments === 0 ? "Só o calendário muda. As marcações da grade ficam como estão."
-              : `${preview.changedAssignments === 1 ? "1 marcação vazia pode ser preenchida" : `${preview.changedAssignments} marcações vazias podem ser preenchidas`}. As demais ficam como estão.`}
+  return (
+    <section className={styles.secondaryPanel} aria-label="Feriados do rascunho" aria-busy={Boolean(pending)}>
+      <div className={styles.stackSmall}>
+        <div>
+          <h3 className={styles.sectionTitle}>Feriados do rascunho</h3>
+          <p className={styles.muted}>Compare o calendário da filial com a revisão salva. Conferir não muda a escala.</p>
+        </div>
+        <div className={styles.actions}>
+          <button type="button" className={buttonClass} disabled={Boolean(pending)} onClick={consult}>
+            {pending === "PREVIEW" ? "Conferindo feriados…" : "Conferir feriados"}
+          </button>
+        </div>
+        {error && (
+          <p className={styles.errorText} ref={errorMessage} tabIndex={-1} role="alert">
+            {error}
           </p>
-          <ul className={styles.stackSmall}>
-            {preview.dates.map(day => {
-              const name = calendarNames.get(day.date);
-              return <li key={day.date}><strong>{displayDate(day.date)}{name && ` · ${name}`}</strong> · {stateLabel[day.before]} → {stateLabel[day.after]}</li>;
-            })}
-          </ul>
-        </> : <p role="status">O rascunho já segue o calendário deste período.</p>}
-        {preview.conflicts.length > 0 && <div className={styles.stackSmall}>
-          <p><strong>Resolva estes pontos antes de aplicar:</strong></p>
-          <ul>{preview.conflicts.map(item => <li key={JSON.stringify([item.date, item.reason])}>{displayDate(item.date)} · {item.reason}</li>)}</ul>
-        </div>}
-        {preview.calendar && <details>
-          <summary className={styles.disclosureTrigger}>Ver feriados do período</summary>
-          {preview.calendar.length ? <ul>{preview.calendar.map(day => <li key={day.date}>{displayDate(day.date)} · {day.name} · {day.state === "CLOSED" ? "Loja fechada" : "Loja aberta"}</li>)}</ul>
-            : <p className={styles.muted}>Nenhum feriado no calendário deste período.</p>}
-        </details>}
-        {preview.dates.length > 0 && !preview.conflicts.length && (applyDisabledReason
-          ? <p className={styles.muted}>{applyDisabledReason}</p>
-          : preview.impactToken && <div className={styles.actions}><button type="button" className={primaryClass}
-            disabled={Boolean(pending)} onClick={apply}>{pending === "APPLY" ? "Atualizando feriados…" : "Atualizar só os feriados"}</button></div>)}
-      </div>}
-    </div>
-  </section>;
+        )}
+        {preview && (
+          <div className={styles.stackSmall}>
+            <h4 className={styles.sectionTitle} ref={previewHeading} tabIndex={-1}>
+              Prévia dos feriados · {municipalityLabel[preview.municipality]}
+            </h4>
+            {preview.dates.length > 0 ? (
+              <>
+                <p className={styles.muted}>
+                  {preview.conflicts.length
+                    ? "A grade fica como está até os conflitos serem resolvidos."
+                    : preview.changedAssignments === 0
+                      ? "Só o calendário muda. As marcações da grade ficam como estão."
+                      : `${preview.changedAssignments === 1 ? "1 marcação vazia pode ser preenchida" : `${preview.changedAssignments} marcações vazias podem ser preenchidas`}. As demais ficam como estão.`}
+                </p>
+                <ul className={styles.stackSmall}>
+                  {preview.dates.map(day => {
+                    const name = calendarNames.get(day.date);
+                    return (
+                      <li key={day.date}>
+                        <strong>
+                          {displayDate(day.date)}
+                          {name && ` · ${name}`}
+                        </strong>{" "}
+                        · {stateLabel[day.before]} → {stateLabel[day.after]}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            ) : (
+              <p role="status">O rascunho já segue o calendário deste período.</p>
+            )}
+            {preview.conflicts.length > 0 && (
+              <div className={styles.stackSmall}>
+                <p>
+                  <strong>Resolva estes pontos antes de aplicar:</strong>
+                </p>
+                <ul>
+                  {preview.conflicts.map(item => (
+                    <li key={JSON.stringify([item.date, item.reason])}>
+                      {displayDate(item.date)} · {item.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {preview.calendar && (
+              <details>
+                <summary className={styles.disclosureTrigger}>Ver feriados do período</summary>
+                {preview.calendar.length ? (
+                  <ul>
+                    {preview.calendar.map(day => (
+                      <li key={day.date}>
+                        {displayDate(day.date)} · {day.name} · {day.state === "CLOSED" ? "Loja fechada" : "Loja aberta"}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className={styles.muted}>Nenhum feriado no calendário deste período.</p>
+                )}
+              </details>
+            )}
+            {preview.dates.length > 0 &&
+              !preview.conflicts.length &&
+              (applyDisabledReason ? (
+                <p className={styles.muted}>{applyDisabledReason}</p>
+              ) : (
+                preview.impactToken && (
+                  <div className={styles.actions}>
+                    <button type="button" className={primaryClass} disabled={Boolean(pending)} onClick={apply}>
+                      {pending === "APPLY" ? "Atualizando feriados…" : "Atualizar só os feriados"}
+                    </button>
+                  </div>
+                )
+              ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }

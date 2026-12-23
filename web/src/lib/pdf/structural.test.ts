@@ -5,11 +5,7 @@ import { degrees, PDFDict, PDFDocument, PDFName, PDFPageLeaf, PDFString } from "
 import { afterEach, describe, expect, it } from "vitest";
 import { runWithPdfAbortSignal } from "@/lib/pdf/execution-abort";
 import type { PdfManifest } from "@/lib/pdf/schema";
-import {
-  buildStructuralPdf,
-  PdfStructureError,
-  splitStructuralPdf,
-} from "@/lib/pdf/structural";
+import { buildStructuralPdf, PdfStructureError, splitStructuralPdf } from "@/lib/pdf/structural";
 
 const originalStorageDirectory = process.env.PDF_STORAGE_DIR;
 let temporaryDirectory: string | null = null;
@@ -22,10 +18,7 @@ afterEach(async () => {
   }
 });
 
-async function createInput(
-  storageKey: string,
-  sizes: Array<[number, number]>,
-) {
+async function createInput(storageKey: string, sizes: Array<[number, number]>) {
   const document = await PDFDocument.create();
   sizes.forEach(([width, height]) => {
     document.addPage([width, height]);
@@ -54,23 +47,35 @@ async function createLinkedInput() {
   target.drawText("Exemplo sintético da página 2");
   const { context } = document;
   const link = { Type: "Annot", Subtype: "Link", P: page.ref, Rect: [0, 0, 50, 50] };
-  const direct = context.register(context.obj({
-    ...link, Dest: [target.ref, "XYZ", 15, 20, null],
-  }));
+  const direct = context.register(
+    context.obj({
+      ...link,
+      Dest: [target.ref, "XYZ", 15, 20, null],
+    }),
+  );
   const goTo = context.register(context.obj({ S: "GoTo", D: [target.ref, "Fit"] }));
   const action = context.register(context.obj({ ...link, A: goTo }));
-  const external = context.register(context.obj({
-    ...link, A: { S: "URI", URI: PDFString.of("https://example.org/") },
-  }));
+  const external = context.register(
+    context.obj({
+      ...link,
+      A: { S: "URI", URI: PDFString.of("https://example.org/") },
+    }),
+  );
   page.node.set(PDFName.of("Annots"), context.obj([direct, action, external]));
   await writeInput(storageKey, document);
   return new Map([["source", { id: "source", originalName: "linked.pdf", storageKey }]]);
 }
 
 function linkedManifest(sourcePages: number[]): PdfManifest {
-  return { version: 1, pages: sourcePages.map((sourcePage, index) => ({
-    id: `page-${index}`, artifactId: "source", sourcePage, rotation: 0,
-  })) };
+  return {
+    version: 1,
+    pages: sourcePages.map((sourcePage, index) => ({
+      id: `page-${index}`,
+      artifactId: "source",
+      sourcePage,
+      rotation: 0,
+    })),
+  };
 }
 
 function readLinks(document: PDFDocument, pageIndex: number) {
@@ -87,8 +92,7 @@ function readLinks(document: PDFDocument, pageIndex: number) {
 }
 
 function numberOfPageObjects(document: PDFDocument) {
-  return document.context.enumerateIndirectObjects()
-    .filter(([, object]) => object instanceof PDFPageLeaf).length;
+  return document.context.enumerateIndirectObjects().filter(([, object]) => object instanceof PDFPageLeaf).length;
 }
 
 describe("structural PDF processing", () => {
@@ -108,7 +112,9 @@ describe("structural PDF processing", () => {
     manifest.pages.reverse();
     const output = await PDFDocument.load(await buildStructuralPdf({ inputs, manifest }));
     expect(output.getPages().map(p => [p.getWidth(), p.getHeight(), p.getRotation().angle])).toEqual([
-      [250, 300, 90], [375, 450, 270], [150, 200, 0],
+      [250, 300, 90],
+      [375, 450, 270],
+      [150, 200, 0],
     ]);
     expect(output.getPage(2).getCropBox()).toEqual(manifest.pages[2].crop);
     expect(readLinks(output, 2).goTo).toBe(`[ ${output.getPage(0).ref.toString()} /Fit ]`);
@@ -141,9 +147,13 @@ describe("structural PDF processing", () => {
   it("does not copy pages referenced by links into the separate split output", async () => {
     const inputs = await createLinkedInput();
     const outputs: PDFDocument[] = [];
-    await splitStructuralPdf({ inputs, manifest: linkedManifest([1, 2]), async onOutput(_instruction, bytes, index) {
-      outputs[index] = await PDFDocument.load(bytes);
-    } });
+    await splitStructuralPdf({
+      inputs,
+      manifest: linkedManifest([1, 2]),
+      async onOutput(_instruction, bytes, index) {
+        outputs[index] = await PDFDocument.load(bytes);
+      },
+    });
     expect(outputs.map(numberOfPageObjects)).toEqual([1, 1]);
     expect(readLinks(outputs[0], 0)).toEqual({ direct: undefined, goTo: undefined, external: "https://example.org/" });
   });
@@ -152,20 +162,33 @@ describe("structural PDF processing", () => {
     temporaryDirectory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-"));
     process.env.PDF_STORAGE_DIR = temporaryDirectory;
     const storageKey = "job/input/a.pdf";
-    await createInput(storageKey, [[100, 200], [200, 300]]);
+    await createInput(storageKey, [
+      [100, 200],
+      [200, 300],
+    ]);
     const controller = new AbortController();
     const reason = new Error("test cancellation");
     const outputs: number[] = [];
-    await expect(runWithPdfAbortSignal(controller.signal, () => splitStructuralPdf({
-      inputs: new Map([["source", { id: "source", originalName: "a.pdf", storageKey }]]),
-      manifest: { version: 1, pages: [1, 2].map((sourcePage) => ({
-        id: String(sourcePage), artifactId: "source", sourcePage, rotation: 0,
-      })) },
-      onOutput(_page, _bytes, index) {
-        outputs.push(index);
-        controller.abort(reason);
-      },
-    }))).rejects.toBe(reason);
+    await expect(
+      runWithPdfAbortSignal(controller.signal, () =>
+        splitStructuralPdf({
+          inputs: new Map([["source", { id: "source", originalName: "a.pdf", storageKey }]]),
+          manifest: {
+            version: 1,
+            pages: [1, 2].map(sourcePage => ({
+              id: String(sourcePage),
+              artifactId: "source",
+              sourcePage,
+              rotation: 0,
+            })),
+          },
+          onOutput(_page, _bytes, index) {
+            outputs.push(index);
+            controller.abort(reason);
+          },
+        }),
+      ),
+    ).rejects.toBe(reason);
     expect(outputs).toEqual([0]);
   });
 
@@ -277,8 +300,7 @@ describe("structural PDF processing", () => {
       [100, 200],
       [300, 400],
     ]);
-    const outputs: Array<{ index: number; size: { width: number; height: number } }> =
-      [];
+    const outputs: Array<{ index: number; size: { width: number; height: number } }> = [];
 
     await splitStructuralPdf({
       inputs: new Map([

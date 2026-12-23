@@ -18,7 +18,8 @@ export function solveOwner(_request: Request, actor: EscalaActor): string {
   let identity: string;
   if (actor.moduleSessionId) identity = `module:${actor.moduleSessionId}`;
   else {
-    if (!actor.userId || !actor.accountSessionId) throw new EscalaError(401, "ESCALA_ACCESS_REQUIRED", "Seu acesso precisa ser renovado. Entre novamente sem descartar o rascunho.");
+    if (!actor.userId || !actor.accountSessionId)
+      throw new EscalaError(401, "ESCALA_ACCESS_REQUIRED", "Seu acesso precisa ser renovado. Entre novamente sem descartar o rascunho.");
     identity = `account:${actor.userId}:${actor.accountSessionId}`;
   }
   return createHash("sha256").update(`${actor.tenantId}\0${identity}`).digest("hex");
@@ -46,15 +47,23 @@ async function owned(actor: EscalaActor, ownerKey: string, operationId: string) 
 async function cleanup(ownerKey: string, tenantId: string) {
   const now = new Date();
   // Expiry is much longer than the Python process deadline. A late result still loses its CAS below.
-  await prisma.escalaSolveOperation.updateMany({ where: { tenantId, ownerKey, state: { in: [...active] }, expiresAt: { lt: now } }, data: { state: "TIMED_OUT", finishedAt: now } });
-  const expired = await prisma.escalaSolveOperation.findMany({ where: { tenantId, ownerKey, state: { in: [...final] }, expiresAt: { lt: new Date(Date.now() - 86_400_000) } }, select: { id: true }, take: 50 });
+  await prisma.escalaSolveOperation.updateMany({
+    where: { tenantId, ownerKey, state: { in: [...active] }, expiresAt: { lt: now } },
+    data: { state: "TIMED_OUT", finishedAt: now },
+  });
+  const expired = await prisma.escalaSolveOperation.findMany({
+    where: { tenantId, ownerKey, state: { in: [...final] }, expiresAt: { lt: new Date(Date.now() - 86_400_000) } },
+    select: { id: true },
+    take: 50,
+  });
   if (expired.length) await prisma.escalaSolveOperation.deleteMany({ where: { id: { in: expired.map(value => value.id) }, state: { in: [...final] } } });
 }
 
 export async function startGenerationOperation(actor: EscalaActor, ownerKey: string, workspaceId: string, expectedRevision: number) {
   const workspace = await getEscala(actor, workspaceId);
   await requireEscalaCapability(actor, "schedule.generate", workspace.input.branchCode);
-  if (workspace.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_REVISION_CONFLICT", "A escala mudou. Atualize a proposta antes de calcular novamente.");
+  if (workspace.revision !== expectedRevision)
+    throw new EscalaError(409, "ESCALA_REVISION_CONFLICT", "A escala mudou. Atualize a proposta antes de calcular novamente.");
   if (workspace.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação como rascunho antes de gerar uma proposta.");
   checkWorkforceReady(workspace);
   assertGenerationRosterReady(workspace.input, workspace.workforce?.officialFpre136EmployeeIds);
@@ -63,15 +72,22 @@ export async function startGenerationOperation(actor: EscalaActor, ownerKey: str
     const operation = await prisma.$transaction(async tx => {
       await lockEscalaAccess(tx, actor.tenantId);
       await requireEscalaCapability(actor, "schedule.generate", workspace.input.branchCode, tx);
-      const current = await tx.escalaWorkspace.findFirst({ where: { id: workspaceId, tenantId: actor.tenantId, revision: expectedRevision }, select: { revision: true } });
+      const current = await tx.escalaWorkspace.findFirst({
+        where: { id: workspaceId, tenantId: actor.tenantId, revision: expectedRevision },
+        select: { revision: true },
+      });
       if (!current) throw new EscalaError(409, "ESCALA_REVISION_CONFLICT", "A revisão mudou antes do início do cálculo.");
       await checkWorkforceWrite(tx, actor.tenantId, workspace);
       if (workspace.approvedPolicyVersionId) {
         await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, tx, workspace.input);
       }
-      const existing = await tx.escalaSolveOperation.count({ where: { tenantId: actor.tenantId, ownerKey, state: { in: [...active] }, expiresAt: { gt: new Date() } } });
+      const existing = await tx.escalaSolveOperation.count({
+        where: { tenantId: actor.tenantId, ownerKey, state: { in: [...active] }, expiresAt: { gt: new Date() } },
+      });
       if (existing) throw new EscalaSolverError("SOLVER_BUSY");
-      return tx.escalaSolveOperation.create({ data: { tenantId: actor.tenantId, workspaceId, expectedRevision, ownerKey, expiresAt: new Date(Date.now() + 120_000) } });
+      return tx.escalaSolveOperation.create({
+        data: { tenantId: actor.tenantId, workspaceId, expectedRevision, ownerKey, expiresAt: new Date(Date.now() + 120_000) },
+      });
     });
     return publicState(operation);
   } catch (error) {
@@ -86,15 +102,22 @@ function capability(operation: Operation) {
 
 export async function cancelGenerationOperation(actor: EscalaActor, ownerKey: string, operationId: string) {
   const operation = await owned(actor, ownerKey, operationId);
-  if (final.includes(operation.state as typeof final[number])) return publicState(operation);
-  const created = await prisma.escalaSolveOperation.updateMany({ where: { id: operation.id, state: "CREATED" }, data: { state: "CANCELLED", finishedAt: new Date() } });
+  if (final.includes(operation.state as (typeof final)[number])) return publicState(operation);
+  const created = await prisma.escalaSolveOperation.updateMany({
+    where: { id: operation.id, state: "CREATED" },
+    data: { state: "CANCELLED", finishedAt: new Date() },
+  });
   if (!created.count) {
     await prisma.escalaSolveOperation.updateMany({ where: { id: operation.id, state: "RUNNING" }, data: { state: "CANCEL_REQUESTED" } });
     const current = await prisma.escalaSolveOperation.findUniqueOrThrow({ where: { id: operation.id } });
     if (current.state === "CANCEL_REQUESTED") {
       const state = await cancelSolverOperation(capability(current));
       // A completed Python calculation is stopped work, but cancellation won the app CAS.
-      if (state !== "CANCEL_REQUESTED") await prisma.escalaSolveOperation.updateMany({ where: { id: operation.id, state: "CANCEL_REQUESTED" }, data: { state: state === "TIMED_OUT" ? "TIMED_OUT" : "CANCELLED", finishedAt: new Date() } });
+      if (state !== "CANCEL_REQUESTED")
+        await prisma.escalaSolveOperation.updateMany({
+          where: { id: operation.id, state: "CANCEL_REQUESTED" },
+          data: { state: state === "TIMED_OUT" ? "TIMED_OUT" : "CANCELLED", finishedAt: new Date() },
+        });
     }
   }
   return publicState(await prisma.escalaSolveOperation.findUniqueOrThrow({ where: { id: operation.id } }));
@@ -103,12 +126,13 @@ export async function cancelGenerationOperation(actor: EscalaActor, ownerKey: st
 export async function generationOperationStatus(actor: EscalaActor, ownerKey: string, operationId: string) {
   const operation = await owned(actor, ownerKey, operationId);
   const now = new Date();
-  if (active.includes(operation.state as typeof active[number]) && operation.expiresAt <= now) {
+  if (active.includes(operation.state as (typeof active)[number]) && operation.expiresAt <= now) {
     const where = { id: operationId, expiresAt: { lte: now } };
     const data = { state: "TIMED_OUT" as const, finishedAt: now };
     if (operation.state === "CREATED") {
       const unclaimed = await prisma.escalaSolveOperation.updateMany({
-        where: { ...where, state: "CREATED" }, data,
+        where: { ...where, state: "CREATED" },
+        data,
       });
       if (unclaimed.count) return publicState({ ...operation, ...data });
     }
@@ -116,11 +140,15 @@ export async function generationOperationStatus(actor: EscalaActor, ownerKey: st
     // A claim racing expiry can win before the CREATED CAS. Expire only a
     // still-active row; never replace a completion or confirmed cancellation.
     const expired = await prisma.escalaSolveOperation.updateMany({
-      where: { ...where, state: { in: [...running] } }, data,
+      where: { ...where, state: { in: [...running] } },
+      data,
     });
     if (expired.count) {
-      try { await cancelSolverOperation(capability(operation)); }
-      catch { /* The solver's independent process deadline remains in force. */ }
+      try {
+        await cancelSolverOperation(capability(operation));
+      } catch {
+        /* The solver's independent process deadline remains in force. */
+      }
     }
     return publicState(await prisma.escalaSolveOperation.findUniqueOrThrow({ where: { id: operationId } }));
   }
@@ -143,7 +171,15 @@ function operationStateConflict() {
   return new EscalaError(409, "ESCALA_OPERATION_CHANGED", "O estado do cálculo mudou. Confira a revisão antes de gerar uma nova proposta.");
 }
 
-export async function runGenerationOperation(actor: EscalaActor, ownerKey: string, operationId: string, workspaceId: string, expectedRevision: number, signal: AbortSignal, comparisonReference?: unknown) {
+export async function runGenerationOperation(
+  actor: EscalaActor,
+  ownerKey: string,
+  operationId: string,
+  workspaceId: string,
+  expectedRevision: number,
+  signal: AbortSignal,
+  comparisonReference?: unknown,
+) {
   const operation = await owned(actor, ownerKey, operationId);
   assertOperationVersion(operation, workspaceId, expectedRevision);
   const scope = { id: operationId, tenantId: actor.tenantId, ownerKey, workspaceId, expectedRevision };
@@ -161,15 +197,20 @@ export async function runGenerationOperation(actor: EscalaActor, ownerKey: strin
   if (signal.aborted) return rejectAborted();
   const startedAt = new Date();
   const claimed = await prisma.escalaSolveOperation.updateMany({
-    where: { ...scope, state: "CREATED", expiresAt: { gt: startedAt } }, data: { state: "RUNNING", startedAt },
+    where: { ...scope, state: "CREATED", expiresAt: { gt: startedAt } },
+    data: { state: "RUNNING", startedAt },
   });
   if (!claimed.count) return rejectLostTransition();
 
   let proposal: Awaited<ReturnType<typeof generateEscala>>;
   try {
-    proposal = await generateEscala(actor, workspaceId, expectedRevision, { ...capability(operation), signal, ...(comparisonReference === undefined ? {} : { comparisonReference }) });
+    proposal = await generateEscala(actor, workspaceId, expectedRevision, {
+      ...capability(operation),
+      signal,
+      ...(comparisonReference === undefined ? {} : { comparisonReference }),
+    });
   } catch (error) {
-    if (signal.aborted || error instanceof EscalaSolverError && error.code === "SOLVER_CANCELLED") return rejectAborted();
+    if (signal.aborted || (error instanceof EscalaSolverError && error.code === "SOLVER_CANCELLED")) return rejectAborted();
     const finishedAt = new Date();
     const failed = await prisma.escalaSolveOperation.updateMany({
       where: { ...scope, state: "RUNNING", expiresAt: { gt: finishedAt } },
@@ -182,7 +223,8 @@ export async function runGenerationOperation(actor: EscalaActor, ownerKey: strin
   if (signal.aborted) return rejectAborted();
   const finishedAt = new Date();
   const completed = await prisma.escalaSolveOperation.updateMany({
-    where: { ...scope, state: "RUNNING", expiresAt: { gt: finishedAt } }, data: { state: "COMPLETED", finishedAt },
+    where: { ...scope, state: "RUNNING", expiresAt: { gt: finishedAt } },
+    data: { state: "COMPLETED", finishedAt },
   });
   if (!completed.count) return rejectLostTransition();
   const current = await owned(actor, ownerKey, operationId);

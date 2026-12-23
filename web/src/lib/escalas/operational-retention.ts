@@ -17,19 +17,25 @@ export async function cleanupExpiredEscalaOperations({ dryRun = false } = {}) {
   const operations = prisma.escalaSolveOperation;
   const sessions = prisma.escalaModuleSession;
   if (dryRun) {
-    const [solveCount, sessionCount] = await Promise.all([
-      operations.count({ where: terminal }), sessions.count({ where: expired }),
-    ]);
+    const [solveCount, sessionCount] = await Promise.all([operations.count({ where: terminal }), sessions.count({ where: expired })]);
     return { solves: solveCount, sessions: sessionCount };
   }
 
   const oldSolves = await operations.findMany({ ...batch, where: terminal });
-  const solves = oldSolves.length ? (await operations.deleteMany({
-    where: { ...terminal, id: { in: oldSolves.map(row => row.id) } },
-  })).count : 0;
+  const solves = oldSolves.length
+    ? (
+        await operations.deleteMany({
+          where: { ...terminal, id: { in: oldSolves.map(row => row.id) } },
+        })
+      ).count
+    : 0;
   const oldSessions = await sessions.findMany({ ...batch, where: expired });
-  const sessionCount = oldSessions.length ? (await sessions.deleteMany({
-    where: { ...expired, id: { in: oldSessions.map(row => row.id) } },
-  })).count : 0;
+  const sessionCount = oldSessions.length
+    ? (
+        await sessions.deleteMany({
+          where: { ...expired, id: { in: oldSessions.map(row => row.id) } },
+        })
+      ).count
+    : 0;
   return { solves, sessions: sessionCount };
 }

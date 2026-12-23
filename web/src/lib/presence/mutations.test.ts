@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  releasePresenceGift,
-  reservePresenceGift,
-  updatePresenceConfirmation,
-} from "@/lib/presence/mutations";
+import { releasePresenceGift, reservePresenceGift, updatePresenceConfirmation } from "@/lib/presence/mutations";
 
 const mocks = vi.hoisted(() => {
   const tx = {
@@ -27,9 +23,7 @@ const mocks = vi.hoisted(() => {
   return {
     tx,
     prisma: {
-      $transaction: vi.fn(
-        async (callback: (value: typeof tx) => unknown) => callback(tx),
-      ),
+      $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx)),
     },
   };
 });
@@ -60,21 +54,17 @@ describe("presence confirmation mutations", () => {
     });
     mocks.tx.presenceEvent.update.mockResolvedValue({ publicRevision: 3 });
 
-    await expect(
-      updatePresenceConfirmation(
-        context,
-        { status: "CONFIRMED", adultCount: 6, childCount: 4 },
-        new Date("2026-08-20T00:00:00Z"),
-      ),
-    ).resolves.toEqual({
-      ok: true,
-      value: {
-        revision: 3,
-        rsvpStatus: "CONFIRMED",
-        adultCount: 6,
-        childCount: 4,
+    await expect(updatePresenceConfirmation(context, { status: "CONFIRMED", adultCount: 6, childCount: 4 }, new Date("2026-08-20T00:00:00Z"))).resolves.toEqual(
+      {
+        ok: true,
+        value: {
+          revision: 3,
+          rsvpStatus: "CONFIRMED",
+          adultCount: 6,
+          childCount: 4,
+        },
       },
-    });
+    );
 
     expect(mocks.tx.presenceGuest.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -97,21 +87,17 @@ describe("presence confirmation mutations", () => {
     });
     mocks.tx.presenceEvent.update.mockResolvedValue({ publicRevision: 4 });
 
-    await expect(
-      updatePresenceConfirmation(
-        context,
-        { status: "CONFIRMED", adultCount: 2, childCount: 1 },
-        new Date("2026-08-20T00:00:00Z"),
-      ),
-    ).resolves.toEqual({
-      ok: true,
-      value: {
-        revision: 4,
-        rsvpStatus: "CONFIRMED",
-        adultCount: 2,
-        childCount: 1,
+    await expect(updatePresenceConfirmation(context, { status: "CONFIRMED", adultCount: 2, childCount: 1 }, new Date("2026-08-20T00:00:00Z"))).resolves.toEqual(
+      {
+        ok: true,
+        value: {
+          revision: 4,
+          rsvpStatus: "CONFIRMED",
+          adultCount: 2,
+          childCount: 1,
+        },
       },
-    });
+    );
     expect(mocks.tx.presenceGuest.update).toHaveBeenCalledOnce();
     expect(mocks.tx.presenceActivity.create).toHaveBeenCalledOnce();
   });
@@ -128,9 +114,7 @@ describe("presence gift mutations", () => {
     });
     mocks.tx.presenceEvent.update.mockResolvedValue({ publicRevision: 5 });
 
-    await expect(
-      reservePresenceGift(context, "gift-1"),
-    ).resolves.toEqual({ ok: true, value: { revision: 5 } });
+    await expect(reservePresenceGift(context, "gift-1")).resolves.toEqual({ ok: true, value: { revision: 5 } });
 
     expect(mocks.tx.$queryRaw).toHaveBeenCalledOnce();
     expect(mocks.tx.presenceGiftReservation.create).toHaveBeenCalledWith({
@@ -161,9 +145,7 @@ describe("presence gift mutations", () => {
     });
     mocks.tx.presenceGiftReservation.count.mockResolvedValue(1);
 
-    await expect(
-      reservePresenceGift(context, "gift-1"),
-    ).resolves.toEqual({ ok: false, code: "CONFLICT" });
+    await expect(reservePresenceGift(context, "gift-1")).resolves.toEqual({ ok: false, code: "CONFLICT" });
 
     expect(mocks.tx.$queryRaw).toHaveBeenCalledOnce();
     expect(mocks.tx.presenceGiftReservation.create).not.toHaveBeenCalled();
@@ -183,9 +165,7 @@ describe("presence gift mutations", () => {
       publicRevision: 7,
     });
 
-    await expect(
-      releasePresenceGift(context, "gift-1"),
-    ).resolves.toEqual({ ok: true, value: { revision: 7 } });
+    await expect(releasePresenceGift(context, "gift-1")).resolves.toEqual({ ok: true, value: { revision: 7 } });
 
     expect(mocks.tx.$queryRaw).toHaveBeenCalledOnce();
     expect(mocks.tx.presenceGiftReservation.delete).not.toHaveBeenCalled();

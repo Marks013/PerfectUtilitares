@@ -13,18 +13,8 @@ import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { prisma } from "@/lib/prisma";
 import { reservePhotoProcessing } from "@/lib/photos/processing-slots";
-import {
-  MAX_IMAGE_BYTES,
-  PhotoProcessingError,
-  processPhoto,
-} from "@/lib/photos/processor";
-import {
-  isUploadedFile,
-  parseCropArea,
-  parsePhotoSettings,
-  readPhotoInput,
-  zodIssues,
-} from "@/lib/photos/request";
+import { MAX_IMAGE_BYTES, PhotoProcessingError, processPhoto } from "@/lib/photos/processor";
+import { isUploadedFile, parseCropArea, parsePhotoSettings, readPhotoInput, zodIssues } from "@/lib/photos/request";
 import { recordUserUsage } from "@/lib/usage/record";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 
@@ -32,12 +22,7 @@ export const runtime = "nodejs";
 
 function processingErrorResponse(error: unknown) {
   if (error instanceof z.ZodError) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise as configurações da foto.",
-      zodIssues(error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise as configurações da foto.", zodIssues(error));
   }
 
   if (error instanceof PhotoProcessingError) {
@@ -45,11 +30,7 @@ function processingErrorResponse(error: unknown) {
   }
 
   Sentry.captureException(error);
-  return jsonError(
-    500,
-    "PHOTO_PROCESSING_FAILED",
-    "Não foi possível processar a foto. Tente novamente em instantes.",
-  );
+  return jsonError(500, "PHOTO_PROCESSING_FAILED", "Não foi possível processar a foto. Tente novamente em instantes.");
 }
 
 export function GET() {
@@ -101,11 +82,7 @@ export async function POST(request: Request) {
     const file = formData.get("file");
 
     if (!isUploadedFile(file)) {
-      return jsonError(
-        400,
-        "PHOTO_REQUIRED",
-        "Selecione uma foto JPG, PNG ou WEBP para processar.",
-      );
+      return jsonError(400, "PHOTO_REQUIRED", "Selecione uma foto JPG, PNG ou WEBP para processar.");
     }
 
     const settings = parsePhotoSettings(formData);

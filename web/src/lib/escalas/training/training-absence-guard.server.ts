@@ -20,16 +20,30 @@ export async function assertNoTrainingAbsenceOverlap(tx: Prisma.TransactionClien
   }
   const rows = await tx.escalaWorkspace.findMany({
     where: {
-      tenantId, status: "DRAFT", endDate: { gte: first },
+      tenantId,
+      status: "DRAFT",
+      endDate: { gte: first },
       ...(last ? { startDate: { lte: last } } : {}),
-      revisions: { some: { tenantId, OR: [
-        { input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } },
-        { input: { path: ["trainingTransfers"], array_contains: [{ direction: "INBOUND" }] } },
-      ] } },
+      revisions: {
+        some: {
+          tenantId,
+          OR: [
+            { input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } },
+            { input: { path: ["trainingTransfers"], array_contains: [{ direction: "INBOUND" }] } },
+          ],
+        },
+      },
     },
-    select: { branchCode: true, revision: true, revisions: {
-      where: { tenantId }, orderBy: { revision: "desc" }, take: 1, select: { revision: true, status: true, input: true },
-    } },
+    select: {
+      branchCode: true,
+      revision: true,
+      revisions: {
+        where: { tenantId },
+        orderBy: { revision: "desc" },
+        take: 1,
+        select: { revision: true, status: true, input: true },
+      },
+    },
   });
   for (const row of rows) {
     // Historical records can select the row in SQL, but only its current revision
@@ -48,8 +62,11 @@ export async function assertNoTrainingAbsenceOverlap(tx: Prisma.TransactionClien
         const overlap = ranges.find(event => event.startDate <= end && (event.endDate === null || day.date <= event.endDate));
         if (!overlap) continue;
         const date = overlap.startDate < day.date ? day.date : overlap.startDate;
-        throw new EscalaError(409, "ESCALA_TRAINING_ABSENCE_OVERLAP",
-          `Já existe treinamento confirmado em ${date.split("-").reverse().join("/")}. Confira a realocação antes de lançar o afastamento.`);
+        throw new EscalaError(
+          409,
+          "ESCALA_TRAINING_ABSENCE_OVERLAP",
+          `Já existe treinamento confirmado em ${date.split("-").reverse().join("/")}. Confira a realocação antes de lançar o afastamento.`,
+        );
       }
     }
   }

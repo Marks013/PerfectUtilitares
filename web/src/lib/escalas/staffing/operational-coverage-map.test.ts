@@ -4,16 +4,31 @@ import { coverageBasis } from "../generation/automatic-coverage";
 import { buildOperationalCoverageMaps } from "./operational-coverage-map";
 import type { EscalaInput } from "../types";
 
-const date = "2026-12-02", previous = "2026-12-01", sectors = ["Caixa"];
+const date = "2026-12-02",
+  previous = "2026-12-01",
+  sectors = ["Caixa"];
 const make = () => {
   const input = newInput("07", "Filial de teste", "2026-12", 42);
-  input.shifts = [{ id: "split", name: "Principal", segments: [
-    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
-    { start: 780, end: 915, kind: "WORK" }, { start: 915, end: 930, kind: "PAID_BREAK" },
-    { start: 930, end: 1020, kind: "WORK" },
-  ] }];
+  input.shifts = [
+    {
+      id: "split",
+      name: "Principal",
+      segments: [
+        { start: 480, end: 720, kind: "WORK" },
+        { start: 720, end: 780, kind: "BREAK" },
+        { start: 780, end: 915, kind: "WORK" },
+        { start: 915, end: 930, kind: "PAID_BREAK" },
+        { start: 930, end: 1020, kind: "WORK" },
+      ],
+    },
+  ];
   input.employees = Array.from({ length: 3 }, (_, i) => ({
-    ...newEmployee(42, "split"), id: `p${i}`, registration: `00${i}`, name: `Pessoa ${i}`, role: "Operador", sector: "Caixa",
+    ...newEmployee(42, "split"),
+    id: `p${i}`,
+    registration: `00${i}`,
+    name: `Pessoa ${i}`,
+    role: "Operador",
+    sector: "Caixa",
   }));
   input.assignments = input.employees.map(person => ({ date, employeeId: person.id, kind: "WORK", shiftId: "split" }));
   return input;
@@ -23,7 +38,8 @@ const reference = { id: "target", sector: "Caixa", date, start: 660, end: 840, m
 
 describe("daily operating coverage map", () => {
   it("reports exact work blocks and interruptions from first to last known clock", () => {
-    const input = make(), original = structuredClone(input);
+    const input = make(),
+      original = structuredClone(input);
     const result = map(input);
     expect(result).toMatchObject({ firstEntry: 480, lastExit: 1020, start: 480, end: 1020, critical: null, margin: null, demandPeak: null, incomplete: false });
     expect(result.windows).toEqual([
@@ -35,7 +51,14 @@ describe("daily operating coverage map", () => {
     ]);
     expect(result.peak).toMatchObject({ start: 480, end: 720, present: 3 });
     expect(result.pausePeak).toMatchObject({ start: 720, end: 780, meal: 3 });
-    expect(result.shifts[0]).toMatchObject({ label: "Principal", people: 3, breaks: [{ start: 720, end: 780, paid: false }, { start: 915, end: 930, paid: true }] });
+    expect(result.shifts[0]).toMatchObject({
+      label: "Principal",
+      people: 3,
+      breaks: [
+        { start: 720, end: 780, paid: false },
+        { start: 915, end: 930, paid: true },
+      ],
+    });
     expect(input).toEqual(original);
   });
 
@@ -67,8 +90,10 @@ describe("daily operating coverage map", () => {
   it("keeps work in the first period after a paid pause and only starts the second after the unpaid interval", () => {
     const input = make();
     const parts: EscalaInput["shifts"][number]["segments"] = [
-      { kind: "WORK", start: 480, end: 600 }, { kind: "PAID_BREAK", start: 600, end: 615 },
-      { kind: "WORK", start: 615, end: 720 }, { kind: "BREAK", start: 720, end: 780 },
+      { kind: "WORK", start: 480, end: 600 },
+      { kind: "PAID_BREAK", start: 600, end: 615 },
+      { kind: "WORK", start: 615, end: 720 },
+      { kind: "BREAK", start: 720, end: 780 },
       { kind: "WORK", start: 780, end: 1020 },
     ];
     input.shifts[0].segments = [...parts].reverse();
@@ -80,7 +105,11 @@ describe("daily operating coverage map", () => {
       { start: 780, end: 1020, present: 3, first: 0, later: 3, meal: 0, paidPause: 0 },
     ]);
     expect(buildOperationalCoverageMaps(input, date, sectors).bands.get("p0")).toEqual([
-      { ...parts[0], block: "FIRST" }, parts[1], { ...parts[2], block: "FIRST" }, parts[3], { ...parts[4], block: "LATER" },
+      { ...parts[0], block: "FIRST" },
+      parts[1],
+      { ...parts[2], block: "FIRST" },
+      parts[3],
+      { ...parts[4], block: "LATER" },
     ]);
     input.shifts[0].segments = parts.slice(0, 3);
     expect(map(input).windows.at(-1)).toMatchObject({ start: 615, first: 3, later: 0 });
@@ -90,8 +119,12 @@ describe("daily operating coverage map", () => {
     const input = make();
     input.assignments = input.assignments.slice(0, 1);
     input.demands = [{ ...reference, start: 540, end: 600, minimum: 4 }];
-    expect(map(input)).toMatchObject({ incomplete: true, critical: null, margin: null,
-      demandPeak: { sector: "Caixa", start: 540, end: 600, required: 4, present: 1, ruler: "CONFIRMED" } });
+    expect(map(input)).toMatchObject({
+      incomplete: true,
+      critical: null,
+      margin: null,
+      demandPeak: { sector: "Caixa", start: 540, end: 600, required: 4, present: 1, ruler: "CONFIRMED" },
+    });
     input.demands[0].estimated = true;
     input.coverageBasis = coverageBasis(input);
     expect(map(input)).toMatchObject({ incomplete: true, staleEstimate: false, critical: null, margin: null, demandPeak: null });
@@ -125,10 +158,15 @@ describe("daily operating coverage map", () => {
 
   it("clips an overnight carry-over to the civil day and ignores untimed, absent and filtered personnel", () => {
     const input = make();
-    input.shifts.push({ id: "night", name: "Noturno", segments: [
-      { kind: "WORK", start: 1320, end: 1440 }, { kind: "BREAK", start: 1440, end: 1470 },
-      { kind: "WORK", start: 1470, end: 1680 },
-    ] });
+    input.shifts.push({
+      id: "night",
+      name: "Noturno",
+      segments: [
+        { kind: "WORK", start: 1320, end: 1440 },
+        { kind: "BREAK", start: 1440, end: 1470 },
+        { kind: "WORK", start: 1470, end: 1680 },
+      ],
+    });
     input.employees[1].scheduleMode = "UNTIMED";
     input.employees[2].sector = "Outro";
     input.assignments = [
@@ -136,9 +174,17 @@ describe("daily operating coverage map", () => {
       { date, employeeId: "p1", kind: "DUTY" },
       { date, employeeId: "p2", kind: "WORK", shiftId: "split" },
     ];
-    expect(map(input)).toMatchObject({ start: 0, end: 240, firstEntry: 30, lastExit: 240,
-      windows: [{ start: 0, end: 30, present: 0, meal: 1 }, { start: 30, end: 240, present: 1, first: 0, later: 1 }],
-      sectors: [{ sector: "Caixa", peak: 1 }] });
+    expect(map(input)).toMatchObject({
+      start: 0,
+      end: 240,
+      firstEntry: 30,
+      lastExit: 240,
+      windows: [
+        { start: 0, end: 30, present: 0, meal: 1 },
+        { start: 30, end: 240, present: 1, first: 0, later: 1 },
+      ],
+      sectors: [{ sector: "Caixa", peak: 1 }],
+    });
     input.assignments.push({ date, employeeId: "p0", kind: "ABSENCE" });
     expect(map(input).windows).toEqual([]);
   });
@@ -147,13 +193,17 @@ describe("daily operating coverage map", () => {
     const input = make();
     input.assignments = [{ date: previous, employeeId: "p0", kind: "WORK", shiftId: "split" }];
     input.shifts[0].segments = [
-      { kind: "WORK", start: 1320, end: 1440 }, { kind: "PAID_BREAK", start: 1440, end: 1455 },
-      { kind: "WORK", start: 1455, end: 1500 }, { kind: "BREAK", start: 1500, end: 1530 },
+      { kind: "WORK", start: 1320, end: 1440 },
+      { kind: "PAID_BREAK", start: 1440, end: 1455 },
+      { kind: "WORK", start: 1455, end: 1500 },
+      { kind: "BREAK", start: 1500, end: 1530 },
       { kind: "WORK", start: 1530, end: 1680 },
     ];
     expect(buildOperationalCoverageMaps(input, date, sectors).bands.get("p0")).toEqual([
-      { start: 0, end: 15, kind: "PAID_BREAK" }, { start: 15, end: 60, kind: "WORK", block: "FIRST" },
-      { start: 60, end: 90, kind: "BREAK" }, { start: 90, end: 240, kind: "WORK", block: "LATER" },
+      { start: 0, end: 15, kind: "PAID_BREAK" },
+      { start: 15, end: 60, kind: "WORK", block: "FIRST" },
+      { start: 60, end: 90, kind: "BREAK" },
+      { start: 90, end: 240, kind: "WORK", block: "LATER" },
     ]);
   });
 });

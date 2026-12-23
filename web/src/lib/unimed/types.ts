@@ -1,19 +1,6 @@
-import type {
-  UnimedAccessLevel,
-  UnimedBillingClosure,
-  UnimedDocumentKind,
-  UserRole,
-} from "@/generated/prisma/client";
+import type { UnimedAccessLevel, UnimedBillingClosure, UnimedDocumentKind, UserRole } from "@/generated/prisma/client";
 
-export type UnimedAction =
-  | "VIEW"
-  | "CALCULATE"
-  | "GENERATE_DOCUMENT"
-  | "SEND_EMAIL"
-  | "IMPORT"
-  | "PUBLISH"
-  | "MANAGE_CONFIG"
-  | "MANAGE_ACCESS";
+export type UnimedAction = "VIEW" | "CALCULATE" | "GENERATE_DOCUMENT" | "SEND_EMAIL" | "IMPORT" | "PUBLISH" | "MANAGE_CONFIG" | "MANAGE_ACCESS";
 
 export type UnimedActor = {
   role: UserRole;
@@ -26,10 +13,7 @@ type UnimedMoneyComponents = {
   addonAmount: number;
 };
 
-type UnimedDependentMoneyComponents = Omit<
-  UnimedMoneyComponents,
-  "payrollPlanAmount"
-> & {
+type UnimedDependentMoneyComponents = Omit<UnimedMoneyComponents, "payrollPlanAmount"> & {
   clientId?: string;
   planEnrollmentDate?: string;
 };

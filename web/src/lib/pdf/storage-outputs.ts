@@ -1,12 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import {
-  mkdir,
-  open,
-  rename,
-  rm,
-  stat,
-} from "node:fs/promises";
+import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import {
   PDF_SIGNATURE,
@@ -20,11 +14,7 @@ import {
 } from "./storage-core";
 import { openStoredPdfFile } from "./storage-open";
 
-export async function writePdfOutput(
-  jobId: string,
-  fileName: string,
-  contents: Uint8Array,
-) {
+export async function writePdfOutput(jobId: string, fileName: string, contents: Uint8Array) {
   await validateGeneratedPdf(contents);
   const artifactId = randomUUID();
   const safeFileName = sanitizePdfFileName(encodeURIComponent(fileName));
@@ -55,17 +45,11 @@ export async function writePdfOutput(
   }
 }
 
-export async function writeBinaryOutput(
-  jobId: string,
-  fileName: string,
-  extension: "jpg" | "png",
-  contents: Uint8Array,
-) {
+export async function writeBinaryOutput(jobId: string, fileName: string, extension: "jpg" | "png", contents: Uint8Array) {
   await validateGeneratedImage(contents, extension);
   const artifactId = randomUUID();
   const decodedName = stripFileNameControlCharacters(path.basename(fileName)).trim();
-  const baseName =
-    decodedName.replace(/\.(?:jpe?g|png)$/i, "").slice(0, 170) || "pagina";
+  const baseName = decodedName.replace(/\.(?:jpe?g|png)$/i, "").slice(0, 170) || "pagina";
   const originalName = `${baseName}.${extension}`;
   const storageKey = `${jobId}/output/${artifactId}.${extension}`;
   const finalPath = resolveInsideStorage(storageKey);
@@ -92,16 +76,10 @@ export async function writeBinaryOutput(
   }
 }
 
-export async function writeOfficeOutput(
-  jobId: string,
-  fileName: string,
-  extension: "docx" | "xlsx",
-  contents: Uint8Array,
-) {
+export async function writeOfficeOutput(jobId: string, fileName: string, extension: "docx" | "xlsx", contents: Uint8Array) {
   const artifactId = randomUUID();
   const decodedName = stripFileNameControlCharacters(path.basename(fileName)).trim();
-  const baseName =
-    decodedName.replace(/\.(?:docx|xlsx)$/i, "").slice(0, 170) || "documento";
+  const baseName = decodedName.replace(/\.(?:docx|xlsx)$/i, "").slice(0, 170) || "documento";
   const originalName = `${baseName}.${extension}`;
   const storageKey = `${jobId}/output/${artifactId}.${extension}`;
   const finalPath = resolveInsideStorage(storageKey);
@@ -146,27 +124,14 @@ export async function reservePdfOutput(jobId: string, fileName: string) {
   };
 }
 
-export async function commitPdfOutput(
-  reservation: Awaited<ReturnType<typeof reservePdfOutput>>,
-) {
+export async function commitPdfOutput(reservation: Awaited<ReturnType<typeof reservePdfOutput>>) {
   const handle = await open(reservation.temporaryPath, "r+");
   const signature = Buffer.alloc(PDF_SIGNATURE.length);
 
   try {
-    const { bytesRead } = await handle.read(
-      signature,
-      0,
-      signature.length,
-      0,
-    );
-    if (
-      bytesRead !== PDF_SIGNATURE.length ||
-      !signature.equals(PDF_SIGNATURE)
-    ) {
-      throw new PdfStorageError(
-        "INVALID_PDF",
-        "O processador não gerou um arquivo PDF válido.",
-      );
+    const { bytesRead } = await handle.read(signature, 0, signature.length, 0);
+    if (bytesRead !== PDF_SIGNATURE.length || !signature.equals(PDF_SIGNATURE)) {
+      throw new PdfStorageError("INVALID_PDF", "O processador não gerou um arquivo PDF válido.");
     }
     await handle.sync();
   } finally {
@@ -189,9 +154,7 @@ export async function commitPdfOutput(
   };
 }
 
-export async function discardPdfOutput(
-  reservation: Awaited<ReturnType<typeof reservePdfOutput>>,
-) {
+export async function discardPdfOutput(reservation: Awaited<ReturnType<typeof reservePdfOutput>>) {
   await rm(reservation.temporaryPath, { force: true });
   await rm(reservation.finalPath, { force: true });
 }

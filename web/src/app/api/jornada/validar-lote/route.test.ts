@@ -10,10 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api/security", () => ({
   enforceSharedRateLimit: mocks.enforceSharedRateLimit,
   getOptionalSession: mocks.getOptionalSession,
-  jsonError: vi.fn(
-    (status: number, code: string, message: string) =>
-      Response.json({ error: { code, message } }, { status }),
-  ),
+  jsonError: vi.fn((status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status })),
   methodNotAllowed: vi.fn(
     (methods: string[]) =>
       new Response(null, {
@@ -61,10 +58,7 @@ import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 const ORIGINAL_EXCEL_API_KEY = process.env.JORNADA_EXCEL_API_KEY;
 const VALID_KEY = "excel-integration-key-1234567890";
 
-function validationRequest(options: {
-  authorization?: string;
-  origin?: string | null;
-} = {}) {
+function validationRequest(options: { authorization?: string; origin?: string | null } = {}) {
   const headers = new Headers();
 
   if (options.origin !== null) {
@@ -160,12 +154,7 @@ describe("Jornada batch validation API authorization", () => {
   });
 
   it("does not trust a Bearer token with a different value", async () => {
-    mocks.requireSameOrigin.mockReturnValue(
-      Response.json(
-        { error: { code: "ORIGIN_REQUIRED" } },
-        { status: 403 },
-      ),
-    );
+    mocks.requireSameOrigin.mockReturnValue(Response.json({ error: { code: "ORIGIN_REQUIRED" } }, { status: 403 }));
 
     const wrongKey = VALID_KEY.replace(/0$/, "1");
 
@@ -183,12 +172,7 @@ describe("Jornada batch validation API authorization", () => {
   });
 
   it("does not trust a Bearer token with a different length", async () => {
-    mocks.requireSameOrigin.mockReturnValue(
-      Response.json(
-        { error: { code: "ORIGIN_REQUIRED" } },
-        { status: 403 },
-      ),
-    );
+    mocks.requireSameOrigin.mockReturnValue(Response.json({ error: { code: "ORIGIN_REQUIRED" } }, { status: 403 }));
 
     const response = await POST(
       validationRequest({
@@ -205,12 +189,7 @@ describe("Jornada batch validation API authorization", () => {
   it("requires normal origin validation when the Excel key is not configured", async () => {
     delete process.env.JORNADA_EXCEL_API_KEY;
 
-    mocks.requireSameOrigin.mockReturnValue(
-      Response.json(
-        { error: { code: "ORIGIN_REQUIRED" } },
-        { status: 403 },
-      ),
-    );
+    mocks.requireSameOrigin.mockReturnValue(Response.json({ error: { code: "ORIGIN_REQUIRED" } }, { status: 403 }));
 
     const response = await POST(
       validationRequest({
@@ -261,16 +240,16 @@ describe("Jornada batch validation API authorization", () => {
 describe("Jornada batch validation upload", () => {
   it("validates a real XLSX sent as multipart", async () => {
     mocks.enforceSharedRateLimit.mockResolvedValue(null);
-    vi.mocked(prisma.jornadaRule.findMany).mockResolvedValue(
-      DEFAULT_JORNADA_RULES as Awaited<ReturnType<typeof prisma.jornadaRule.findMany>>,
-    );
+    vi.mocked(prisma.jornadaRule.findMany).mockResolvedValue(DEFAULT_JORNADA_RULES as Awaited<ReturnType<typeof prisma.jornadaRule.findMany>>);
     vi.mocked(prisma.codigoJornada.findMany).mockResolvedValue([]);
     const form = await syntheticForm();
-    const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
-      method: "POST",
-      headers: { origin: "http://localhost" },
-      body: form,
-    }));
+    const response = await POST(
+      new Request("http://localhost/api/jornada/validar-lote", {
+        method: "POST",
+        headers: { origin: "http://localhost" },
+        body: form,
+      }),
+    );
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -291,11 +270,13 @@ describe("Jornada batch validation upload", () => {
     vi.mocked(prisma.jornadaRule.findMany).mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.1:5432"));
     vi.mocked(prisma.codigoJornada.findMany).mockResolvedValue([]);
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
-      method: "POST",
-      headers: { origin: "http://localhost" },
-      body: await syntheticForm(),
-    }));
+    const response = await POST(
+      new Request("http://localhost/api/jornada/validar-lote", {
+        method: "POST",
+        headers: { origin: "http://localhost" },
+        body: await syntheticForm(),
+      }),
+    );
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain("ECONNREFUSED");
     expect(log).toHaveBeenCalledWith(expect.stringContaining("jornada_batch_failed"));
@@ -306,11 +287,13 @@ describe("Jornada batch validation upload", () => {
     mocks.enforceSharedRateLimit.mockResolvedValue(null);
     vi.mocked(requireResourceCapacity).mockRejectedValueOnce(new Error("ENOENT: statfs '/srv/app/storage'"));
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
-      method: "POST",
-      headers: { origin: "http://localhost" },
-      body: await syntheticForm(),
-    }));
+    const response = await POST(
+      new Request("http://localhost/api/jornada/validar-lote", {
+        method: "POST",
+        headers: { origin: "http://localhost" },
+        body: await syntheticForm(),
+      }),
+    );
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain("statfs");
     log.mockRestore();
@@ -325,20 +308,20 @@ describe("Jornada batch validation upload", () => {
     files["xl/worksheets/sheet1.xml"] = strToU8('<worksheet><sheetData><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>');
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array(zipSync(files))]), "grande.xlsx");
-    const response = await POST(new Request("http://localhost/api/jornada/validar-lote", {
-      method: "POST",
-      headers: { origin: "http://localhost" },
-      body: form,
-    }));
+    const response = await POST(
+      new Request("http://localhost/api/jornada/validar-lote", {
+        method: "POST",
+        headers: { origin: "http://localhost" },
+        body: form,
+      }),
+    );
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("grande demais");
   });
 
   it("rejects a multipart stream over 8 MiB without relying on Content-Length", async () => {
     mocks.enforceSharedRateLimit.mockResolvedValue(null);
-    const start = new TextEncoder().encode(
-      "--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"jornada.xlsx\"\r\n\r\n",
-    );
+    const start = new TextEncoder().encode('--boundary\r\nContent-Disposition: form-data; name="file"; filename="jornada.xlsx"\r\n\r\n');
     let sent = 0;
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {

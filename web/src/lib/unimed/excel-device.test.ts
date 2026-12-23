@@ -16,10 +16,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import {
-  authenticateUnimedExcelDevice,
-  createUnimedExcelToken,
-} from "@/lib/unimed/excel-device";
+import { authenticateUnimedExcelDevice, createUnimedExcelToken } from "@/lib/unimed/excel-device";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -30,18 +27,15 @@ function legacyHash(token: string) {
 }
 
 describe("Unimed Excel device authentication", () => {
-  it.each(["CALCULATION", "FULL"] as const)(
-    "preserves token format and rollback access for %s",
-    (scope) => {
-      const generated = createUnimedExcelToken(scope);
+  it.each(["CALCULATION", "FULL"] as const)("preserves token format and rollback access for %s", scope => {
+    const generated = createUnimedExcelToken(scope);
 
-      expect(generated.token).toMatch(/^pu_unimed_[A-Za-z0-9_-]{40,}$/);
-      expect(generated.tokenHash).toMatch(/^[a-f0-9]{64}$/);
-      expect(generated.tokenHash).not.toContain(generated.token);
-      expect(generated.tokenPrefix).toMatch(/^pu_unimed_.+\.\.\.$/);
-      expect(generated.tokenHash === legacyHash(generated.token)).toBe(scope === "FULL");
-    },
-  );
+    expect(generated.token).toMatch(/^pu_unimed_[A-Za-z0-9_-]{40,}$/);
+    expect(generated.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(generated.tokenHash).not.toContain(generated.token);
+    expect(generated.tokenPrefix).toMatch(/^pu_unimed_.+\.\.\.$/);
+    expect(generated.tokenHash === legacyHash(generated.token)).toBe(scope === "FULL");
+  });
 
   it("rejects malformed bearer credentials without querying the database", async () => {
     const result = await authenticateUnimedExcelDevice(
@@ -55,7 +49,7 @@ describe("Unimed Excel device authentication", () => {
     expect(mocks.findFirst).not.toHaveBeenCalled();
   });
 
-  it.each(["CALCULATION", "FULL"] as const)("authenticates an active %s device with its stored scope", async (snapshotScope) => {
+  it.each(["CALCULATION", "FULL"] as const)("authenticates an active %s device with its stored scope", async snapshotScope => {
     const generated = createUnimedExcelToken(snapshotScope);
     const row = {
       id: "device-1",
@@ -65,12 +59,12 @@ describe("Unimed Excel device authentication", () => {
       lastUsedAt: null,
     };
     mocks.findFirst.mockImplementationOnce(async ({ where }) => {
-      const expectedHash = snapshotScope === "FULL"
-        ? legacyHash(generated.token)
-        : generated.tokenHash;
-      return where.OR.some((condition: { snapshotScope: string; tokenHash: string }) =>
-        condition.snapshotScope === row.snapshotScope && condition.tokenHash === expectedHash,
-      ) ? row : null;
+      const expectedHash = snapshotScope === "FULL" ? legacyHash(generated.token) : generated.tokenHash;
+      return where.OR.some(
+        (condition: { snapshotScope: string; tokenHash: string }) => condition.snapshotScope === row.snapshotScope && condition.tokenHash === expectedHash,
+      )
+        ? row
+        : null;
     });
     mocks.updateMany.mockResolvedValue({ count: 1 });
 

@@ -11,12 +11,7 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(value, max));
 }
 
-export function createFaceCropArea(
-  boundingBox: FaceBoundingBox,
-  imageWidth: number,
-  imageHeight: number,
-  aspect: number,
-): Area {
+export function createFaceCropArea(boundingBox: FaceBoundingBox, imageWidth: number, imageHeight: number, aspect: number): Area {
   const faceWidth = boundingBox.width * imageWidth;
   const faceHeight = boundingBox.height * imageHeight;
   const faceCenterX = boundingBox.xCenter * imageWidth;

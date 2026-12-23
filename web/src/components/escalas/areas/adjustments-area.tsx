@@ -23,19 +23,7 @@ export function AdjustmentsArea(props: {
   setAdjustment: (adjustment: Adjustment) => void;
   reviewContext: EscalaRecoveryRequest | null;
 }) {
-  const {
-    model,
-    input,
-    workspace,
-    area,
-    unrestricted,
-    canReadReports,
-    referencesOnly,
-    adjustments,
-    shownAdjustment,
-    setAdjustment,
-    reviewContext,
-  } = props;
+  const { model, input, workspace, area, unrestricted, canReadReports, referencesOnly, adjustments, shownAdjustment, setAdjustment, reviewContext } = props;
   return (
     <section
       hidden={area !== "adjustments"}
@@ -50,14 +38,8 @@ export function AdjustmentsArea(props: {
         </h2>
         <fieldset className={styles.planningChoices}>
           <legend className="sr-only">Assunto dos ajustes</legend>
-          {adjustments.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={buttonClass}
-              aria-pressed={shownAdjustment === item.id}
-              onClick={() => setAdjustment(item.id)}
-            >
+          {adjustments.map(item => (
+            <button key={item.id} type="button" className={buttonClass} aria-pressed={shownAdjustment === item.id} onClick={() => setAdjustment(item.id)}>
               {item.label}
             </button>
           ))}
@@ -99,12 +81,7 @@ export function AdjustmentsArea(props: {
           <button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>
             Conferir dados atuais
           </button>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"}
-            onClick={model.discard}
-          >
+          <button type="button" className={buttonClass} disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>
             Descartar alterações locais
           </button>
         </div>

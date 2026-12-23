@@ -15,13 +15,25 @@ type ImportContext = {
   run: (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>) => Promise<unknown>;
 };
 
-export function workspaceImportAction({ administrator, blocked, latestWorkspace, latestDirty, sessionRequests,
-  run, flushDraft, acceptWorkspace, clearRecovery, setNotice }: ImportContext) {
+export function workspaceImportAction({
+  administrator,
+  blocked,
+  latestWorkspace,
+  latestDirty,
+  sessionRequests,
+  run,
+  flushDraft,
+  acceptWorkspace,
+  clearRecovery,
+  setNotice,
+}: ImportContext) {
   return async function replaceImport(file: File, command: ImportSyncCommand, externalSignal: AbortSignal): Promise<ImportReplacementResult | null> {
     if (!administrator) throw new Error("Somente o administrador pode importar arquivos.");
-    if (blocked() || !latestWorkspace.current?.canEdit) throw new Error("Conclua a operação, o conflito, o rascunho recuperável ou a proposta pendente antes de importar.");
+    if (blocked() || !latestWorkspace.current?.canEdit)
+      throw new Error("Conclua a operação, o conflito, o rascunho recuperável ou a proposta pendente antes de importar.");
     const target = latestWorkspace.current;
-    if (target.id !== command.workspaceId || target.revision !== command.expectedRevision) throw new Error("O planejamento mudou. Confira o arquivo novamente.");
+    if (target.id !== command.workspaceId || target.revision !== command.expectedRevision)
+      throw new Error("O planejamento mudou. Confira o arquivo novamente.");
     let result: ImportReplacementResult | null = null;
     let failure: unknown;
     await run("Conferindo importação administrativa…", async (signal, isCurrent) => {
@@ -35,14 +47,23 @@ export function workspaceImportAction({ administrator, blocked, latestWorkspace,
         if (command.action === "APPLY_REPLACE" && saved.revision !== command.expectedRevision) throw new Error("A revisão mudou. Confira o arquivo novamente.");
         const request = { ...command, expectedRevision: saved.revision };
         const received = await requestImportReplacement(file, request, saved, combined);
-        if (!isCurrent() || combined.aborted || latestWorkspace.current?.id !== saved.id || latestWorkspace.current.revision !== saved.revision || latestDirty.current) return;
+        if (
+          !isCurrent() ||
+          combined.aborted ||
+          latestWorkspace.current?.id !== saved.id ||
+          latestWorkspace.current.revision !== saved.revision ||
+          latestDirty.current
+        )
+          return;
         if ("workspace" in received) {
           clearRecovery(saved.id);
           acceptWorkspace(received.workspace);
           setNotice(`Importação confirmada e salva na revisão ${received.workspace.revision}. Confira a escala; nenhuma publicação foi realizada.`);
         }
         result = received;
-      } catch (cause) { failure = cause; }
+      } catch (cause) {
+        failure = cause;
+      }
     });
     if (failure) throw failure;
     return result;

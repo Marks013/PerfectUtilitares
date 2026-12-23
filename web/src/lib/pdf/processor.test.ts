@@ -194,17 +194,14 @@ describe("PDF processor lifecycle", () => {
     expect(mocks.jobUpdate).not.toHaveBeenCalled();
   });
 
-  it.each(["CANCELLED", "EXPIRED"] as const)(
-    "ignores a job already marked %s",
-    async (status) => {
-      mocks.findUnique.mockResolvedValueOnce(makeJob({ status }));
+  it.each(["CANCELLED", "EXPIRED"] as const)("ignores a job already marked %s", async status => {
+    mocks.findUnique.mockResolvedValueOnce(makeJob({ status }));
 
-      await expect(processPdfJob(attempt)).resolves.toBeUndefined();
+    await expect(processPdfJob(attempt)).resolves.toBeUndefined();
 
-      expect(mocks.assertCapacity).not.toHaveBeenCalled();
-      expect(mocks.jobUpdate).not.toHaveBeenCalled();
-    },
-  );
+    expect(mocks.assertCapacity).not.toHaveBeenCalled();
+    expect(mocks.jobUpdate).not.toHaveBeenCalled();
+  });
 
   it("checks the active execution before reading any inputs", async () => {
     mocks.findUnique.mockResolvedValueOnce(null);
@@ -231,9 +228,13 @@ describe("PDF processor lifecycle", () => {
   it("discards a partial Office batch when its processing deadline expires", async () => {
     const controller = new AbortController();
     const timeout = new PdfOfficeError("OFFICE_BATCH_TIMEOUT", "Divida o lote de arquivos.");
-    const artifacts = Array.from({ length: 3 }, (_, index) => inputArtifact({
-      id: `input-${index}`, originalName: `arquivo-${index}.docx`, storageKey: `jobs/job-1/input-${index}.docx`,
-    }));
+    const artifacts = Array.from({ length: 3 }, (_, index) =>
+      inputArtifact({
+        id: `input-${index}`,
+        originalName: `arquivo-${index}.docx`,
+        storageKey: `jobs/job-1/input-${index}.docx`,
+      }),
+    );
     mocks.findUnique.mockResolvedValueOnce(makeJob({ artifacts, operation: "WORD_TO_PDF" }));
     mocks.convertOffice.mockResolvedValueOnce(new Uint8Array([1])).mockImplementationOnce(async () => {
       controller.abort(timeout);
@@ -250,9 +251,7 @@ describe("PDF processor lifecycle", () => {
   });
 
   it("rejects an operation without an available processor", async () => {
-    mocks.findUnique.mockResolvedValueOnce(
-      makeJob({ operation: "NOT_IMPLEMENTED" }),
-    );
+    mocks.findUnique.mockResolvedValueOnce(makeJob({ operation: "NOT_IMPLEMENTED" }));
 
     await expect(processPdfJob(attempt)).rejects.toMatchObject({
       code: "OPERATION_NOT_READY",
@@ -298,9 +297,7 @@ describe("PDF processor lifecycle", () => {
     expect(mocks.artifactDeleteMany).toHaveBeenCalledWith({
       where: { id: { in: ["old-output"] } },
     });
-    expect(mocks.removeStorage).toHaveBeenCalledWith(
-      "jobs/job-1/old-output.pdf",
-    );
+    expect(mocks.removeStorage).toHaveBeenCalledWith("jobs/job-1/old-output.pdf");
 
     expect(mocks.compress).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -362,7 +359,6 @@ describe("PDF processor lifecycle", () => {
     expect(mocks.transaction).toHaveBeenCalledOnce();
   });
 
-
   it("keeps successful outputs when one file in a compression batch fails", async () => {
     mocks.findUnique.mockResolvedValueOnce(
       makeJob({
@@ -372,9 +368,7 @@ describe("PDF processor lifecycle", () => {
         ],
       }),
     );
-    mocks.compress
-      .mockResolvedValueOnce(compressedOutput)
-      .mockRejectedValueOnce(new PdfToolError("QPDF_FAILED", "qpdf falhou"));
+    mocks.compress.mockResolvedValueOnce(compressedOutput).mockRejectedValueOnce(new PdfToolError("QPDF_FAILED", "qpdf falhou"));
 
     await expect(processPdfJob(attempt)).resolves.toBeUndefined();
 
@@ -409,9 +403,7 @@ describe("PDF processor lifecycle", () => {
 
     await expect(processPdfJob(attempt)).rejects.toBe(error);
 
-    expect(mocks.removeStorage).toHaveBeenCalledWith(
-      "jobs/job-1/output.pdf",
-    );
+    expect(mocks.removeStorage).toHaveBeenCalledWith("jobs/job-1/output.pdf");
     expect(mocks.jobUpdateMany).not.toHaveBeenCalled();
   });
 });
@@ -428,12 +420,7 @@ const manifestFor = (artifactId = "input-123") => ({
   ],
 });
 
-const generatedOutput = (
-  artifactId: string,
-  originalName: string,
-  storageKey: string,
-  sizeBytes: bigint,
-) => ({
+const generatedOutput = (artifactId: string, originalName: string, storageKey: string, sizeBytes: bigint) => ({
   artifactId,
   originalName,
   sha256: `${artifactId}-sha256`,
@@ -467,12 +454,7 @@ describe("PDF processor operation paths", () => {
 
   it("builds a PDF from images and persists one output", async () => {
     const bytes = new Uint8Array([1, 2, 3]);
-    const output = generatedOutput(
-      "jpg-output",
-      "foto.pdf",
-      "jobs/job-1/foto.pdf",
-      30n,
-    );
+    const output = generatedOutput("jpg-output", "foto.pdf", "jobs/job-1/foto.pdf", 30n);
 
     mocks.findUnique.mockResolvedValueOnce(
       makeJob({
@@ -490,14 +472,10 @@ describe("PDF processor operation paths", () => {
         },
       }),
     );
-    mocks.buildImages.mockImplementationOnce(
-      async (args: {
-        onProgress: (progress: number) => Promise<void> | void;
-      }) => {
-        await args.onProgress(50);
-        return bytes;
-      },
-    );
+    mocks.buildImages.mockImplementationOnce(async (args: { onProgress: (progress: number) => Promise<void> | void }) => {
+      await args.onProgress(50);
+      return bytes;
+    });
     mocks.writePdf.mockResolvedValueOnce(output);
 
     await processPdfJob(attempt);
@@ -508,11 +486,7 @@ describe("PDF processor operation paths", () => {
         pageSize: "A4",
       }),
     );
-    expect(mocks.writePdf).toHaveBeenCalledWith(
-      "job-1",
-      "foto.pdf",
-      bytes,
-    );
+    expect(mocks.writePdf).toHaveBeenCalledWith("job-1", "foto.pdf", bytes);
     expect(mocks.artifactCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         id: "jpg-output",
@@ -534,18 +508,8 @@ describe("PDF processor operation paths", () => {
   });
 
   it("renders PDF pages to JPEG outputs and persists their total size", async () => {
-    const firstOutput = generatedOutput(
-      "image-out-1",
-      "arquivo-pagina-001.jpg",
-      "jobs/job-1/page-1.jpg",
-      10n,
-    );
-    const secondOutput = generatedOutput(
-      "image-out-2",
-      "arquivo-pagina-002.jpg",
-      "jobs/job-1/page-2.jpg",
-      20n,
-    );
+    const firstOutput = generatedOutput("image-out-1", "arquivo-pagina-001.jpg", "jobs/job-1/page-1.jpg", 10n);
+    const secondOutput = generatedOutput("image-out-2", "arquivo-pagina-002.jpg", "jobs/job-1/page-2.jpg", 20n);
 
     mocks.findUnique.mockResolvedValueOnce(
       makeJob({
@@ -563,18 +527,12 @@ describe("PDF processor operation paths", () => {
       }),
     );
 
-    mocks.writeBinary
-      .mockResolvedValueOnce(firstOutput)
-      .mockResolvedValueOnce(secondOutput);
+    mocks.writeBinary.mockResolvedValueOnce(firstOutput).mockResolvedValueOnce(secondOutput);
 
     mocks.renderJpeg.mockImplementationOnce(
       async (args: {
         onProgress: (progress: number) => Promise<void> | void;
-        onOutput: (
-          instruction: unknown,
-          bytes: Uint8Array,
-          outputIndex: number,
-        ) => Promise<void>;
+        onOutput: (instruction: unknown, bytes: Uint8Array, outputIndex: number) => Promise<void>;
       }) => {
         await args.onProgress(40);
         await args.onOutput({}, new Uint8Array([1]), 0);
@@ -584,20 +542,8 @@ describe("PDF processor operation paths", () => {
 
     await processPdfJob(attempt);
 
-    expect(mocks.writeBinary).toHaveBeenNthCalledWith(
-      1,
-      "job-1",
-      "arquivo-pagina-001.jpg",
-      "jpg",
-      expect.any(Uint8Array),
-    );
-    expect(mocks.writeBinary).toHaveBeenNthCalledWith(
-      2,
-      "job-1",
-      "arquivo-pagina-002.jpg",
-      "jpg",
-      expect.any(Uint8Array),
-    );
+    expect(mocks.writeBinary).toHaveBeenNthCalledWith(1, "job-1", "arquivo-pagina-001.jpg", "jpg", expect.any(Uint8Array));
+    expect(mocks.writeBinary).toHaveBeenNthCalledWith(2, "job-1", "arquivo-pagina-002.jpg", "jpg", expect.any(Uint8Array));
     expect(mocks.artifactCreateMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
@@ -623,18 +569,8 @@ describe("PDF processor operation paths", () => {
   });
 
   it("splits a structural PDF into numbered outputs", async () => {
-    const firstOutput = generatedOutput(
-      "split-out-1",
-      "arquivo-pagina-001.pdf",
-      "jobs/job-1/split-1.pdf",
-      15n,
-    );
-    const secondOutput = generatedOutput(
-      "split-out-2",
-      "arquivo-pagina-002.pdf",
-      "jobs/job-1/split-2.pdf",
-      25n,
-    );
+    const firstOutput = generatedOutput("split-out-1", "arquivo-pagina-001.pdf", "jobs/job-1/split-1.pdf", 15n);
+    const secondOutput = generatedOutput("split-out-2", "arquivo-pagina-002.pdf", "jobs/job-1/split-2.pdf", 25n);
 
     mocks.findUnique.mockResolvedValueOnce(
       makeJob({
@@ -650,18 +586,12 @@ describe("PDF processor operation paths", () => {
       }),
     );
 
-    mocks.writePdf
-      .mockResolvedValueOnce(firstOutput)
-      .mockResolvedValueOnce(secondOutput);
+    mocks.writePdf.mockResolvedValueOnce(firstOutput).mockResolvedValueOnce(secondOutput);
 
     mocks.splitStructural.mockImplementationOnce(
       async (args: {
         onProgress: (progress: number) => Promise<void> | void;
-        onOutput: (
-          instruction: unknown,
-          bytes: Uint8Array,
-          outputIndex: number,
-        ) => Promise<void>;
+        onOutput: (instruction: unknown, bytes: Uint8Array, outputIndex: number) => Promise<void>;
       }) => {
         await args.onProgress(60);
         await args.onOutput({}, new Uint8Array([1]), 0);
@@ -671,18 +601,8 @@ describe("PDF processor operation paths", () => {
 
     await processPdfJob(attempt);
 
-    expect(mocks.writePdf).toHaveBeenNthCalledWith(
-      1,
-      "job-1",
-      "arquivo-pagina-001.pdf",
-      expect.any(Uint8Array),
-    );
-    expect(mocks.writePdf).toHaveBeenNthCalledWith(
-      2,
-      "job-1",
-      "arquivo-pagina-002.pdf",
-      expect.any(Uint8Array),
-    );
+    expect(mocks.writePdf).toHaveBeenNthCalledWith(1, "job-1", "arquivo-pagina-001.pdf", expect.any(Uint8Array));
+    expect(mocks.writePdf).toHaveBeenNthCalledWith(2, "job-1", "arquivo-pagina-002.pdf", expect.any(Uint8Array));
     expect(mocks.jobUpdate).toHaveBeenLastCalledWith({
       where: execution,
       data: expect.objectContaining({
@@ -696,12 +616,7 @@ describe("PDF processor operation paths", () => {
   it("applies annotations after building the structural PDF", async () => {
     const structuralBytes = new Uint8Array([1, 2]);
     const annotatedBytes = new Uint8Array([3, 4]);
-    const output = generatedOutput(
-      "annotated-1",
-      "arquivo-anotado.pdf",
-      "jobs/job-1/annotated.pdf",
-      50n,
-    );
+    const output = generatedOutput("annotated-1", "arquivo-anotado.pdf", "jobs/job-1/annotated.pdf", 50n);
 
     mocks.findUnique.mockResolvedValueOnce(
       makeJob({
@@ -733,11 +648,7 @@ describe("PDF processor operation paths", () => {
       manifest: manifestFor(),
       pdfBytes: structuralBytes,
     });
-    expect(mocks.writePdf).toHaveBeenCalledWith(
-      "job-1",
-      "arquivo-anotado.pdf",
-      annotatedBytes,
-    );
+    expect(mocks.writePdf).toHaveBeenCalledWith("job-1", "arquivo-anotado.pdf", annotatedBytes);
     expect(mocks.artifactCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         id: "annotated-1",

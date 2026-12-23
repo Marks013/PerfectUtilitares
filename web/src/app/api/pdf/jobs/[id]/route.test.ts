@@ -22,8 +22,7 @@ vi.mock("@sentry/nextjs", () => ({
 
 vi.mock("@/lib/api/security", () => ({
   enforceSharedRateLimit: vi.fn().mockResolvedValue(null),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
   methodNotAllowed: vi.fn(),
   readJsonBody: mocks.readJsonBody,
   requireContentType: vi.fn(),
@@ -33,9 +32,7 @@ vi.mock("@/lib/api/security", () => ({
 
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: mocks.getOwner,
-  pdfJobAccessWhere: vi
-    .fn()
-    .mockReturnValue({ ownerSessionHash: "owner-hash" }),
+  pdfJobAccessWhere: vi.fn().mockReturnValue({ ownerSessionHash: "owner-hash" }),
   refreshPdfGuestAccess: mocks.refreshAccess,
 }));
 
@@ -84,7 +81,7 @@ describe("DELETE /api/pdf/jobs/:id", () => {
     mocks.updateMany.mockResolvedValue({ count: 1 });
     mocks.removeJobFiles.mockResolvedValue(undefined);
     mocks.deleteMany.mockResolvedValue({ count: 1 });
-    mocks.transaction.mockImplementation((callback) =>
+    mocks.transaction.mockImplementation(callback =>
       callback({
         pdfJob: {
           findFirst: mocks.findFirst,
@@ -117,15 +114,10 @@ describe("DELETE /api/pdf/jobs/:id", () => {
       },
     });
     const updateOrder = mocks.updateMany.mock.invocationCallOrder[0];
-    const removeFilesOrder =
-      mocks.removeJobFiles.mock.invocationCallOrder[0];
+    const removeFilesOrder = mocks.removeJobFiles.mock.invocationCallOrder[0];
     const deleteOrder = mocks.deleteMany.mock.invocationCallOrder[0];
 
-    if (
-      updateOrder === undefined ||
-      removeFilesOrder === undefined ||
-      deleteOrder === undefined
-    ) {
+    if (updateOrder === undefined || removeFilesOrder === undefined || deleteOrder === undefined) {
       throw new Error("A ordem esperada das chamadas não foi registrada.");
     }
 
@@ -155,9 +147,7 @@ describe("DELETE /api/pdf/jobs/:id", () => {
   });
 
   it("allows the owner to retry cleanup after a temporary failure", async () => {
-    mocks.findFirst
-      .mockResolvedValueOnce({ id: "job-12345678", status: "DRAFT" })
-      .mockResolvedValueOnce({ id: "job-12345678", status: "EXPIRED" });
+    mocks.findFirst.mockResolvedValueOnce({ id: "job-12345678", status: "DRAFT" }).mockResolvedValueOnce({ id: "job-12345678", status: "EXPIRED" });
     mocks.removeJobFiles.mockRejectedValueOnce(new Error("temporary storage failure"));
     const request = () => new Request("https://example.com/api/pdf/jobs/job-12345678", { method: "DELETE" });
     expect((await DELETE(request(), context)).status).toBe(503);
@@ -220,7 +210,7 @@ describe("PATCH /api/pdf/jobs/:id", () => {
     });
     mocks.update.mockResolvedValue({ id: "job-12345678" });
     mocks.serializeJob.mockReturnValue({ id: "job-12345678" });
-    mocks.transaction.mockImplementation((callback) =>
+    mocks.transaction.mockImplementation(callback =>
       callback({
         pdfJob: {
           findFirst: mocks.findFirst,
@@ -242,10 +232,7 @@ describe("PATCH /api/pdf/jobs/:id", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.acquireJobLock).toHaveBeenCalledWith(
-      expect.any(Object),
-      "job-12345678",
-    );
+    expect(mocks.acquireJobLock).toHaveBeenCalledWith(expect.any(Object), "job-12345678");
     expect(mocks.update).toHaveBeenCalledOnce();
     const { expiresAt } = mocks.update.mock.calls[0][0].data;
     expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 29 * 60_000);

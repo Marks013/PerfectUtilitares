@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 import { oversizedMultipartRequest } from "@/test/oversized-multipart";
 import { GET, POST } from "./route";
 
@@ -15,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/auth", () => ({
   auth: mocks.auth,
 }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
   requireSameOrigin: vi.fn(() => null),
@@ -47,15 +43,20 @@ describe("/api/jornada/codigos/import route", () => {
     const audit = vi.fn().mockResolvedValue({});
     mocks.auth.mockResolvedValueOnce(admin);
     mocks.persist.mockImplementationOnce(persistCodigoImport);
-    mocks.transaction.mockImplementationOnce((callback) => callback({ codigoJornada: { upsert }, auditLog: { create: audit } }));
+    mocks.transaction.mockImplementationOnce(callback => callback({ codigoJornada: { upsert }, auditLog: { create: audit } }));
     const form = new FormData();
-    form.append("file", new File([
-      "Horario;Descricao\n1038;06:00 10:00 12:00 15:20\n1039;06:00 10:00 12:00 15:20\n1040;08:00 12:00\n1040;08:00 12:00",
-    ], "turnos.csv"));
+    form.append(
+      "file",
+      new File(["Horario;Descricao\n1038;06:00 10:00 12:00 15:20\n1039;06:00 10:00 12:00 15:20\n1040;08:00 12:00\n1040;08:00 12:00"], "turnos.csv"),
+    );
     const response = await POST(new Request(`http://localhost${routePath}`, { method: "POST", body: form }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      totalLido: 5, importados: 1, repetidos: 1, conflitantes: 2, ignorados: 1,
+      totalLido: 5,
+      importados: 1,
+      repetidos: 1,
+      conflitantes: 2,
+      ignorados: 1,
       erros: [
         { linha: 2, mensagem: expect.stringContaining("linha 3") },
         { linha: 3, mensagem: expect.stringContaining("linha 2") },
@@ -63,12 +64,14 @@ describe("/api/jornada/codigos/import route", () => {
     });
     expect(upsert).toHaveBeenCalledOnce();
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ codigo: "1040" }) }));
-    expect(audit).toHaveBeenCalledExactlyOnceWith({ data: {
-      userId: admin.user.id,
-      action: "IMPORT",
-      entity: "CodigoJornada",
-      metadata: { importados: 1, repetidos: 1, conflitantes: 2, erros: 2, codigos: ["1040"] },
-    } });
+    expect(audit).toHaveBeenCalledExactlyOnceWith({
+      data: {
+        userId: admin.user.id,
+        action: "IMPORT",
+        entity: "CodigoJornada",
+        metadata: { importados: 1, repetidos: 1, conflitantes: 2, erros: 2, codigos: ["1040"] },
+      },
+    });
   });
 
   it("imports a valid CSV through multipart and persists parsed rows", async () => {
@@ -80,13 +83,8 @@ describe("/api/jornada/codigos/import route", () => {
       erros: [],
     });
     const form = new FormData();
-    form.append(
-      "file",
-      new File(["Horario;Descricao\n1038;06:00 10:00 12:00 15:20\n"], "turnos.csv"),
-    );
-    const response = await POST(
-      new Request(`http://localhost${routePath}`, { method: "POST", body: form }),
-    );
+    form.append("file", new File(["Horario;Descricao\n1038;06:00 10:00 12:00 15:20\n"], "turnos.csv"));
+    const response = await POST(new Request(`http://localhost${routePath}`, { method: "POST", body: form }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ importados: 1 });
     expect(mocks.persist).toHaveBeenCalledWith(
@@ -129,24 +127,11 @@ describe("/api/jornada/codigos/import route", () => {
     expect(mocks.persist).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { method: "POST", handler: POST },
-  ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+  it.each([{ method: "POST", handler: POST }])("rejects unauthenticated $method requests", async ({ method, handler }) => {
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
-  it.each([
-    { method: "GET", handler: GET, allow: "POST" },
-  ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+  it.each([{ method: "GET", handler: GET, allow: "POST" }])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

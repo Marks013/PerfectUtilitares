@@ -34,9 +34,7 @@ export function usePhotoProcessing({
   setWorkProgress: Dispatch<SetStateAction<WorkProgress>>;
 }) {
   const { files, editorStates, hasFiles, getPreviewForFile } = editor;
-  const [processingFileKey, setProcessingFileKey] = useState<string | null>(
-    null,
-  );
+  const [processingFileKey, setProcessingFileKey] = useState<string | null>(null);
   const [singleResult, setSingleResult] = useState<ResultFile | null>(null);
   const [zipResult, setZipResult] = useState<ResultFile | null>(null);
   const operation = useRef(0);
@@ -61,12 +59,7 @@ export function usePhotoProcessing({
     setZipResult(null);
   }
 
-  async function processOne(
-    file: File,
-    values: PhotoSettings,
-    cropArea?: Area | null,
-    signal?: AbortSignal,
-  ) {
+  async function processOne(file: File, values: PhotoSettings, cropArea?: Area | null, signal?: AbortSignal) {
     const formData = new FormData();
     formData.set("file", file);
     appendSettings(formData, values);
@@ -95,7 +88,7 @@ export function usePhotoProcessing({
 
   async function processBatchZip(values: PhotoSettings, signal: AbortSignal) {
     const formData = new FormData();
-    files.forEach((file) => {
+    files.forEach(file => {
       formData.append("files", file);
     });
     appendSettings(formData, values);
@@ -120,19 +113,8 @@ export function usePhotoProcessing({
   }
 
   const singlePhotoMutation = useMutation({
-    mutationFn: async ({
-      file,
-      values,
-      operationId,
-      signal,
-    }: {
-      file: File;
-      values: PhotoSettings;
-      operationId: number;
-      signal: AbortSignal;
-    }) => {
-      if (operationId !== operation.current)
-        throw new PhotoWorkspaceError("Operação cancelada.");
+    mutationFn: async ({ file, values, operationId, signal }: { file: File; values: PhotoSettings; operationId: number; signal: AbortSignal }) => {
+      if (operationId !== operation.current) throw new PhotoWorkspaceError("Operação cancelada.");
       setWorkPreview(getPreviewForFile(file));
       setWorkProgress({
         kind: "process",
@@ -179,17 +161,8 @@ export function usePhotoProcessing({
   });
 
   const zipMutation = useMutation({
-    mutationFn: async ({
-      values,
-      operationId,
-      signal,
-    }: {
-      values: PhotoSettings;
-      operationId: number;
-      signal: AbortSignal;
-    }) => {
-      if (operationId !== operation.current)
-        throw new PhotoWorkspaceError("Operação cancelada.");
+    mutationFn: async ({ values, operationId, signal }: { values: PhotoSettings; operationId: number; signal: AbortSignal }) => {
+      if (operationId !== operation.current) throw new PhotoWorkspaceError("Operação cancelada.");
       if (!hasFiles) {
         throw new PhotoWorkspaceError("Selecione ao menos uma foto JPG, PNG ou WEBP.");
       }
@@ -227,11 +200,9 @@ export function usePhotoProcessing({
     },
   });
 
-  function processZip(
-    event?: Parameters<ReturnType<typeof form.handleSubmit>>[0],
-  ) {
+  function processZip(event?: Parameters<ReturnType<typeof form.handleSubmit>>[0]) {
     const submittedOperation = operation.current;
-    return form.handleSubmit((values) => {
+    return form.handleSubmit(values => {
       if (submittedOperation !== operation.current) return;
       clearResults();
       request.current = new AbortController();
@@ -249,7 +220,7 @@ export function usePhotoProcessing({
     }
 
     const submittedOperation = operation.current;
-    void form.handleSubmit((values) => {
+    void form.handleSubmit(values => {
       if (submittedOperation !== operation.current) return;
       clearResults();
       request.current = new AbortController();

@@ -13,16 +13,24 @@ function fixture(branchCode = "11", month = "2027-01") {
   input.policy.validFrom = input.startDate;
   input.policy.validUntil = input.endDate;
   const employee = { ...newEmployee(42), id: "person", registration: "1" };
-  const work = Array.from({ length: 5 }, (_, index): EscalaAssignment => ({
-    employeeId: employee.id, kind: "DUTY", date: addDays(input.startDate, index - 5),
-  }));
+  const work = Array.from(
+    { length: 5 },
+    (_, index): EscalaAssignment => ({
+      employeeId: employee.id,
+      kind: "DUTY",
+      date: addDays(input.startDate, index - 5),
+    }),
+  );
   input.employees = [{ ...employee, planningHistory: work }];
   input.assignments = [];
   return input;
 }
 
 describe("opening a month after five confirmed work days in its first week", () => {
-  it.each([["11", "2027-01"], ["06", "2027-10"]])("preserves the work ceiling in branch %s without changing ordinary Saturdays", (branch, month) => {
+  it.each([
+    ["11", "2027-01"],
+    ["06", "2027-10"],
+  ])("preserves the work ceiling in branch %s without changing ordinary Saturdays", (branch, month) => {
     const input = fixture(branch, month);
     input.policy.calendarMode = "MANUAL";
     input.policy.closedDates = input.policy.holidayDates = [];
@@ -34,27 +42,55 @@ describe("opening a month after five confirmed work days in its first week", () 
     expect(withRequiredMonthlyBoundaryRest(next)).toBe(next);
   });
 
-  it.each(["confirmed-day-missing", "attendance-contradicts", "already-marked", "closed",
-    "hours-only", "different-week", "unavailable", "overnight-work"] as const)("does not create a new rest with %s", scenario => {
+  it.each([
+    "confirmed-day-missing",
+    "attendance-contradicts",
+    "already-marked",
+    "closed",
+    "hours-only",
+    "different-week",
+    "unavailable",
+    "overnight-work",
+  ] as const)("does not create a new rest with %s", scenario => {
     const input = fixture();
     const person = input.employees[0];
     switch (scenario) {
-      case "confirmed-day-missing": person.planningHistory?.pop(); break;
-      case "attendance-contradicts": person.history = [{ employeeId: person.id, date: "2026-12-31", kind: "OFF" }]; break;
-      case "already-marked": input.assignments = [{ employeeId: person.id, date: "2027-01-02", kind: "ABSENCE" }]; break;
-      case "closed": input.policy.closedDates = ["2027-01-02"]; break;
-      case "hours-only": input.generationMode = "HOURS_ONLY"; break;
-      case "different-week": input.planningWeekStartsOn = "MONDAY"; break;
-      case "unavailable": person.activeUntil = "2027-01-01"; break;
+      case "confirmed-day-missing":
+        person.planningHistory?.pop();
+        break;
+      case "attendance-contradicts":
+        person.history = [{ employeeId: person.id, date: "2026-12-31", kind: "OFF" }];
+        break;
+      case "already-marked":
+        input.assignments = [{ employeeId: person.id, date: "2027-01-02", kind: "ABSENCE" }];
+        break;
+      case "closed":
+        input.policy.closedDates = ["2027-01-02"];
+        break;
+      case "hours-only":
+        input.generationMode = "HOURS_ONLY";
+        break;
+      case "different-week":
+        input.planningWeekStartsOn = "MONDAY";
+        break;
+      case "unavailable":
+        person.activeUntil = "2027-01-01";
+        break;
       case "overnight-work": {
         input.endDate = "2027-05-31";
         input.startDate = "2027-05-01";
         input.policy.validFrom = input.startDate;
         input.policy.validUntil = input.endDate;
         input.shifts.push({ id: "overnight", name: "Noturno", segments: [{ start: 1320, end: 1560, kind: "WORK" }] });
-        person.planningHistory = Array.from({ length: 5 }, (_, index): EscalaAssignment => ({
-          employeeId: person.id, date: addDays(input.startDate, index - 5), kind: "WORK", shiftId: "overnight",
-        }));
+        person.planningHistory = Array.from(
+          { length: 5 },
+          (_, index): EscalaAssignment => ({
+            employeeId: person.id,
+            date: addDays(input.startDate, index - 5),
+            kind: "WORK",
+            shiftId: "overnight",
+          }),
+        );
         break;
       }
     }
@@ -87,16 +123,21 @@ describe("the same 5×2 week on either side of a monthly boundary", () => {
     return { input, person, openingIssues };
   }
 
-  it.each([["06", "2027-01"], ["11", "2027-10"]])("preserves published excess rest before a closed holiday in %s (%s)", (branch, month) => {
+  it.each([
+    ["06", "2027-01"],
+    ["11", "2027-10"],
+  ])("preserves published excess rest before a closed holiday in %s (%s)", (branch, month) => {
     const { input, openingIssues } = openingWithExcessPublishedRest(branch, month);
     const before = structuredClone(input);
     expect(openingIssues("FIVE_BY_TWO")).toEqual([]);
     expect(openingIssues("HOLIDAY_WEEK")).toHaveLength(1);
     expect(input).toEqual(before);
     input.assignments[1].kind = "OFF";
-    expect(openingIssues("FIVE_BY_TWO")).toEqual([expect.objectContaining({
-      message: expect.stringContaining("são previstos 3 dias de trabalho e 3 folgas regulares"),
-    })]);
+    expect(openingIssues("FIVE_BY_TWO")).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining("são previstos 3 dias de trabalho e 3 folgas regulares"),
+      }),
+    ]);
   });
 
   it("certifies actual marks from a published revision, not lock flags from a draft training peer", () => {
@@ -114,7 +155,8 @@ describe("the same 5×2 week on either side of a monthly boundary", () => {
   });
 
   it.each(["only-manual-history", "unconfirmed-history", "unlocked-planning-history", "conflicting-history", "no-holiday"] as const)(
-    "retains normal weekly distribution with %s", scenario => {
+    "retains normal weekly distribution with %s",
+    scenario => {
       const { input, person, openingIssues } = openingWithExcessPublishedRest("06", "2027-01");
       const previous = person.planningHistory ?? [];
       if (scenario !== "no-holiday") person.history = structuredClone(previous);
@@ -145,10 +187,14 @@ describe("the same 5×2 week on either side of a monthly boundary", () => {
     Object.assign(person, { activeFrom: "2020-01-01", name: "Pessoa teste", sector: "Loja", role: "Encarregado" });
     person.scheduleMode = "UNTIMED";
     person.shiftIds = [];
-    const days = Array.from({ length: 7 }, (_, index): EscalaAssignment => ({
-      employeeId: person.id, date: addDays(first, index),
-      kind: [outside[0], addDays(first, 3)].includes(addDays(first, index)) ? "OFF" : "DUTY",
-    }));
+    const days = Array.from(
+      { length: 7 },
+      (_, index): EscalaAssignment => ({
+        employeeId: person.id,
+        date: addDays(first, index),
+        kind: [outside[0], addDays(first, 3)].includes(addDays(first, index)) ? "OFF" : "DUTY",
+      }),
+    );
     const adjacent = days.filter(day => outside.includes(day.date));
     input.assignments = days.filter(day => !outside.includes(day.date));
     person.planningHistory = adjacent.filter(day => day.date < input.startDate);
@@ -162,8 +208,9 @@ describe("the same 5×2 week on either side of a monthly boundary", () => {
     const editable = input.assignments.find(day => day.kind === "DUTY" && day.date !== last);
     expect(editable).toBeDefined();
     if (editable) editable.kind = "OFF"; // The current slice alone is under the ceiling, but both slices have three rests.
-    expect(issues()).toEqual([expect.objectContaining({ periodStart: first, periodEnd: last,
-      message: expect.stringContaining("4 dias de trabalho e 3 folgas") })]);
+    expect(issues()).toEqual([
+      expect.objectContaining({ periodStart: first, periodEnd: last, message: expect.stringContaining("4 dias de trabalho e 3 folgas") }),
+    ]);
     adjacent[0].kind = "HOLIDAY"; // The now-closed holiday reduces the expected work, not the two ordinary rests.
     expect(issues()).toEqual([]);
     adjacent[0].kind = "ABSENCE";
@@ -175,7 +222,10 @@ describe("the same 5×2 week on either side of a monthly boundary", () => {
 });
 
 describe("Saturday is the only remaining civil day for the second ordinary rest", () => {
-  it.each([["16", "2027-01"], ["07", "2027-10"]])("accepts a closed Friday holiday in branch %s, %s", (branch, month) => {
+  it.each([
+    ["16", "2027-01"],
+    ["07", "2027-10"],
+  ])("accepts a closed Friday holiday in branch %s, %s", (branch, month) => {
     const input = fixture(branch, month);
     const [person] = input.employees;
     const firstDay = person.planningHistory?.[0];
@@ -197,7 +247,8 @@ describe("Saturday is the only remaining civil day for the second ordinary rest"
   });
 
   it.each(["open-holiday", "missing-history", "absence", "disagrees", "protected-work", "second-rest-already-used", "editable-friday"] as const)(
-    "does not make an exception with %s", scenario => {
+    "does not make an exception with %s",
+    scenario => {
       const input = fixture("16");
       const [person] = input.employees;
       const history = person.planningHistory;
@@ -206,13 +257,27 @@ describe("Saturday is the only remaining civil day for the second ordinary rest"
       input.policy.calendarMode = "MANUAL";
       input.policy.closedDates = input.policy.holidayDates = [input.startDate];
       switch (scenario) {
-        case "open-holiday": input.policy.closedDates = []; break;
-        case "missing-history": history.pop(); break;
-        case "absence": history[1].kind = "ABSENCE"; break;
-        case "disagrees": person.history = [{ ...history[0], kind: "DUTY" }]; break;
-        case "protected-work": input.assignments = [{ employeeId: person.id, date: "2027-01-02", kind: "DUTY", locked: true }]; break;
-        case "second-rest-already-used": history[1].kind = "OFF"; break;
-        case "editable-friday": input.policy.holidayDates = input.policy.closedDates = []; break;
+        case "open-holiday":
+          input.policy.closedDates = [];
+          break;
+        case "missing-history":
+          history.pop();
+          break;
+        case "absence":
+          history[1].kind = "ABSENCE";
+          break;
+        case "disagrees":
+          person.history = [{ ...history[0], kind: "DUTY" }];
+          break;
+        case "protected-work":
+          input.assignments = [{ employeeId: person.id, date: "2027-01-02", kind: "DUTY", locked: true }];
+          break;
+        case "second-rest-already-used":
+          history[1].kind = "OFF";
+          break;
+        case "editable-friday":
+          input.policy.holidayDates = input.policy.closedDates = [];
+          break;
       }
       expect(requiredMonthlyBoundaryRests(input)).toEqual([]);
     },
@@ -229,8 +294,7 @@ describe("Saturday is the only remaining civil day for the second ordinary rest"
     input.assignments = [{ employeeId: person.id, date: saturday, kind: "DUTY", locked }];
     const before = structuredClone(input);
     const next = withRequiredMonthlyBoundaryRest(input);
-    expect(next.assignments).toEqual(locked === false
-      ? [{ employeeId: person.id, date: saturday, kind: "OFF", locked: false }] : input.assignments);
+    expect(next.assignments).toEqual(locked === false ? [{ employeeId: person.id, date: saturday, kind: "OFF", locked: false }] : input.assignments);
     expect(input).toEqual(before);
   });
 
@@ -258,7 +322,10 @@ describe("Saturday is the only remaining civil day for the second ordinary rest"
     person.planningHistory = [];
     person.planningFuture = [{ employeeId: person.id, date: "2027-08-01", kind: "HOLIDAY" }];
     input.assignments = Array.from({ length: 5 }, (_, i) => ({
-      employeeId: person.id, date: addDays("2027-07-26", i), kind: i === 4 ? "OFF" : "DUTY", locked: true,
+      employeeId: person.id,
+      date: addDays("2027-07-26", i),
+      kind: i === 4 ? "OFF" : "DUTY",
+      locked: true,
     }));
     expect(requiredMonthlyBoundaryRests(input)).toMatchObject([{ date: "2027-07-31", kind: "OFF" }]);
   });
@@ -272,7 +339,10 @@ describe("Saturday is the only remaining civil day for the second ordinary rest"
     person.planningHistory = [];
     person.planningFuture = [{ employeeId: person.id, date: "2027-08-01", kind: "OFF" }];
     input.assignments = Array.from({ length: 4 }, (_, i) => ({
-      employeeId: person.id, date: addDays("2027-07-26", i), kind: "DUTY", locked: true,
+      employeeId: person.id,
+      date: addDays("2027-07-26", i),
+      kind: "DUTY",
+      locked: true,
     }));
     expect(requiredMonthlyBoundaryRests(input)).toEqual([{ employeeId: person.id, date: "2027-07-31", kind: "OFF", locked: false }]);
     input.assignments[2].locked = false;

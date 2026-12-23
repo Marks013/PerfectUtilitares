@@ -7,13 +7,26 @@ function sample() {
   input.policy.closedDates = [];
   input.policy.holidayDates = [];
   input.policy.authorizedHolidayDates = [];
-  input.shifts = [{ id: "day", name: "Dia", segments: [
-    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
-    { start: 780, end: 1044, kind: "WORK" },
-  ] }];
+  input.shifts = [
+    {
+      id: "day",
+      name: "Dia",
+      segments: [
+        { start: 480, end: 720, kind: "WORK" },
+        { start: 720, end: 780, kind: "BREAK" },
+        { start: 780, end: 1044, kind: "WORK" },
+      ],
+    },
+  ];
   input.employees = ["a", "b"].map(id => ({
-    ...newEmployee(42, "day"), id, registration: id, name: `Pessoa ${id}`,
-    sector: "Caixas", role: "Operador", activeFrom: "2025-01-01", scheduleMode: "TIMED" as const,
+    ...newEmployee(42, "day"),
+    id,
+    registration: id,
+    name: `Pessoa ${id}`,
+    sector: "Caixas",
+    role: "Operador",
+    activeFrom: "2025-01-01",
+    scheduleMode: "TIMED" as const,
   }));
   input.assignments = [];
   return input;
@@ -28,8 +41,7 @@ describe("observed Sunday staffing is independent of staffing requirements", () 
     ];
     const original = structuredClone(input);
     const row = sundaySectorObservations(input).find(item => item.date === "2026-11-08");
-    expect(row).toMatchObject({ sector: "Caixas", active: 2, off: 2, lockedOff: 1,
-      timed: 0, duty: 0, absent: 0, unverified: 0, allOff: true });
+    expect(row).toMatchObject({ sector: "Caixas", active: 2, off: 2, lockedOff: 1, timed: 0, duty: 0, absent: 0, unverified: 0, allOff: true });
     expect(input).toEqual(original);
   });
 
@@ -51,9 +63,7 @@ describe("observed Sunday staffing is independent of staffing requirements", () 
 
   it("counts known Saturday overnight hourly work on Sunday without inventing a Sunday assignment", () => {
     const input = sample();
-    input.shifts = [{ id: "overnight", name: "Noite sintética", segments: [
-      { start: 1380, end: 1560, kind: "WORK" },
-    ] }];
+    input.shifts = [{ id: "overnight", name: "Noite sintética", segments: [{ start: 1380, end: 1560, kind: "WORK" }] }];
     input.employees = [{ ...input.employees[0], shiftIds: ["overnight"] }];
     input.assignments = [{ employeeId: "a", date: "2026-11-07", kind: "WORK", shiftId: "overnight" }];
     const row = sundaySectorObservations(input).find(item => item.date === "2026-11-08");
@@ -92,7 +102,9 @@ describe("observed Sunday staffing is independent of staffing requirements", () 
     ];
     const rows = sundaySectorObservations(input);
     expect(sundaySectorVariation(rows)).toMatchObject({
-      comparableOffSpread: 2, sectorDaysAllOff: 1, sectorDaysWithUnverifiedPresence: 3,
+      comparableOffSpread: 2,
+      sectorDaysAllOff: 1,
+      sectorDaysWithUnverifiedPresence: 3,
     });
     const reduced = rows.filter(row => row.date !== "2026-11-08");
     expect(sundaySectorVariation(reduced).sectorDaysAllOff).toBe(0);
@@ -106,20 +118,25 @@ describe("observed Sunday staffing is independent of staffing requirements", () 
     const roles = ["Gerente", "Encarregado", "Operador", "Repositor"] as const;
     input.employees = roles.map((role, index) => ({
       ...newEmployee(42, index < 2 ? undefined : "day"),
-      id: `synthetic-${index}`, registration: String(index),
-      name: `Pessoa sintética ${index}`, sector: "Caixas", role,
+      id: `synthetic-${index}`,
+      registration: String(index),
+      name: `Pessoa sintética ${index}`,
+      sector: "Caixas",
+      role,
       activeFrom: "2025-01-01",
-      scheduleMode: index < 2 ? "UNTIMED" as const : "TIMED" as const,
+      scheduleMode: index < 2 ? ("UNTIMED" as const) : ("TIMED" as const),
     }));
     const sundays = ["2026-11-01", "2026-11-08"];
     const candidate = (firstSundayOff: readonly number[]) => ({
       ...input,
-      assignments: sundays.flatMap((date, sundayIndex) => input.employees.map((person, index) => {
-        const off = sundayIndex === 0 ? firstSundayOff.includes(index) : !firstSundayOff.includes(index);
-        if (off) return { employeeId: person.id, date, kind: "OFF" as const };
-        if (person.scheduleMode === "UNTIMED") return { employeeId: person.id, date, kind: "DUTY" as const };
-        return { employeeId: person.id, date, kind: "WORK" as const, shiftId: "day" };
-      })),
+      assignments: sundays.flatMap((date, sundayIndex) =>
+        input.employees.map((person, index) => {
+          const off = sundayIndex === 0 ? firstSundayOff.includes(index) : !firstSundayOff.includes(index);
+          if (off) return { employeeId: person.id, date, kind: "OFF" as const };
+          if (person.scheduleMode === "UNTIMED") return { employeeId: person.id, date, kind: "DUTY" as const };
+          return { employeeId: person.id, date, kind: "WORK" as const, shiftId: "day" };
+        }),
+      ),
     });
     const concentrated = candidate([0, 1, 2, 3]);
     const staggered = candidate([0, 2]);
@@ -134,12 +151,15 @@ describe("observed Sunday staffing is independent of staffing requirements", () 
     expect(concentratedRows.map(row => row.off)).toEqual([4, 0]);
     expect(staggeredRows.map(row => row.off)).toEqual([2, 2]);
     expect(sundaySectorVariation(concentratedRows)).toMatchObject({
-      comparableOffSpread: 4, sectorDaysAllOff: 1, sectorDaysWithoutKnownService: 1,
+      comparableOffSpread: 4,
+      sectorDaysAllOff: 1,
+      sectorDaysWithoutKnownService: 1,
     });
     expect(sundaySectorVariation(staggeredRows)).toMatchObject({
-      comparableOffSpread: 0, sectorDaysAllOff: 0, sectorDaysWithoutKnownService: 0,
+      comparableOffSpread: 0,
+      sectorDaysAllOff: 0,
+      sectorDaysWithoutKnownService: 0,
     });
     expect(staggeredRows.every(row => row.timed === 1 && row.duty === 1 && row.unverified === 0)).toBe(true);
   });
-
 });

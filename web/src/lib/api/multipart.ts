@@ -10,11 +10,18 @@ export async function readMultipartBody(request: Request, maxBytes: number) {
     return { ok: true as const, data };
   } catch (error) {
     if (error instanceof RequestBodyReadError && error.code === "REQUEST_TIMEOUT") {
-      return { ok: false as const, response: jsonError(408, error.code, "O envio demorou mais que o permitido. Confira sua conexão e envie os arquivos novamente.") };
+      return {
+        ok: false as const,
+        response: jsonError(408, error.code, "O envio demorou mais que o permitido. Confira sua conexão e envie os arquivos novamente."),
+      };
     }
-    return { ok: false as const, response: error instanceof RequestBodyReadError && error.code === "PAYLOAD_TOO_LARGE"
-      ? jsonError(413, "PAYLOAD_TOO_LARGE", "Os arquivos enviados ultrapassam o limite desta operação.")
-      : jsonError(400, "INVALID_MULTIPART", "Não foi possível ler o formulário enviado.") };
+    return {
+      ok: false as const,
+      response:
+        error instanceof RequestBodyReadError && error.code === "PAYLOAD_TOO_LARGE"
+          ? jsonError(413, "PAYLOAD_TOO_LARGE", "Os arquivos enviados ultrapassam o limite desta operação.")
+          : jsonError(400, "INVALID_MULTIPART", "Não foi possível ler o formulário enviado."),
+    };
   } finally {
     bounded?.cancel();
   }

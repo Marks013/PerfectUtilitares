@@ -22,10 +22,7 @@ export function usePdfDraftSave() {
     return () => lifetime.current.abort();
   }, []);
 
-  const save = useCallback(
-    (jobId: string, body: string) => mutateAsync({ jobId, body, signal: lifetime.current.signal }),
-    [mutateAsync],
-  );
+  const save = useCallback((jobId: string, body: string) => mutateAsync({ jobId, body, signal: lifetime.current.signal }), [mutateAsync]);
 
   return { save, status, attempt: variables };
 }

@@ -24,24 +24,51 @@ const tx = {
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: (execute: (db: typeof tx) => Promise<unknown>) => execute(tx),
-    get globalShiftCatalogSequence() { return tx.globalShiftCatalogSequence; },
+    get globalShiftCatalogSequence() {
+      return tx.globalShiftCatalogSequence;
+    },
   },
 }));
 
 const actor = { tenantId: "company", userId: "admin", admin: true, accountSessionId: "session" };
 const archived = new Date("2026-11-30T12:00:00Z");
 const row = (code: number, firstIn: number, archivedAt: Date | null = null) => ({
-  id: `row-${code}`, code, firstIn, firstOut: firstIn + 240, secondIn: 0, secondOut: 0, archivedAt,
+  id: `row-${code}`,
+  code,
+  firstIn,
+  firstOut: firstIn + 240,
+  secondIn: 0,
+  secondOut: 0,
+  archivedAt,
 });
 const shift = (start: number, id = "local"): EscalaShift => ({ id, name: "Local", segments: [{ start, end: start + 240, kind: "WORK" }] });
 const person = (id: string): EscalaEmployee => ({
-  id: "person", registration: "0001", name: "Exemplo", sector: "Caixa", role: "Atendente", weeklyHours: 42,
-  activeFrom: "2026-01-01", offMode: "VARIABLE", offPattern: "ANY", fixedOffDays: [], preferredOffDays: [],
-  maxConsecutiveSundays: 2, historyKnown: false, history: [], shiftIds: [id], scheduleMode: "TIMED",
+  id: "person",
+  registration: "0001",
+  name: "Exemplo",
+  sector: "Caixa",
+  role: "Atendente",
+  weeklyHours: 42,
+  activeFrom: "2026-01-01",
+  offMode: "VARIABLE",
+  offPattern: "ANY",
+  fixedOffDays: [],
+  preferredOffDays: [],
+  maxConsecutiveSundays: 2,
+  historyKnown: false,
+  history: [],
+  shiftIds: [id],
+  scheduleMode: "TIMED",
 });
 function revision(shifts: EscalaShift[], employees: EscalaEmployee[] = []) {
-  return { id: "history", workspaceId: "draft", revision: 1, approvedPolicyVersionId: null, status: "DRAFT",
-    input: { ...newInput("06", "Loja", "2026-12", 42), shifts, employees } };
+  return {
+    id: "history",
+    workspaceId: "draft",
+    revision: 1,
+    approvedPolicyVersionId: null,
+    status: "DRAFT",
+    input: { ...newInput("06", "Loja", "2026-12", 42), shifts, employees },
+  };
 }
 
 // Heavy real PDF/XLSX/solver work: the 5 s default fails on a loaded release server.
@@ -80,8 +107,18 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
   });
 
   it("counts a payroll code named by a saved choice as used, with the payroll reference locked first", async () => {
-    const chosen = { ...person("local"), manualShiftOverrides: [{ shiftId: "local", catalogCode: 100, markings: ["11:00", "15:00", "00:00", "00:00"] as const,
-      effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31" }] };
+    const chosen = {
+      ...person("local"),
+      manualShiftOverrides: [
+        {
+          shiftId: "local",
+          catalogCode: 100,
+          markings: ["11:00", "15:00", "00:00", "00:00"] as const,
+          effectiveFrom: "2026-12-01",
+          effectiveUntil: "2026-12-31",
+        },
+      ],
+    };
     tx.escalaRevision.findMany.mockResolvedValue([revision([shift(660)], [chosen as unknown as EscalaEmployee])]);
     const used = await readShiftCodeUsage(tx as never, true);
     expect(used(100, ["09:00", "13:00", "00:00", "00:00"])).toBe(true);
@@ -92,7 +129,14 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1500, 540), row(1501, 480), row(1503, 600, archived), row(1504, 660)]);
     tx.escalaRevision.findMany.mockResolvedValue([revision([shift(660, "catalog-1504"), shift(480, "linked")], [person("linked")])]);
     const preview = await previewCatalogMaintenance(actor, "BY_TIME");
-    expect(preview).toMatchObject({ blockedReason: null, protectedCount: 2, changes: [{ code: 1501, nextCode: 1500 }, { code: 1500, nextCode: 1501 }] });
+    expect(preview).toMatchObject({
+      blockedReason: null,
+      protectedCount: 2,
+      changes: [
+        { code: 1501, nextCode: 1500 },
+        { code: 1500, nextCode: 1501 },
+      ],
+    });
     expect(preview.previewId).toMatch(/^[a-f0-9]{64}$/);
     expect(tx.globalShiftCatalogEntry.update).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
@@ -101,8 +145,10 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
 
   it("protects published markings even without an explicit code and imported two-mark schedules from deletion", async () => {
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1500, 540), row(1501, 480), row(1504, 600), row(1505, 660)]);
-    const imported = { ...person("other"), sourceSchedule: { report: "FPRE136" as const, code: "1", description: "",
-      weekday: "10:00-14:00", saturday: "00:00-00:00" } };
+    const imported = {
+      ...person("other"),
+      sourceSchedule: { report: "FPRE136" as const, code: "1", description: "", weekday: "10:00-14:00", saturday: "00:00-00:00" },
+    };
     tx.escalaRevision.findMany.mockResolvedValue([
       { ...revision([shift(480, "published")], [person("published")]), status: "PUBLISHED" },
       { ...revision([shift(540, "other")], [imported]), id: "another-revision" },
@@ -135,29 +181,53 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
     expect(access.global.mock.invocationCallOrder[1]).toBeLessThan(tx.$executeRaw.mock.invocationCallOrder[0]);
     expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.escalaRevision.findMany.mock.invocationCallOrder[1]);
     expect(tx.$executeRaw.mock.invocationCallOrder[1]).toBeLessThan(tx.globalShiftCatalogEntry.update.mock.invocationCallOrder[0]);
-    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
-      entityId: "global", metadata: expect.objectContaining({ tenantId: "company", operation: "BY_TIME" }),
-    }) }));
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          entityId: "global",
+          metadata: expect.objectContaining({ tenantId: "company", operation: "BY_TIME" }),
+        }),
+      }),
+    );
   });
 
   it("checks all companies, retains linked clocks and deletes unused definitions only", async () => {
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue(Array.from({ length: 7 }, (_, i) => row(1500 + i, 420 + i * 60)));
     tx.escalaRevision.findMany.mockResolvedValue([{ ...revision([shift(420, "catalog-1500")]), tenantId: "foreign" }]);
-    tx.escalaImportedTeam.findMany.mockResolvedValue([{ branchCode: "06", sourceWorkspaceId: "old", sourceRevision: 1,
-      snapshot: { version: 1, employees: [person("local")], shifts: [shift(480)] } }]);
-    tx.escalaWorkforce.findMany.mockResolvedValue([{ revision: 2,
-      snapshot: { version: 1, people: [{ branchCode: "06", dismissedFrom: null, employee: person("local") }],
-        catalogs: [{ branchCode: "06", shifts: [shift(540), shift(660, "unused")] }], absences: [] } }]);
+    tx.escalaImportedTeam.findMany.mockResolvedValue([
+      { branchCode: "06", sourceWorkspaceId: "old", sourceRevision: 1, snapshot: { version: 1, employees: [person("local")], shifts: [shift(480)] } },
+    ]);
+    tx.escalaWorkforce.findMany.mockResolvedValue([
+      {
+        revision: 2,
+        snapshot: {
+          version: 1,
+          people: [{ branchCode: "06", dismissedFrom: null, employee: person("local") }],
+          catalogs: [{ branchCode: "06", shifts: [shift(540), shift(660, "unused")] }],
+          absences: [],
+        },
+      },
+    ]);
     const input = revision([shift(600)], [person("local")]).input;
-    const approval = buildEscalaApprovedPolicy({ input, version: 1, selectedSeedAssignments: [],
+    const approval = buildEscalaApprovedPolicy({
+      input,
+      version: 1,
+      selectedSeedAssignments: [],
       provenance: { tenantId: "foreign", approvedById: actor.userId, approvedAt: archived.toISOString(), origin: null },
       regimeModelSelections: [{ id: "template", label: "Modelo", employeeId: "person" }],
     });
     if (!approval.ok) throw new Error("Invalid synthetic approval");
     tx.escalaBranchPolicyVersion.findMany.mockResolvedValue([{ id: "policy", ...approval.value, revokedAt: archived }]);
     const preview = await previewCatalogMaintenance(actor, "DELETE_UNUSED");
-    expect(preview).toMatchObject({ blockedReason: null, protectedCount: 4,
-      changes: [{ code: 1504, nextCode: null }, { code: 1505, nextCode: null }, { code: 1506, nextCode: null }] });
+    expect(preview).toMatchObject({
+      blockedReason: null,
+      protectedCount: 4,
+      changes: [
+        { code: 1504, nextCode: null },
+        { code: 1505, nextCode: null },
+        { code: 1506, nextCode: null },
+      ],
+    });
     for (const findMany of [tx.escalaRevision.findMany, tx.escalaImportedTeam.findMany, tx.escalaWorkforce.findMany, tx.escalaBranchPolicyVersion.findMany]) {
       expect(findMany.mock.lastCall?.[0]).not.toHaveProperty("where");
     }
@@ -171,9 +241,15 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
     tx.escalaSolveOperation.findFirst.mockResolvedValueOnce({ id: "active" });
     await expect(previewCatalogMaintenance(actor, "BY_TIME")).resolves.toMatchObject({ changes: [], blockedReason: expect.stringContaining("andamento") });
     tx.escalaRevision.findMany.mockResolvedValueOnce([revision([], [person("missing")])]);
-    await expect(previewCatalogMaintenance(actor, "DELETE_UNUSED")).resolves.toMatchObject({ changes: [], blockedReason: expect.stringContaining("históricos") });
+    await expect(previewCatalogMaintenance(actor, "DELETE_UNUSED")).resolves.toMatchObject({
+      changes: [],
+      blockedReason: expect.stringContaining("históricos"),
+    });
     tx.globalShiftCatalogEntry.findMany.mockResolvedValueOnce(Array.from({ length: 251 }, (_, index) => row(1500 + index, 300 + index)));
-    await expect(previewCatalogMaintenance(actor, "DELETE_UNUSED")).resolves.toMatchObject({ changes: [], blockedReason: expect.stringContaining("251 alterações") });
+    await expect(previewCatalogMaintenance(actor, "DELETE_UNUSED")).resolves.toMatchObject({
+      changes: [],
+      blockedReason: expect.stringContaining("251 alterações"),
+    });
     expect(tx.globalShiftCatalogEntry.deleteMany).not.toHaveBeenCalled();
   });
 
@@ -192,7 +268,9 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
 
   it("scans later pages and never assigns a reserved code that has no catalog row", async () => {
     const histories = Array.from({ length: 25 }, (_, index) => ({
-      ...revision(index === 24 ? [shift(390, "catalog-1500")] : []), id: `history-${index}`, revision: index + 1,
+      ...revision(index === 24 ? [shift(390, "catalog-1500")] : []),
+      id: `history-${index}`,
+      revision: index + 1,
     }));
     tx.escalaRevision.findMany.mockImplementation(async ({ skip, take }) => histories.slice(skip, skip + take));
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1504, 480)]);
@@ -227,11 +305,15 @@ describe("provisional global catalog maintenance", { timeout: 30_000 }, () => {
     const historicalRows = 374;
     expect(Buffer.byteLength(JSON.stringify(sample)) * historicalRows).toBeGreaterThan(230 * 1024 * 1024);
     const histories = Array.from({ length: historicalRows }, (_, index) => ({
-      ...sample, id: `history-${index}`, revision: index + 1,
+      ...sample,
+      id: `history-${index}`,
+      revision: index + 1,
     }));
     histories.push({
       ...revision([shift(480, "catalog-1500"), shift(600, "published")], [person("published")]),
-      id: "last-history", revision: historicalRows + 1, status: "PUBLISHED",
+      id: "last-history",
+      revision: historicalRows + 1,
+      status: "PUBLISHED",
     });
     tx.escalaRevision.findMany.mockImplementation(async ({ skip, take }) => histories.slice(skip, skip + take));
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1500, 480), row(1503, 600), row(1504, 660)]);

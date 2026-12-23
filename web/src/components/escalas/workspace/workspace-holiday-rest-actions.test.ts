@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { workspaceTeamActions } from "./workspace-team-actions";
 
 const draft = {
-  id: "planning", revision: 8, status: "DRAFT",
+  id: "planning",
+  revision: 8,
+  status: "DRAFT",
   input: { branchCode: "18", startDate: "2026-12-01", endDate: "2026-12-31" },
 } as EscalaWorkspace;
 const command = { employeeId: "p1", date: "2026-12-25", approved: true };
@@ -17,8 +19,17 @@ function setup() {
   const run = vi.fn<Parameters<typeof workspaceTeamActions>[0]["run"]>(async (_label, operation) => {
     await operation(signal, () => true);
   });
-  const actions = workspaceTeamActions({ canCreate: false, canChangeTeam: false, post, holidayRestTarget, run, acceptWorkspace,
-    setNotice, flushDraft: vi.fn(), acceptOpenedWorkspace: vi.fn() });
+  const actions = workspaceTeamActions({
+    canCreate: false,
+    canChangeTeam: false,
+    post,
+    holidayRestTarget,
+    run,
+    acceptWorkspace,
+    setNotice,
+    flushDraft: vi.fn(),
+    acceptOpenedWorkspace: vi.fn(),
+  });
   return { ...actions, post, holidayRestTarget, acceptWorkspace, setNotice, run, signal };
 }
 
@@ -29,8 +40,7 @@ describe("revisão da exceção de folga no feriado", () => {
     state.post.mockResolvedValueOnce(saved);
     state.changeClosedHolidayRest(command);
     await state.run.mock.results[0].value;
-    expect(state.post).toHaveBeenCalledExactlyOnceWith({ ...command, id: draft.id, expectedRevision: 8,
-      action: "SET_CLOSED_HOLIDAY_REST" }, state.signal);
+    expect(state.post).toHaveBeenCalledExactlyOnceWith({ ...command, id: draft.id, expectedRevision: 8, action: "SET_CLOSED_HOLIDAY_REST" }, state.signal);
     expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
     expect(state.setNotice).toHaveBeenCalledExactlyOnceWith("Folga aceita neste feriado. O planejamento continua em rascunho.");
   });
@@ -72,7 +82,10 @@ describe("folga permanente em feriado", () => {
 
   it("não aplica a resposta se o rascunho mudou e recusa uma resposta sem revisão nova", async () => {
     const changed = setup();
-    changed.post.mockImplementationOnce(async () => { changed.holidayRestTarget.mockReturnValue(null); return { workspace: { ...draft, revision: 9 } } as unknown as EscalaWorkspace; });
+    changed.post.mockImplementationOnce(async () => {
+      changed.holidayRestTarget.mockReturnValue(null);
+      return { workspace: { ...draft, revision: 9 } } as unknown as EscalaWorkspace;
+    });
     changed.changeStandingHolidayRest(standing);
     await expect(changed.run.mock.results[0].value).rejects.toThrow("O servidor não confirmou a nova revisão.");
     const same = setup();
@@ -90,7 +103,10 @@ describe("folga em feriado para toda a equipe", () => {
     state.post.mockResolvedValueOnce({ workspace: saved, people: 12, confirmedDays: 24, skippedDays: 2 } as unknown as EscalaWorkspace);
     state.changeStandingHolidayRestAll(true);
     await state.run.mock.results[0].value;
-    expect(state.post).toHaveBeenCalledExactlyOnceWith({ enabled: true, id: draft.id, expectedRevision: 8, action: "SET_STANDING_HOLIDAY_REST_ALL" }, state.signal);
+    expect(state.post).toHaveBeenCalledExactlyOnceWith(
+      { enabled: true, id: draft.id, expectedRevision: 8, action: "SET_STANDING_HOLIDAY_REST_ALL" },
+      state.signal,
+    );
     expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
     expect(state.setNotice).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/24 dias confirmados.*2 dias ficaram de fora/));
   });
@@ -100,7 +116,10 @@ describe("folga em feriado para toda a equipe", () => {
     state.post.mockResolvedValueOnce({ workspace: { ...draft, revision: 9 }, people: 1, confirmedDays: 2, skippedDays: 0 } as unknown as EscalaWorkspace);
     state.changeStandingHolidayRestAll(false, ["p1"]);
     await state.run.mock.results[0].value;
-    expect(state.post).toHaveBeenCalledExactlyOnceWith({ enabled: false, employeeIds: ["p1"], id: draft.id, expectedRevision: 8, action: "SET_STANDING_HOLIDAY_REST_ALL" }, state.signal);
+    expect(state.post).toHaveBeenCalledExactlyOnceWith(
+      { enabled: false, employeeIds: ["p1"], id: draft.id, expectedRevision: 8, action: "SET_STANDING_HOLIDAY_REST_ALL" },
+      state.signal,
+    );
     expect(state.setNotice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Liberação retirada das pessoas selecionadas: 2 dias."));
   });
 

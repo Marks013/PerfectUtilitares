@@ -34,7 +34,11 @@ describe("browser analysis before compression", () => {
 
   it("starts no other file after leaving the screen", async () => {
     let finish!: (reason: Error) => void;
-    analyzer.mockReturnValue(new Promise((_resolve, reject) => { finish = reject; }));
+    analyzer.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        finish = reject;
+      }),
+    );
     const controller = new AbortController();
     const onProgress = vi.fn();
     const pending = analyzeCompressionFiles(files(8), { signal: controller.signal, cache: new WeakMap(), onProgress });

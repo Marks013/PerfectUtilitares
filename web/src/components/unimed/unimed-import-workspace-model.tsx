@@ -79,8 +79,8 @@ export function fileKey(file: File) {
 }
 
 export function mergeFiles(current: File[], incoming: File[]) {
-  const files = new Map(current.map((file) => [fileKey(file), file]));
-  incoming.forEach((file) => {
+  const files = new Map(current.map(file => [fileKey(file), file]));
+  incoming.forEach(file => {
     files.set(fileKey(file), file);
   });
   return [...files.values()];

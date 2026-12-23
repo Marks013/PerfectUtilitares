@@ -104,15 +104,11 @@ export async function inspectOfficeArchive(filePath: string, maxExpandedBytes = 
         continue;
       }
       const start = localOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
-      await pipeline(
-        createReadStream(filePath, { start, end: start + compressedSize - 1 }),
-        createInflateRaw(),
-        async (chunks: AsyncIterable<Buffer>) => {
-          for await (const chunk of chunks) add(chunk.length);
-        },
-      );
+      await pipeline(createReadStream(filePath, { start, end: start + compressedSize - 1 }), createInflateRaw(), async (chunks: AsyncIterable<Buffer>) => {
+        for await (const chunk of chunks) add(chunk.length);
+      });
     }
-    return new Set(entries.map((entry) => entry.name));
+    return new Set(entries.map(entry => entry.name));
   } finally {
     await file.close();
   }

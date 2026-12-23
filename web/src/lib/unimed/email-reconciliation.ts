@@ -33,7 +33,7 @@ type EmailReconciliation = {
 export function reconcileUnimedEmailDelivery(input: EmailReconciliation, now = new Date()) {
   const { tenantId, moduleSessionId, eventId, deliveredRecipients, rejectedRecipients } = input;
   const status = deliveredRecipients === 0 ? "FAILED" : rejectedRecipients > 0 ? "PARTIAL" : "SENT";
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     // Compare and set against the same condition used by the listing.
     const updated = await tx.unimedEmailEvent.updateMany({
       where: { ...staleDeliveries(tenantId, now), id: eventId },

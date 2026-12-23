@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { formatCodigoJornada, invalidCodigoJornada, numericCodigoJornada } from "./code-format";
-import {
-  normalizarHorarios,
-  validarHorariosNormalizados,
-} from "@/lib/codigos/horario-normalizer";
+import { normalizarHorarios, validarHorariosNormalizados } from "@/lib/codigos/horario-normalizer";
 
 export const codigoJornadaSchema = z
   .object({
@@ -34,7 +31,7 @@ export type CodigoJornadaFormInput = z.input<typeof codigoJornadaSchema>;
 export type CodigoJornadaFormValues = z.output<typeof codigoJornadaSchema>;
 
 export function zodIssueDetails(error: z.ZodError) {
-  return error.issues.map((issue) => ({
+  return error.issues.map(issue => ({
     path: issue.path.join("."),
     message: issue.message,
   }));

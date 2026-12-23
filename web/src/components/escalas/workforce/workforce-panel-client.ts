@@ -10,7 +10,10 @@ const employeeSex = z.enum(["M", "F"]);
 const personSchema = z.object({
   branchCode: z.string().optional(),
   employee: z.object({
-    registration: z.string().min(1), name: z.string(), sector: z.string(), role: z.string(),
+    registration: z.string().min(1),
+    name: z.string(),
+    sector: z.string(),
+    role: z.string(),
     activeFrom: z.union([day, z.literal("")]).nullish(),
     sex: employeeSex.optional(),
     shiftIds: z.array(z.string().min(1)).optional(),
@@ -25,18 +28,32 @@ const personSchema = z.object({
   dismissedFrom: day.nullish(),
 });
 const absenceSchema = z.object({
-  registration: z.string().min(1), startDate: day, endDate: day.nullable(), source: z.string(),
+  registration: z.string().min(1),
+  startDate: day,
+  endDate: day.nullable(),
+  source: z.string(),
   reason: z.enum(escalaAbsenceReasons).optional().catch(undefined),
 });
 const branchShift = z.object({
-  id: z.string().min(1), name: z.string(),
-  segments: z.array(z.object({
-    start: z.number().int().min(0).max(2879), end: z.number().int().min(1).max(2880),
-    kind: z.enum(["WORK", "BREAK", "PAID_BREAK"]),
-  }).refine(segment => segment.start < segment.end)).min(1).max(12),
+  id: z.string().min(1),
+  name: z.string(),
+  segments: z
+    .array(
+      z
+        .object({
+          start: z.number().int().min(0).max(2879),
+          end: z.number().int().min(1).max(2880),
+          kind: z.enum(["WORK", "BREAK", "PAID_BREAK"]),
+        })
+        .refine(segment => segment.start < segment.end),
+    )
+    .min(1)
+    .max(12),
 });
 const snapshotSchema = z.object({
-  revision, people: z.array(personSchema), absences: z.array(absenceSchema),
+  revision,
+  people: z.array(personSchema),
+  absences: z.array(absenceSchema),
   catalogs: z.array(z.object({ branchCode: z.string().optional(), shifts: z.array(branchShift).optional() })),
   sourceCompanyCode: z.string().nullish(),
 });
@@ -51,73 +68,140 @@ const mutationSchema = z.object({
   revision,
   changed: z.boolean(),
   drafts: draftsSchema.optional(),
-  catalogEntry: z.object({
-    code: z.number().int().min(1500),
-    name: z.string(),
-    markings: z.tuple([mark, mark, mark, mark]),
-  }).optional(),
+  catalogEntry: z
+    .object({
+      code: z.number().int().min(1500),
+      name: z.string(),
+      markings: z.tuple([mark, mark, mark, mark]),
+    })
+    .optional(),
   clockRegistration: z.enum(["CREATED", "ADDED_TO_BRANCH", "ALREADY_AVAILABLE"]).optional(),
 });
 const previewSchema = z.object({
-  preview: z.object({
-    revision,
-    impactHash: z.string().min(1),
-    rowCount: z.number().int().nonnegative(),
-    openRowCount: z.number().int().nonnegative().optional(),
-    ignoredAttendanceRows: revision.optional(),
-    unknownRegistrationRows: z.array(z.object({ line: revision, registration: z.string().min(1) })).optional(),
-    ignoredRows: z.array(z.object({ line: revision, message: z.string() })).max(50).optional(),
-    ignoredRowCount: revision.optional(),
-    branchCodes: z.array(z.string().min(1)).optional(),
-    recordsByBranch: z.array(z.object({
-      branchCode: z.string().min(1), rowCount: revision, openRowCount: revision,
-    })).optional(),
-    impactByBranch: z.array(z.object({
-      branchCode: z.string().min(1), added: revision, removed: revision, transferredIn: revision,
-      transferredOut: revision, replacedAbsences: revision,
-    })).optional(),
-    requiresRemovalConfirmation: z.boolean().optional(),
-    roleSectorChanges: z.array(z.object({
-      branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(),
-      before: z.object({ sector: z.string(), role: z.string() }), after: z.object({ sector: z.string(), role: z.string() }),
-    })).optional(),
-    partialFileBranches: z.array(z.object({
-      branchCode: z.string().min(1), removed: revision, listedBefore: revision,
-    })).optional(),
-    removedPeople: z.array(z.object({
-      branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(), activeFrom: z.string(), suggestedLastDay: z.string(),
-    })).optional(),
-    missingRegistrations: z.array(z.object({
-      line: z.number().int().positive(), name: z.string().optional(), branchCode: z.string().optional(), resolved: z.boolean().optional(),
-    })).optional(),
-    missingEmployeeDetails: z.array(z.object({
-      branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(),
-      needsSex: z.boolean(), needsAdmission: z.boolean(),
-    })).optional(),
-    missingJourneyCodes: z.array(journeyMarkings).optional(),
-    creatableJourneyCodes: z.array(journeyMarkings).optional(),
-    matchedCount: revision.optional(),
-    unmatchedCount: revision.optional(),
-    updatedCount: revision.optional(),
-    canApply: z.boolean(),
-    changed: z.boolean(),
-  }).refine(({ missingJourneyCodes, creatableJourneyCodes }) => {
-    const missing = new Set(missingJourneyCodes);
-    return !creatableJourneyCodes?.some(markings => !missing.has(markings));
-  }),
+  preview: z
+    .object({
+      revision,
+      impactHash: z.string().min(1),
+      rowCount: z.number().int().nonnegative(),
+      openRowCount: z.number().int().nonnegative().optional(),
+      ignoredAttendanceRows: revision.optional(),
+      unknownRegistrationRows: z.array(z.object({ line: revision, registration: z.string().min(1) })).optional(),
+      ignoredRows: z
+        .array(z.object({ line: revision, message: z.string() }))
+        .max(50)
+        .optional(),
+      ignoredRowCount: revision.optional(),
+      branchCodes: z.array(z.string().min(1)).optional(),
+      recordsByBranch: z
+        .array(
+          z.object({
+            branchCode: z.string().min(1),
+            rowCount: revision,
+            openRowCount: revision,
+          }),
+        )
+        .optional(),
+      impactByBranch: z
+        .array(
+          z.object({
+            branchCode: z.string().min(1),
+            added: revision,
+            removed: revision,
+            transferredIn: revision,
+            transferredOut: revision,
+            replacedAbsences: revision,
+          }),
+        )
+        .optional(),
+      requiresRemovalConfirmation: z.boolean().optional(),
+      roleSectorChanges: z
+        .array(
+          z.object({
+            branchCode: z.string().min(1),
+            registration: z.string().min(1),
+            name: z.string(),
+            before: z.object({ sector: z.string(), role: z.string() }),
+            after: z.object({ sector: z.string(), role: z.string() }),
+          }),
+        )
+        .optional(),
+      partialFileBranches: z
+        .array(
+          z.object({
+            branchCode: z.string().min(1),
+            removed: revision,
+            listedBefore: revision,
+          }),
+        )
+        .optional(),
+      removedPeople: z
+        .array(
+          z.object({
+            branchCode: z.string().min(1),
+            registration: z.string().min(1),
+            name: z.string(),
+            activeFrom: z.string(),
+            suggestedLastDay: z.string(),
+          }),
+        )
+        .optional(),
+      missingRegistrations: z
+        .array(
+          z.object({
+            line: z.number().int().positive(),
+            name: z.string().optional(),
+            branchCode: z.string().optional(),
+            resolved: z.boolean().optional(),
+          }),
+        )
+        .optional(),
+      missingEmployeeDetails: z
+        .array(
+          z.object({
+            branchCode: z.string().min(1),
+            registration: z.string().min(1),
+            name: z.string(),
+            needsSex: z.boolean(),
+            needsAdmission: z.boolean(),
+          }),
+        )
+        .optional(),
+      missingJourneyCodes: z.array(journeyMarkings).optional(),
+      creatableJourneyCodes: z.array(journeyMarkings).optional(),
+      matchedCount: revision.optional(),
+      unmatchedCount: revision.optional(),
+      updatedCount: revision.optional(),
+      canApply: z.boolean(),
+      changed: z.boolean(),
+    })
+    .refine(({ missingJourneyCodes, creatableJourneyCodes }) => {
+      const missing = new Set(missingJourneyCodes);
+      return !creatableJourneyCodes?.some(markings => !missing.has(markings));
+    }),
 });
 const serverError = z.object({
   message: z.string().optional(),
   error: z.union([z.string(), z.object({ message: z.string().optional(), details: z.unknown().optional() })]).optional(),
 });
-const importIssues = z.object({ issues: z.array(z.object({
-  line: z.number().int().positive(), message: z.string().min(1), branchCode: z.string().min(1).optional(),
-})).min(1) });
+const importIssues = z.object({
+  issues: z
+    .array(
+      z.object({
+        line: z.number().int().positive(),
+        message: z.string().min(1),
+        branchCode: z.string().min(1).optional(),
+      }),
+    )
+    .min(1),
+});
 
 export class WorkforceRequestFeedbackError extends Error {}
 
 export class WorkforceImportFeedbackError extends WorkforceRequestFeedbackError {
-  constructor(message: string, readonly issues: z.infer<typeof importIssues>["issues"]) {
+  constructor(
+    message: string,
+    readonly issues: z.infer<typeof importIssues>["issues"],
+  ) {
     super(message);
     this.name = "WorkforceImportFeedbackError";
   }
@@ -146,13 +230,16 @@ export type WorkforceChange =
   | { action: "SET_PERSON_SHIFT"; registration: string; catalogCode: number; expectedMarkings: TurnoClockMarks }
   | { action: "DISMISS_PERSON"; registration: string; dismissedFrom: string };
 
-type EmployeeImportSelection = { sourceCompanyCode?: string; employeeDetails?: WorkforceEmployeeDetails[];
+type EmployeeImportSelection = {
+  sourceCompanyCode?: string;
+  employeeDetails?: WorkforceEmployeeDetails[];
   /** Last day in the company for each person the new file no longer lists. Missing entries use the suggested day. */
-  dismissals?: { registration: string; lastDay: string }[] };
+  dismissals?: { registration: string; lastDay: string }[];
+};
 type ImportCommand = EmployeeImportSelection & { purpose: WorkforceImportPurpose; registrationCorrections?: WorkforceRegistrationCorrection[] } & (
-  | { action: "IMPORT_PREVIEW" }
-  | { action: "IMPORT_APPLY"; expectedRevision: number; impactHash: string; confirmRemovals?: true }
-);
+    | { action: "IMPORT_PREVIEW" }
+    | { action: "IMPORT_APPLY"; expectedRevision: number; impactHash: string; confirmRemovals?: true }
+  );
 
 async function request<T>(schema: z.ZodType<T>, url: string, signal: AbortSignal, options: RequestInit = {}) {
   const response = await fetch(url, { ...options, signal, cache: "no-store" });
@@ -160,15 +247,18 @@ async function request<T>(schema: z.ZodType<T>, url: string, signal: AbortSignal
   if (!response.ok) {
     const problem = serverError.safeParse(payload);
     const error = problem.success ? problem.data.error : undefined;
-    const detail = typeof error === "string" ? error : error?.message ?? (problem.success ? problem.data.message : undefined);
+    const detail = typeof error === "string" ? error : (error?.message ?? (problem.success ? problem.data.message : undefined));
     const content = typeof error === "object" ? importIssues.safeParse(error.details) : undefined;
     if (response.status === 422 && detail && content?.success) {
       throw new WorkforceImportFeedbackError(detail, content.data.issues);
     }
     if (response.status >= 500) throw new Error("A base de pessoal está temporariamente indisponível.");
-    throw new WorkforceRequestFeedbackError(detail || (response.status === 409
-      ? "A base mudou. Atualize a filial e confira novamente antes de salvar."
-      : "Não foi possível concluir a ação na base de pessoal."));
+    throw new WorkforceRequestFeedbackError(
+      detail ||
+        (response.status === 409
+          ? "A base mudou. Atualize a filial e confira novamente antes de salvar."
+          : "Não foi possível concluir a ação na base de pessoal."),
+    );
   }
   const parsed = schema.safeParse(payload);
   if (!parsed.success) throw new Error("A resposta da base de pessoal não pôde ser conferida.");
@@ -180,10 +270,15 @@ export async function readWorkforce(branchCode: string, signal: AbortSignal) {
   const snapshot = await request(snapshotSchema, `${endpoint}?${new URLSearchParams({ branchCode: selected })}`, signal);
   const isOutside = (entry: { branchCode?: string }) => entry.branchCode !== undefined && entry.branchCode !== selected;
   const registrations = new Set(snapshot.people.map(entry => entry.employee.registration));
-  if (snapshot.people.some(isOutside) || snapshot.catalogs.some(isOutside)
-    || snapshot.catalogs.filter(item => item.branchCode === selected).length > 1
-    || snapshot.catalogs.some(item => item.shifts?.length && (item.branchCode === undefined || new Set(item.shifts.map(shift => shift.id)).size !== item.shifts.length))
-    || snapshot.absences.some(entry => !registrations.has(entry.registration))) {
+  if (
+    snapshot.people.some(isOutside) ||
+    snapshot.catalogs.some(isOutside) ||
+    snapshot.catalogs.filter(item => item.branchCode === selected).length > 1 ||
+    snapshot.catalogs.some(
+      item => item.shifts?.length && (item.branchCode === undefined || new Set(item.shifts.map(shift => shift.id)).size !== item.shifts.length),
+    ) ||
+    snapshot.absences.some(entry => !registrations.has(entry.registration))
+  ) {
     throw new Error("A resposta não corresponde à filial selecionada.");
   }
   return snapshot;
@@ -191,7 +286,8 @@ export async function readWorkforce(branchCode: string, signal: AbortSignal) {
 
 export function changeWorkforce(branchCode: string, expectedRevision: number, command: WorkforceChange, signal: AbortSignal) {
   return request(mutationSchema, endpoint, signal, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...command, branchCode, expectedRevision }),
   });
 }
@@ -203,18 +299,36 @@ function importOptions(file: File, command: ImportCommand): RequestInit {
   return { method: "POST", body };
 }
 
-export async function previewWorkforceImport(file: File, purpose: WorkforceImportPurpose, registrationCorrections: WorkforceRegistrationCorrection[],
-  signal: AbortSignal, { sourceCompanyCode, employeeDetails }: EmployeeImportSelection = {}) {
-  const result = await request(previewSchema, endpoint, signal, importOptions(file, {
-    action: "IMPORT_PREVIEW", purpose, ...(registrationCorrections.length ? { registrationCorrections } : {}),
-    ...(purpose === "EMPLOYEES" && sourceCompanyCode ? { sourceCompanyCode } : {}),
-    ...(purpose === "EMPLOYEES" && employeeDetails?.length ? { employeeDetails } : {}),
-  }));
+export async function previewWorkforceImport(
+  file: File,
+  purpose: WorkforceImportPurpose,
+  registrationCorrections: WorkforceRegistrationCorrection[],
+  signal: AbortSignal,
+  { sourceCompanyCode, employeeDetails }: EmployeeImportSelection = {},
+) {
+  const result = await request(
+    previewSchema,
+    endpoint,
+    signal,
+    importOptions(file, {
+      action: "IMPORT_PREVIEW",
+      purpose,
+      ...(registrationCorrections.length ? { registrationCorrections } : {}),
+      ...(purpose === "EMPLOYEES" && sourceCompanyCode ? { sourceCompanyCode } : {}),
+      ...(purpose === "EMPLOYEES" && employeeDetails?.length ? { employeeDetails } : {}),
+    }),
+  );
   return result.preview;
 }
 
-export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose, registrationCorrections: WorkforceRegistrationCorrection[], preview: WorkforceImportPreview,
-  signal: AbortSignal, selection: EmployeeImportSelection & { confirmRemovals?: boolean } = {}) {
+export function applyWorkforceImport(
+  file: File,
+  purpose: WorkforceImportPurpose,
+  registrationCorrections: WorkforceRegistrationCorrection[],
+  preview: WorkforceImportPreview,
+  signal: AbortSignal,
+  selection: EmployeeImportSelection & { confirmRemovals?: boolean } = {},
+) {
   if (preview.missingRegistrations?.some(row => !row.resolved)) throw new Error("Preencha as matrículas indicadas e confira o arquivo novamente.");
   if (preview.missingEmployeeDetails?.length) throw new Error("Preencha os dados pendentes e confira o arquivo novamente.");
   if (preview.missingJourneyCodes?.length) throw new Error("Cadastre ou restaure os códigos faltantes e confira o arquivo novamente.");
@@ -224,14 +338,27 @@ export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose
     if (!preview.impactByBranch?.length) throw new Error("A prévia não listou as saídas por filial. Confira o arquivo novamente.");
     if (!selection.confirmRemovals) throw new Error("Confira a lista de saídas por filial e marque a confirmação das saídas antes de importar.");
   }
-  return request(mutationSchema, endpoint, signal, importOptions(file, {
-    action: "IMPORT_APPLY", purpose, expectedRevision: preview.revision, impactHash: preview.impactHash,
-    ...(registrationCorrections.length ? { registrationCorrections } : {}),
-    ...(purpose === "EMPLOYEES" && selection.sourceCompanyCode ? { sourceCompanyCode: selection.sourceCompanyCode } : {}),
-    ...(purpose === "EMPLOYEES" && selection.employeeDetails?.length ? { employeeDetails: selection.employeeDetails } : {}),
-    ...(preview.requiresRemovalConfirmation && selection.confirmRemovals ? { confirmRemovals: true } : {}),
-    ...(purpose === "EMPLOYEES" && preview.requiresRemovalConfirmation && selection.confirmRemovals && preview.removedPeople?.length
-      ? { dismissals: preview.removedPeople.map(person => ({ registration: person.registration,
-        lastDay: selection.dismissals?.find(item => item.registration === person.registration)?.lastDay || person.suggestedLastDay })) } : {}),
-  }));
+  return request(
+    mutationSchema,
+    endpoint,
+    signal,
+    importOptions(file, {
+      action: "IMPORT_APPLY",
+      purpose,
+      expectedRevision: preview.revision,
+      impactHash: preview.impactHash,
+      ...(registrationCorrections.length ? { registrationCorrections } : {}),
+      ...(purpose === "EMPLOYEES" && selection.sourceCompanyCode ? { sourceCompanyCode: selection.sourceCompanyCode } : {}),
+      ...(purpose === "EMPLOYEES" && selection.employeeDetails?.length ? { employeeDetails: selection.employeeDetails } : {}),
+      ...(preview.requiresRemovalConfirmation && selection.confirmRemovals ? { confirmRemovals: true } : {}),
+      ...(purpose === "EMPLOYEES" && preview.requiresRemovalConfirmation && selection.confirmRemovals && preview.removedPeople?.length
+        ? {
+            dismissals: preview.removedPeople.map(person => ({
+              registration: person.registration,
+              lastDay: selection.dismissals?.find(item => item.registration === person.registration)?.lastDay || person.suggestedLastDay,
+            })),
+          }
+        : {}),
+    }),
+  );
 }

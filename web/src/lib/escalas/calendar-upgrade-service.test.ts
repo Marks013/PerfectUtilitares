@@ -8,37 +8,53 @@ import { createEscala, generateEscala, getEscala, saveEscala, upgradeEscalaCalen
 import type { EscalaInput } from "./types";
 import { validateEscala } from "./validation/validation";
 
-const db = vi.hoisted(() => ({ rows: new Map<string, Record<string, unknown>>(), versions: new Map<string, Record<string, unknown>>(),
-  inserts: vi.fn(), updates: vi.fn(), audits: vi.fn(), deletion: vi.fn(), published: vi.fn(), solve: vi.fn(),
-  approval: vi.fn(), session: vi.fn(), stale: false }));
+const db = vi.hoisted(() => ({
+  rows: new Map<string, Record<string, unknown>>(),
+  versions: new Map<string, Record<string, unknown>>(),
+  inserts: vi.fn(),
+  updates: vi.fn(),
+  audits: vi.fn(),
+  deletion: vi.fn(),
+  published: vi.fn(),
+  solve: vi.fn(),
+  approval: vi.fn(),
+  session: vi.fn(),
+  stale: false,
+}));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: nominal }) }));
 vi.mock("@/lib/api/security", async original => ({
-  ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null,
+  ...(await original<typeof import("@/lib/api/security")>()),
+  enforcePersistentRateLimit: async () => null,
 }));
-vi.mock("./solver/solver-client", async (original) => ({ ...await original<typeof import("./solver/solver-client")>(), solveEscala: db.solve }));
-vi.mock("./solver/solver-transport", async (original) => {
+vi.mock("./solver/solver-client", async original => ({ ...(await original<typeof import("./solver/solver-client")>()), solveEscala: db.solve }));
+vi.mock("./solver/solver-transport", async original => {
   const { createHmac } = await import("node:crypto");
-  return { ...await original<typeof import("./solver/solver-transport")>(),
-    candidateReferenceSignature: (payload: string) => createHmac("sha256", "synthetic-december-key").update(payload).digest("hex") };
+  return {
+    ...(await original<typeof import("./solver/solver-transport")>()),
+    candidateReferenceSignature: (payload: string) => createHmac("sha256", "synthetic-december-key").update(payload).digest("hex"),
+  };
 });
 vi.mock("@/lib/prisma", () => {
   const workspace = {
     findFirst: vi.fn(async ({ where }: { where: { id: string; tenantId: string; revision?: number } }) => {
       const row = db.rows.get(where.id);
-      if (!row || row.tenantId !== where.tenantId || where.revision !== undefined && (db.stale || row.revision !== where.revision)) return null;
+      if (!row || row.tenantId !== where.tenantId || (where.revision !== undefined && (db.stale || row.revision !== where.revision))) return null;
       return row;
     }),
     findMany: db.published,
     create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       db.inserts(data);
       const row = { ...data, id: "new-draft", revision: 1, status: "DRAFT", updatedAt: new Date("2026-11-18T00:00:00Z") };
-      db.rows.set(row.id, row); return row;
+      db.rows.set(row.id, row);
+      return row;
     }),
     updateMany: vi.fn(async ({ where, data }: { where: { id: string; revision: number }; data: Record<string, unknown> }) => {
       const row = db.rows.get(where.id);
       if (!row || row.revision !== where.revision) return { count: 0 };
-      db.updates(data); db.rows.set(where.id, { ...row, ...data }); return { count: 1 };
+      db.updates(data);
+      db.rows.set(where.id, { ...row, ...data });
+      return { count: 1 };
     }),
   };
   const revision = {
@@ -48,20 +64,28 @@ vi.mock("@/lib/prisma", () => {
     }),
     create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       const value = { ...data, createdAt: new Date("2026-11-18T00:00:00Z") };
-      db.versions.set(JSON.stringify([data.tenantId, data.workspaceId, data.revision]), value); return value;
+      db.versions.set(JSON.stringify([data.tenantId, data.workspaceId, data.revision]), value);
+      return value;
     }),
   };
   const access = {
     escalaModuleAccessPolicy: { findUnique: vi.fn(async () => ({ tenantId: "synthetic-company", mode: "SCOPED", version: 1 })) },
     escalaModuleSession: { findFirst: db.session },
     escalaBranchPolicyVersion: { findFirst: db.approval },
-    user: { findFirst: vi.fn(async ({ where }: { where: { id: string; tenantId: string } }) =>
-      where.id === "synthetic-user" && where.tenantId === "synthetic-company"
-        ? { ...where, status: "ACTIVE", role: "ADMIN", securityVersion: 1 } : null) },
+    user: {
+      findFirst: vi.fn(async ({ where }: { where: { id: string; tenantId: string } }) =>
+        where.id === "synthetic-user" && where.tenantId === "synthetic-company" ? { ...where, status: "ACTIVE", role: "ADMIN", securityVersion: 1 } : null,
+      ),
+    },
   };
-  const tables = { ...access, escalaWorkspace: workspace, escalaRevision: revision,
+  const tables = {
+    ...access,
+    escalaWorkspace: workspace,
+    escalaRevision: revision,
     escalaMunicipalHolidaySettings: { findUnique: async () => null },
-    escalaBranchProfile: { findUnique: vi.fn(async () => null) }, auditLog: { create: db.audits, findFirst: db.deletion } };
+    escalaBranchProfile: { findUnique: vi.fn(async () => null) },
+    auditLog: { create: db.audits, findFirst: db.deletion },
+  };
   const workforce = { escalaWorkforce: { findUnique: async () => null } };
   const tx = { ...tables, ...workforce, $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => []) };
   return { prisma: { ...tables, ...workforce, $transaction: async (callback: (connection: typeof tx) => unknown) => callback(tx) } };
@@ -71,10 +95,17 @@ const actor = { userId: "synthetic-user", tenantId: "synthetic-company", admin: 
 const nominal = { userId: null, tenantId: actor.tenantId, admin: false, moduleSessionId: "nominal-session" };
 function source(): EscalaInput {
   const input = newInput("06", "Filial sintética", "2026-12", 42);
-  return { ...input, planningWeekStartsOn: "MONDAY", startDate: "2026-11-30", endDate: "2027-01-03",
+  return {
+    ...input,
+    planningWeekStartsOn: "MONDAY",
+    startDate: "2026-11-30",
+    endDate: "2027-01-03",
     employees: [{ ...newEmployee(42, input.shifts[0].id), id: "e1", registration: "1", name: "Pessoa sintética", activeFrom: "2020-01-01" }],
-    assignments: [{ employeeId: "e1", date: "2027-01-03", kind: "OFF", locked: true },
-      { employeeId: "e1", date: "2026-12-03", kind: "ABSENCE", locked: true }] };
+    assignments: [
+      { employeeId: "e1", date: "2027-01-03", kind: "OFF", locked: true },
+      { employeeId: "e1", date: "2026-12-03", kind: "ABSENCE", locked: true },
+    ],
+  };
 }
 
 beforeEach(() => {
@@ -82,15 +113,60 @@ beforeEach(() => {
   db.published.mockReset().mockResolvedValue([]);
   db.solve.mockReset().mockResolvedValue({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.1, message: "Processador simulado" });
   db.approval.mockReset().mockResolvedValue(null);
-  db.session.mockReset().mockImplementation(async ({ where }) => where.id === nominal.moduleSessionId && where.tenantId === nominal.tenantId
-    ? { id: where.id, tenantId: where.tenantId, operatorId: "nominal-operator", permissionVersion: 1, accessPolicyVersion: 1,
-      createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
-      operator: { id: "nominal-operator", tenantId: where.tenantId, active: true, permissionVersion: 1,
-        branchGrants: [{ tenantId: where.tenantId, operatorId: "nominal-operator", branchCode: "06", active: true,
-          capabilities: ["workspace.read", "schedule.generate"] }] } } : null);
-  db.rows.clear(); db.versions.clear(); db.inserts.mockClear(); db.updates.mockClear(); db.audits.mockClear(); db.stale = false;
-  db.rows.set("source", { id: "source", tenantId: actor.tenantId, branchCode: "06", branchName: "Filial sintética", startDate: "2026-11-30", endDate: "2027-01-03", revision: 7, status: "DRAFT", updatedAt: new Date("2026-11-18T00:00:00Z") });
-  db.versions.set(JSON.stringify([actor.tenantId, "source", 7]), { revision: 7, status: "DRAFT", input: source(), createdAt: new Date("2026-11-18T00:00:00Z") });
+  db.session
+    .mockReset()
+    .mockImplementation(async ({ where }) =>
+      where.id === nominal.moduleSessionId && where.tenantId === nominal.tenantId
+        ? {
+            id: where.id,
+            tenantId: where.tenantId,
+            operatorId: "nominal-operator",
+            permissionVersion: 1,
+            accessPolicyVersion: 1,
+            createdAt: new Date(Date.now() - 1000),
+            expiresAt: new Date(Date.now() + 60000),
+            revokedAt: null,
+            operator: {
+              id: "nominal-operator",
+              tenantId: where.tenantId,
+              active: true,
+              permissionVersion: 1,
+              branchGrants: [
+                {
+                  tenantId: where.tenantId,
+                  operatorId: "nominal-operator",
+                  branchCode: "06",
+                  active: true,
+                  capabilities: ["workspace.read", "schedule.generate"],
+                },
+              ],
+            },
+          }
+        : null,
+    );
+  db.rows.clear();
+  db.versions.clear();
+  db.inserts.mockClear();
+  db.updates.mockClear();
+  db.audits.mockClear();
+  db.stale = false;
+  db.rows.set("source", {
+    id: "source",
+    tenantId: actor.tenantId,
+    branchCode: "06",
+    branchName: "Filial sintética",
+    startDate: "2026-11-30",
+    endDate: "2027-01-03",
+    revision: 7,
+    status: "DRAFT",
+    updatedAt: new Date("2026-11-18T00:00:00Z"),
+  });
+  db.versions.set(JSON.stringify([actor.tenantId, "source", 7]), {
+    revision: 7,
+    status: "DRAFT",
+    input: source(),
+    createdAt: new Date("2026-11-18T00:00:00Z"),
+  });
 });
 
 // These cases exercise the optional coverage advisories, which production keeps off by default.
@@ -108,13 +184,23 @@ describe("December origin ruler", () => {
     legacy.policy.coverageReview = "SUGGESTED";
     legacy.coverageBasis = "coverage-v2:aaaaaaaaaaaaaaaa";
     if (offs) {
-      legacy.policy = { ...legacy.policy, source: "Regra sintética", reviewed: true, reviewedBy: "Teste",
-        validFrom: legacy.startDate, validUntil: legacy.endDate, compensationAuthorized: true, transitionWeekAccepted: true };
+      legacy.policy = {
+        ...legacy.policy,
+        source: "Regra sintética",
+        reviewed: true,
+        reviewedBy: "Teste",
+        validFrom: legacy.startDate,
+        validUntil: legacy.endDate,
+        compensationAuthorized: true,
+        transitionWeekAccepted: true,
+      };
       legacy.employees[0].sundayRestRule = "COMMERCE";
     }
-    legacy.assignments = dateRange(legacy.startDate, legacy.endDate).map(date => (offs && date.startsWith("2026-12")
-      ? offs.has(Number(date.slice(-2))) : [2, 6].includes(dayOfWeek(date)))
-      ? { employeeId: "e1", date, kind: "OFF" } : { employeeId: "e1", date, kind: "WORK", shiftId: legacy.shifts[0].id });
+    legacy.assignments = dateRange(legacy.startDate, legacy.endDate).map(date =>
+      (offs && date.startsWith("2026-12") ? offs.has(Number(date.slice(-2))) : [2, 6].includes(dayOfWeek(date)))
+        ? { employeeId: "e1", date, kind: "OFF" }
+        : { employeeId: "e1", date, kind: "WORK", shiftId: legacy.shifts[0].id },
+    );
     legacy.demands = [
       { id: "origin-estimated-december", date: "2026-12-04", sector: "Loja", role: "Atendente", start: 1180, end: 1200, minimum: 2, estimated: true },
       { id: "origin-confirmed", date: "2026-12-04", sector: "Loja", start: 480, end: 600, minimum: 1, estimated: false },
@@ -133,21 +219,36 @@ describe("December origin ruler", () => {
   async function approvedConversion() {
     const conversion = await convert(new Set([1, 3, 6, 9, 13, 17, 20, 23, 27, 30]));
     const { created, stored } = conversion;
-    const built = buildEscalaApprovedPolicy({ input: created.input, version: 1, selectedSeedAssignments: [],
+    const built = buildEscalaApprovedPolicy({
+      input: created.input,
+      version: 1,
+      selectedSeedAssignments: [],
       regimeModelSelections: [{ id: "model", label: "Regime sintético", employeeId: "e1" }],
-      provenance: { tenantId: actor.tenantId, approvedById: actor.userId, approvedAt: "2026-11-18T00:00:00.000Z",
-        origin: { workspaceId: created.id, revision: created.revision } } });
+      provenance: {
+        tenantId: actor.tenantId,
+        approvedById: actor.userId,
+        approvedAt: "2026-11-18T00:00:00.000Z",
+        origin: { workspaceId: created.id, revision: created.revision },
+      },
+    });
     if (!built.ok) throw new Error("Invalid current approval fixture");
     const approval = { ...built.value, id: "current-approval", revokedAt: null as Date | null, approvedAt: new Date(built.value.approvedAt) };
     stored.approvedPolicyVersionId = approval.id;
-    db.approval.mockImplementation(async ({ where }) => where.id === approval.id && where.tenantId === approval.tenantId ? approval : null);
+    db.approval.mockImplementation(async ({ where }) => (where.id === approval.id && where.tenantId === approval.tenantId ? approval : null));
     return { ...conversion, approval };
   }
 
   function generateViaRoute(id: string, expectedRevision: number) {
-    return POST(new Request("http://localhost/api/escalas", { method: "POST", headers: {
-      origin: "http://localhost", "content-type": "application/json",
-    }, body: JSON.stringify({ action: "GENERATE", id, expectedRevision }) }));
+    return POST(
+      new Request("http://localhost/api/escalas", {
+        method: "POST",
+        headers: {
+          origin: "http://localhost",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "GENERATE", id, expectedRevision }),
+      }),
+    );
   }
 
   it.each([true, false])("generates via HTTP for a nominal operator using only the immutable origin internally (approval linked: %s)", async linked => {
@@ -167,8 +268,10 @@ describe("December origin ruler", () => {
       const response = await generateViaRoute(created.id, created.revision);
       expect(response.status, await response.clone().text()).toBe(200);
       expect(await response.json()).toMatchObject({ result: { status: "FEASIBLE" }, validation: { valid: true }, proposalProof: expect.any(String) });
-      expect(db.solve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ demands: legacy.demands.slice(0, 2) }),
-        expect.objectContaining({ admittedDecemberOrigin: expect.objectContaining({ demands: legacy.demands.slice(0, 2) }) }));
+      expect(db.solve).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ demands: legacy.demands.slice(0, 2) }),
+        expect.objectContaining({ admittedDecemberOrigin: expect.objectContaining({ demands: legacy.demands.slice(0, 2) }) }),
+      );
       if (linked) expect(db.approval).toHaveBeenCalled();
       else expect(db.approval).not.toHaveBeenCalled();
       expect([original, stored]).toEqual(before);
@@ -188,13 +291,15 @@ describe("December origin ruler", () => {
     const response = await generateViaRoute(created.id, created.revision);
     expect(response.status, await response.clone().text()).toBe(200);
     expect(await response.json()).toMatchObject({ result: { status: "UNKNOWN" } });
-    expect(db.deletion).toHaveBeenCalledWith(expect.objectContaining({
-      where: { entity: "EscalaWorkspace", action: "DELETE", entityId: "source",
-        metadata: { path: ["tenantId"], equals: nominal.tenantId } },
-    }));
-    expect(db.solve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ planningCalendarSource: created.input.planningCalendarSource }),
-      expect.objectContaining({ admittedDecemberOrigin: undefined,
-        qualityReference: expect.objectContaining({ assignments: created.input.assignments }) }));
+    expect(db.deletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { entity: "EscalaWorkspace", action: "DELETE", entityId: "source", metadata: { path: ["tenantId"], equals: nominal.tenantId } },
+      }),
+    );
+    expect(db.solve).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ planningCalendarSource: created.input.planningCalendarSource }),
+      expect.objectContaining({ admittedDecemberOrigin: undefined, qualityReference: expect.objectContaining({ assignments: created.input.assignments }) }),
+    );
     expect(stored).toEqual(before);
     expect(db.updates).not.toHaveBeenCalled();
   });
@@ -271,18 +376,28 @@ describe("December origin ruler", () => {
     expect(result.proposalInput.demands).toEqual(legacy.demands.slice(0, 2));
     expect(result.proposalInput.coverageBasis).toBe(legacy.coverageBasis);
     expect(result.validation.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: "COVERAGE_REVIEW_PENDING" })]));
-    expect(db.solve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      startDate: "2026-12-01", endDate: "2026-12-31", demands: legacy.demands.slice(0, 2),
-    }), expect.objectContaining({ admittedDecemberOrigin: expect.objectContaining({
-      startDate: "2026-12-01", endDate: "2026-12-31", demands: legacy.demands.slice(0, 2),
-      assignments: legacy.assignments.filter(day => day.date.startsWith("2026-12")),
-    }) }));
+    expect(db.solve).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        startDate: "2026-12-01",
+        endDate: "2026-12-31",
+        demands: legacy.demands.slice(0, 2),
+      }),
+      expect.objectContaining({
+        admittedDecemberOrigin: expect.objectContaining({
+          startDate: "2026-12-01",
+          endDate: "2026-12-31",
+          demands: legacy.demands.slice(0, 2),
+          assignments: legacy.assignments.filter(day => day.date.startsWith("2026-12")),
+        }),
+      }),
+    );
     expect([original, stored]).toEqual(before);
     expect(db.updates).not.toHaveBeenCalled();
   });
 
   it.each(["team", "hours", "restriction", "lock", "published-lock", "explicit-minimum"] as const)(
-    "declines the historical December ruler after a relevant %s change", async change => {
+    "declines the historical December ruler after a relevant %s change",
+    async change => {
       const { created, stored, legacy } = await convert();
       const changed = structuredClone(created.input);
       if (change === "team") changed.employees[0].role = "Outra função";
@@ -299,7 +414,8 @@ describe("December origin ruler", () => {
       expect(db.solve).toHaveBeenCalledTimes(1);
       expect(db.solve.mock.calls[0]).toHaveLength(2);
       expect(db.updates).not.toHaveBeenCalled();
-    });
+    },
+  );
 
   it.each(["branch", "tenant", "version"] as const)("stops before generation if the source %s cannot be verified", async change => {
     const { created } = await convert();
@@ -334,9 +450,13 @@ describe("December origin ruler", () => {
       expect(retained.proposalInput).toEqual(first.proposalInput);
       expect(retained.candidateReceipt?.inputHash).toBe(first.candidateReceipt?.inputHash);
       for (const response of [first, retained]) {
-        expect(response.validation.issues).toContainEqual(expect.objectContaining({
-          code: "ESTIMATED_COVERAGE_GAP", severity: "WARNING", date: "2026-12-04",
-        }));
+        expect(response.validation.issues).toContainEqual(
+          expect.objectContaining({
+            code: "ESTIMATED_COVERAGE_GAP",
+            severity: "WARNING",
+            date: "2026-12-04",
+          }),
+        );
       }
       await expect(generateEscala(actor, created.id, created.revision)).rejects.toBe(loss);
       expect(db.updates).not.toHaveBeenCalled();
@@ -350,7 +470,12 @@ describe("calendar upgrade persistence", () => {
   it("creates a December draft with in-month assignments and retains protected continuity separately", async () => {
     const before = structuredClone(db.versions.get(JSON.stringify([actor.tenantId, "source", 7])));
     const created = await upgradeEscalaCalendar(actor, "source", 7);
-    expect(created).toMatchObject({ id: "new-draft", revision: 1, status: "DRAFT", input: { planningWeekStartsOn: "SUNDAY", planningCalendarSource: { workspaceId: "source", revision: 7 }, startDate: "2026-12-01", endDate: "2026-12-31" } });
+    expect(created).toMatchObject({
+      id: "new-draft",
+      revision: 1,
+      status: "DRAFT",
+      input: { planningWeekStartsOn: "SUNDAY", planningCalendarSource: { workspaceId: "source", revision: 7 }, startDate: "2026-12-01", endDate: "2026-12-31" },
+    });
     expect(db.inserts).toHaveBeenCalledTimes(1);
     expect(db.updates).not.toHaveBeenCalled();
     expect(db.versions.get(JSON.stringify([actor.tenantId, "source", 7]))).toEqual(before);
@@ -365,7 +490,13 @@ describe("calendar upgrade persistence", () => {
     expect(saved.revision).toBe(2);
     expect(saved.input.employees[0]).toMatchObject({ history: client.employees[0].history, historyKnown: true, planningFuture: [future] });
     const persisted = db.versions.get(JSON.stringify([actor.tenantId, "new-draft", 2]));
-    expect(persisted).toMatchObject({ input: { planningCalendarSource: { workspaceId: "source", revision: 7 }, assignments: [absence], employees: [expect.objectContaining({ history: client.employees[0].history, historyKnown: true })] } });
+    expect(persisted).toMatchObject({
+      input: {
+        planningCalendarSource: { workspaceId: "source", revision: 7 },
+        assignments: [absence],
+        employees: [expect.objectContaining({ history: client.employees[0].history, historyKnown: true })],
+      },
+    });
     expect(db.versions.get(JSON.stringify([actor.tenantId, "source", 7]))).toEqual(before);
   });
 
@@ -388,9 +519,16 @@ describe("calendar upgrade persistence", () => {
     db.published.mockResolvedValue([{ revisions: [{ input: published }] }]);
 
     const result = await upgradeEscalaCalendar(actor, "source", 7);
-    expect(db.published).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-      tenantId: actor.tenantId, branchCode: "06", startDate: { lte: "2027-01-21" }, endDate: { gte: "2026-11-10" },
-    }) }));
+    expect(db.published).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tenantId: actor.tenantId,
+          branchCode: "06",
+          startDate: { lte: "2027-01-21" },
+          endDate: { gte: "2026-11-10" },
+        }),
+      }),
+    );
     expect(result.input.assignments).toEqual([
       { employeeId: "e1", date: "2026-12-03", kind: "ABSENCE", locked: true },
       work,
@@ -411,13 +549,18 @@ describe("calendar upgrade persistence", () => {
   });
 
   it("does not accept forged source metadata through ordinary create or save", async () => {
-    await expect(createEscala(actor, { ...source(), planningCalendarSource: { workspaceId: "source", revision: 7 } })).rejects.toMatchObject({ code: "ESCALA_CALENDAR_SOURCE_INVALID" });
+    await expect(createEscala(actor, { ...source(), planningCalendarSource: { workspaceId: "source", revision: 7 } })).rejects.toMatchObject({
+      code: "ESCALA_CALENDAR_SOURCE_INVALID",
+    });
     const created = await upgradeEscalaCalendar(actor, "source", 7);
-    const client = structuredClone(created.input); delete client.planningCalendarSource;
+    const client = structuredClone(created.input);
+    delete client.planningCalendarSource;
     await expect(saveEscala(actor, created.id, 1, client)).rejects.toMatchObject({ code: "ESCALA_CALENDAR_SOURCE_CHANGED" });
     expect(db.updates).not.toHaveBeenCalled();
   });
 });
 
 // These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
-beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });
+beforeEach(() => {
+  vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1");
+});

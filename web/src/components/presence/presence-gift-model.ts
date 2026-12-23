@@ -32,7 +32,7 @@ export function giftPayload(values: GiftValues, categories: ReadonlyArray<{ id: 
   const quantity = Number.isFinite(parsed) && parsed >= 1 ? Math.min(9999, Math.trunc(parsed)) : 1;
   const { reservation } = values;
   return {
-    categoryId: categories.some((category) => category.id === values.categoryId) ? values.categoryId : null,
+    categoryId: categories.some(category => category.id === values.categoryId) ? values.categoryId : null,
     emoji: values.emoji || "🎁",
     title: values.title,
     description: values.description,
@@ -62,14 +62,16 @@ export function giftGroups(
   { query, status, category }: { query: string; status: string; category: string },
 ) {
   const term = normalizeSearch(query.trim());
-  const visible = gifts.filter((gift) =>
-    (!term || normalizeSearch(gift.title).includes(term) || normalizeSearch(gift.description ?? "").includes(term)) &&
-    (status === "ALL" ||
-      (status === "AVAILABLE" && giftIsAvailable(gift)) ||
-      (status === "RESERVED" && gift.reservedCount > 0) ||
-      (status === "HIDDEN" && !gift.active)) &&
-    (category === "ALL" || (category === "UNCATEGORIZED" && !gift.categoryId) || gift.categoryId === category));
+  const visible = gifts.filter(
+    gift =>
+      (!term || normalizeSearch(gift.title).includes(term) || normalizeSearch(gift.description ?? "").includes(term)) &&
+      (status === "ALL" ||
+        (status === "AVAILABLE" && giftIsAvailable(gift)) ||
+        (status === "RESERVED" && gift.reservedCount > 0) ||
+        (status === "HIDDEN" && !gift.active)) &&
+      (category === "ALL" || (category === "UNCATEGORIZED" && !gift.categoryId) || gift.categoryId === category),
+  );
   return [...categories.map(({ id, emoji, name }) => ({ id, emoji, name })), { id: null, emoji: "", name: "Sem categoria" }]
-    .map((group) => ({ ...group, gifts: visible.filter((gift) => gift.categoryId === group.id) }))
-    .filter((group) => group.gifts.length > 0);
+    .map(group => ({ ...group, gifts: visible.filter(gift => gift.categoryId === group.id) }))
+    .filter(group => group.gifts.length > 0);
 }

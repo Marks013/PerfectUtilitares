@@ -8,17 +8,27 @@ import { POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
   actor: { tenantId: "tenant", userId: null, moduleSessionId: "operator", admin: false },
-  get: vi.fn(), capability: vi.fn(), lock: vi.fn(), registry: vi.fn(), ready: vi.fn(),
-  find: vi.fn(), update: vi.fn(), store: vi.fn(), audit: vi.fn(), context: vi.fn(),
+  get: vi.fn(),
+  capability: vi.fn(),
+  lock: vi.fn(),
+  registry: vi.fn(),
+  ready: vi.fn(),
+  find: vi.fn(),
+  update: vi.fn(),
+  store: vi.fn(),
+  audit: vi.fn(),
+  context: vi.fn(),
 }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: mocks.actor }) }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/escalas/access/access")>()),
-  requireEscalaCapability: mocks.capability, lockEscalaAccess: mocks.lock,
+  requireEscalaCapability: mocks.capability,
+  lockEscalaAccess: mocks.lock,
 }));
 vi.mock("@/lib/api/security", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: async () => null,
+  ...(await importOriginal<typeof import("@/lib/api/security")>()),
+  enforcePersistentRateLimit: async () => null,
 }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
 vi.mock("@/lib/escalas/planning-context.server", () => ({
@@ -26,18 +36,26 @@ vi.mock("@/lib/escalas/planning-context.server", () => ({
 }));
 vi.mock("@/lib/escalas/workforce/global-workforce-binding", () => ({ checkWorkforceWrite: mocks.ready }));
 vi.mock("@/lib/prisma", () => {
-  const tables = { escalaWorkspace: { findFirst: mocks.find, updateMany: mocks.update },
-    escalaRevision: { create: mocks.store }, auditLog: { create: mocks.audit },
-    escalaMunicipalHolidaySettings: { findUnique: mocks.registry } };
+  const tables = {
+    escalaWorkspace: { findFirst: mocks.find, updateMany: mocks.update },
+    escalaRevision: { create: mocks.store },
+    auditLog: { create: mocks.audit },
+    escalaMunicipalHolidaySettings: { findUnique: mocks.registry },
+  };
   return { prisma: { ...tables, $transaction: async (run: (tx: typeof tables) => Promise<unknown>) => run(tables) } };
 });
 
 const origin = "https://example.test";
 const date = "2027-07-20";
 const target = { workspaceId: "draft", expectedRevision: 4 };
-const post = (action: string, fields: Record<string, unknown> = {}) => POST(new Request(new URL("/api/escalas/feriados/rascunho", origin), {
-  method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...target, ...fields }),
-}));
+const post = (action: string, fields: Record<string, unknown> = {}) =>
+  POST(
+    new Request(new URL("/api/escalas/feriados/rascunho", origin), {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ action, ...target, ...fields }),
+    }),
+  );
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -48,8 +66,10 @@ beforeEach(() => {
   mocks.context.mockImplementation(async (_actor: unknown, _id: string, input: unknown) => input);
   mocks.update.mockResolvedValue({ count: 1 });
   const input = applyLocalHolidayCalendar(newInput("02", "Icaraíma", "2027-07", 42));
-  mocks.get.mockResolvedValue({ ...savedWorkspaceView({ id: "draft", revision: 4, status: "DRAFT", updatedAt: new Date() },
-    input, { canEdit: true, canPublish: false }), approvedPolicyVersionId: null });
+  mocks.get.mockResolvedValue({
+    ...savedWorkspaceView({ id: "draft", revision: 4, status: "DRAFT", updatedAt: new Date() }, input, { canEdit: true, canPublish: false }),
+    approvedPolicyVersionId: null,
+  });
 });
 
 describe("draft-only holiday preview and apply", () => {
@@ -66,12 +86,19 @@ describe("draft-only holiday preview and apply", () => {
     expect(workspace.input.policy.holidayDates).toContain(date);
     expect(mocks.lock).toHaveBeenCalledOnce();
     expect(mocks.context).toHaveBeenCalledTimes(2);
-    expect(mocks.capability.mock.calls.map(([, capability, branch]) => [capability, branch]))
-      .toEqual([["workspace.save", "02"], ["schedule.apply", "02"]]);
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "draft", revision: 4, status: "DRAFT", tenantId: "tenant" }, data: expect.objectContaining({ revision: 5 }),
-    }));
-    expect(mocks.store).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ revision: 5, status: "DRAFT", approvedPolicyVersionId: null }) }));
+    expect(mocks.capability.mock.calls.map(([, capability, branch]) => [capability, branch])).toEqual([
+      ["workspace.save", "02"],
+      ["schedule.apply", "02"],
+    ]);
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "draft", revision: 4, status: "DRAFT", tenantId: "tenant" },
+        data: expect.objectContaining({ revision: 5 }),
+      }),
+    );
+    expect(mocks.store).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ revision: 5, status: "DRAFT", approvedPolicyVersionId: null }) }),
+    );
     expect(mocks.audit).toHaveBeenCalledOnce();
   });
 
@@ -84,8 +111,12 @@ describe("draft-only holiday preview and apply", () => {
     const response = await post("PREVIEW");
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toMatchObject({ dates: [], conflicts: [], changedAssignments: 0,
-      calendar: [{ date: "2027-07-25", name: "Fundação de Icaraíma", state: "OPEN" }] });
+    expect(body).toMatchObject({
+      dates: [],
+      conflicts: [],
+      changedAssignments: 0,
+      calendar: [{ date: "2027-07-25", name: "Fundação de Icaraíma", state: "OPEN" }],
+    });
     expect(body).not.toHaveProperty("impactToken");
     expect(mocks.context).not.toHaveBeenCalled();
     expect((await post("APPLY", { impactToken: earlier.impactToken })).status).toBe(409);
@@ -106,8 +137,7 @@ describe("draft-only holiday preview and apply", () => {
     const response = await post("PREVIEW");
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toMatchObject({ dates: [{ date, before: "NONE", after: "CLOSED" }],
-      conflicts: [{ date, reason: expect.stringContaining("virada de dia") }] });
+    expect(body).toMatchObject({ dates: [{ date, before: "NONE", after: "CLOSED" }], conflicts: [{ date, reason: expect.stringContaining("virada de dia") }] });
     expect(body).not.toHaveProperty("impactToken");
     expect(mocks.context).toHaveBeenCalledOnce();
     expect(mocks.store).not.toHaveBeenCalled();

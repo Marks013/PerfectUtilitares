@@ -1,16 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkQueue, stopWorkQueue } from "./queue";
 const mocks = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), on: vi.fn(), constructor: vi.fn() }));
-vi.mock("pg-boss", () => ({ PgBoss: class {
-  start = mocks.start; stop = mocks.stop; on = mocks.on;
-  constructor(options: unknown) { mocks.constructor(options); }
-} }));
+vi.mock("pg-boss", () => ({
+  PgBoss: class {
+    start = mocks.start;
+    stop = mocks.stop;
+    on = mocks.on;
+    constructor(options: unknown) {
+      mocks.constructor(options);
+    }
+  },
+}));
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("DATABASE_URL", "postgresql://unit-only.invalid/db");
-  mocks.start.mockResolvedValue(undefined); mocks.stop.mockResolvedValue(undefined);
+  mocks.start.mockResolvedValue(undefined);
+  mocks.stop.mockResolvedValue(undefined);
 });
-afterEach(async () => { await stopWorkQueue(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(async () => {
+  await stopWorkQueue();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 describe("shared durable work queue", () => {
   it("shares one connection and requests graceful draining for all consumers", async () => {
     const first = await getWorkQueue();

@@ -18,12 +18,12 @@ export async function listCodigoJornadaPage(prisma: PrismaClient, page = 1, quer
   const aliases = /^0\d{3}$/.test(query) ? codigoJornadaAliases(query) : [];
   const where: Prisma.CodigoJornadaWhereInput = query
     ? {
-      OR: [
-        { codigo: { contains: literal(query), mode: "insensitive" } },
-        ...(aliases.length ? [{ codigo: { in: aliases } }] : []),
-        { horariosNormalizado: { contains: literal(normalizarHorarios(query)) } },
-      ],
-    }
+        OR: [
+          { codigo: { contains: literal(query), mode: "insensitive" } },
+          ...(aliases.length ? [{ codigo: { in: aliases } }] : []),
+          { horariosNormalizado: { contains: literal(normalizarHorarios(query)) } },
+        ],
+      }
     : {};
   const total = await prisma.codigoJornada.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / CODE_PAGE_SIZE));
@@ -38,11 +38,7 @@ export async function listCodigoJornadaPage(prisma: PrismaClient, page = 1, quer
   return { codigos: codigos.map(row => ({ ...row, codigo: formatCodigoJornada(row.codigo) })), page: currentPage, pageCount, total };
 }
 
-export async function persistCodigoImport(
-  prisma: PrismaClient,
-  parsed: CodigoImportParseResult,
-  actorUserId: string,
-): Promise<CodigoImportPersistResult> {
+export async function persistCodigoImport(prisma: PrismaClient, parsed: CodigoImportParseResult, actorUserId: string): Promise<CodigoImportPersistResult> {
   const byClock = new Map<string, typeof parsed.importaveis>();
   for (const row of parsed.importaveis) {
     const group = byClock.get(row.horariosNormalizado);
@@ -55,7 +51,7 @@ export async function persistCodigoImport(
   let conflitantes = 0;
   for (const [first, ...others] of byClock.values()) {
     const code = formatCodigoJornada(first.codigo);
-    const conflict = others.find((row) => formatCodigoJornada(row.codigo) !== code);
+    const conflict = others.find(row => formatCodigoJornada(row.codigo) !== code);
     if (!conflict) {
       accepted.push(first);
       repetidos += others.length;
@@ -70,9 +66,7 @@ export async function persistCodigoImport(
       conflitantes += 1;
     }
   }
-  const rows = accepted.sort((left, right) =>
-    left.horariosNormalizado.localeCompare(right.horariosNormalizado)
-  );
+  const rows = accepted.sort((left, right) => left.horariosNormalizado.localeCompare(right.horariosNormalizado));
 
   const result = {
     ...parsed,
@@ -84,11 +78,11 @@ export async function persistCodigoImport(
   };
   if (!rows.length) return result;
   return prisma.$transaction(
-    async (transaction) => {
+    async transaction => {
       for (let offset = 0; offset < rows.length; offset += IMPORT_BATCH_SIZE) {
         const batch = rows.slice(offset, offset + IMPORT_BATCH_SIZE);
         await Promise.all(
-          batch.map((row) =>
+          batch.map(row =>
             transaction.codigoJornada.upsert({
               where: {
                 horariosNormalizado: row.horariosNormalizado,
@@ -121,7 +115,7 @@ export async function persistCodigoImport(
             repetidos,
             conflitantes,
             erros: result.erros.length,
-            codigos: rows.map((row) => row.codigo),
+            codigos: rows.map(row => row.codigo),
           },
         },
       });

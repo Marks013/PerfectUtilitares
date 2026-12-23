@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  ParsedAddress,
-  ParsedBeneficiary,
-  ParsedInvoiceItem,
-  ParsedUnimedSource,
-} from "@/lib/unimed/importer";
+import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem, ParsedUnimedSource } from "@/lib/unimed/importer";
 import type { PublishUnimedInput } from "@/lib/unimed/publisher";
 
 const mocks = vi.hoisted(() => ({
@@ -88,16 +83,9 @@ vi.mock("@/lib/unimed/reconcile", () => ({
   reconcileUnimedSources: mocks.reconcile,
 }));
 
-import {
-  planUnimedCompetencyRetention,
-  publishUnimedImport,
-} from "@/lib/unimed/publisher";
+import { planUnimedCompetencyRetention, publishUnimedImport } from "@/lib/unimed/publisher";
 
-function source<T>(
-  checksum: string,
-  rows: T[],
-  overrides: Record<string, unknown> = {},
-): ParsedUnimedSource<T> {
+function source<T>(checksum: string, rows: T[], overrides: Record<string, unknown> = {}): ParsedUnimedSource<T> {
   return {
     checksum,
     diagnostics: [],
@@ -109,18 +97,13 @@ function source<T>(
   } as unknown as ParsedUnimedSource<T>;
 }
 
-function sessionInput(
-  overrides: Partial<PublishUnimedInput> = {},
-): PublishUnimedInput {
+function sessionInput(overrides: Partial<PublishUnimedInput> = {}): PublishUnimedInput {
   return {
     tenantId: "tenant-1",
     moduleSessionId: "session-1",
     year: 2026,
     month: 8,
-    beneficiaries: source<ParsedBeneficiary>(
-      "beneficiaries-checksum",
-      [{} as unknown as ParsedBeneficiary],
-    ),
+    beneficiaries: source<ParsedBeneficiary>("beneficiaries-checksum", [{} as unknown as ParsedBeneficiary]),
     ...overrides,
   };
 }
@@ -148,11 +131,7 @@ function summary() {
 beforeEach(() => {
   vi.resetAllMocks();
 
-  mocks.transaction.mockImplementation(
-    async (
-      callback: (client: typeof database.tx) => Promise<unknown>,
-    ) => callback(database.tx),
-  );
+  mocks.transaction.mockImplementation(async (callback: (client: typeof database.tx) => Promise<unknown>) => callback(database.tx));
   mocks.canUse.mockReturnValue(true);
 
   database.tx.$queryRaw.mockResolvedValue([]);
@@ -255,11 +234,7 @@ describe("Unimed publisher", () => {
     await expect(
       publishUnimedImport(
         sessionInput({
-          beneficiaries: source<ParsedBeneficiary>(
-            "rejected-checksum",
-            [],
-            { rejectedCount: 1 },
-          ),
+          beneficiaries: source<ParsedBeneficiary>("rejected-checksum", [], { rejectedCount: 1 }),
         }),
       ),
     ).rejects.toMatchObject({
@@ -345,23 +320,16 @@ describe("Unimed publisher", () => {
   });
 
   it("publishes snapshots without activating the competency while sources are missing", async () => {
-    const beneficiarySource = source<ParsedBeneficiary>(
-      "beneficiaries-checksum",
-      [{} as unknown as ParsedBeneficiary],
-    );
+    const beneficiarySource = source<ParsedBeneficiary>("beneficiaries-checksum", [{} as unknown as ParsedBeneficiary]);
 
-    database.tx.unimedImportSnapshot.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
-          source: "BENEFICIARIES",
-          payload: beneficiarySource,
-        },
-      ]);
+    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        source: "BENEFICIARIES",
+        payload: beneficiarySource,
+      },
+    ]);
 
-    const result = await publishUnimedImport(
-      sessionInput({ beneficiaries: beneficiarySource }),
-    );
+    const result = await publishUnimedImport(sessionInput({ beneficiaries: beneficiarySource }));
 
     expect(result).toMatchObject({
       idempotent: false,
@@ -398,26 +366,15 @@ describe("Unimed publisher", () => {
   });
 
   it("reconciles all sources and activates a complete competency", async () => {
-    const beneficiarySource = source<ParsedBeneficiary>(
-      "beneficiaries-checksum",
-      [{} as unknown as ParsedBeneficiary],
-    );
-    const invoiceSource = source<ParsedInvoiceItem>(
-      "invoices-checksum",
-      [{} as unknown as ParsedInvoiceItem],
-    );
-    const addressSource = source<ParsedAddress>(
-      "addresses-checksum",
-      [{} as unknown as ParsedAddress],
-    );
+    const beneficiarySource = source<ParsedBeneficiary>("beneficiaries-checksum", [{} as unknown as ParsedBeneficiary]);
+    const invoiceSource = source<ParsedInvoiceItem>("invoices-checksum", [{} as unknown as ParsedInvoiceItem]);
+    const addressSource = source<ParsedAddress>("addresses-checksum", [{} as unknown as ParsedAddress]);
 
-    database.tx.unimedImportSnapshot.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { source: "BENEFICIARIES", payload: beneficiarySource },
-        { source: "INVOICES", payload: invoiceSource },
-        { source: "ADDRESSES", payload: addressSource },
-      ]);
+    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { source: "BENEFICIARIES", payload: beneficiarySource },
+      { source: "INVOICES", payload: invoiceSource },
+      { source: "ADDRESSES", payload: addressSource },
+    ]);
 
     mocks.reconcile.mockReturnValueOnce({
       branches: [
@@ -446,7 +403,7 @@ describe("Unimed publisher", () => {
           holderSourceKey: null,
           address: {},
         },
-        ...["dependent-1", "dependent-2"].map((sourceKey) => ({
+        ...["dependent-1", "dependent-2"].map(sourceKey => ({
           sourceKey,
           branchCode: " 001 ",
           fullName: "DEPENDENTE",
@@ -579,26 +536,15 @@ describe("Unimed publisher", () => {
   });
 
   it("aborts a complete publication when a beneficiary has no persisted branch", async () => {
-    const beneficiarySource = source<ParsedBeneficiary>(
-      "beneficiaries-checksum",
-      [{} as unknown as ParsedBeneficiary],
-    );
-    const invoiceSource = source<ParsedInvoiceItem>(
-      "invoices-checksum",
-      [{} as unknown as ParsedInvoiceItem],
-    );
-    const addressSource = source<ParsedAddress>(
-      "addresses-checksum",
-      [{} as unknown as ParsedAddress],
-    );
+    const beneficiarySource = source<ParsedBeneficiary>("beneficiaries-checksum", [{} as unknown as ParsedBeneficiary]);
+    const invoiceSource = source<ParsedInvoiceItem>("invoices-checksum", [{} as unknown as ParsedInvoiceItem]);
+    const addressSource = source<ParsedAddress>("addresses-checksum", [{} as unknown as ParsedAddress]);
 
-    database.tx.unimedImportSnapshot.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { source: "BENEFICIARIES", payload: beneficiarySource },
-        { source: "INVOICES", payload: invoiceSource },
-        { source: "ADDRESSES", payload: addressSource },
-      ]);
+    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { source: "BENEFICIARIES", payload: beneficiarySource },
+      { source: "INVOICES", payload: invoiceSource },
+      { source: "ADDRESSES", payload: addressSource },
+    ]);
 
     mocks.reconcile.mockReturnValueOnce({
       branches: [],

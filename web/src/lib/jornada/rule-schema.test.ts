@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  jornadaRulePatchSchema,
-  jornadaRuleSchema,
-} from "@/lib/jornada/rule-schema";
+import { jornadaRulePatchSchema, jornadaRuleSchema } from "@/lib/jornada/rule-schema";
 
 describe("jornada rule schema", () => {
   it("coerces numeric form fields and preserves false status", () => {

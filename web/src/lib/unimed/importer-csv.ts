@@ -1,23 +1,11 @@
 import { createHash } from "node:crypto";
 import { parse } from "csv-parse/sync";
 
-import {
-  UNIMED_IMPORT_LIMITS,
-  UnimedImportValidationError,
-  normalizeHeader,
-  type UnimedImportFile,
-} from "./importer-shared";
+import { UNIMED_IMPORT_LIMITS, UnimedImportValidationError, normalizeHeader, type UnimedImportFile } from "./importer-shared";
 
-export function validateFiles(
-  files: UnimedImportFile[],
-  code: "UNIMED_BENEFICIARY_FILES_INVALID" | "UNIMED_INVOICE_FILES_INVALID",
-  groupLabel: string,
-) {
+export function validateFiles(files: UnimedImportFile[], code: "UNIMED_BENEFICIARY_FILES_INVALID" | "UNIMED_INVOICE_FILES_INVALID", groupLabel: string) {
   if (files.length === 0 || files.length > UNIMED_IMPORT_LIMITS.maxFiles) {
-    throw new UnimedImportValidationError(
-      code,
-      `${groupLabel}: envie de 1 a ${UNIMED_IMPORT_LIMITS.maxFiles} arquivos por importação.`,
-    );
+    throw new UnimedImportValidationError(code, `${groupLabel}: envie de 1 a ${UNIMED_IMPORT_LIMITS.maxFiles} arquivos por importação.`);
   }
 
   let totalBytes = 0;
@@ -25,31 +13,19 @@ export function validateFiles(
   for (const file of files) {
     const safeName = file.name.trim();
     if (!safeName.toLowerCase().endsWith(".csv")) {
-      throw new UnimedImportValidationError(
-        code,
-        `${groupLabel}: o arquivo ${safeName} não é um CSV.`,
-      );
+      throw new UnimedImportValidationError(code, `${groupLabel}: o arquivo ${safeName} não é um CSV.`);
     }
     if (names.has(safeName.toLocaleLowerCase("pt-BR"))) {
-      throw new UnimedImportValidationError(
-        code,
-        `${groupLabel}: o arquivo ${safeName} foi enviado mais de uma vez.`,
-      );
+      throw new UnimedImportValidationError(code, `${groupLabel}: o arquivo ${safeName} foi enviado mais de uma vez.`);
     }
     names.add(safeName.toLocaleLowerCase("pt-BR"));
     if (file.bytes.byteLength > UNIMED_IMPORT_LIMITS.maxFileBytes) {
-      throw new UnimedImportValidationError(
-        code,
-        `${groupLabel}: o arquivo ${safeName} excede o limite permitido.`,
-      );
+      throw new UnimedImportValidationError(code, `${groupLabel}: o arquivo ${safeName} excede o limite permitido.`);
     }
     totalBytes += file.bytes.byteLength;
   }
   if (totalBytes > UNIMED_IMPORT_LIMITS.maxTotalBytes) {
-    throw new UnimedImportValidationError(
-      code,
-      `${groupLabel}: o conjunto de arquivos excede o limite permitido.`,
-    );
+    throw new UnimedImportValidationError(code, `${groupLabel}: o conjunto de arquivos excede o limite permitido.`);
   }
 }
 
@@ -91,16 +67,10 @@ export function recordsFromCsv(
       to: remainingRecords + 2,
     }) as unknown[][];
   } catch {
-    throw new UnimedImportValidationError(
-      code,
-      `${groupLabel}: o arquivo ${file.name} não pôde ser lido como CSV separado por ponto e vírgula.`,
-    );
+    throw new UnimedImportValidationError(code, `${groupLabel}: o arquivo ${file.name} não pôde ser lido como CSV separado por ponto e vírgula.`);
   }
   if (records.length === 0) {
-    throw new UnimedImportValidationError(
-      code,
-      `${groupLabel}: o arquivo ${file.name} está vazio.`,
-    );
+    throw new UnimedImportValidationError(code, `${groupLabel}: o arquivo ${file.name} está vazio.`);
   }
   if (records.length - 1 > remainingRecords) {
     throw new UnimedImportValidationError(
@@ -141,7 +111,7 @@ export function requireHeaders(
   code: "UNIMED_BENEFICIARY_FILES_INVALID" | "UNIMED_INVOICE_FILES_INVALID",
   groupLabel: string,
 ) {
-  const missing = required.filter((name) => !index.has(name));
+  const missing = required.filter(name => !index.has(name));
   if (missing.length > 0) {
     throw new UnimedImportValidationError(
       code,

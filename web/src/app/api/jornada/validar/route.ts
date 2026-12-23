@@ -14,23 +14,15 @@ import {
 } from "@/lib/api/security";
 import { prisma } from "@/lib/prisma";
 import { recordUserUsage } from "@/lib/usage/record";
-import {
-  validarJornadaComInterjornada,
-  validarJornadaManual,
-} from "@/lib/jornada/validator";
+import { validarJornadaComInterjornada, validarJornadaManual } from "@/lib/jornada/validator";
 import { saveJornadaHistoryPair, toJornadaHistoryData } from "@/lib/jornada/history-save";
-import type {
-  JornadaExceptionInput,
-  JornadaRuleInput,
-} from "@/lib/jornada/types";
+import type { JornadaExceptionInput, JornadaRuleInput } from "@/lib/jornada/types";
 
 export const runtime = "nodejs";
 
 const requestSchema = z.object({
   requestId: z.uuid().optional(),
-  modo: z
-    .enum(["simples", "interjornada", "sabado-combinado"])
-    .default("simples"),
+  modo: z.enum(["simples", "interjornada", "sabado-combinado"]).default("simples"),
   horarios: z.string().min(1),
   horarios2: z.string().optional(),
   tipoDia: z.enum(["util", "sabado", "domingo", "feriado"]).default("util"),
@@ -76,21 +68,16 @@ export async function POST(request: Request) {
 
   const parsed = requestSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      parsed.error.issues,
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", parsed.error.issues);
   }
 
   const userId = session?.user.id;
-  const horariosNormalizados = [...new Set([
-    normalizarHorarios(parsed.data.horarios),
-    ...(parsed.data.modo !== "simples" && parsed.data.horarios2
-      ? [normalizarHorarios(parsed.data.horarios2)]
-      : []),
-  ])];
+  const horariosNormalizados = [
+    ...new Set([
+      normalizarHorarios(parsed.data.horarios),
+      ...(parsed.data.modo !== "simples" && parsed.data.horarios2 ? [normalizarHorarios(parsed.data.horarios2)] : []),
+    ]),
+  ];
   const [rules, codigos, exceptions] = await Promise.all([
     prisma.jornadaRule.findMany({ where: { active: true } }),
     prisma.codigoJornada.findMany({
@@ -111,20 +98,13 @@ export async function POST(request: Request) {
       : Promise.resolve([]),
   ]);
 
-  const codigoByHorario = new Map(
-    codigos.map((codigo) => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]),
-  );
-  const buscarCodigo = (horariosNormalizado: string) =>
-    codigoByHorario.get(horariosNormalizado);
+  const codigoByHorario = new Map(codigos.map(codigo => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]));
+  const buscarCodigo = (horariosNormalizado: string) => codigoByHorario.get(horariosNormalizado);
   const authorizedExceptions = exceptions as JornadaExceptionInput[];
 
   if (parsed.data.modo !== "simples") {
     if (!parsed.data.horarios2) {
-      return jsonError(
-        400,
-        "VALIDATION_ERROR",
-        "Informe a segunda jornada",
-      );
+      return jsonError(400, "VALIDATION_ERROR", "Informe a segunda jornada");
     }
 
     const result = validarJornadaComInterjornada(
@@ -142,10 +122,7 @@ export async function POST(request: Request) {
     let ids: string[] = [];
     if (userId) {
       const saved = await saveJornadaHistoryPair(
-        [
-          toJornadaHistoryData(result.jornada1, parsed.data.horarios, userId),
-          toJornadaHistoryData(result.jornada2, parsed.data.horarios2, userId),
-        ],
+        [toJornadaHistoryData(result.jornada1, parsed.data.horarios, userId), toJornadaHistoryData(result.jornada2, parsed.data.horarios2, userId)],
         { requestId: parsed.data.requestId, modo: parsed.data.modo },
       );
       if (!saved) {
@@ -157,10 +134,7 @@ export async function POST(request: Request) {
       userId,
       module: "JORNADA",
       operation: parsed.data.modo,
-      inputBytes: Buffer.byteLength(
-        `${parsed.data.horarios} ${parsed.data.horarios2}`,
-        "utf8",
-      ),
+      inputBytes: Buffer.byteLength(`${parsed.data.horarios} ${parsed.data.horarios2}`, "utf8"),
     });
 
     return NextResponse.json({
@@ -181,9 +155,11 @@ export async function POST(request: Request) {
     authorizedExceptions,
   );
 
-  const saved = userId ? await prisma.jornadaValidation.create({
-    data: toJornadaHistoryData(result, parsed.data.horarios, userId),
-  }) : null;
+  const saved = userId
+    ? await prisma.jornadaValidation.create({
+        data: toJornadaHistoryData(result, parsed.data.horarios, userId),
+      })
+    : null;
   await recordUserUsage({
     userId,
     module: "JORNADA",

@@ -89,21 +89,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Both the form action and direct Auth.js callback enter this boundary.
         const limits = await Promise.all([
           checkSharedRateLimit(getHashedRateLimitKey("login", `${clientIp}\0${email}`), {
-            limit: 8, windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+            limit: 8,
+            windowMs: LOGIN_ATTEMPT_WINDOW_MS,
           }),
           checkSharedRateLimit(getHashedRateLimitKey("login-ip", clientIp), {
-            limit: 80, windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+            limit: 80,
+            windowMs: LOGIN_ATTEMPT_WINDOW_MS,
           }),
           checkSharedRateLimit(getHashedRateLimitKey("login-account", email), {
-            limit: 12, windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+            limit: 12,
+            windowMs: LOGIN_ATTEMPT_WINDOW_MS,
           }),
         ]);
-        const blocked = limits.filter((limit) => limit.limited);
+        const blocked = limits.filter(limit => limit.limited);
         if (blocked.length) {
-          const resetAt = Math.max(...blocked.map((limit) => limit.resetAt));
-          const seconds = Number.isFinite(resetAt)
-            ? Math.max(1, Math.ceil((resetAt - Date.now()) / 1_000))
-            : LOGIN_ATTEMPT_WINDOW_MS / 1_000;
+          const resetAt = Math.max(...blocked.map(limit => limit.resetAt));
+          const seconds = Number.isFinite(resetAt) ? Math.max(1, Math.ceil((resetAt - Date.now()) / 1_000)) : LOGIN_ATTEMPT_WINDOW_MS / 1_000;
           throw new LoginRateLimit(seconds);
         }
 
@@ -111,10 +112,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           where: { email },
         });
 
-        const validPassword = await compare(
-          parsed.data.password,
-          user?.status === "ACTIVE" ? user.passwordHash : DUMMY_PASSWORD_HASH,
-        );
+        const validPassword = await compare(parsed.data.password, user?.status === "ACTIVE" ? user.passwordHash : DUMMY_PASSWORD_HASH);
 
         if (!validPassword || user?.status !== "ACTIVE") {
           return null;
@@ -144,11 +142,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const targetUrl = new URL(url);
         const publicUrl = new URL(publicBaseUrl);
 
-        if (
-          targetUrl.origin === publicUrl.origin ||
-          targetUrl.origin === baseUrl ||
-          ["localhost", "127.0.0.1", "0.0.0.0"].includes(targetUrl.hostname)
-        ) {
+        if (targetUrl.origin === publicUrl.origin || targetUrl.origin === baseUrl || ["localhost", "127.0.0.1", "0.0.0.0"].includes(targetUrl.hostname)) {
           return `${publicUrl.origin}${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`;
         }
       } catch {

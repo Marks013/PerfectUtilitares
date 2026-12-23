@@ -7,34 +7,67 @@ function fixture(month: string, official: boolean) {
   const input = newInput("06", "Filial sintética", month, 42);
   input.generationMode = "REST_ONLY";
   input.shifts = [
-    { id: "legacy", name: "Horário antigo", segments: [
-      { start: 480, end: 700, kind: "WORK" },
-      { start: 700, end: 760, kind: "BREAK" },
-      { start: 760, end: 980, kind: "WORK" },
-    ] },
-    { id: "compatible", name: "Horário preparado", segments: [
-      { start: 480, end: 720, kind: "WORK" },
-      { start: 720, end: 780, kind: "BREAK" },
-      { start: 780, end: 1044, kind: "WORK" },
-    ] },
+    {
+      id: "legacy",
+      name: "Horário antigo",
+      segments: [
+        { start: 480, end: 700, kind: "WORK" },
+        { start: 700, end: 760, kind: "BREAK" },
+        { start: 760, end: 980, kind: "WORK" },
+      ],
+    },
+    {
+      id: "compatible",
+      name: "Horário preparado",
+      segments: [
+        { start: 480, end: 720, kind: "WORK" },
+        { start: 720, end: 780, kind: "BREAK" },
+        { start: 780, end: 1044, kind: "WORK" },
+      ],
+    },
   ];
   const absent = {
-    ...newEmployee(42, "legacy"), id: "absent", registration: "01", name: "Pessoa afastada", sector: "Caixa",
-    scheduleMode: "TIMED" as const, activeFrom: input.startDate, activeUntil: input.endDate,
-    ...(official ? {
-      sourceSchedule: {
-        report: "FPRE136" as const, code: "042", description: "Jornada em cinco dias",
-        weekday: "08:00-12:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00",
-      },
-      originalShiftIds: ["legacy"], fixedImportedShiftId: "legacy",
-    } : {}),
+    ...newEmployee(42, "legacy"),
+    id: "absent",
+    registration: "01",
+    name: "Pessoa afastada",
+    sector: "Caixa",
+    scheduleMode: "TIMED" as const,
+    activeFrom: input.startDate,
+    activeUntil: input.endDate,
+    ...(official
+      ? {
+          sourceSchedule: {
+            report: "FPRE136" as const,
+            code: "042",
+            description: "Jornada em cinco dias",
+            weekday: "08:00-12:00 / 13:00-17:24",
+            saturday: "00:00-00:00 / 00:00-00:00",
+          },
+          originalShiftIds: ["legacy"],
+          fixedImportedShiftId: "legacy",
+        }
+      : {}),
   };
-  input.employees = [absent, {
-    ...newEmployee(42, "compatible"), id: "active", registration: "02", name: "Pessoa ativa", sector: "Caixa",
-    scheduleMode: "TIMED", activeFrom: input.startDate,
-  }];
-  input.assignments = dateRange(absent.activeFrom, absent.activeUntil)
-    .map(date => ({ employeeId: absent.id, date, kind: "ABSENCE", locked: true, absenceSource: "MANUAL" }));
+  input.employees = [
+    absent,
+    {
+      ...newEmployee(42, "compatible"),
+      id: "active",
+      registration: "02",
+      name: "Pessoa ativa",
+      sector: "Caixa",
+      scheduleMode: "TIMED",
+      activeFrom: input.startDate,
+    },
+  ];
+  input.assignments = dateRange(absent.activeFrom, absent.activeUntil).map(date => ({
+    employeeId: absent.id,
+    date,
+    kind: "ABSENCE",
+    locked: true,
+    absenceSource: "MANUAL",
+  }));
   return { input, absent, officialFpre136EmployeeIds: official ? [absent.id] : [] };
 }
 
@@ -47,7 +80,9 @@ describe("referências em propostas só de folgas durante afastamentos", () => {
     const { input, absent, officialFpre136EmployeeIds } = fixture(month, official);
     const { input: proposal } = prepareGeneration(input, { officialFpre136EmployeeIds });
     expect(proposal.employees.find(person => person.id === absent.id)).toMatchObject({
-      shiftIds: absent.shiftIds, scheduleMode: "TIMED", activeFrom: absent.activeFrom,
+      shiftIds: absent.shiftIds,
+      scheduleMode: "TIMED",
+      activeFrom: absent.activeFrom,
       activeUntil: absent.activeUntil,
     });
     expect(proposal.assignments.filter(day => day.employeeId === absent.id)).toEqual(input.assignments);

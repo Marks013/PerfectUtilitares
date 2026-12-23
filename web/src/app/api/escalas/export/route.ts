@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const params = new URL(request.url).searchParams;
   const keys = [...params.keys()];
-  if (keys.some((key) => !Object.hasOwn(query.shape, key)) || new Set(keys).size !== keys.length) {
+  if (keys.some(key => !Object.hasOwn(query.shape, key)) || new Set(keys).size !== keys.length) {
     return jsonError(400, "ESCALA_INVALID_EXPORT", "Há filtros não disponíveis nesta exportação ou parâmetros repetidos. Confira o recorte solicitado.");
   }
   const parsed = query.safeParse({
@@ -101,7 +101,7 @@ export async function GET(request: Request) {
     const clocks =
       !isDraft || parsed.data.mode === "rest"
         ? []
-        : workspace.input.shifts.flatMap((shift) => {
+        : workspace.input.shifts.flatMap(shift => {
             const result = markingsFromShift(shift);
             return result.ok ? [{ id: shift.id, markings: result.markings }] : [];
           });

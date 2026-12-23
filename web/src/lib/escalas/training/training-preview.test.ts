@@ -9,16 +9,24 @@ function fixture() {
   const source = newInput("06", "Origem", "2027-01", 42);
   const destination = newInput("11", "Destino", "2027-01", 42);
   const shift = source.shifts[0];
-  const person = { ...newEmployee(42, shift.id), id: "p", activeFrom: "2020-01-01", sector: "Atendimento",
-    registration: command.registration, name: "Pessoa sintética" };
+  const person = {
+    ...newEmployee(42, shift.id),
+    id: "p",
+    activeFrom: "2020-01-01",
+    sector: "Atendimento",
+    registration: command.registration,
+    name: "Pessoa sintética",
+  };
   source.employees = [person];
   source.assignments = [
     { employeeId: person.id, date: command.startDate, kind: "WORK", shiftId: shift.id, locked: false },
     { employeeId: person.id, date: "2027-01-07", kind: "OFF", locked: false },
   ];
   const snapshot: EscalaWorkforceSnapshot = {
-    version: 1, people: [{ branchCode: "06", employee: escalaEmployeeSchema.parse(person), dismissedFrom: null }],
-    catalogs: [source, destination].map(input => ({ branchCode: input.branchCode, shifts: input.shifts })), absences: [],
+    version: 1,
+    people: [{ branchCode: "06", employee: escalaEmployeeSchema.parse(person), dismissedFrom: null }],
+    catalogs: [source, destination].map(input => ({ branchCode: input.branchCode, shifts: input.shifts })),
+    absences: [],
   };
   return { source, destination, snapshot, person };
 }
@@ -26,11 +34,21 @@ function fixture() {
 describe("prévia de treinamento entre filiais", () => {
   it("conta só a vigência solicitada, inclui o retorno e preserva a pessoa e as duas grades", () => {
     const { source, destination, snapshot } = fixture();
-    const workspaces = [{ input: source, status: "DRAFT" }, { input: destination, status: "DRAFT" }] as const;
+    const workspaces = [
+      { input: source, status: "DRAFT" },
+      { input: destination, status: "DRAFT" },
+    ] as const;
     const before = structuredClone({ workspaces, snapshot });
     expect(reviewTrainingPlacement(command, snapshot, workspaces)).toEqual({
-      branchCode: "06", destinationBranchCode: "11", startDate: command.startDate, endDate: command.endDate,
-      returnDate: "2027-01-09", sourceDrafts: 1, destinationDrafts: 1, editableAssignments: 2, conflicts: [],
+      branchCode: "06",
+      destinationBranchCode: "11",
+      startDate: command.startDate,
+      endDate: command.endDate,
+      returnDate: "2027-01-09",
+      sourceDrafts: 1,
+      destinationDrafts: 1,
+      editableAssignments: 2,
+      conflicts: [],
     });
     expect({ workspaces, snapshot }).toEqual(before);
   });
@@ -39,7 +57,10 @@ describe("prévia de treinamento entre filiais", () => {
     const { source, destination, snapshot, person } = fixture();
     const [band] = source.shifts[0].segments;
     source.demands = [{ id: "m1", date: command.startDate, sector: person.sector, start: band.start, end: band.end, minimum: 1 }];
-    const workspaces = [{ input: source, status: "DRAFT" }, { input: destination, status: "DRAFT" }] as const;
+    const workspaces = [
+      { input: source, status: "DRAFT" },
+      { input: destination, status: "DRAFT" },
+    ] as const;
     expect(reviewTrainingPlacement(command, snapshot, workspaces).conflicts).toContainEqual(expect.objectContaining({ code: "TRAINING_COVERAGE" }));
     source.demands[0].estimated = true;
     expect(reviewTrainingPlacement(command, snapshot, workspaces).conflicts).toEqual([]);
@@ -53,25 +74,32 @@ describe("prévia de treinamento entre filiais", () => {
     destination.assignments = [{ ...source.assignments[0] }];
     const published = structuredClone(source);
     const result = reviewTrainingPlacement(command, snapshot, [
-      { input: source, status: "DRAFT" }, { input: destination, status: "DRAFT" }, { input: published, status: "PUBLISHED" },
+      { input: source, status: "DRAFT" },
+      { input: destination, status: "DRAFT" },
+      { input: published, status: "PUBLISHED" },
     ]);
     expect(result.editableAssignments).toBe(1);
-    expect(result.conflicts.map(issue => issue.code)).toEqual(expect.arrayContaining([
-      "TRAINING_ABSENCE", "TRAINING_PROTECTED_DAY", "TRAINING_PUBLISHED_WORK", "TRAINING_DUPLICATE_WORK",
-    ]));
+    expect(result.conflicts.map(issue => issue.code)).toEqual(
+      expect.arrayContaining(["TRAINING_ABSENCE", "TRAINING_PROTECTED_DAY", "TRAINING_PUBLISHED_WORK", "TRAINING_DUPLICATE_WORK"]),
+    );
   });
 
   it("trata turno noturno da véspera, rascunhos sobrepostos e a falta de grade no destino", () => {
     const { source, snapshot, person } = fixture();
     source.shifts = [{ id: "night", name: "Noturno", segments: [{ start: 1320, end: 1560, kind: "WORK" }] }];
     source.assignments = [{ employeeId: person.id, date: "2027-01-05", kind: "WORK", shiftId: "night", locked: false }];
-    const result = reviewTrainingPlacement(command, snapshot, [{ input: source, status: "DRAFT" }, { input: source, status: "DRAFT" }]);
+    const result = reviewTrainingPlacement(command, snapshot, [
+      { input: source, status: "DRAFT" },
+      { input: source, status: "DRAFT" },
+    ]);
     expect(result.editableAssignments).toBe(0);
-    expect(result.conflicts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: "TRAINING_PROTECTED_DAY", date: "2027-01-06" }),
-      expect.objectContaining({ code: "TRAINING_OVERLAPPING_SOURCE_DRAFTS", date: "2027-01-06" }),
-      expect.objectContaining({ code: "TRAINING_MISSING_DESTINATION_DRAFT" }),
-    ]));
+    expect(result.conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "TRAINING_PROTECTED_DAY", date: "2027-01-06" }),
+        expect.objectContaining({ code: "TRAINING_OVERLAPPING_SOURCE_DRAFTS", date: "2027-01-06" }),
+        expect.objectContaining({ code: "TRAINING_MISSING_DESTINATION_DRAFT" }),
+      ]),
+    );
   });
 
   it("não aceita destino igual, matrícula aproximada ou intervalo invertido", () => {

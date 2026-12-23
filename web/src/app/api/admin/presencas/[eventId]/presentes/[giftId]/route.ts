@@ -69,30 +69,23 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const { clearReservation, ...data } = parsed.data;
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async tx => {
     const current = await lockedGift(tx, eventId, giftId, tenantId);
     if (!current) return { status: "MISSING" as const };
-    const targetQuantity =
-      data.quantity === undefined ? current.quantity : data.quantity;
+    const targetQuantity = data.quantity === undefined ? current.quantity : data.quantity;
     const selectedReservation = data.reservedByGuestId
       ? await tx.presenceGiftReservation.findUnique({
           where: { giftId_guestId: { giftId, guestId: data.reservedByGuestId } },
           select: { id: true },
         })
       : null;
-    const clearAll =
-      Boolean(clearReservation) ||
-      (data.reservedByGuestId === null && data.reservedManually === false);
+    const clearAll = Boolean(clearReservation) || (data.reservedByGuestId === null && data.reservedManually === false);
 
     let reservationCount = clearAll ? 0 : current._count.reservations;
     if (data.reservedByGuestId && !selectedReservation && !clearAll) {
       reservationCount += 1;
     }
-    const targetManual = clearAll
-      ? false
-      : data.reservedByGuestId
-        ? false
-        : data.reservedManually ?? current.reservedManually;
+    const targetManual = clearAll ? false : data.reservedByGuestId ? false : (data.reservedManually ?? current.reservedManually);
     const targetUsed = reservationCount + (targetManual ? 1 : 0);
 
     if (targetQuantity !== null && targetUsed > targetQuantity) {
@@ -120,14 +113,20 @@ export async function PATCH(request: Request, context: RouteContext) {
             : data.reservedManually
               ? { reservedAt: new Date() }
               : {}),
-        ...(clearReservation
-          ? { reservedByGuestId: null, reservedManually: false, reservedAt: null, version: { increment: 1 } }
-          : {}),
+        ...(clearReservation ? { reservedByGuestId: null, reservedManually: false, reservedAt: null, version: { increment: 1 } } : {}),
       },
       select: {
-        id: true, categoryId: true, emoji: true, title: true, description: true,
-        externalUrl: true, position: true, active: true, quantity: true,
-        reservedManually: true, reservedAt: true,
+        id: true,
+        categoryId: true,
+        emoji: true,
+        title: true,
+        description: true,
+        externalUrl: true,
+        position: true,
+        active: true,
+        quantity: true,
+        reservedManually: true,
+        reservedAt: true,
         reservedByGuest: { select: { id: true, name: true } },
         _count: { select: { reservations: true } },
       },
@@ -149,23 +148,20 @@ export async function PATCH(request: Request, context: RouteContext) {
   });
   if (result.status === "MISSING") return jsonError(404, "GIFT_NOT_FOUND", "Presente não encontrado.");
   if (result.status === "CAPACITY") {
-    return jsonError(
-      409,
-      "GIFT_CAPACITY_TOO_SMALL",
-      `A quantidade não pode ser menor que as ${result.used} escolha(s) atuais.`,
-    );
+    return jsonError(409, "GIFT_CAPACITY_TOO_SMALL", `A quantidade não pode ser menor que as ${result.used} escolha(s) atuais.`);
   }
   const { gift } = result;
 
-  const reservedCount =
-    gift._count.reservations + (gift.reservedManually ? 1 : 0);
+  const reservedCount = gift._count.reservations + (gift.reservedManually ? 1 : 0);
   const { _count, ...giftData } = gift;
-  return NextResponse.json({
-    ...giftData,
-    reservedCount,
-    availableCount:
-      gift.quantity === null ? null : Math.max(0, gift.quantity - reservedCount),
-  }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json(
+    {
+      ...giftData,
+      reservedCount,
+      availableCount: gift.quantity === null ? null : Math.max(0, gift.quantity - reservedCount),
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 export async function DELETE(request: Request, context: RouteContext) {
   const guard = await requireAdmin();
@@ -177,7 +173,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   const limited = await enforcePersistentRateLimit(request, { keyPrefix: "admin-presence-gifts-delete", limit: 60, windowMs: 60_000 });
   if (limited) return limited;
   const { eventId, giftId } = await context.params;
-  const outcome = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async tx => {
     const gift = await lockedGift(tx, eventId, giftId, tenantId);
     if (!gift) return "MISSING";
     if (gift._count.reservations > 0 || gift.reservedManually) return "RESERVED";
@@ -189,5 +185,9 @@ export async function DELETE(request: Request, context: RouteContext) {
   if (outcome === "RESERVED") return jsonError(409, "GIFT_RESERVED", "Libere as escolhas antes de excluir este presente.");
   return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
-export function GET() { return methodNotAllowed(["PATCH", "DELETE"]); }
-export function POST() { return methodNotAllowed(["PATCH", "DELETE"]); }
+export function GET() {
+  return methodNotAllowed(["PATCH", "DELETE"]);
+}
+export function POST() {
+  return methodNotAllowed(["PATCH", "DELETE"]);
+}

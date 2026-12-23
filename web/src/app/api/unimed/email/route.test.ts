@@ -12,8 +12,8 @@ vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
 }));
 
-vi.mock("@/lib/unimed/email", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/unimed/email")>(),
+vi.mock("@/lib/unimed/email", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/unimed/email")>()),
   sendUnimedExclusionEmail: mocks.sendUnimedExclusionEmail,
 }));
 
@@ -84,9 +84,7 @@ describe("Unimed email API", () => {
   });
 
   it("checks same-origin before module permission", async () => {
-    const response = await POST(
-      emailRequest(validInput, { origin: "https://attacker.test" }),
-    );
+    const response = await POST(emailRequest(validInput, { origin: "https://attacker.test" }));
 
     expect(response.status).toBe(403);
     expect(mocks.requireUnimedAccess).not.toHaveBeenCalled();
@@ -96,10 +94,7 @@ describe("Unimed email API", () => {
   it("requires SEND_EMAIL permission", async () => {
     mocks.requireUnimedAccess.mockResolvedValue({
       ok: false,
-      response: Response.json(
-        { error: { code: "UNIMED_FORBIDDEN" } },
-        { status: 403 },
-      ),
+      response: Response.json({ error: { code: "UNIMED_FORBIDDEN" } }, { status: 403 }),
     });
 
     const response = await POST(emailRequest(validInput));
@@ -110,12 +105,8 @@ describe("Unimed email API", () => {
   });
 
   it("enforces JSON content type and the 8KB body limit", async () => {
-    const wrongType = await POST(
-      emailRequest(validInput, { contentType: "text/plain" }),
-    );
-    const oversized = await POST(
-      emailRequest(validInput, { contentLength: String(8 * 1024 + 1) }),
-    );
+    const wrongType = await POST(emailRequest(validInput, { contentType: "text/plain" }));
+    const oversized = await POST(emailRequest(validInput, { contentLength: String(8 * 1024 + 1) }));
 
     expect(wrongType.status).toBe(415);
     expect(oversized.status).toBe(413);
@@ -209,9 +200,7 @@ describe("Unimed email API", () => {
   });
 
   it("returns only the authenticated send's reference when SMTP delivery is uncertain", async () => {
-    mocks.sendUnimedExclusionEmail.mockRejectedValue(
-      new UnimedEmailDeliveryUncertainError("email-attempt-1"),
-    );
+    mocks.sendUnimedExclusionEmail.mockRejectedValue(new UnimedEmailDeliveryUncertainError("email-attempt-1"));
 
     const response = await POST(emailRequest(validInput));
     expect(response.status).toBe(409);
@@ -236,11 +225,7 @@ describe("Unimed email API", () => {
       moduleSessionId: "admin-session-12345678",
       operatorName: "Admin Teste",
     });
-    mocks.sendUnimedExclusionEmail.mockRejectedValue(
-      new Error(
-        "CPF 12345678900 recipient private@example.com SMTP_PASSWORD secret",
-      ),
-    );
+    mocks.sendUnimedExclusionEmail.mockRejectedValue(new Error("CPF 12345678900 recipient private@example.com SMTP_PASSWORD secret"));
 
     const response = await POST(emailRequest(validInput));
     const text = await response.text();

@@ -1,9 +1,6 @@
 import { expect } from "vitest";
 
-export type TestRouteHandler = (
-  request: Request,
-  context: { params: Promise<Record<string, string>> },
-) => Response | Promise<Response>;
+export type TestRouteHandler = (request: Request, context: { params: Promise<Record<string, string>> }) => Response | Promise<Response>;
 
 const context = {
   params: Promise.resolve({
@@ -21,12 +18,7 @@ async function errorCode(response: Response) {
   return body.error?.code;
 }
 
-export async function expectMethodNotAllowed(
-  handler: TestRouteHandler,
-  method: string,
-  pathname: string,
-  allow: string,
-) {
+export async function expectMethodNotAllowed(handler: TestRouteHandler, method: string, pathname: string, allow: string) {
   const response = await handler(request(method, pathname), context);
   expect(response.status).toBe(405);
   expect(response.headers.get("allow")).toBe(allow);
@@ -34,22 +26,14 @@ export async function expectMethodNotAllowed(
   expect(await errorCode(response)).toBe("METHOD_NOT_ALLOWED");
 }
 
-export async function expectUnauthenticated(
-  handler: TestRouteHandler,
-  method: string,
-  pathname: string,
-) {
+export async function expectUnauthenticated(handler: TestRouteHandler, method: string, pathname: string) {
   const response = await handler(request(method, pathname), context);
   expect(response.status).toBe(401);
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(await errorCode(response)).toBe("UNAUTHENTICATED");
 }
 
-export async function expectOriginRequired(
-  handler: TestRouteHandler,
-  method: string,
-  pathname: string,
-) {
+export async function expectOriginRequired(handler: TestRouteHandler, method: string, pathname: string) {
   const response = await handler(request(method, pathname), context);
   expect(response.status).toBe(403);
   expect(response.headers.get("cache-control")).toBe("no-store");

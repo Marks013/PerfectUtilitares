@@ -4,8 +4,8 @@ import { EscalaError } from "../errors";
 import { readTurnoClockMarks } from "./domain";
 
 export const FPRE113_CONFIRMATION_ENTITY = "EscalaFpre113Confirmation";
-const invalidConfirmation = () => new EscalaError(409, "TURNO_FPRE113_CONFIRMATION_INVALID",
-  "A última conferência do FPRE113 precisa ser importada novamente.");
+const invalidConfirmation = () =>
+  new EscalaError(409, "TURNO_FPRE113_CONFIRMATION_INVALID", "A última conferência do FPRE113 precisa ser importada novamente.");
 
 export function findLatestFpre113Observation(tenantId: string, db: Pick<Prisma.TransactionClient, "auditLog">) {
   return db.auditLog.findFirst({
@@ -15,16 +15,23 @@ export function findLatestFpre113Observation(tenantId: string, db: Pick<Prisma.T
   });
 }
 
-export async function readLatestFpre113Confirmation(tenantId: string, db: Pick<Prisma.TransactionClient, "auditLog"> = prisma):
-  Promise<{ id: string; confirmedCodes: ReadonlySet<number>; markingsByCode: ReadonlyMap<number, string> } | undefined> {
+export async function readLatestFpre113Confirmation(
+  tenantId: string,
+  db: Pick<Prisma.TransactionClient, "auditLog"> = prisma,
+): Promise<{ id: string; confirmedCodes: ReadonlySet<number>; markingsByCode: ReadonlyMap<number, string> } | undefined> {
   const row = await findLatestFpre113Observation(tenantId, db);
   if (!row) return;
   const data = row.metadata;
   if (!data || typeof data !== "object" || Array.isArray(data)) throw invalidConfirmation();
   const { confirmedCodes: confirmed, confirmedMarkings } = data;
-  if (!confirmedMarkings || typeof confirmedMarkings !== "object" || Array.isArray(confirmedMarkings)
-    || !Array.isArray(confirmed) || !confirmed.every((code): code is number => typeof code === "number"
-      && Number.isInteger(code) && code >= 1500 && code <= 2_147_483_647)) throw invalidConfirmation();
+  if (
+    !confirmedMarkings ||
+    typeof confirmedMarkings !== "object" ||
+    Array.isArray(confirmedMarkings) ||
+    !Array.isArray(confirmed) ||
+    !confirmed.every((code): code is number => typeof code === "number" && Number.isInteger(code) && code >= 1500 && code <= 2_147_483_647)
+  )
+    throw invalidConfirmation();
 
   const markingsByCode = new Map<number, string>();
   for (const code of confirmed) {

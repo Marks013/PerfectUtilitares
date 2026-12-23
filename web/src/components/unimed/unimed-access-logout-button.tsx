@@ -26,13 +26,19 @@ export function UnimedAccessLogoutButton() {
         aria-label="Bloquear módulo Unimed"
         className={styles.logout}
         disabled={busy}
-        onClick={() => { if (!busy) lock.mutate(); }}
+        onClick={() => {
+          if (!busy) lock.mutate();
+        }}
         type="button"
       >
         <LockKeyhole className="size-4" aria-hidden="true" />
         <span>{busy ? "Bloqueando…" : "Bloquear módulo"}</span>
       </button>
-      {error ? <p role="alert" className={styles.sessionError}>Não foi possível bloquear o módulo Unimed. Tente novamente.</p> : null}
+      {error ? (
+        <p role="alert" className={styles.sessionError}>
+          Não foi possível bloquear o módulo Unimed. Tente novamente.
+        </p>
+      ) : null}
     </>
   );
 }

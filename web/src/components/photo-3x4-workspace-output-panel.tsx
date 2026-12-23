@@ -75,7 +75,7 @@ export function PhotoOutputPanel({
             max={3}
             step={0.05}
             value={selectedEditor.brightness}
-            onChange={(event) => setSelectedEditorState({ brightness: Number(event.target.value) })}
+            onChange={event => setSelectedEditorState({ brightness: Number(event.target.value) })}
             className="mt-2 w-full"
           />
           <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}</span>
@@ -89,7 +89,7 @@ export function PhotoOutputPanel({
             max={3}
             step={0.05}
             value={selectedEditor.contrast}
-            onChange={(event) => setSelectedEditorState({ contrast: Number(event.target.value) })}
+            onChange={event => setSelectedEditorState({ contrast: Number(event.target.value) })}
             className="mt-2 w-full"
           />
           <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}</span>
@@ -140,7 +140,7 @@ export function PhotoOutputPanel({
         <div role="alert" className={`mt-4 ${dangerNotice}`}>
           <p className="font-medium">Revise as configurações da foto.</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
-            {getPhotoFormErrorMessages(form.formState.errors).map((message) => (
+            {getPhotoFormErrorMessages(form.formState.errors).map(message => (
               <li key={message}>{message}</li>
             ))}
           </ul>
@@ -149,11 +149,7 @@ export function PhotoOutputPanel({
 
       <div className="photo-actions">
         <button type="button" onClick={() => processPhotoFile(selectedFile)} disabled={!hasFiles || isBusy} className="photo-primary-button">
-          {singlePhotoMutation.isPending ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Scissors className="size-4" aria-hidden="true" />
-          )}
+          {singlePhotoMutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Scissors className="size-4" aria-hidden="true" />}
           {singlePhotoMutation.isPending ? "Processando..." : "Baixar foto atual"}
         </button>
 

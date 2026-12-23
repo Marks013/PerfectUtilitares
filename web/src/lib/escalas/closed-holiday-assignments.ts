@@ -22,9 +22,9 @@ export function missingClosedHolidayAssignments(input: EscalaInput, employeeIds?
   const days = dates.map(date => ({ date, previousDate: addDays(date, -1) }));
   const missing: EscalaAssignment[] = [];
   for (const person of input.employees) {
-    if (employeeIds && !employeeIds.has(person.id) || !isEscalaPlanningParticipant(person)) continue;
+    if ((employeeIds && !employeeIds.has(person.id)) || !isEscalaPlanningParticipant(person)) continue;
     for (const { date, previousDate } of days) {
-      if (date < person.activeFrom || person.activeUntil && date > person.activeUntil || marks.has(key(person.id, date))) continue;
+      if (date < person.activeFrom || (person.activeUntil && date > person.activeUntil) || marks.has(key(person.id, date))) continue;
       const previous = marks.get(key(person.id, previousDate));
       if (previous?.kind === "WORK" && previous.shiftId && overnightShifts.has(previous.shiftId)) continue;
       missing.push({ employeeId: person.id, date, kind: "HOLIDAY" });
@@ -44,8 +44,9 @@ export function completeClosedHolidaysForNewEmployees(previous: EscalaInput, nex
 export function closedHolidayCompletionBaseline(previous: EscalaInput, next: EscalaInput): EscalaInput {
   const expected = missingClosedHolidayAssignments(previous);
   if (!expected.length) return previous;
-  const plainHoliday = new Set(next.assignments.filter(mark => mark.kind === "HOLIDAY" && Object.keys(mark).length === 3)
-    .map(mark => key(mark.employeeId, mark.date)));
+  const plainHoliday = new Set(
+    next.assignments.filter(mark => mark.kind === "HOLIDAY" && Object.keys(mark).length === 3).map(mark => key(mark.employeeId, mark.date)),
+  );
   const requested = expected.filter(mark => plainHoliday.has(key(mark.employeeId, mark.date)));
   if (!requested.length) return previous;
   const requestedKeys = new Set(requested.map(mark => key(mark.employeeId, mark.date)));

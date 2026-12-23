@@ -22,31 +22,20 @@ function rejectSharedCnpj(branches: ImportedBranch[]) {
  * identifies the branch, so a renamed file renames the same branch; without a
  * known CNPJ the code decides, which covers a corrected CNPJ.
  */
-export async function publishUnimedBranches(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  branches: ImportedBranch[],
-) {
+export async function publishUnimedBranches(tx: Prisma.TransactionClient, tenantId: string, branches: ImportedBranch[]) {
   rejectSharedCnpj(branches);
   const codes = branches.map(({ code }) => code);
   const saved = await tx.unimedBranch.findMany({
     where: {
       tenantId,
-      OR: [
-        { code: { in: codes } },
-        { cnpj: { in: branches.map(({ cnpj }) => cnpj) } },
-      ],
+      OR: [{ code: { in: codes } }, { cnpj: { in: branches.map(({ cnpj }) => cnpj) } }],
     },
     select: { cnpj: true, code: true, id: true },
   });
-  const byCnpj = new Map(saved.map((row) => [row.cnpj, row]));
-  const claimedIds = new Set(
-    branches.flatMap(({ cnpj }) => byCnpj.get(cnpj)?.id ?? []),
-  );
-  const byCode = new Map(
-    saved.filter((row) => !claimedIds.has(row.id)).map((row) => [row.code, row]),
-  );
-  const targets = branches.map((branch) => ({
+  const byCnpj = new Map(saved.map(row => [row.cnpj, row]));
+  const claimedIds = new Set(branches.flatMap(({ cnpj }) => byCnpj.get(cnpj)?.id ?? []));
+  const byCode = new Map(saved.filter(row => !claimedIds.has(row.id)).map(row => [row.code, row]));
+  const targets = branches.map(branch => ({
     ...branch,
     id: (byCnpj.get(branch.cnpj) ?? byCode.get(branch.code))?.id ?? null,
   }));

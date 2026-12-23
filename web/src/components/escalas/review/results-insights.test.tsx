@@ -9,24 +9,42 @@ vi.mock("../shared/lazy-details", () => import("../shared/lazy-details-test-supp
 function fixture() {
   const input = newInput("02", "Centro", "2026-11", 42);
   input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "person", sector: "Reposição", role: "Repositor", activeFrom: "2020-01-01" }];
-  const validation: EscalaValidation = { valid: true, readyToPublish: false, minimumCoverageMargin: null, issues: [], summaries: [{ employeeId: "person", workedMinutes: 0, workDays: 2, offDays: 1, maxStreak: 1, sundaysWorked: 99 }] };
+  const validation: EscalaValidation = {
+    valid: true,
+    readyToPublish: false,
+    minimumCoverageMargin: null,
+    issues: [],
+    summaries: [{ employeeId: "person", workedMinutes: 0, workDays: 2, offDays: 1, maxStreak: 1, sundaysWorked: 99 }],
+  };
   return { input, validation };
 }
 type Optimization = NonNullable<EscalaSolveResult["optimization"]>;
 
 function renderProposal(optimization?: Optimization, outcome?: EscalaSolveResult["outcome"]) {
   const { input, validation } = fixture();
-  return renderToStaticMarkup(<Proposals input={input} generated={{
-    result: { status: "FEASIBLE", message: "Proposta de teste.", optimization, outcome },
-    proposalInput: input,
-    validation,
-  }} disabled={false} onGenerated={() => {}} onDismiss={() => {}} />);
+  return renderToStaticMarkup(
+    <Proposals
+      input={input}
+      generated={{
+        result: { status: "FEASIBLE", message: "Proposta de teste.", optimization, outcome },
+        proposalInput: input,
+        validation,
+      }}
+      disabled={false}
+      onGenerated={() => {}}
+      onDismiss={() => {}}
+    />,
+  );
 }
 
 describe("buscas no resumo da proposta", () => {
   const skippedCoverage: Optimization["phases"][number] = {
-    objective: "COVERAGE", status: "UNKNOWN", searchScope: "GLOBAL",
-    wallTimeSeconds: 0, budgetSeconds: 0, incumbentValue: 1,
+    objective: "COVERAGE",
+    status: "UNKNOWN",
+    searchScope: "GLOBAL",
+    wallTimeSeconds: 0,
+    budgetSeconds: 0,
+    incumbentValue: 1,
     searchSkippedReason: "PREPARATION_EXHAUSTED",
   };
 
@@ -49,10 +67,16 @@ describe("buscas no resumo da proposta", () => {
   it("mostra a busca que iniciou e ficou sem conclusão", () => {
     const html = renderProposal({
       budgetSeconds: 12,
-      phases: [{
-        objective: "SUNDAY_COVERAGE", status: "UNKNOWN", searchScope: "GLOBAL",
-        wallTimeSeconds: 0.4, budgetSeconds: 0.4, incumbentValue: 1,
-      }],
+      phases: [
+        {
+          objective: "SUNDAY_COVERAGE",
+          status: "UNKNOWN",
+          searchScope: "GLOBAL",
+          wallTimeSeconds: 0.4,
+          budgetSeconds: 0.4,
+          incumbentValue: 1,
+        },
+      ],
     });
     expect(html).toContain("Buscas iniciadas e sem conclusão (cobertura aos domingos).");
     expect(html).not.toContain("Etapas sem início");
@@ -74,8 +98,7 @@ describe("buscas no resumo da proposta", () => {
     const html = renderProposal({
       budgetSeconds: 12,
       phases: [
-        { objective: "COVERAGE", status: "FEASIBLE", searchScope: "SELECTED_PEOPLE",
-          wallTimeSeconds: 0.4, budgetSeconds: 0.4, incumbentValue: 1 },
+        { objective: "COVERAGE", status: "FEASIBLE", searchScope: "SELECTED_PEOPLE", wallTimeSeconds: 0.4, budgetSeconds: 0.4, incumbentValue: 1 },
         skippedCoverage,
       ],
     });
@@ -126,14 +149,21 @@ describe("operational review insights", () => {
     expect(errors).toContain("Erros (1)");
     expect(errors).toContain("Excedente da transição bloqueado.");
 
-    const proposal = renderToStaticMarkup(<Proposals input={input} generated={{
-      result: { status: "FEASIBLE", message: "Proposta de teste." },
-      proposalInput: input,
-      validation,
-    }} disabled={false} onGenerated={() => {}} onDismiss={() => {}} />);
+    const proposal = renderToStaticMarkup(
+      <Proposals
+        input={input}
+        generated={{
+          result: { status: "FEASIBLE", message: "Proposta de teste." },
+          proposalInput: input,
+          validation,
+        }}
+        disabled={false}
+        onGenerated={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
     expect(proposal).toContain("Aplicar proposta à grade");
     expect(proposal).not.toMatch(/assunto|desfalque/i);
     expect(validation.issues).toHaveLength(7);
   });
-
 });

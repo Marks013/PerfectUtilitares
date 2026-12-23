@@ -9,9 +9,20 @@ export function manualShiftSelectionAt(person: EscalaEmployee, date: string): Es
 export function manualCatalogShift(selection: EscalaManualShiftOverride): EscalaShift {
   const values = selection.markings.map(clockMinutes);
   const [start, firstEnd, secondStart, end] = values;
-  if (values.some(value => value === null) || start === null || firstEnd === null || secondStart === null || end === null
-    || firstEnd <= start || !((secondStart === 0 && end === 0) || secondStart >= firstEnd && end > secondStart)) {
-    throw new EscalaError(422, "MANUAL_SHIFT_MARKINGS", "As quatro marcações do turno manual precisam formar períodos completos, ordenados e sem sobreposição.");
+  if (
+    values.some(value => value === null) ||
+    start === null ||
+    firstEnd === null ||
+    secondStart === null ||
+    end === null ||
+    firstEnd <= start ||
+    !((secondStart === 0 && end === 0) || (secondStart >= firstEnd && end > secondStart))
+  ) {
+    throw new EscalaError(
+      422,
+      "MANUAL_SHIFT_MARKINGS",
+      "As quatro marcações do turno manual precisam formar períodos completos, ordenados e sem sobreposição.",
+    );
   }
   const segments: EscalaShift["segments"] = [{ start, end: firstEnd, kind: "WORK" }];
   if (secondStart !== 0 || end !== 0) {

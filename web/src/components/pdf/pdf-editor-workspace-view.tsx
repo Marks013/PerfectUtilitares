@@ -45,7 +45,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
     undo,
     uploadProgress,
   } = model;
-  const annotatedPageIds = useMemo(() => new Set(annotations.map((annotation) => annotation.pageId)), [annotations]);
+  const annotatedPageIds = useMemo(() => new Set(annotations.map(annotation => annotation.pageId)), [annotations]);
   return (
     <div className="pdf-workspace pdf-editor-workspace">
       <header className="pdf-workspace__header">
@@ -129,7 +129,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
 
           <main className="pdf-editor-stage">
             <div className="pdf-editor-toolbar" role="toolbar">
-              {TOOL_OPTIONS.map((option) => {
+              {TOOL_OPTIONS.map(option => {
                 const Icon = option.icon;
                 return (
                   <button
@@ -159,7 +159,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 page={selectedPage}
                 text={text}
                 tool={tool}
-                onAdd={(annotation) => commitAnnotations((current) => [...current, annotation])}
+                onAdd={annotation => commitAnnotations(current => [...current, annotation])}
               />
             </div>
           </main>
@@ -223,7 +223,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                         type="button"
                         title="Excluir elemento"
                         disabled={locked}
-                        onClick={() => commitAnnotations((current) => current.filter((item) => item.id !== annotation.id))}
+                        onClick={() => commitAnnotations(current => current.filter(item => item.id !== annotation.id))}
                       >
                         <Trash2 className="size-4" aria-hidden="true" />
                       </button>
@@ -238,7 +238,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   type="button"
                   className="pdf-editor-clear"
                   disabled={locked}
-                  onClick={() => commitAnnotations((current) => current.filter((annotation) => annotation.pageId !== selectedPage.id))}
+                  onClick={() => commitAnnotations(current => current.filter(annotation => annotation.pageId !== selectedPage.id))}
                 >
                   <Eraser className="size-4" aria-hidden="true" />
                   Limpar página

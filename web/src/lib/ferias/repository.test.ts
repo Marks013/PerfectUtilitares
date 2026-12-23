@@ -20,14 +20,15 @@ vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }))
 const september = { id: "c-september", year: 2026, month: 9, status: "DRAFT" };
 const august = { id: "c-august", year: 2026, month: 8, status: "DRAFT" };
 const publication = (competencyId: string, ...sources: string[]) => ({
-  id: `batch-${competencyId}-${sources.join("-")}`, competencyId,
-  sourceResults: sources.map((source) => ({ source })),
+  id: `batch-${competencyId}-${sources.join("-")}`,
+  competencyId,
+  sourceResults: sources.map(source => ({ source })),
 });
 const snapshot = (competencyId: string, source: string) => ({ competencyId, source, rowCount: 0 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.transaction.mockImplementation((operation) => operation(mocks.tx));
+  mocks.transaction.mockImplementation(operation => operation(mocks.tx));
   mocks.tx.unimedBranch.findMany.mockResolvedValue([]);
   mocks.tx.unimedCompetency.findMany.mockResolvedValue([september]);
   mocks.tx.unimedImportSnapshot.findMany.mockResolvedValue([]);
@@ -42,8 +43,12 @@ beforeEach(() => {
 describe("Férias: leitura consistente e isolada", () => {
   it("keeps the historical pricing bracket and report fingerprint after a later bracket edit", async () => {
     const price = {
-      id: "price-a", planCode: "1013", companyAmount: 120, employeeAmount: 40,
-      validFrom: new Date("2026-09-01"), validTo: new Date("2026-09-30"),
+      id: "price-a",
+      planCode: "1013",
+      companyAmount: 120,
+      employeeAmount: 40,
+      validFrom: new Date("2026-09-01"),
+      validTo: new Date("2026-09-30"),
       ageBracket: { code: "A", minAge: 0, maxAge: 39 },
     };
     mocks.tx.unimedPlanPriceVersion.findMany.mockResolvedValue([price]);
@@ -51,9 +56,7 @@ describe("Férias: leitura consistente e isolada", () => {
       ageBracketSnapshot: [{ ...price.ageBracket, label: "A", sortOrder: 1 }],
     });
     const before = await readFeriasSnapshot("tenant-a", "2026-09");
-    mocks.tx.unimedPlanPriceVersion.findMany.mockResolvedValue([
-      { ...price, ageBracket: { ...price.ageBracket, maxAge: 49 } },
-    ]);
+    mocks.tx.unimedPlanPriceVersion.findMany.mockResolvedValue([{ ...price, ageBracket: { ...price.ageBracket, maxAge: 49 } }]);
     const after = await readFeriasSnapshot("tenant-a", "2026-09");
     expect(after.prices).toEqual(before.prices);
     expect(after.prices[0]?.ageBracket.maxAge).toBe(39);
@@ -75,7 +78,13 @@ describe("Férias: leitura consistente e isolada", () => {
       { name: "Consignado Digital", ready: true, competency: "2026-09", fallback: false },
     ]);
     expect(mocks.tx.unimedCompetency.findMany).toHaveBeenCalledWith({
-      where: { tenantId: "tenant-a", OR: [{ year: 2026, month: 9 }, { year: 2026, month: 8 }] },
+      where: {
+        tenantId: "tenant-a",
+        OR: [
+          { year: 2026, month: 9 },
+          { year: 2026, month: 8 },
+        ],
+      },
       select: { id: true, year: true, month: true, status: true },
     });
     expect(mocks.tx.unimedBeneficiary.findMany.mock.calls[0][0].where).toEqual({ tenantId: "tenant-a", competencyId: "" });
@@ -86,29 +95,20 @@ describe("Férias: leitura consistente e isolada", () => {
   });
 
   it("uses the requested month when both Unimed sources are complete", async () => {
-    mocks.tx.unimedImportSnapshot.findMany.mockResolvedValue([
-      snapshot(september.id, "BENEFICIARIES"), snapshot(september.id, "INVOICES"),
-    ]);
-    mocks.tx.unimedImportBatch.findMany.mockResolvedValue([
-      publication(september.id, "BENEFICIARIES", "INVOICES", "PAYROLL_LOANS"),
-    ]);
+    mocks.tx.unimedImportSnapshot.findMany.mockResolvedValue([snapshot(september.id, "BENEFICIARIES"), snapshot(september.id, "INVOICES")]);
+    mocks.tx.unimedImportBatch.findMany.mockResolvedValue([publication(september.id, "BENEFICIARIES", "INVOICES", "PAYROLL_LOANS")]);
     const result = await readFeriasSnapshot("tenant-a", "2026-09");
-    expect(result.sources.every((source) => source.ready)).toBe(true);
-    expect(result.sources.every((source) => !source.fallback)).toBe(true);
+    expect(result.sources.every(source => source.ready)).toBe(true);
+    expect(result.sources.every(source => !source.fallback)).toBe(true);
     expect(mocks.tx.unimedBeneficiary.findMany.mock.calls[0][0].where.competencyId).toBe(september.id);
   });
 
   it("uses a complete previous Unimed base atomically without moving loans", async () => {
     mocks.tx.unimedCompetency.findMany.mockResolvedValue([september, august]);
-    mocks.tx.unimedImportSnapshot.findMany.mockResolvedValue([
-      snapshot(august.id, "BENEFICIARIES"), snapshot(august.id, "INVOICES"),
-    ]);
-    mocks.tx.unimedImportBatch.findMany.mockResolvedValue([
-      publication(august.id, "BENEFICIARIES", "INVOICES"),
-      publication(september.id, "PAYROLL_LOANS"),
-    ]);
+    mocks.tx.unimedImportSnapshot.findMany.mockResolvedValue([snapshot(august.id, "BENEFICIARIES"), snapshot(august.id, "INVOICES")]);
+    mocks.tx.unimedImportBatch.findMany.mockResolvedValue([publication(august.id, "BENEFICIARIES", "INVOICES"), publication(september.id, "PAYROLL_LOANS")]);
     const result = await readFeriasSnapshot("tenant-a", "2026-09");
-    expect(result.sources.slice(0, 2).every((source) => source.ready && source.fallback && source.competency === "2026-08")).toBe(true);
+    expect(result.sources.slice(0, 2).every(source => source.ready && source.fallback && source.competency === "2026-08")).toBe(true);
     expect(result.sources[2]).toEqual({ name: "Consignado Digital", ready: true, competency: "2026-09", fallback: false });
     expect(mocks.tx.unimedBeneficiary.findMany.mock.calls[0][0].where.competencyId).toBe(august.id);
     expect(mocks.tx.unimedPayrollLoan.findMany.mock.calls[0][0].where.competencyId).toBe(september.id);
@@ -117,14 +117,10 @@ describe("Férias: leitura consistente e isolada", () => {
   it("never uses previous-month loans, including across a year boundary", async () => {
     const december = { id: "c-december", year: 2025, month: 12, status: "DRAFT" };
     mocks.tx.unimedCompetency.findMany.mockResolvedValue([december]);
-    mocks.tx.unimedImportSnapshot.findMany.mockResolvedValue([
-      snapshot(december.id, "BENEFICIARIES"), snapshot(december.id, "INVOICES"),
-    ]);
-    mocks.tx.unimedImportBatch.findMany.mockResolvedValue([
-      publication(december.id, "BENEFICIARIES", "INVOICES", "PAYROLL_LOANS"),
-    ]);
+    mocks.tx.unimedImportSnapshot.findMany.mockResolvedValue([snapshot(december.id, "BENEFICIARIES"), snapshot(december.id, "INVOICES")]);
+    mocks.tx.unimedImportBatch.findMany.mockResolvedValue([publication(december.id, "BENEFICIARIES", "INVOICES", "PAYROLL_LOANS")]);
     const result = await readFeriasSnapshot("tenant-a", "2026-01");
-    expect(result.sources.slice(0, 2).every((source) => source.ready && source.competency === "2025-12")).toBe(true);
+    expect(result.sources.slice(0, 2).every(source => source.ready && source.competency === "2025-12")).toBe(true);
     expect(result.sources[2]).toEqual({ name: "Consignado Digital", ready: false, competency: "2026-01", fallback: false });
     expect(mocks.tx.unimedPayrollLoan.findMany.mock.calls[0][0].where.competencyId).toBe("");
   });

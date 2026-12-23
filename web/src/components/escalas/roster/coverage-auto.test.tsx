@@ -7,12 +7,34 @@ import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { EscalaAccessProvider } from "../access-context";
 
 const administrator: EscalaClientAccess = {
-  channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [],
+  channel: "ACCOUNT",
+  roleLabel: "Administrador",
+  administrator: true,
+  allBranches: true,
+  branches: [],
 };
 
 function fixture() {
   const input = newInput("02", "Filial de teste", "2026-11", 42);
-  input.employees = [{ id: "p", registration: "001", name: "Pessoa", sector: "Loja", role: "Repositor", weeklyHours: 42, shiftIds: [], activeFrom: "2020-01-01", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [] }];
+  input.employees = [
+    {
+      id: "p",
+      registration: "001",
+      name: "Pessoa",
+      sector: "Loja",
+      role: "Repositor",
+      weeklyHours: 42,
+      shiftIds: [],
+      activeFrom: "2020-01-01",
+      offMode: "VARIABLE",
+      fixedOffDays: [],
+      offPattern: "ANY",
+      maxConsecutiveSundays: 2,
+      preferredOffDays: [],
+      historyKnown: false,
+      history: [],
+    },
+  ];
   return input;
 }
 
@@ -44,9 +66,14 @@ describe("automatic coverage screen", () => {
 
   it("requires selecting the team file before preview without inventing progress", () => {
     const workspace: EscalaWorkspace = {
-      id: "coverage-plan", revision: 3, status: "DRAFT", input: fixture(),
+      id: "coverage-plan",
+      revision: 3,
+      status: "DRAFT",
+      input: fixture(),
       validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: 0 },
-      canEdit: true, canPublish: true, updatedAt: "2026-11-20T00:00:00Z",
+      canEdit: true,
+      canPublish: true,
+      updatedAt: "2026-11-20T00:00:00Z",
     };
     const replaceImport = vi.fn(async () => null);
     const html = renderToStaticMarkup(

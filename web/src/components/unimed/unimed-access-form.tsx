@@ -46,35 +46,26 @@ export function UnimedAccessForm({ nextPath }: UnimedAccessFormProps) {
           <h1 id="unimed-access-title" className="text-2xl font-black text-app-fg">
             Acesso Unimed
           </h1>
-          <p className="mt-1 text-sm text-app-muted">
-            Digite a senha do módulo. O acesso será identificado e
-            registrado automaticamente.
-          </p>
+          <p className="mt-1 text-sm text-app-muted">Digite a senha do módulo. O acesso será identificado e registrado automaticamente.</p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit(({ password }) => { if (!submitting) unlock.mutate(password); })} className="space-y-4">
+      <form
+        onSubmit={handleSubmit(({ password }) => {
+          if (!submitting) unlock.mutate(password);
+        })}
+        className="space-y-4"
+      >
         <label className="block text-sm font-bold text-app-fg">
           Senha
-          <input
-            autoComplete="current-password"
-            className="app-input mt-2 w-full"
-            maxLength={72}
-            required
-            type="password"
-            {...register("password")}
-          />
+          <input autoComplete="current-password" className="app-input mt-2 w-full" maxLength={72} required type="password" {...register("password")} />
         </label>
         {error ? (
           <p role="alert" className="rounded-lg border border-app-danger-border bg-app-danger-soft p-3 text-sm text-app-danger-text">
             {error}
           </p>
         ) : null}
-        <button
-          className={`${styles.primaryAction} w-full`}
-          disabled={submitting}
-          type="submit"
-        >
+        <button className={`${styles.primaryAction} w-full`} disabled={submitting} type="submit">
           <ShieldCheck className="size-4" aria-hidden="true" />
           {submitting ? "Verificando..." : "Desbloquear módulo"}
         </button>

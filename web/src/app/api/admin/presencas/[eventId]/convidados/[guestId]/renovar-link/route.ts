@@ -1,16 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  methodNotAllowed,
-  requireAdmin,
-  requireSameOrigin,
-} from "@/lib/api/security";
-import {
-  generatePresenceInvitationToken,
-  generatePresenceShortCode,
-  hashPresenceSecret,
-} from "@/lib/presence/tokens";
+import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireAdmin, requireSameOrigin } from "@/lib/api/security";
+import { generatePresenceInvitationToken, generatePresenceShortCode, hashPresenceSecret } from "@/lib/presence/tokens";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -77,10 +67,7 @@ export async function POST(request: Request, context: RouteContext) {
     }),
   ]);
 
-  const invitationUrl = new URL(
-    `/presenca/${guest.event.eventSlug}/${guest.guestSlug}`,
-    invitationBaseUrl(request),
-  );
+  const invitationUrl = new URL(`/presenca/${guest.event.eventSlug}/${guest.guestSlug}`, invitationBaseUrl(request));
   invitationUrl.hash = token;
   const shortUrl = new URL(`/p/${shortCode}`, invitationBaseUrl(request));
 

@@ -13,7 +13,7 @@ function describePages(pages: number[]) {
 
 /** Warns that part of a PDF to Word or Excel result is a picture, not text. */
 export function PdfImagePagesNotice({ outputs }: { outputs: ExportOutput[] }) {
-  const affected = outputs.flatMap((output) => {
+  const affected = outputs.flatMap(output => {
     const pages = output.metadata?.officeExport?.imagePages;
     return pages?.length ? [{ output, pages }] : [];
   });

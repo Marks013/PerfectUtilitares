@@ -8,7 +8,18 @@ import { EscalaError } from "../errors";
 import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
 import type { EscalaInput } from "../types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest, TurnoCatalogSyncSource, TurnoCatalogSyncResult } from "./contracts";
-import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
+import {
+  allocateInitialCatalog,
+  appendCatalogEntries,
+  clockMinutes,
+  fitsTurnoWorkBlockLimit,
+  markingsFromShift,
+  minutesClock,
+  markingKey,
+  readTurnoClockMarks,
+  TURNO_WORK_BLOCK_LIMIT_CLOCK,
+  turnoClockMealIssue,
+} from "./domain";
 import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
 
 type CatalogRow = {
@@ -41,24 +52,30 @@ function toEntry(row: CatalogRow): TurnoCatalogEntryDto {
 }
 
 function toMinutes(markings: TurnoCatalogEntryDto["markings"]) {
-  return markings.map(value => (clockMinutes(value) as number)) as [number, number, number, number];
+  return markings.map(value => clockMinutes(value) as number) as [number, number, number, number];
 }
 
 function retryableTransaction(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error
-    && ["P2034", "40001", "40P01"].includes(String(error.code)));
+  return Boolean(error && typeof error === "object" && "code" in error && ["P2034", "40001", "40P01"].includes(String(error.code)));
 }
 
 async function withTransactionRetry<T>(operation: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
-    try { return await operation(); }
-    catch (error) {
+    try {
+      return await operation();
+    } catch (error) {
       if (attempt >= 2 || !retryableTransaction(error)) throw error;
     }
   }
 }
 
-export async function listTurnoCatalog(_actor: EscalaActor, search: string, cursor: number, requestedLimit: number, activeOnly = false): Promise<TurnoCatalogPageDto> {
+export async function listTurnoCatalog(
+  _actor: EscalaActor,
+  search: string,
+  cursor: number,
+  requestedLimit: number,
+  activeOnly = false,
+): Promise<TurnoCatalogPageDto> {
   const pageSize = Math.min(100, Math.max(1, requestedLimit));
   const typed = search.trim().slice(0, 48);
   const normalized = /^\d{2}:\d{2}[\s/–—-]/u.test(typed) ? typed.replace(/\s*[/–—-]\s*|\s+/gu, " ") : typed;
@@ -87,7 +104,11 @@ export async function listTurnoCatalog(_actor: EscalaActor, search: string, curs
   return { entries, nextCursor: hasMore ? String(entries.at(-1)?.code ?? "") : null, pageSize };
 }
 
-export async function getTurnoCatalogEntry(_actor: EscalaActor, code: number, db: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry"> = prisma): Promise<TurnoCatalogEntryDto> {
+export async function getTurnoCatalogEntry(
+  _actor: EscalaActor,
+  code: number,
+  db: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry"> = prisma,
+): Promise<TurnoCatalogEntryDto> {
   const row = await db.globalShiftCatalogEntry.findUnique({
     where: { code },
     select: clockColumns,
@@ -108,7 +129,9 @@ export async function listTrainingCatalogClocks(db: Pick<Prisma.TransactionClien
   const rows = await db.globalShiftCatalogEntry.findMany({
     where: { archivedAt: null, ...(codes ? { code: { in: codes } } : {}) },
     // Without codes the editor needs every active clock: a fixed cap would hide the newest ones.
-    select: clockColumns, orderBy: { code: "asc" }, ...(codes ? { take: codes.length } : {}),
+    select: clockColumns,
+    orderBy: { code: "asc" },
+    ...(codes ? { take: codes.length } : {}),
   });
   return rows.map(toEntry);
 }
@@ -147,12 +170,17 @@ async function writeCatalogMarkings(
     create: { id: sequenceId, nextCode: 1500 },
   });
 
-  const existing = (await tx.globalShiftCatalogEntry.findMany({
-    orderBy: { code: "asc" },
-    select: clockColumns,
-  })).map(toEntry);
+  const existing = (
+    await tx.globalShiftCatalogEntry.findMany({
+      orderBy: { code: "asc" },
+      select: clockColumns,
+    })
+  ).map(toEntry);
   const sequence = await tx.globalShiftCatalogSequence.findUnique({ where: { id: sequenceId }, select: { nextCode: true } });
-  const nextCode = Math.max(sequence?.nextCode ?? 1500, existing.reduce((max, row) => Math.max(max, row.code + 1), 1500));
+  const nextCode = Math.max(
+    sequence?.nextCode ?? 1500,
+    existing.reduce((max, row) => Math.max(max, row.code + 1), 1500),
+  );
   const isInitial = existing.length === 0 && nextCode === 1500;
   if (isInitial && (options.payrollSource || options.sourceMonths?.some(month => month !== "2026-12"))) {
     throw new EscalaError(409, "TURNO_INITIAL_DECEMBER_REQUIRED", "O primeiro cadastro deve usar referências aceitas de dezembro de 2026.");
@@ -161,24 +189,33 @@ async function writeCatalogMarkings(
   const existingByKey = new Map(existing.map(entry => [markingKey(entry.markings), entry]));
   for (const key of candidates.keys()) {
     const known = existingByKey.get(key);
-    if (known?.archived) throw new EscalaError(409, "TURNO_ARCHIVED", `Estas marcações pertencem ao turno arquivado ${known.code}. Restaure esse código no catálogo.`);
+    if (known?.archived)
+      throw new EscalaError(409, "TURNO_ARCHIVED", `Estas marcações pertencem ao turno arquivado ${known.code}. Restaure esse código no catálogo.`);
     if (known && options.rejectExisting) throw new EscalaError(409, "TURNO_DUPLICATE", `Estas marcações já existem no turno ${known.code}.`);
   }
   const newMarkings = [...candidates].filter(([key]) => !existingByKey.has(key)).map(([, value]) => value.join(" "));
   if (newMarkings.length) {
     requirePayrollReferenceCutoverComplete();
     const existingPayrollReference = await tx.escalaPayrollShiftReference.findFirst({
-      where: { markings: { in: newMarkings } }, select: { code: true },
+      where: { markings: { in: newMarkings } },
+      select: { code: true },
     });
-    if (existingPayrollReference) throw new EscalaError(409, "TURNO_PAYROLL_REFERENCE_EXISTS",
-      `Estas marcações já têm o código da folha ${String(existingPayrollReference.code).padStart(4, "0")} em Escalas. Não cadastre um código novo.`);
+    if (existingPayrollReference)
+      throw new EscalaError(
+        409,
+        "TURNO_PAYROLL_REFERENCE_EXISTS",
+        `Estas marcações já têm o código da folha ${String(existingPayrollReference.code).padStart(4, "0")} em Escalas. Não cadastre um código novo.`,
+      );
   }
-  const all = isInitial ? allocateInitialCatalog([...candidates.values()])
-    : appendCatalogEntries(existing, [...candidates.values()], nextCode);
+  const all = isInitial ? allocateInitialCatalog([...candidates.values()]) : appendCatalogEntries(existing, [...candidates.values()], nextCode);
   const created = all.filter(entry => !existingByKey.has(markingKey(entry.markings)));
   const overLimit = created.find(entry => !fitsTurnoWorkBlockLimit(entry.markings));
   if (overLimit) {
-    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `O horário ${overLimit.markings.join(" ")} tem um período de trabalho acima do máximo de ${TURNO_WORK_BLOCK_LIMIT_CLOCK}. Divida o período com uma pausa ou reduza o horário.`);
+    throw new EscalaError(
+      422,
+      "TURNO_WORK_BLOCK_LIMIT",
+      `O horário ${overLimit.markings.join(" ")} tem um período de trabalho acima do máximo de ${TURNO_WORK_BLOCK_LIMIT_CLOCK}. Divida o período com uma pausa ou reduza o horário.`,
+    );
   }
   const mealFailure = created.map(entry => ({ entry, issue: turnoClockMealIssue(entry.markings) })).find(item => item.issue);
   if (mealFailure) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", `Horário ${mealFailure.entry.markings.join(" ")}: ${mealFailure.issue}`);
@@ -186,18 +223,27 @@ async function writeCatalogMarkings(
   if (nextSequence > 2_000_000_001) throw new EscalaError(409, "TURNO_CODE_LIMIT", "O catálogo atingiu o limite de códigos de turno.");
   for (const entry of created) {
     const [firstIn, firstOut, secondIn, secondOut] = toMinutes(entry.markings);
-    await tx.globalShiftCatalogEntry.create({ data: {
-      id: randomUUID(), code: entry.code, firstIn, firstOut, secondIn, secondOut,
-    } });
+    await tx.globalShiftCatalogEntry.create({
+      data: {
+        id: randomUUID(),
+        code: entry.code,
+        firstIn,
+        firstOut,
+        secondIn,
+        secondOut,
+      },
+    });
   }
   if (created.length > 0) {
-    await tx.auditLog.create({ data: {
-      userId: actor.userId,
-      action: "UPDATE",
-      entity: "EscalaShiftCatalog",
-      entityId: sequenceId,
-      metadata: { tenantId: actor.tenantId, createdCodes: created.map(entry => entry.code), sourceCount: options.sourceCount ?? 0 },
-    } });
+    await tx.auditLog.create({
+      data: {
+        userId: actor.userId,
+        action: "UPDATE",
+        entity: "EscalaShiftCatalog",
+        entityId: sequenceId,
+        metadata: { tenantId: actor.tenantId, createdCodes: created.map(entry => entry.code), sourceCount: options.sourceCount ?? 0 },
+      },
+    });
   }
   await tx.globalShiftCatalogSequence.update({
     where: { id: sequenceId },
@@ -205,7 +251,8 @@ async function writeCatalogMarkings(
   });
   return {
     entries: all.filter(entry => candidates.has(markingKey(entry.markings))).sort((a, b) => a.code - b.code),
-    createdCount: created.length, unchangedCount: candidates.size - created.length,
+    createdCount: created.length,
+    unchangedCount: candidates.size - created.length,
   };
 }
 
@@ -220,44 +267,62 @@ export async function ensureTurnoCatalogMarkings(
 }
 
 /** `authorize` replaces the administrator check for a caller that proved its own, narrower right (a branch clock for one person). */
-export async function createTurnoCatalogEntry(actor: EscalaActor, markings: TurnoCatalogEntryDto["markings"],
-  authorize?: (tx: Prisma.TransactionClient) => Promise<void>) {
-  return withTransactionRetry(() => prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    if (authorize) await authorize(tx);
-    else await requireEscalaCapability(actor, "settings.manage", undefined, tx);
-    return (await writeCatalogMarkings(tx, actor, [markings], { rejectExisting: true })).entries[0];
-  }));
+export async function createTurnoCatalogEntry(
+  actor: EscalaActor,
+  markings: TurnoCatalogEntryDto["markings"],
+  authorize?: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
+  return withTransactionRetry(() =>
+    prisma.$transaction(async tx => {
+      await lockEscalaAccess(tx, actor.tenantId);
+      if (authorize) await authorize(tx);
+      else await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+      return (await writeCatalogMarkings(tx, actor, [markings], { rejectExisting: true })).entries[0];
+    }),
+  );
 }
 
 export async function setTurnoCatalogArchived(actor: EscalaActor, code: number, archived: boolean) {
-  return withTransactionRetry(() => prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "settings.manage", undefined, tx);
-    await lockGlobalTurnoCatalog(tx);
-    const entry = await getTurnoCatalogEntry(actor, code, tx);
-    if (Boolean(entry.archived) === archived) return entry;
-    const row = await tx.globalShiftCatalogEntry.update({
-      where: { code },
-      data: { archivedAt: archived ? new Date() : null },
-      select: clockColumns,
-    });
-    await tx.auditLog.create({ data: {
-      userId: actor.userId, action: "UPDATE", entity: "EscalaShiftCatalog", entityId: sequenceId,
-      metadata: { tenantId: actor.tenantId, code, archived },
-    } });
-    return toEntry(row);
-  }));
+  return withTransactionRetry(() =>
+    prisma.$transaction(async tx => {
+      await lockEscalaAccess(tx, actor.tenantId);
+      await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+      await lockGlobalTurnoCatalog(tx);
+      const entry = await getTurnoCatalogEntry(actor, code, tx);
+      if (Boolean(entry.archived) === archived) return entry;
+      const row = await tx.globalShiftCatalogEntry.update({
+        where: { code },
+        data: { archivedAt: archived ? new Date() : null },
+        select: clockColumns,
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          action: "UPDATE",
+          entity: "EscalaShiftCatalog",
+          entityId: sequenceId,
+          metadata: { tenantId: actor.tenantId, code, archived },
+        },
+      });
+      return toEntry(row);
+    }),
+  );
 }
 
 function administrativeOnlyShiftIds(input: EscalaInput): ReadonlySet<string> {
-  const administrative = new Set<string>(), usable = new Set<string>();
+  const administrative = new Set<string>(),
+    usable = new Set<string>();
   const people = new Map(input.employees.map(person => [person.id, person]));
   for (const person of people.values()) {
     const set = isAdministrativeEscalaSector(person.sector) ? administrative : usable;
-    for (const id of [...person.shiftIds, ...(person.originalShiftIds ?? []), ...(person.manualShiftBaseIds ?? []),
-      ...(person.manualShiftOverrides ?? []).map(choice => choice.shiftId), ...Object.values(person.manualShiftByDate ?? {}),
-      person.fixedImportedShiftId]) {
+    for (const id of [
+      ...person.shiftIds,
+      ...(person.originalShiftIds ?? []),
+      ...(person.manualShiftBaseIds ?? []),
+      ...(person.manualShiftOverrides ?? []).map(choice => choice.shiftId),
+      ...Object.values(person.manualShiftByDate ?? {}),
+      person.fixedImportedShiftId,
+    ]) {
       if (id) set.add(id);
     }
   }
@@ -281,61 +346,64 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
   for (const source of request.sources) {
     const workspace = workspaces.get(source.workspaceId);
     if (!workspace) throw new EscalaError(404, "ESCALA_NOT_FOUND", "Uma das referências selecionadas não existe nesta empresa.");
-    if (workspace.revision !== source.expectedRevision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize as referências antes de cadastrar os turnos.");
+    if (workspace.revision !== source.expectedRevision)
+      throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize as referências antes de cadastrar os turnos.");
     if (!workspace.canEdit) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Você não possui permissão para cadastrar turnos desta filial.");
   }
 
-  return withTransactionRetry(() => prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "settings.manage", undefined, tx);
-    const lockedWorkspaces = await tx.$queryRaw<{ id: string; revision: number }[]>`
+  return withTransactionRetry(() =>
+    prisma.$transaction(async tx => {
+      await lockEscalaAccess(tx, actor.tenantId);
+      await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+      const lockedWorkspaces = await tx.$queryRaw<{ id: string; revision: number }[]>`
       SELECT "id", "revision"
       FROM "EscalaWorkspace"
       WHERE "tenantId" = ${actor.tenantId} AND "id" IN (${Prisma.join(workspaceIds)})
       ORDER BY "id" ASC
       FOR UPDATE
     `;
-    const revisionByWorkspace = new Map(lockedWorkspaces.map(row => [row.id, row.revision]));
-    if (workspaceIds.some(id => !revisionByWorkspace.has(id))) {
-      throw new EscalaError(404, "ESCALA_NOT_FOUND", "Uma das referências selecionadas não existe nesta empresa.");
-    }
-
-    const versions = await tx.escalaRevision.findMany({
-      where: { tenantId: actor.tenantId, OR: request.sources.map(source => ({ workspaceId: source.workspaceId, revision: source.expectedRevision })) },
-      select: { workspaceId: true, revision: true, input: true },
-    });
-    const inputByRevision = new Map(versions.map(version => [`${version.workspaceId}:${version.revision}`, version.input]));
-
-    const candidates = new Map<string, TurnoCatalogEntryDto["markings"]>();
-    const sourceMonths: string[] = [];
-    let payrollSource = false;
-    for (const source of request.sources) {
-      if (revisionByWorkspace.get(source.workspaceId) !== source.expectedRevision) {
-        throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize as referências antes de cadastrar os turnos.");
+      const revisionByWorkspace = new Map(lockedWorkspaces.map(row => [row.id, row.revision]));
+      if (workspaceIds.some(id => !revisionByWorkspace.has(id))) {
+        throw new EscalaError(404, "ESCALA_NOT_FOUND", "Uma das referências selecionadas não existe nesta empresa.");
       }
-      const stored = inputByRevision.get(`${source.workspaceId}:${source.expectedRevision}`);
-      if (stored === undefined) throw new EscalaError(404, "ESCALA_REVISION_NOT_FOUND", "A revisão selecionada não existe nesta empresa.");
-      const input = parseEscalaInput(stored);
-      const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
-      const selected = new Set(source.localShiftIds);
-      if (selected.size !== source.localShiftIds.length) throw new EscalaError(400, "TURNO_INVALID_SELECTION", "A seleção contém um turno repetido.");
-      const ignored = administrativeOnlyShiftIds(input);
-      const allowed = [...selected].filter(id => !ignored.has(id));
-      if (allowed.length) {
-        const payroll = isPayrollPeriod(input);
-        payrollSource ||= payroll;
-        sourceMonths.push((payroll ? planningCompetence(input) : input.visibleMonth) ?? input.startDate.slice(0, 7));
-      }
-      for (const id of allowed) {
-        const shift = shifts.get(id);
-        if (!shift) throw new EscalaError(404, "TURNO_REFERENCE_NOT_FOUND", "Um dos horários selecionados não pertence à revisão.");
-        const result = markingsFromShift(shift);
-        if (!result.ok) throw new EscalaError(422, `TURNO_${result.reason}`, "Um dos horários não pode ser representado pelas quatro marcações da folha.");
-        candidates.set(markingKey(result.markings), result.markings);
-      }
-    }
-    if (candidates.size === 0) throw new EscalaError(422, "TURNO_EMPTY_SELECTION", "Selecione pelo menos um horário representável.");
 
-    return writeCatalogMarkings(tx, actor, [...candidates.values()], { sourceMonths, sourceCount: request.sources.length, payrollSource });
-  }));
+      const versions = await tx.escalaRevision.findMany({
+        where: { tenantId: actor.tenantId, OR: request.sources.map(source => ({ workspaceId: source.workspaceId, revision: source.expectedRevision })) },
+        select: { workspaceId: true, revision: true, input: true },
+      });
+      const inputByRevision = new Map(versions.map(version => [`${version.workspaceId}:${version.revision}`, version.input]));
+
+      const candidates = new Map<string, TurnoCatalogEntryDto["markings"]>();
+      const sourceMonths: string[] = [];
+      let payrollSource = false;
+      for (const source of request.sources) {
+        if (revisionByWorkspace.get(source.workspaceId) !== source.expectedRevision) {
+          throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize as referências antes de cadastrar os turnos.");
+        }
+        const stored = inputByRevision.get(`${source.workspaceId}:${source.expectedRevision}`);
+        if (stored === undefined) throw new EscalaError(404, "ESCALA_REVISION_NOT_FOUND", "A revisão selecionada não existe nesta empresa.");
+        const input = parseEscalaInput(stored);
+        const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+        const selected = new Set(source.localShiftIds);
+        if (selected.size !== source.localShiftIds.length) throw new EscalaError(400, "TURNO_INVALID_SELECTION", "A seleção contém um turno repetido.");
+        const ignored = administrativeOnlyShiftIds(input);
+        const allowed = [...selected].filter(id => !ignored.has(id));
+        if (allowed.length) {
+          const payroll = isPayrollPeriod(input);
+          payrollSource ||= payroll;
+          sourceMonths.push((payroll ? planningCompetence(input) : input.visibleMonth) ?? input.startDate.slice(0, 7));
+        }
+        for (const id of allowed) {
+          const shift = shifts.get(id);
+          if (!shift) throw new EscalaError(404, "TURNO_REFERENCE_NOT_FOUND", "Um dos horários selecionados não pertence à revisão.");
+          const result = markingsFromShift(shift);
+          if (!result.ok) throw new EscalaError(422, `TURNO_${result.reason}`, "Um dos horários não pode ser representado pelas quatro marcações da folha.");
+          candidates.set(markingKey(result.markings), result.markings);
+        }
+      }
+      if (candidates.size === 0) throw new EscalaError(422, "TURNO_EMPTY_SELECTION", "Selecione pelo menos um horário representável.");
+
+      return writeCatalogMarkings(tx, actor, [...candidates.values()], { sourceMonths, sourceCount: request.sources.length, payrollSource });
+    }),
+  );
 }

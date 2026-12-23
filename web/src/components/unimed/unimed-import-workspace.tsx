@@ -18,12 +18,7 @@ import { UnimedImportWorkspaceView } from "./unimed-import-workspace-view";
 const emptyForm: ImportForm = { competency: "", beneficiaryFiles: [], invoiceFiles: [], addressFiles: [], payrollLoanFiles: [] };
 
 /** One of the two imports of the screen: its own request, progress and answer. */
-function useImportRequest<Result>(
-  url: string,
-  data: () => FormData,
-  messages: { rejected: string; disconnected: string },
-  release: () => void,
-) {
+function useImportRequest<Result>(url: string, data: () => FormData, messages: { rejected: string; disconnected: string }, release: () => void) {
   const abort = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState(0);
   const [issues, setIssues] = useState<string[] | null>(null);
@@ -105,7 +100,7 @@ export function useUnimedImportWorkspaceController() {
     values.beneficiaryFiles.length > 0 ? "Beneficiários" : null,
     values.invoiceFiles.length > 0 ? "Faturas" : null,
     values.addressFiles.length > 0 ? "Endereços" : null,
-  ].filter((source) => source !== null);
+  ].filter(source => source !== null);
 
   return {
     ...values,

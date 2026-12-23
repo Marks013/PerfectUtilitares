@@ -6,11 +6,21 @@ const tx = {
 };
 vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } }));
 vi.mock("../access/access", () => ({
-  EscalaError: class extends Error { constructor(public status: number, public code: string, message: string) { super(message); } },
-  lockEscalaAccess: vi.fn(), requireEscalaCapability: vi.fn(),
+  EscalaError: class extends Error {
+    constructor(
+      public status: number,
+      public code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
+  lockEscalaAccess: vi.fn(),
+  requireEscalaCapability: vi.fn(),
 }));
 vi.mock("./global-workforce-draft", () => ({
-  parseWorkforceDraftState: vi.fn(), readWorkforceForDraft: vi.fn(),
+  parseWorkforceDraftState: vi.fn(),
+  readWorkforceForDraft: vi.fn(),
 }));
 vi.mock("../service", () => ({ getEscalaForRead: vi.fn() }));
 
@@ -32,17 +42,23 @@ describe("manter equipe do rascunho", () => {
   it("marca a base atual como vista sem criar revisão nem alterar a escala", async () => {
     vi.mocked(parseWorkforceDraftState).mockReturnValue({ baseRevision: 3, managedAbsenceKeys: [["a", "2026-12-13"]], managedEmploymentEnds: [] });
     await keepEscalaWorkforceDraft(actor, "w1", 2);
-    expect(tx.escalaWorkspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: { workforceState: { baseRevision: 9, managedAbsenceKeys: [["a", "2026-12-13"]], managedEmploymentEnds: [] } },
-    }));
+    expect(tx.escalaWorkspace.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { workforceState: { baseRevision: 9, managedAbsenceKeys: [["a", "2026-12-13"]], managedEmploymentEnds: [] } },
+      }),
+    );
     expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "KEEP_WORKFORCE_DRAFT" }) });
   });
 
   it("recupera um estado inválido recomeçando vazio", async () => {
-    vi.mocked(parseWorkforceDraftState).mockImplementation(() => { throw new Error("invalid"); });
+    vi.mocked(parseWorkforceDraftState).mockImplementation(() => {
+      throw new Error("invalid");
+    });
     await keepEscalaWorkforceDraft(actor, "w1", 2);
-    expect(tx.escalaWorkspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: { workforceState: { baseRevision: 9, managedAbsenceKeys: [], managedEmploymentEnds: [] } },
-    }));
+    expect(tx.escalaWorkspace.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { workforceState: { baseRevision: 9, managedAbsenceKeys: [], managedEmploymentEnds: [] } },
+      }),
+    );
   });
 });

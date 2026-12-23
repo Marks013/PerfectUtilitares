@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -16,8 +12,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/api/rate-limit")>(),
+vi.mock("@/lib/api/rate-limit", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkSharedRateLimit: vi.fn().mockResolvedValue({ limited: false }),
 }));
 vi.mock("@/lib/email/resend", () => ({
@@ -55,36 +51,44 @@ describe("/api/admin/invitations route", () => {
     const response = await GET();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(history);
-    expect(mocks.findInvitations).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      where: { purpose: "INVITATION", expiresAt: { gte: new Date("2026-11-02T12:00:00Z") } },
-    }));
+    expect(mocks.findInvitations).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: { purpose: "INVITATION", expiresAt: { gte: new Date("2026-11-02T12:00:00Z") } },
+      }),
+    );
   });
 
   it("lets an administrator create an invitation for another company", async () => {
     vi.stubEnv("RESEND_API_KEY", "");
     const origin = "http://localhost:3000";
     const data = { name: "Pessoa Teste", email: "invite@example.test", role: "OPERATOR" };
-    const request = (tenantId: string) => new Request(origin + routePath, {
-      method: "POST", headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({ ...data, tenantId }),
-    });
+    const request = (tenantId: string) =>
+      new Request(origin + routePath, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ ...data, tenantId }),
+      });
     const tenantId = "tenant-other";
     mocks.auth.mockResolvedValueOnce({ user });
     mocks.findTenant.mockResolvedValueOnce({ id: tenantId, name: "Outra Empresa" });
     const invitation = { id: "invitation-other", tenantId, ...data };
     mocks.createInvitation.mockResolvedValueOnce(invitation);
-    mocks.transaction.mockImplementationOnce((run) => run({
-      $queryRaw: vi.fn(),
-      user: { findUnique: vi.fn().mockResolvedValue(null) },
-      userInvitation: { findFirst: vi.fn().mockResolvedValue(null), create: mocks.createInvitation },
-      auditLog: { create: mocks.createAuditLog },
-    }));
+    mocks.transaction.mockImplementationOnce(run =>
+      run({
+        $queryRaw: vi.fn(),
+        user: { findUnique: vi.fn().mockResolvedValue(null) },
+        userInvitation: { findFirst: vi.fn().mockResolvedValue(null), create: mocks.createInvitation },
+        auditLog: { create: mocks.createAuditLog },
+      }),
+    );
     const response = await POST(request(tenantId));
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ ...invitation, inviteUrl: expect.stringMatching(/\/convite\/[A-Za-z0-9_-]{43}$/) });
-    expect(mocks.createInvitation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      data: expect.objectContaining({ ...data, tenantId, invitedById: user.id, tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/) }),
-    }));
+    expect(mocks.createInvitation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ ...data, tenantId, invitedById: user.id, tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/) }),
+      }),
+    );
     expect(mocks.createAuditLog).toHaveBeenCalledOnce();
   });
 
@@ -92,22 +96,13 @@ describe("/api/admin/invitations route", () => {
     { method: "GET", handler: GET },
     { method: "POST", handler: POST },
   ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
   it.each([
     { method: "PATCH", handler: PATCH, allow: "GET, POST" },
     { method: "DELETE", handler: DELETE, allow: "GET, POST" },
   ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

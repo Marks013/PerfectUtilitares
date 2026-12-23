@@ -11,14 +11,53 @@ import type { BaseTeam } from "../workforce/workforce-record";
 export function NewPerson({ base, onCreated }: { base: BaseTeam; onCreated: (registration: string) => void }) {
   const [open, setOpen] = useState(false);
   const unknownBranch = Boolean(base.snapshot && !base.snapshot.catalogs.length);
-  return <>
-    <button type="button" className={primaryClass} aria-haspopup="dialog" disabled={!base.snapshot || unknownBranch}
-      onClick={() => { base.setNotice(""); setOpen(true); }}>Incluir pessoa</button>
-    {unknownBranch && <p className={styles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
-    {open && <PersonDrawer title="Incluir pessoa" subtitle={`Filial ${base.branchCode}`} active="record" onTab={() => {}} onClose={() => setOpen(false)}
-      tabs={[{ id: "record", label: "Cadastro", content: () => <>
-        {base.error && <p role="alert" className={styles.errorText}>{base.error}</p>}
-        <PersonForm disabled={base.disabled} mutate={base.mutate} onCreated={registration => { setOpen(false); onCreated(registration); }} />
-      </> }]} />}
-  </>;
+  return (
+    <>
+      <button
+        type="button"
+        className={primaryClass}
+        aria-haspopup="dialog"
+        disabled={!base.snapshot || unknownBranch}
+        onClick={() => {
+          base.setNotice("");
+          setOpen(true);
+        }}
+      >
+        Incluir pessoa
+      </button>
+      {unknownBranch && <p className={styles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
+      {open && (
+        <PersonDrawer
+          title="Incluir pessoa"
+          subtitle={`Filial ${base.branchCode}`}
+          active="record"
+          onTab={() => {}}
+          onClose={() => setOpen(false)}
+          tabs={[
+            {
+              id: "record",
+              label: "Cadastro",
+              content: () => (
+                <>
+                  {base.error && (
+                    <p role="alert" className={styles.errorText}>
+                      {base.error}
+                    </p>
+                  )}
+                  <PersonForm
+                    disabled={base.disabled}
+                    mutate={base.mutate}
+                    onCreated={registration => {
+                      setOpen(false);
+                      onCreated(registration);
+                    }}
+                  />
+                </>
+              ),
+            },
+          ]}
+        />
+      )}
+    </>
+  );
 }

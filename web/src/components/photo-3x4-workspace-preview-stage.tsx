@@ -57,12 +57,7 @@ export function PhotoPreviewStage({
       {workPreview ? (
         <div className="flex h-full items-center justify-center p-6">
           {/* biome-ignore lint/performance/noImgElement: preview local do editor 3x4 */}
-          <img
-            src={workPreview.url}
-            alt=""
-            className="max-h-full max-w-full app-radius-md object-contain shadow-xl"
-            style={{ filter: previewFilter }}
-          />
+          <img src={workPreview.url} alt="" className="max-h-full max-w-full app-radius-md object-contain shadow-xl" style={{ filter: previewFilter }} />
         </div>
       ) : previewUrl && selectedEditor.cropMode === "manual" ? (
         <Cropper
@@ -73,7 +68,7 @@ export function PhotoPreviewStage({
           zoomWithScroll={false}
           aspect={PHOTO_ASPECT}
           initialCroppedAreaPixels={selectedEditor.croppedArea ?? undefined}
-          onCropChange={(nextCrop) => {
+          onCropChange={nextCrop => {
             if (selectedEditor.pendingFaceArea) return;
             setSelectedEditorState({ crop: nextCrop });
           }}
@@ -81,23 +76,23 @@ export function PhotoPreviewStage({
             if (selectedEditor.pendingFaceArea) return;
             setSelectedEditorState({ croppedArea: areaPixels });
           }}
-          onCropSizeChange={(nextCropSize) => {
+          onCropSizeChange={nextCropSize => {
             if (!selectedKey) return;
-            setCropGeometry((current) => ({
+            setCropGeometry(current => ({
               key: selectedKey,
               mediaSize: current.key === selectedKey ? current.mediaSize : null,
               cropSize: nextCropSize,
             }));
           }}
-          onMediaLoaded={(nextMediaSize) => {
+          onMediaLoaded={nextMediaSize => {
             if (!selectedKey) return;
-            setCropGeometry((current) => ({
+            setCropGeometry(current => ({
               key: selectedKey,
               mediaSize: nextMediaSize,
               cropSize: current.key === selectedKey ? current.cropSize : null,
             }));
           }}
-          onZoomChange={(nextZoom) => {
+          onZoomChange={nextZoom => {
             if (selectedEditor.pendingFaceArea) return;
             setSelectedEditorState({ zoom: nextZoom });
           }}

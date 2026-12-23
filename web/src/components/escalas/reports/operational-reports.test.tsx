@@ -6,14 +6,35 @@ import { newEmployee, newInput } from "../workspace/workspace-model";
 
 function fixture(): EscalaWorkspace {
   const input = newInput("07", "Filial sintética", "2026-12", 42);
-  input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "person", registration: "01",
-    name: "Pessoa de teste", sector: "Loja", role: "Repositor", activeFrom: "2024-01-01" }];
+  input.employees = [
+    {
+      ...newEmployee(42, input.shifts[0].id),
+      id: "person",
+      registration: "01",
+      name: "Pessoa de teste",
+      sector: "Loja",
+      role: "Repositor",
+      activeFrom: "2024-01-01",
+    },
+  ];
   input.assignments = [{ employeeId: "person", date: "2026-12-14", kind: "WORK", shiftId: input.shifts[0].id }];
   input.scheduleWorkbookDates = Array.from({ length: 19 }, (_, offset) => `2026-12-${13 + offset}`);
-  return { id: "fixture", revision: 7, status: "DRAFT", canEdit: true, canPublish: false,
-    input, updatedAt: "2026-12-01T00:00:00.000Z", validation: {
-      valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null,
-    } };
+  return {
+    id: "fixture",
+    revision: 7,
+    status: "DRAFT",
+    canEdit: true,
+    canPublish: false,
+    input,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    validation: {
+      valid: true,
+      readyToPublish: false,
+      issues: [],
+      summaries: [],
+      minimumCoverageMargin: null,
+    },
+  };
 }
 
 describe("seletor do PDF operacional", () => {

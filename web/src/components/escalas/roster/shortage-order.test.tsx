@@ -7,8 +7,32 @@ import { newInput } from "../workspace/workspace-model";
 function fixture() {
   const input = newInput("08", "Ordenação", "2026-11", 42);
   const sectors = ["Zeladoria", "Loja 10", "Équipe", "Açougue", "Loja 2"];
-  input.employees = sectors.map((sector, index) => ({ id: String(index), registration: String(index), name: sector, sector, role: "Operador", weeklyHours: 42, shiftIds: [], activeFrom: "", offMode: "VARIABLE" as const, fixedOffDays: [], offPattern: "ANY" as const, maxConsecutiveSundays: 1, preferredOffDays: [], historyKnown: false, history: [] }));
-  input.demands = sectors.map((sector, index) => ({ id: String(index), date: "2026-11-02", sector, start: 480, end: 720, minimum: 1, estimated: sector !== "Zeladoria" }));
+  input.employees = sectors.map((sector, index) => ({
+    id: String(index),
+    registration: String(index),
+    name: sector,
+    sector,
+    role: "Operador",
+    weeklyHours: 42,
+    shiftIds: [],
+    activeFrom: "",
+    offMode: "VARIABLE" as const,
+    fixedOffDays: [],
+    offPattern: "ANY" as const,
+    maxConsecutiveSundays: 1,
+    preferredOffDays: [],
+    historyKnown: false,
+    history: [],
+  }));
+  input.demands = sectors.map((sector, index) => ({
+    id: String(index),
+    date: "2026-11-02",
+    sector,
+    start: 480,
+    end: 720,
+    minimum: 1,
+    estimated: sector !== "Zeladoria",
+  }));
   return input;
 }
 

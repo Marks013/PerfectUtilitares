@@ -41,7 +41,7 @@ beforeEach(() => {
   });
   mocks.createSnapshot.mockResolvedValue(snapshot);
   mocks.version.mockResolvedValue(snapshot.snapshotVersion);
-  mocks.transaction.mockImplementation((callback) => callback({ transaction: true }));
+  mocks.transaction.mockImplementation(callback => callback({ transaction: true }));
 });
 
 describe("Unimed Excel snapshot API", () => {
@@ -57,12 +57,13 @@ describe("Unimed Excel snapshot API", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("etag")).toBe('"abc123"');
-    expect(response.headers.get("cache-control")).toBe(
-      "private, max-age=0, must-revalidate",
-    );
+    expect(response.headers.get("cache-control")).toBe("private, max-age=0, must-revalidate");
     await expect(response.json()).resolves.toEqual(snapshot);
     expect(mocks.createSnapshot).toHaveBeenCalledWith("tenant-1", {
-      db: { transaction: true }, scope: "CALCULATION", asOf: expect.any(Date), version: "abc123",
+      db: { transaction: true },
+      scope: "CALCULATION",
+      asOf: expect.any(Date),
+      version: "abc123",
     });
   });
 

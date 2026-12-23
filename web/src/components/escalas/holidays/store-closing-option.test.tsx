@@ -6,9 +6,19 @@ import { changeStoreClosingMinutes, coverageDefinitionChanged, newEmployee, newI
 
 function fixture() {
   const input = newInput("08", "Loja", "2026-11", 42);
-  input.employees = [{ ...newEmployee(42, "turno-inicial"), id: "person", sourceSchedule: {
-    report: "FPRE136", code: "ref", description: "Original", weekday: "08:00-12:00 / 13:00-17:00", saturday: "08:00-12:00",
-  } }];
+  input.employees = [
+    {
+      ...newEmployee(42, "turno-inicial"),
+      id: "person",
+      sourceSchedule: {
+        report: "FPRE136",
+        code: "ref",
+        description: "Original",
+        weekday: "08:00-12:00 / 13:00-17:00",
+        saturday: "08:00-12:00",
+      },
+    },
+  ];
   input.assignments = [
     { employeeId: "person", date: "2026-11-02", kind: "WORK", shiftId: "turno-inicial", locked: true },
     { employeeId: "person", date: "2026-11-03", kind: "ABSENCE", locked: true },
@@ -22,14 +32,19 @@ function fixture() {
 }
 
 describe("configurable store closing", () => {
-  it.each([["02", "20:00"], ["08", "20:00"], ["018", "22:00"]])("shows the default for branch %s without changing the draft", (branch, closing) => {
+  it.each([
+    ["02", "20:00"],
+    ["08", "20:00"],
+    ["018", "22:00"],
+  ])("shows the default for branch %s without changing the draft", (branch, closing) => {
     const input = newInput(branch, "Loja", "2026-11", 42);
-    const before = structuredClone(input), onChange = vi.fn();
+    const before = structuredClone(input),
+      onChange = vi.fn();
     const html = renderToStaticMarkup(<StoreClosingOption input={input} disabled={false} onChange={onChange} />);
     expect(html).toContain("Fechamento da loja");
     expect(html).toMatch(new RegExp(`<input(?=[^>]*type="time")(?=[^>]*value="${closing}")[^>]*>`));
     expect(html).toMatch(/<label[^>]*for="[^"]+"[^>]*>Fechamento da loja<\/label>/);
-    expect(html).toContain('aria-describedby=');
+    expect(html).toContain("aria-describedby=");
     expect(html).toContain("Usar padrão da filial");
     expect(onChange).not.toHaveBeenCalled();
     expect(input).toEqual(before);
@@ -43,7 +58,8 @@ describe("configurable store closing", () => {
   });
 
   it("marks previous results stale without changing references, locks, absences or manual demand", () => {
-    const input = fixture(), before = structuredClone(input);
+    const input = fixture(),
+      before = structuredClone(input);
     const next = changeStoreClosingMinutes(input, 1260);
     expect(next.storeClosingMinutes).toBe(1260);
     expect(next.needsRegeneration).toBe(true);

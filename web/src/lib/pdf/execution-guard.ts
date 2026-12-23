@@ -1,13 +1,8 @@
 const CHECK_INTERVAL_MS = 20_000;
 
-export function guardPdfExecution(
-  isCurrent: () => Promise<boolean>,
-  queueSignal?: AbortSignal,
-) {
+export function guardPdfExecution(isCurrent: () => Promise<boolean>, queueSignal?: AbortSignal) {
   const controller = new AbortController();
-  const signal = queueSignal
-    ? AbortSignal.any([queueSignal, controller.signal])
-    : controller.signal;
+  const signal = queueSignal ? AbortSignal.any([queueSignal, controller.signal]) : controller.signal;
   let checking = false;
   const timer = setInterval(async () => {
     if (checking || signal.aborted) return;

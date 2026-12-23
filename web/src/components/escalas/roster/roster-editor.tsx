@@ -71,7 +71,7 @@ function Impact({
     section.current?.focus({ preventScroll: true });
     section.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
-  const newErrors = preview.impact.newErrors.filter((issue) => issue.code !== "COVERAGE_DEFICIT");
+  const newErrors = preview.impact.newErrors.filter(issue => issue.code !== "COVERAGE_DEFICIT");
   return (
     <section ref={section} tabIndex={-1} className={`${styles.editorImpact} ${styles.feedbackFocus}`} aria-label="Impacto da alteração">
       <p className="font-semibold">{summary}</p>
@@ -82,7 +82,7 @@ function Impact({
             publicar.
           </p>
           <ul className={styles.editorIssues}>
-            {newErrors.map((issue) => (
+            {newErrors.map(issue => (
               <li key={`${issue.code}:${issue.employeeId}:${issue.date}:${issue.message}`}>
                 {issue.date ? `${displayDate(issue.date)} · ` : ""}
                 {issue.message}
@@ -115,7 +115,7 @@ function dayLabel(day: EscalaAssignment | undefined, shifts: EscalaInput["shifts
     case "DUTY":
       return "Presença sem horário";
     case "WORK": {
-      const shift = shifts.find((item) => item.id === day.shiftId);
+      const shift = shifts.find(item => item.id === day.shiftId);
       return shift ? `Trabalho · ${employeeClockLabel(shift)}` : "Trabalho";
     }
     default:
@@ -194,7 +194,7 @@ export function CellEditor({
   });
   const [kind, mixedShiftId, replacementDate] = useWatch({ control, name: ["kind", "mixedShiftId", "replacementDate"] });
   const shiftId = canChooseDailyShift ? mixedShiftId : referenceShiftId;
-  const clockOnDate = shifts.find((shift) => shift.id === shiftId);
+  const clockOnDate = shifts.find(shift => shift.id === shiftId);
   const [preview, setPreview] = useState<(Preview & { assignment: EscalaAssignment; fixedRest: boolean; replacementDate?: string }) | null>(null);
   const [chooseReplacement, setChooseReplacement] = useState(false);
   const [error, setError] = useState("");
@@ -207,7 +207,7 @@ export function CellEditor({
     canSetFixedRest && canChange && assignment?.kind !== "ABSENCE" && canManageTeam ? rosterFixedRestOption(input, employee, date, !administrative) : null;
   const replacements = fixedRest?.replacements;
   const replacingRest = Boolean(chooseReplacement && replacements?.length);
-  const replacement = replacements?.find((day) => day.date === replacementDate);
+  const replacement = replacements?.find(day => day.date === replacementDate);
   const current =
     canChange &&
     preview?.source === input &&
@@ -255,7 +255,7 @@ export function CellEditor({
       const proposed = setWeekly
         ? applyRosterFixedRest(input, employee.id, date, replace, !administrative)
         : applyRosterChanges(input, [next], mayUnlock, true);
-      const applied = proposed.assignments.find((day) => day.employeeId === employee.id && day.date === date) ?? next;
+      const applied = proposed.assignments.find(day => day.employeeId === employee.id && day.date === date) ?? next;
       setPreview({
         source: input,
         input: proposed,
@@ -275,7 +275,7 @@ export function CellEditor({
       tabIndex={-1}
       aria-labelledby="escala-day-editor-title"
       className={`${styles.editor} ${styles.feedbackFocus}`}
-      onSubmit={handleSubmit((values) => {
+      onSubmit={handleSubmit(values => {
         if (replacingRest) {
           if (replacement) previewDay("OFF", true, replacement.date);
         } else previewDay(values.kind);
@@ -342,7 +342,7 @@ export function CellEditor({
                   setValue("kind", "OFF");
                   setError("");
                   setValue("replacementDate", "");
-                  if (replacements?.length) setChooseReplacement((value) => !value);
+                  if (replacements?.length) setChooseReplacement(value => !value);
                   else previewDay("OFF", true);
                 }}
               >
@@ -380,19 +380,19 @@ export function CellEditor({
                 Esta semana já tem duas folgas. Escolha qual folga móvel volta a ser dia de trabalho. Os dois ajustes serão confirmados juntos.
               </p>
               <Field label="Folga móvel que será substituída">
-                {(id) => (
+                {id => (
                   <select
                     ref={replacementField}
                     id={id}
                     className={controlClass}
                     value={replacement?.date ?? ""}
-                    onChange={(event) => {
+                    onChange={event => {
                       setValue("replacementDate", event.target.value);
                       setError("");
                     }}
                   >
                     <option value="">Escolha o dia</option>
-                    {replacements?.map((day) => (
+                    {replacements?.map(day => (
                       <option key={day.date} value={day.date}>
                         {displayDate(day.date)}
                       </option>
@@ -407,11 +407,11 @@ export function CellEditor({
           )}
           {kind === "WORK" && canChooseDailyShift && (
             <Field label="Horário de trabalho neste dia (jornada 8h/9h)">
-              {(id) => (
-                <select id={id} required value={shiftId} className={controlClass} onChange={(event) => setValue("mixedShiftId", event.target.value)}>
+              {id => (
+                <select id={id} required value={shiftId} className={controlClass} onChange={event => setValue("mixedShiftId", event.target.value)}>
                   <option value="">Escolha um turno permitido</option>
                   {choices.map(({ key, clocks, title }) => (
-                    <option key={key} value={(clocks.find((shift) => shift.id === shiftId) ?? clocks[0]).id}>
+                    <option key={key} value={(clocks.find(shift => shift.id === shiftId) ?? clocks[0]).id}>
                       {title}
                     </option>
                   ))}
@@ -477,7 +477,7 @@ export function CellEditor({
               <Check
                 label="Preservar esta decisão nas próximas gerações"
                 checked={current.assignment.locked === true}
-                onChange={(protectRest) => previewDay("OFF", false, undefined, { protectRest })}
+                onChange={protectRest => previewDay("OFF", false, undefined, { protectRest })}
               />
             )
           }
@@ -513,10 +513,10 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
   const [error, setError] = useState("");
   const current = canApply && preview?.source === input && preview.administrative === administrative ? preview : null;
   const { trigger, returnFocus } = usePreviewTrigger(Boolean(current));
-  const firstKind = input.assignments.find((day) => day.employeeId === first.employeeId && day.date === first.date)?.kind;
+  const firstKind = input.assignments.find(day => day.employeeId === first.employeeId && day.date === first.date)?.kind;
   const targetsByEmployee = useMemo(() => {
     const visible = new Set(dates);
-    const people = new Map(input.employees.filter(isEscalaPlanningParticipant).map((person) => [person.id, person]));
+    const people = new Map(input.employees.filter(isEscalaPlanningParticipant).map(person => [person.id, person]));
     const targets = new Map<string, EscalaAssignment[]>();
     const protectedDates = new Set([...input.policy.closedDates, ...holidayRestDates(input)]);
     const source = people.get(first.employeeId);
@@ -540,7 +540,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
     return targets;
   }, [input, dates, first.employeeId, first.date, administrative, firstKind]);
   const choices = [...(targetsByEmployee.get(employeeId) ?? [])].sort((a, b) => a.date.localeCompare(b.date));
-  const target = choices.find((day) => day.date === (date || first.date));
+  const target = choices.find(day => day.date === (date || first.date));
   return (
     <details className={styles.editorImpact}>
       <summary className={styles.disclosureTrigger}>Trocar folga com outro dia</summary>
@@ -552,13 +552,13 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
           setError("");
           if (!canApply || !target || current) return;
           try {
-            const origin = input.assignments.find((day) => day.employeeId === first.employeeId && day.date === first.date);
+            const origin = input.assignments.find(day => day.employeeId === first.employeeId && day.date === first.date);
             if (origin?.kind === "HOLIDAY") {
               throw new Error("Feriados registrados não podem ser trocados. Escolha outro dia.");
             }
             const second: RosterDay = { employeeId: target.employeeId, date: target.date };
             const next = swapRosterDays(input, first, second, { branchScoped: !administrative });
-            const person = input.employees.find((person) => person.id === target.employeeId);
+            const person = input.employees.find(person => person.id === target.employeeId);
             const summary = `Troca de ${displayDate(first.date)} com ${person?.name ?? "colaborador"} em ${displayDate(target.date)}`;
             setPreview({ source: input, input: next, administrative, summary, impact: inspectRosterChanges(input, next) });
           } catch (cause) {
@@ -569,13 +569,13 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
       >
         <fieldset disabled={Boolean(current) || !canApply || targetsByEmployee.size === 0} className={styles.formGrid}>
           <Field label="Colaborador para a troca">
-            {(id) => (
+            {id => (
               <select
                 id={id}
                 required
                 value={employeeId}
                 className={controlClass}
-                onChange={(event) => {
+                onChange={event => {
                   setValue("employeeId", event.target.value);
                   setValue("date", "");
                   setError("");
@@ -585,8 +585,8 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
                   Escolha o colaborador
                 </option>
                 {input.employees
-                  .filter((person) => targetsByEmployee.has(person.id))
-                  .map((person) => (
+                  .filter(person => targetsByEmployee.has(person.id))
+                  .map(person => (
                     <option key={person.id} value={person.id}>
                       {person.name === "" ? person.registration : `${person.name} · ${person.registration}`}
                       {person.id === first.employeeId ? " (mesma pessoa)" : ""}
@@ -596,14 +596,14 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
             )}
           </Field>
           <Field label="Data para a troca">
-            {(id) => (
+            {id => (
               <select
                 id={id}
                 required
                 disabled={!employeeId}
                 value={target?.date ?? ""}
                 className={controlClass}
-                onChange={(event) => {
+                onChange={event => {
                   setValue("date", event.target.value);
                   setError("");
                 }}
@@ -611,7 +611,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
                 <option value="" disabled>
                   {employeeId ? "Escolha o dia" : "Selecione o colaborador primeiro"}
                 </option>
-                {choices.map((day) => (
+                {choices.map(day => (
                   <option key={day.date} value={day.date}>
                     {displayDate(day.date)} · {dayLabel(day, input.shifts)}
                   </option>

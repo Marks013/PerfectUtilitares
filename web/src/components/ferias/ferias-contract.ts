@@ -29,16 +29,23 @@ const rowSchema = z.object({
 export const analysisSchema: z.ZodType<FeriasAnalysis> = z.object({
   competency: z.string().regex(/^\d{4}-\d{2}$/),
   revision: z.string().min(1),
-  sources: z.array(z.object({
-    name: z.string(), ready: z.boolean(),
-    competency: z.string().regex(/^\d{4}-\d{2}$/), fallback: z.boolean(),
-  })),
+  sources: z.array(
+    z.object({
+      name: z.string(),
+      ready: z.boolean(),
+      competency: z.string().regex(/^\d{4}-\d{2}$/),
+      fallback: z.boolean(),
+    }),
+  ),
   pricePeriods: z.array(z.string()),
   issues: z.array(z.string()),
   rows: z.array(rowSchema).max(1000),
   summary: z.object({
-    total: z.number(), unimed: z.number(), loans: z.number(),
-    pending: z.number(), highlighted: z.number(),
+    total: z.number(),
+    unimed: z.number(),
+    loans: z.number(),
+    pending: z.number(),
+    highlighted: z.number(),
   }),
   canExport: z.boolean(),
 });
@@ -48,9 +55,7 @@ export function formatCompetency(value: string) {
 }
 
 export function formatVacationDate(value: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? `${value.slice(8)}/${value.slice(5, 7)}/${value.slice(0, 4)}`
-    : value;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value.slice(8)}/${value.slice(5, 7)}/${value.slice(0, 4)}` : value;
 }
 
 export function validateVacationFile(file: File) {
@@ -61,19 +66,20 @@ export function validateVacationFile(file: File) {
 }
 
 export async function readResponseError(response: Response) {
-  const fallback = response.status === 409
-    ? "As bases foram atualizadas. Analise a planilha novamente antes de baixar."
-    : response.status === 401 || response.status === 403
-      ? "Seu acesso expirou ou não permite esta operação. Entre novamente com uma conta administrativa."
-      : response.status === 413
-        ? "O arquivo ou uma das bases excede o limite seguro desta conferência. Reduza o arquivo ou peça ao administrador para revisar a base."
-        : response.status === 422
-          ? "A planilha precisa de ajustes antes da conferência. Revise as linhas indicadas e envie novamente."
-          : response.status === 429
-            ? "Já existe uma conferência em andamento. Aguarde um instante e tente novamente."
-            : response.status === 503
-              ? "A conferência está temporariamente indisponível. Aguarde alguns instantes e tente novamente."
-              : "Não foi possível concluir. Tente novamente em instantes.";
+  const fallback =
+    response.status === 409
+      ? "As bases foram atualizadas. Analise a planilha novamente antes de baixar."
+      : response.status === 401 || response.status === 403
+        ? "Seu acesso expirou ou não permite esta operação. Entre novamente com uma conta administrativa."
+        : response.status === 413
+          ? "O arquivo ou uma das bases excede o limite seguro desta conferência. Reduza o arquivo ou peça ao administrador para revisar a base."
+          : response.status === 422
+            ? "A planilha precisa de ajustes antes da conferência. Revise as linhas indicadas e envie novamente."
+            : response.status === 429
+              ? "Já existe uma conferência em andamento. Aguarde um instante e tente novamente."
+              : response.status === 503
+                ? "A conferência está temporariamente indisponível. Aguarde alguns instantes e tente novamente."
+                : "Não foi possível concluir. Tente novamente em instantes.";
   if (response.status >= 500) return fallback;
   const body: unknown = await response.json().catch(() => null);
   const parsed = z.object({ error: z.object({ message: z.string().min(1) }) }).safeParse(body);

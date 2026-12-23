@@ -62,9 +62,7 @@ function FileGroup({
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="font-black text-app-fg">{title}</h3>
-          <p className="mt-1 text-xs leading-5 text-app-muted">
-            {description}
-          </p>
+          <p className="mt-1 text-xs leading-5 text-app-muted">{description}</p>
         </div>
       </div>
 
@@ -74,7 +72,7 @@ function FileGroup({
         accept={accept}
         multiple={multiple}
         className="sr-only"
-        onChange={(event) => {
+        onChange={event => {
           onFiles(Array.from(event.target.files ?? []));
           event.target.value = "";
         }}
@@ -83,36 +81,20 @@ function FileGroup({
         htmlFor={id}
         className="mt-4 flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-app-border-strong bg-app-input px-4 py-4 text-center transition hover:border-app-teal"
       >
-        <UploadCloud
-          className="size-6 text-app-teal"
-          aria-hidden="true"
-        />
-        <span className="mt-2 text-sm font-black text-app-fg">
-          Selecionar {multiple ? "arquivos" : "arquivo"}
-        </span>
-        <span className="mt-1 text-xs text-app-subtle">
-          {accept.replaceAll(",", " ou ")}
-        </span>
+        <UploadCloud className="size-6 text-app-teal" aria-hidden="true" />
+        <span className="mt-2 text-sm font-black text-app-fg">Selecionar {multiple ? "arquivos" : "arquivo"}</span>
+        <span className="mt-1 text-xs text-app-subtle">{accept.replaceAll(",", " ou ")}</span>
       </label>
 
       {files.length === 0 ? (
-        <p className="mt-3 text-center text-xs text-app-subtle">
-          Nenhum arquivo selecionado.
-        </p>
+        <p className="mt-3 text-center text-xs text-app-subtle">Nenhum arquivo selecionado.</p>
       ) : (
         <ul className="mt-3 space-y-2">
-          {files.map((file) => (
-            <li
-              key={fileKey(file)}
-              className="flex items-center gap-3 app-radius-lg border border-app-border bg-app-card px-3 py-2"
-            >
+          {files.map(file => (
+            <li key={fileKey(file)} className="flex items-center gap-3 app-radius-lg border border-app-border bg-app-card px-3 py-2">
               <Check className="size-4 shrink-0 text-app-lime" />
-              <span className="min-w-0 flex-1 truncate text-xs font-bold text-app-fg">
-                {file.name}
-              </span>
-              <span className="shrink-0 text-xs tabular-nums text-app-subtle">
-                {bytesLabel(file.size)}
-              </span>
+              <span className="min-w-0 flex-1 truncate text-xs font-bold text-app-fg">{file.name}</span>
+              <span className="shrink-0 text-xs tabular-nums text-app-subtle">{bytesLabel(file.size)}</span>
               <button
                 type="button"
                 onClick={() => onRemove(fileKey(file))}
@@ -132,12 +114,8 @@ function FileGroup({
 function SummaryMetric({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-xl border border-app-border bg-app-surface p-3">
-      <span className="block text-2xl font-black tabular-nums text-app-fg">
-        {value.toLocaleString("pt-BR")}
-      </span>
-      <span className="mt-1 block text-xs text-app-muted">
-        {label}
-      </span>
+      <span className="block text-2xl font-black tabular-nums text-app-fg">{value.toLocaleString("pt-BR")}</span>
+      <span className="mt-1 block text-xs text-app-muted">{label}</span>
     </div>
   );
 }
@@ -227,8 +205,13 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 accept=".csv,text/csv"
                 multiple
                 files={beneficiaryFiles}
-                onFiles={(files) => setFiles("beneficiaryFiles", mergeFiles(beneficiaryFiles, files))}
-                onRemove={(key) => setFiles("beneficiaryFiles", beneficiaryFiles.filter((file) => fileKey(file) !== key))}
+                onFiles={files => setFiles("beneficiaryFiles", mergeFiles(beneficiaryFiles, files))}
+                onRemove={key =>
+                  setFiles(
+                    "beneficiaryFiles",
+                    beneficiaryFiles.filter(file => fileKey(file) !== key),
+                  )
+                }
                 icon={UsersRound}
               />
               <FileGroup
@@ -238,8 +221,13 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 accept=".csv,text/csv"
                 multiple
                 files={invoiceFiles}
-                onFiles={(files) => setFiles("invoiceFiles", mergeFiles(invoiceFiles, files))}
-                onRemove={(key) => setFiles("invoiceFiles", invoiceFiles.filter((file) => fileKey(file) !== key))}
+                onFiles={files => setFiles("invoiceFiles", mergeFiles(invoiceFiles, files))}
+                onRemove={key =>
+                  setFiles(
+                    "invoiceFiles",
+                    invoiceFiles.filter(file => fileKey(file) !== key),
+                  )
+                }
                 icon={FileText}
               />
               <div className="lg:col-span-2">
@@ -250,7 +238,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   multiple={false}
                   files={addressFiles}
-                  onFiles={(files) => setFiles("addressFiles", files.slice(0, 1))}
+                  onFiles={files => setFiles("addressFiles", files.slice(0, 1))}
                   onRemove={() => setFiles("addressFiles", [])}
                   icon={FileSpreadsheet}
                 />
@@ -274,7 +262,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 multiple={false}
                 files={payrollLoanFiles}
-                onFiles={(files) => setFiles("payrollLoanFiles", files.slice(0, 1))}
+                onFiles={files => setFiles("payrollLoanFiles", files.slice(0, 1))}
                 onRemove={() => setFiles("payrollLoanFiles", [])}
                 icon={FileSpreadsheet}
               />
@@ -308,7 +296,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                   Consignados não importados
                 </div>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-app-muted">
-                  {payrollLoanState.messages.map((message) => (
+                  {payrollLoanState.messages.map(message => (
                     <li key={message}>{message}</li>
                   ))}
                 </ul>
@@ -437,7 +425,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               <AlertCircle className="size-6 text-app-danger-text" aria-hidden="true" />
               <h2 className="mt-3 font-black text-app-fg">Importação não publicada</h2>
               <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-5 text-app-muted">
-                {state.messages.map((message) => (
+                {state.messages.map(message => (
                   <li key={message}>{message}</li>
                 ))}
               </ul>
@@ -499,7 +487,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
                   evitar vínculo incorreto.
                 </p>
                 <ul className="mt-2 max-h-48 space-y-1 overflow-auto">
-                  {state.result.summary.warningDetails?.unmatchedInvoiceItems.map((item) => (
+                  {state.result.summary.warningDetails?.unmatchedInvoiceItems.map(item => (
                     <li key={item.sourceKey}>
                       {item.sourceKey} · {item.branchCode} · {item.beneficiaryName} · {item.itemDescription}
                     </li>
@@ -511,7 +499,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               <details className="mt-3 text-sm text-app-muted">
                 <summary className="cursor-pointer font-bold text-app-fg">Ver dependentes sem titular seguro</summary>
                 <ul className="mt-2 space-y-1">
-                  {state.result.summary.warningDetails?.unmatchedDependents.map((item) => (
+                  {state.result.summary.warningDetails?.unmatchedDependents.map(item => (
                     <li key={item.sourceKey}>
                       {item.branchCode} · {item.fullName} · sem referência de titular na fatura
                     </li>
@@ -523,7 +511,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
               <details className="mt-3 text-sm text-app-muted">
                 <summary className="cursor-pointer font-bold text-app-fg">Ver planos realmente ambíguos</summary>
                 <ul className="mt-2 space-y-1">
-                  {state.result.summary.warningDetails?.ambiguousPlanCodes.map((item) => (
+                  {state.result.summary.warningDetails?.ambiguousPlanCodes.map(item => (
                     <li key={item.sourceKey}>
                       {item.branchCode} · {item.fullName} · {item.planCodes.join(" / ")}
                     </li>
@@ -545,7 +533,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
 
       <AlertDialog
         open={confirmationTarget !== null}
-        onOpenChange={(open) => {
+        onOpenChange={open => {
           if (!open) closeConfirmation();
         }}
       >
@@ -578,10 +566,7 @@ export function UnimedImportWorkspaceView({ model }: { model: Model }) {
             <AlertDialogCancel className="min-h-10 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg">
               Revisar arquivos
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={publish}
-              className="min-h-10 rounded-xl bg-app-action-blue px-4 py-2 text-sm font-black text-app-action-text"
-            >
+            <AlertDialogAction onClick={publish} className="min-h-10 rounded-xl bg-app-action-blue px-4 py-2 text-sm font-black text-app-action-text">
               Confirmar importação
             </AlertDialogAction>
           </AlertDialogFooter>

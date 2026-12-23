@@ -1,31 +1,23 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  readJsonBody,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforcePersistentRateLimit, jsonError, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
-import {
-  listUnimedUncertainEmailAttempts,
-  reconcileUnimedEmailDelivery,
-} from "@/lib/unimed/email-reconciliation";
+import { listUnimedUncertainEmailAttempts, reconcileUnimedEmailDelivery } from "@/lib/unimed/email-reconciliation";
 
 export const runtime = "nodejs";
 
 // The configured Unimed recipient list is capped at ten.
-const confirmationSchema = z.strictObject({
-  eventId: z.string().trim().min(8).max(64),
-  deliveredRecipients: z.number().int().min(0).max(10),
-  rejectedRecipients: z.number().int().min(0).max(10),
-  confirmed: z.literal(true),
-}).refine(({ deliveredRecipients, rejectedRecipients }) => {
-  const total = deliveredRecipients + rejectedRecipients;
-  return total > 0 && total <= 10;
-});
+const confirmationSchema = z
+  .strictObject({
+    eventId: z.string().trim().min(8).max(64),
+    deliveredRecipients: z.number().int().min(0).max(10),
+    rejectedRecipients: z.number().int().min(0).max(10),
+    confirmed: z.literal(true),
+  })
+  .refine(({ deliveredRecipients, rejectedRecipients }) => {
+    const total = deliveredRecipients + rejectedRecipients;
+    return total > 0 && total <= 10;
+  });
 
 async function requireReconciliationAccess(request: Request, action: "list" | "confirm") {
   const originError = requireSameOrigin(request);

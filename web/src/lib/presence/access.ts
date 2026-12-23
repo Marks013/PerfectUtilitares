@@ -1,9 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import {
-  generatePresenceSessionToken,
-  getPresenceCookieName,
-  hashPresenceSecret,
-} from "@/lib/presence/tokens";
+import { generatePresenceSessionToken, getPresenceCookieName, hashPresenceSecret } from "@/lib/presence/tokens";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 
@@ -19,12 +15,9 @@ export async function createPresenceSessionForGuest(
 ) {
   const sessionToken = generatePresenceSessionToken();
   const sessionHash = hashPresenceSecret(sessionToken);
-  const expiresAt = earliestDate(
-    new Date(now.getTime() + SESSION_TTL_MS),
-    guest.accessExpiresAt,
-  );
+  const expiresAt = earliestDate(new Date(now.getTime() + SESSION_TTL_MS), guest.accessExpiresAt);
 
-  await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async tx => {
     await tx.presenceGuestSession.deleteMany({
       where: {
         guestId: guest.id,
@@ -48,10 +41,7 @@ export async function createPresenceSessionForGuest(
   };
 }
 
-export async function exchangePresenceAccess(
-  input: { eventSlug: string; guestSlug: string; token: string },
-  now = new Date(),
-) {
+export async function exchangePresenceAccess(input: { eventSlug: string; guestSlug: string; token: string }, now = new Date()) {
   const tokenHash = hashPresenceSecret(input.token);
   const guest = await prisma.presenceGuest.findFirst({
     where: {
@@ -75,10 +65,5 @@ export async function exchangePresenceAccess(
 
   if (!guest) return null;
 
-  return createPresenceSessionForGuest(
-    guest,
-    input.eventSlug,
-    input.guestSlug,
-    now,
-  );
+  return createPresenceSessionForGuest(guest, input.eventSlug, input.guestSlug, now);
 }

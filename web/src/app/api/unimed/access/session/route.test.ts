@@ -12,8 +12,7 @@ vi.mock("bcryptjs", () => ({ compare: mocks.compare }));
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: vi.fn(async () => null),
   enforceRateLimit: vi.fn(() => null),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
   readJsonBody: async (request: Request) => ({
     ok: true,
     data: await request.json(),
@@ -53,9 +52,7 @@ beforeEach(() => {
 
 describe("Unimed access session API", () => {
   it("identifies the administrator password and sets a hardened cookie", async () => {
-    mocks.compare.mockImplementation(async (_password: string, hash: string) =>
-      hash.endsWith("a"),
-    );
+    mocks.compare.mockImplementation(async (_password: string, hash: string) => hash.endsWith("a"));
     const response = await POST(
       new Request("https://example.test/api/unimed/access/session", {
         method: "POST",
@@ -67,19 +64,14 @@ describe("Unimed access session API", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.createSession).toHaveBeenCalledWith(
-      "ADMIN",
-      "Administrador",
-    );
+    expect(mocks.createSession).toHaveBeenCalledWith("ADMIN", "Administrador");
     expect(response.headers.get("set-cookie")).toMatch(/HttpOnly/i);
     expect(response.headers.get("set-cookie")).toMatch(/SameSite=strict/i);
     expect(response.headers.get("set-cookie")).toMatch(/Secure/i);
   });
 
   it("uses the fixed standard operator name for the standard password", async () => {
-    mocks.compare.mockImplementation(async (_password: string, hash: string) =>
-      hash.endsWith("s"),
-    );
+    mocks.compare.mockImplementation(async (_password: string, hash: string) => hash.endsWith("s"));
     mocks.createSession.mockResolvedValueOnce({
       value: "opaque.standard",
       expiresAt: new Date(Date.now() + 60_000),
@@ -99,10 +91,7 @@ describe("Unimed access session API", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.createSession).toHaveBeenCalledWith(
-      "STANDARD",
-      "Dp Planalto",
-    );
+    expect(mocks.createSession).toHaveBeenCalledWith("STANDARD", "Dp Planalto");
   });
 
   it("rejects an incorrect password without creating a session", async () => {

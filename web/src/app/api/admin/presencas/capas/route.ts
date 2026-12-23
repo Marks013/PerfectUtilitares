@@ -1,16 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  requireAdmin,
-  requireSameOrigin,
-} from "@/lib/api/security";
-import {
-  presenceCoverNotFound,
-  presenceCoverResponse,
-  readPresenceCoverId,
-  readPresenceCoverUpload,
-} from "@/lib/presence/cover-upload";
+import { enforcePersistentRateLimit, jsonError, requireAdmin, requireSameOrigin } from "@/lib/api/security";
+import { presenceCoverNotFound, presenceCoverResponse, readPresenceCoverId, readPresenceCoverUpload } from "@/lib/presence/cover-upload";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -62,7 +52,7 @@ export async function POST(request: Request) {
 
   const { tenantId } = admin;
   const bytes = Uint8Array.from(image.bytes);
-  const photo = await prisma.$transaction(async (tx) => {
+  const photo = await prisma.$transaction(async tx => {
     // Serialize uploads for the tenant across workers so parallel uploads cannot exceed the quota.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${COVER_UPLOAD_LOCK_NAMESPACE}::integer, hashtext(${tenantId}))`;
     const total = await tx.presenceCoverPhoto.count({ where: { tenantId } });
@@ -80,9 +70,10 @@ export async function POST(request: Request) {
   });
 
   if ("error" in photo) {
-    const message = photo.error === "COVER_STORAGE_LIMIT"
-      ? "A empresa atingiu o limite de capas armazenadas."
-      : "Há muitas capas sem uso. Salve a capa em um convite ou aguarde a limpeza automática.";
+    const message =
+      photo.error === "COVER_STORAGE_LIMIT"
+        ? "A empresa atingiu o limite de capas armazenadas."
+        : "Há muitas capas sem uso. Salve a capa em um convite ou aguarde a limpeza automática.";
     return jsonError(409, photo.error, message);
   }
 

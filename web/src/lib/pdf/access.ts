@@ -28,9 +28,7 @@ function getOwnerTtlMinutes() {
 }
 
 function hashOwnerToken(token: string) {
-  const secret =
-    process.env.AUTH_SECRET ??
-    "dev-only-change-this-secret-before-production-deploy";
+  const secret = process.env.AUTH_SECRET ?? "dev-only-change-this-secret-before-production-deploy";
   return createHmac("sha256", secret).update(token).digest("hex");
 }
 
@@ -44,14 +42,9 @@ function writeOwnerCookie(store: Awaited<ReturnType<typeof cookies>>, token: str
   });
 }
 
-export async function getPdfOwnerContext(options?: {
-  createAnonymous?: boolean;
-}): Promise<PdfOwnerContext> {
+export async function getPdfOwnerContext(options?: { createAnonymous?: boolean }): Promise<PdfOwnerContext> {
   const [sessionValue, cookieStore] = await Promise.all([auth(), cookies()]);
-  const session =
-    sessionValue?.user.status !== "ACTIVE"
-      ? null
-      : (sessionValue as AppSession | null);
+  const session = sessionValue?.user.status !== "ACTIVE" ? null : (sessionValue as AppSession | null);
   let token = cookieStore.get(PDF_OWNER_COOKIE)?.value ?? null;
 
   if (!session && !token && options?.createAnonymous) {
@@ -75,18 +68,12 @@ export async function refreshPdfGuestAccess(owner: PdfOwnerContext, state: "DRAF
   writeOwnerCookie(store, token, Math.max(configured, minimum));
 }
 
-export function pdfJobAccessWhere(
-  owner: PdfOwnerContext,
-  options: { allowExpiredCleanup?: true } = {},
-): Prisma.PdfJobWhereInput {
+export function pdfJobAccessWhere(owner: PdfOwnerContext, options: { allowExpiredCleanup?: true } = {}): Prisma.PdfJobWhereInput {
   // Expiration is enforced on access, independently of periodic file cleanup.
   // In-flight work remains observable until the worker/retention policy ends it.
   const validity: Prisma.PdfJobWhereInput = {
     status: { not: "EXPIRED" },
-    OR: [
-      { expiresAt: { gt: new Date() } },
-      { status: { in: ["QUEUED", "RUNNING"] } },
-    ],
+    OR: [{ expiresAt: { gt: new Date() } }, { status: { in: ["QUEUED", "RUNNING"] } }],
   };
 
   if (owner.session?.user.role === "ADMIN") {
@@ -110,10 +97,7 @@ export function pdfJobAccessWhere(
   };
 }
 
-export function getPdfPrincipal(
-  owner: PdfOwnerContext,
-  headers: Headers,
-): PdfPrincipal {
+export function getPdfPrincipal(owner: PdfOwnerContext, headers: Headers): PdfPrincipal {
   if (owner.session) {
     return {
       key: `user:${hashOwnerToken(owner.session.user.id)}`,

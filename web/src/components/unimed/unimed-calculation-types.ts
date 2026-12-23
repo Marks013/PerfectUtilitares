@@ -1,7 +1,4 @@
-import type {
-  UnimedCalculationInput,
-  UnimedCalculationResult,
-} from "@/lib/unimed/types";
+import type { UnimedCalculationInput, UnimedCalculationResult } from "@/lib/unimed/types";
 import type { UnimedPayrollLoanSummary } from "./unimed-print-summary";
 
 export type MoneyField = "invoicePlanAmount" | "payrollPlanAmount" | "addonAmount";
@@ -35,17 +32,7 @@ export type FormValues = {
 };
 
 export type FieldErrors = Partial<
-  Record<
-    | "employeeName"
-    | "cpf"
-    | "reasonCode"
-    | "dependents"
-    | "exclusionDate"
-    | "planEnrollmentDate"
-    | MoneyField
-    | `dependent-${string}`,
-    string
-  >
+  Record<"employeeName" | "cpf" | "reasonCode" | "dependents" | "exclusionDate" | "planEnrollmentDate" | MoneyField | `dependent-${string}`, string>
 >;
 
 export type ApiErrorBody = {

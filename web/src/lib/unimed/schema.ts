@@ -7,14 +7,10 @@ const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
 export const dateOnlySchema = z
   .string()
   .regex(dateOnlyPattern, "Use uma data no formato AAAA-MM-DD.")
-  .refine((value) => {
+  .refine(value => {
     const [year, month, day] = value.split("-").map(Number);
     const date = new Date(Date.UTC(year, month - 1, day));
-    return (
-      date.getUTCFullYear() === year &&
-      date.getUTCMonth() === month - 1 &&
-      date.getUTCDate() === day
-    );
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
   }, "Informe uma data válida.");
 
 const moneySchema = z.number().nonnegative().max(99_999_999.99);
@@ -26,11 +22,7 @@ const dependentMoneySchema = z.object({
   addonAmount: moneySchema,
 });
 
-const configuredMoneySchema = moneySchema.transform((value) =>
-  new Prisma.Decimal(value)
-    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-    .toNumber(),
-);
+const configuredMoneySchema = moneySchema.transform(value => new Prisma.Decimal(value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber());
 
 export const unimedCompetencySchema = z.object({
   year: z.number().int().min(2020).max(2100),
@@ -53,7 +45,7 @@ const manualDocumentDependentSchema = z
       .string()
       .trim()
       .max(18)
-      .transform((value) => value.replace(/\D/g, ""))
+      .transform(value => value.replace(/\D/g, ""))
       .pipe(z.string().regex(/^\d{11}$/, "Informe um CPF com 11 dígitos.")),
   })
   .strict();
@@ -64,7 +56,7 @@ export const unimedDocumentRequestSchema = z
     dependentIds: z
       .array(z.string().trim().min(8).max(64))
       .max(6)
-      .refine((ids) => new Set(ids).size === ids.length, {
+      .refine(ids => new Set(ids).size === ids.length, {
         message: "Não repita dependentes no mesmo documento.",
       }),
     manualDependents: z.array(manualDocumentDependentSchema).max(6).default([]),
@@ -73,8 +65,7 @@ export const unimedDocumentRequestSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    const dependentCount =
-      value.dependentIds.length + value.manualDependents.length;
+    const dependentCount = value.dependentIds.length + value.manualDependents.length;
     if (value.reasonCode === 1 && dependentCount === 0) {
       context.addIssue({
         code: "custom",
@@ -102,9 +93,7 @@ export const unimedCalculationInputSchema = z
       payrollPlanAmount: moneySchema,
       addonAmount: moneySchema,
     }),
-    dependents: z
-      .array(dependentMoneySchema)
-      .max(6),
+    dependents: z.array(dependentMoneySchema).max(6),
     nextCompetency: z
       .object({
         holder: z.object({
@@ -112,32 +101,21 @@ export const unimedCalculationInputSchema = z
           payrollPlanAmount: moneySchema,
           addonAmount: moneySchema,
         }),
-        dependents: z
-          .array(dependentMoneySchema)
-          .max(6),
+        dependents: z.array(dependentMoneySchema).max(6),
       })
       .optional(),
   })
-  .refine(
-    (input) =>
-      !input.nextCompetency ||
-      input.nextCompetency.dependents.length === input.dependents.length,
-    {
-      message:
-        "A próxima competência deve conter os mesmos beneficiários selecionados.",
-      path: ["nextCompetency", "dependents"],
-    },
-  )
-  .refine((input) => input.planEnrollmentDate <= input.exclusionDate, {
+  .refine(input => !input.nextCompetency || input.nextCompetency.dependents.length === input.dependents.length, {
+    message: "A próxima competência deve conter os mesmos beneficiários selecionados.",
+    path: ["nextCompetency", "dependents"],
+  })
+  .refine(input => input.planEnrollmentDate <= input.exclusionDate, {
     message: "A inclusão no plano não pode ocorrer após a exclusão.",
     path: ["planEnrollmentDate"],
   })
   .superRefine((input, context) => {
     input.dependents.forEach((dependent, index) => {
-      if (
-        dependent.planEnrollmentDate &&
-        dependent.planEnrollmentDate > input.exclusionDate
-      ) {
+      if (dependent.planEnrollmentDate && dependent.planEnrollmentDate > input.exclusionDate) {
         context.addIssue({
           code: "custom",
           message: "A inclusão do dependente não pode ocorrer após a exclusão.",
@@ -197,10 +175,7 @@ export const unimedConfigurationSchema = z
       .optional(),
     email: z.object({
       enabled: z.boolean(),
-      recipients: z
-        .array(z.string().trim().toLowerCase().check(z.email()))
-        .min(1)
-        .max(10),
+      recipients: z.array(z.string().trim().toLowerCase().check(z.email())).min(1).max(10),
       subjectTemplate: z.literal(DEFAULT_UNIMED_EMAIL_SUBJECT),
     }),
   })
@@ -233,9 +208,7 @@ export const unimedConfigurationSchema = z
       sortOrders.add(bracket.sortOrder);
     }
 
-    const ordered = [...input.ageBrackets].sort(
-      (left, right) => left.minAge - right.minAge,
-    );
+    const ordered = [...input.ageBrackets].sort((left, right) => left.minAge - right.minAge);
     for (let index = 1; index < ordered.length; index += 1) {
       const previous = ordered[index - 1];
       const current = ordered[index];
@@ -305,7 +278,7 @@ export const unimedConfigurationSchema = z
   });
 
 export function zodIssueDetails(error: z.ZodError) {
-  return error.issues.map((issue) => ({
+  return error.issues.map(issue => ({
     path: issue.path.join("."),
     message: issue.message,
   }));

@@ -8,11 +8,7 @@ export const UNIMED_IMPORT_LIMITS = {
 
 export class UnimedImportValidationError extends Error {
   constructor(
-    readonly code:
-      | "UNIMED_BENEFICIARY_FILES_INVALID"
-      | "UNIMED_INVOICE_FILES_INVALID"
-      | "UNIMED_ADDRESS_FILE_INVALID"
-      | "UNIMED_PAYROLL_LOAN_FILE_INVALID",
+    readonly code: "UNIMED_BENEFICIARY_FILES_INVALID" | "UNIMED_INVOICE_FILES_INVALID" | "UNIMED_ADDRESS_FILE_INVALID" | "UNIMED_PAYROLL_LOAN_FILE_INVALID",
     message: string,
   ) {
     super(message);
@@ -151,10 +147,7 @@ export function toIsoDate(value: unknown) {
   const [, day, month, year] = match;
   const iso = `${year}-${month}-${day}`;
   const date = new Date(`${iso}T00:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ||
-    date.getUTCFullYear() !== Number(year) ||
-    date.getUTCMonth() + 1 !== Number(month) ||
-    date.getUTCDate() !== Number(day)
+  return Number.isNaN(date.getTime()) || date.getUTCFullYear() !== Number(year) || date.getUTCMonth() + 1 !== Number(month) || date.getUTCDate() !== Number(day)
     ? null
     : iso;
 }
@@ -168,14 +161,10 @@ export function canonicalCompetence(value: unknown) {
   if (isoMatch) {
     const month = Number(isoMatch[2]);
     const year = Number(isoMatch[1]);
-    return month >= 1 && month <= 12 && year >= 2000 && year <= 2200
-      ? `${isoMatch[1]}-${isoMatch[2]}`
-      : null;
+    return month >= 1 && month <= 12 && year >= 2000 && year <= 2200 ? `${isoMatch[1]}-${isoMatch[2]}` : null;
   }
   const dateMatch = /^\d{2}\/(\d{2})\/(\d{4})$/.exec(raw);
-  const match = dateMatch
-    ? [dateMatch[0], dateMatch[1], dateMatch[2]]
-    : /^(\d{2})\/(\d{4})$/.exec(raw);
+  const match = dateMatch ? [dateMatch[0], dateMatch[1], dateMatch[2]] : /^(\d{2})\/(\d{4})$/.exec(raw);
   if (!match) return null;
   const month = Number(match[1]);
   const year = Number(match[2]);
@@ -205,13 +194,8 @@ export function parseBrazilianMoney(value: unknown) {
   if (!raw) return null;
 
   // "1.234" typed as text is a thousands separator; a numeric cell is not.
-  const groupedText =
-    typeof value === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(raw);
-  const normalized = raw.includes(",")
-    ? raw.replace(/\./g, "").replace(",", ".")
-    : groupedText
-      ? raw.replace(/\./g, "")
-      : raw;
+  const groupedText = typeof value === "string" && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(raw);
+  const normalized = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : groupedText ? raw.replace(/\./g, "") : raw;
   if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) return null;
 
   const negative = normalized.startsWith("-");
@@ -224,22 +208,10 @@ export function parseBrazilianMoney(value: unknown) {
   return Number(negative ? -cents : cents) / 100;
 }
 
-export function rowError(
-  diagnostics: UnimedImportDiagnostic[],
-  file: string,
-  row: number,
-  code: string,
-  message: string,
-) {
+export function rowError(diagnostics: UnimedImportDiagnostic[], file: string, row: number, code: string, message: string) {
   diagnostics.push({ file, row, severity: "ERROR", code, message });
 }
 
-export function rowWarning(
-  diagnostics: UnimedImportDiagnostic[],
-  file: string,
-  row: number,
-  code: string,
-  message: string,
-) {
+export function rowWarning(diagnostics: UnimedImportDiagnostic[], file: string, row: number, code: string, message: string) {
   diagnostics.push({ file, row, severity: "WARNING", code, message });
 }

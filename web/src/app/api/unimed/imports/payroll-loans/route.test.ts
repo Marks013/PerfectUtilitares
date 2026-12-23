@@ -13,10 +13,8 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
 }));
-vi.mock("@/lib/unimed/workbook-processing", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/lib/unimed/workbook-processing")
-  >()),
+vi.mock("@/lib/unimed/workbook-processing", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/unimed/workbook-processing")>()),
   readPayrollLoanWorkbook: mocks.readPayrollLoanWorkbook,
 }));
 vi.mock("@/lib/unimed/importer", () => ({
@@ -149,12 +147,7 @@ describe("Unimed payroll loan import route", () => {
     const response = await POST(requestWith());
     expect(response.status).toBe(201);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(mocks.parsePayrollLoanRows).toHaveBeenCalledWith(
-      "consignado.xlsx",
-      "Planilha1",
-      [["safe"]],
-      { year: 2026, month: 8 },
-    );
+    expect(mocks.parsePayrollLoanRows).toHaveBeenCalledWith("consignado.xlsx", "Planilha1", [["safe"]], { year: 2026, month: 8 });
     expect(mocks.publishPayrollLoanImport).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: "tenant-1",
@@ -167,9 +160,7 @@ describe("Unimed payroll loan import route", () => {
   });
 
   it("keeps the previous base when the workbook cannot be read", async () => {
-    mocks.readPayrollLoanWorkbook.mockRejectedValue(
-      new UnimedWorkbookError("UNIMED_WORKBOOK_BUSY", "Aguarde.", 503),
-    );
+    mocks.readPayrollLoanWorkbook.mockRejectedValue(new UnimedWorkbookError("UNIMED_WORKBOOK_BUSY", "Aguarde.", 503));
     const response = await POST(requestWith());
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({

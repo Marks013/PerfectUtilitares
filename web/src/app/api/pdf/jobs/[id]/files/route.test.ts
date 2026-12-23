@@ -15,8 +15,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 vi.mock("@/lib/api/security", () => ({
   enforceSharedRateLimit: vi.fn().mockResolvedValue(null),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
   methodNotAllowed: vi.fn(),
   requireContentType: vi.fn().mockReturnValue(null),
   requireMaxContentLength: vi.fn().mockReturnValue(null),
@@ -29,9 +28,7 @@ vi.mock("@/lib/api/resource-capacity", () => ({
 
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: mocks.getOwner,
-  pdfJobAccessWhere: vi
-    .fn()
-    .mockReturnValue({ ownerSessionHash: "owner-hash" }),
+  pdfJobAccessWhere: vi.fn().mockReturnValue({ ownerSessionHash: "owner-hash" }),
   refreshPdfGuestAccess: mocks.refreshAccess,
 }));
 
@@ -44,9 +41,7 @@ vi.mock("@/lib/pdf/serialization", () => ({
 }));
 
 vi.mock("@/lib/pdf/storage", async () => {
-  const { PdfStorageError, sanitizePdfFileName } = await import(
-    "@/lib/pdf/storage-core"
-  );
+  const { PdfStorageError, sanitizePdfFileName } = await import("@/lib/pdf/storage-core");
   return {
     PdfStorageError,
     removePdfStorageKey: mocks.removeStorageKey,
@@ -99,7 +94,7 @@ describe("POST /api/pdf/jobs/:id/files", () => {
       storageKey: "job-12345678/input/artifact-1.pdf",
     });
     mocks.update.mockResolvedValue({ id: "job-12345678", artifacts: [] });
-    mocks.transaction.mockImplementation((callback) =>
+    mocks.transaction.mockImplementation(callback =>
       callback({
         pdfJob: { findFirst: mocks.findFirst, update: mocks.update },
       }),
@@ -110,10 +105,7 @@ describe("POST /api/pdf/jobs/:id/files", () => {
     const response = await POST(request(), context);
 
     expect(response.status).toBe(201);
-    expect(mocks.acquireJobLock).toHaveBeenCalledWith(
-      expect.any(Object),
-      "job-12345678",
-    );
+    expect(mocks.acquireJobLock).toHaveBeenCalledWith(expect.any(Object), "job-12345678");
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -138,10 +130,7 @@ describe("POST /api/pdf/jobs/:id/files", () => {
   });
 
   it("accepts a long filename and persists the shortened PDF name", async () => {
-    const response = await POST(
-      request(encodeURIComponent(`${"Débitos ".repeat(30)}.pdf`)),
-      context,
-    );
+    const response = await POST(request(encodeURIComponent(`${"Débitos ".repeat(30)}.pdf`)), context);
 
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ artifactId: "artifact-1" });
@@ -166,7 +155,9 @@ describe("POST /api/pdf/jobs/:id/files", () => {
       operation: "PDF_TO_WORD",
       status: "DRAFT",
     };
-    mocks.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce(draft)
+    mocks.findFirst
+      .mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce(draft)
       .mockResolvedValueOnce({ ...draft, _count: { artifacts: 5 } });
 
     const fifth = await POST(request(), context);
@@ -188,15 +179,12 @@ describe("POST /api/pdf/jobs/:id/files", () => {
       operation: "PDF_TO_EXCEL",
       status: "DRAFT",
     };
-    mocks.findFirst.mockResolvedValueOnce(draft)
-      .mockResolvedValueOnce({ ...draft, _count: { artifacts: 5 } });
+    mocks.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce({ ...draft, _count: { artifacts: 5 } });
 
     const response = await POST(request(), context);
 
     expect(response.status).toBe(409);
-    expect(mocks.removeStorageKey).toHaveBeenCalledExactlyOnceWith(
-      "job-12345678/input/artifact-1.pdf",
-    );
+    expect(mocks.removeStorageKey).toHaveBeenCalledExactlyOnceWith("job-12345678/input/artifact-1.pdf");
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
@@ -235,9 +223,7 @@ describe("POST /api/pdf/jobs/:id/files", () => {
 
     expect(response.status).toBe(409);
     expect(mocks.writeUpload).toHaveBeenCalledOnce();
-    expect(mocks.removeStorageKey).toHaveBeenCalledWith(
-      "job-12345678/input/artifact-1.pdf",
-    );
+    expect(mocks.removeStorageKey).toHaveBeenCalledWith("job-12345678/input/artifact-1.pdf");
     expect(mocks.update).not.toHaveBeenCalled();
   });
 });

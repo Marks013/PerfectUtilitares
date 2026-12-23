@@ -13,14 +13,21 @@ const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 /** The server said no, with the text to show. */
 export class FeriasRefusal extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
     super(message);
   }
 }
 
-export async function requestFerias({ operation, file, choices, revision, signal }: FeriasRequest): Promise<
-  { operation: "analisar"; analysis: FeriasAnalysis } | { operation: "exportar"; blob: Blob }
-> {
+export async function requestFerias({
+  operation,
+  file,
+  choices,
+  revision,
+  signal,
+}: FeriasRequest): Promise<{ operation: "analisar"; analysis: FeriasAnalysis } | { operation: "exportar"; blob: Blob }> {
   const body = new FormData();
   body.set("file", file);
   body.set("choices", JSON.stringify(choices));

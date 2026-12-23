@@ -1,13 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-  auth: vi.fn(), owned: vi.fn(), lock: vi.fn(), current: vi.fn(), update: vi.fn(), remove: vi.fn(),
-  reservation: vi.fn(), upsert: vi.fn(), clear: vi.fn(), activity: vi.fn(), event: vi.fn(), guest: vi.fn(),
+  auth: vi.fn(),
+  owned: vi.fn(),
+  lock: vi.fn(),
+  current: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  reservation: vi.fn(),
+  upsert: vi.fn(),
+  clear: vi.fn(),
+  activity: vi.fn(),
+  event: vi.fn(),
+  guest: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: db.auth }));
 vi.mock("@/lib/api/security", async () => ({
-  ...await vi.importActual<typeof import("@/lib/api/security")>("@/lib/api/security"),
+  ...(await vi.importActual<typeof import("@/lib/api/security")>("@/lib/api/security")),
   enforcePersistentRateLimit: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("@/lib/prisma", () => {
@@ -18,20 +28,32 @@ vi.mock("@/lib/prisma", () => {
     presenceActivity: { create: db.activity },
     presenceEvent: { update: db.event },
   };
-  return { prisma: {
-    presenceGift: { findFirst: db.owned },
-    presenceGuest: { findFirst: db.guest },
-    $transaction: (run: (client: typeof tx) => unknown) => run(tx),
-  } };
+  return {
+    prisma: {
+      presenceGift: { findFirst: db.owned },
+      presenceGuest: { findFirst: db.guest },
+      $transaction: (run: (client: typeof tx) => unknown) => run(tx),
+    },
+  };
 });
 
 import { DELETE, PATCH } from "./route";
 
 const context = { params: Promise.resolve({ eventId: "event-1", giftId: "gift-1" }) };
-const request = (method: string, body?: unknown) => new Request("http://localhost/api/admin/presencas/event-1/presentes/gift-1", {
-  method, headers: { origin: "http://localhost", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}),
+const request = (method: string, body?: unknown) =>
+  new Request("http://localhost/api/admin/presencas/event-1/presentes/gift-1", {
+    method,
+    headers: { origin: "http://localhost", "content-type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+const gift = (reservations: number, extra = {}) => ({
+  id: "gift-1",
+  quantity: 2,
+  reservedManually: false,
+  reservedByGuestId: null,
+  _count: { reservations },
+  ...extra,
 });
-const gift = (reservations: number, extra = {}) => ({ id: "gift-1", quantity: 2, reservedManually: false, reservedByGuestId: null, _count: { reservations }, ...extra });
 
 beforeEach(() => {
   vi.clearAllMocks();

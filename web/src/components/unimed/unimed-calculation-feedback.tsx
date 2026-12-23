@@ -16,15 +16,7 @@ const fieldTargets: Record<string, string> = {
   addonAmount: "unimed-addon",
 };
 
-export function UnimedCalculationFeedback({
-  errors,
-  message,
-  focusRequest,
-}: {
-  errors: FieldErrors;
-  message: string | null;
-  focusRequest: number;
-}) {
+export function UnimedCalculationFeedback({ errors, message, focusRequest }: { errors: FieldErrors; message: string | null; focusRequest: number }) {
   const alertRef = useRef<HTMLDivElement>(null);
   const entries = Object.entries(errors).filter(([, value]) => Boolean(value));
 
@@ -70,9 +62,7 @@ export function UnimedCalculationFeedback({
                       details.open = true;
                       details = details.parentElement?.closest("details") ?? null;
                     }
-                    const control = target instanceof HTMLDetailsElement
-                      ? target.querySelector("summary")
-                      : target;
+                    const control = target instanceof HTMLDetailsElement ? target.querySelector("summary") : target;
                     control?.focus({ preventScroll: true });
                     control?.scrollIntoView({ block: "center" });
                   }}

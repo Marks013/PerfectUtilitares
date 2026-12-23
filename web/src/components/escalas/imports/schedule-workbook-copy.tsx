@@ -28,8 +28,12 @@ function issueText(issue: ScheduleWorkbookDiagnostics["issues"][number]) {
   return [
     `- ${issue.message}`,
     issue.clock && `  Horário proposto: ${markingLabel(issue.clock)}${issue.workMinutes === undefined ? "" : ` (trabalho ${clock(issue.workMinutes)})`}`,
-    ...(issue.periods ?? []).map(period => `  ${periodLabel[period.period]} (${period.start}–${period.end}): ${clock(period.minutes)} de trabalho, limite de ${clock(period.maxMinutes)}.`),
-  ].filter(Boolean).join("\n");
+    ...(issue.periods ?? []).map(
+      period => `  ${periodLabel[period.period]} (${period.start}–${period.end}): ${clock(period.minutes)} de trabalho, limite de ${clock(period.maxMinutes)}.`,
+    ),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Texto para colar em mensagem ou e-mail: uma linha da planilha por bloco, na ordem do Excel. */
@@ -45,7 +49,9 @@ export function workbookDiagnosticsText(heading: string, { general, issues }: Sc
     heading,
     general?.map(checkText).join("\n"),
     ...[...lines].map(([line, { person, texts }]) => [`Linha ${line}${person && ` · ${person}`}`, ...texts].join("\n")),
-  ].filter(Boolean).join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function CopyWorkbookErrors({ heading, diagnostics }: { heading: string; diagnostics: ScheduleWorkbookDiagnostics }) {
@@ -54,11 +60,19 @@ export function CopyWorkbookErrors({ heading, diagnostics }: { heading: string; 
     try {
       await navigator.clipboard.writeText(workbookDiagnosticsText(heading, diagnostics));
       setResult("copied");
-    } catch { setResult("failed"); }
+    } catch {
+      setResult("failed");
+    }
   }
-  return <div className={styles.actions}>
-    <button type="button" className={buttonClass} onClick={() => void copy()}><Copy size={18} aria-hidden="true" />Copiar erros</button>
-    <span role="status" className={styles.muted}>{result === "copied" ? "Erros copiados."
-      : result === "failed" ? "Não foi possível copiar. Selecione o texto abaixo e copie." : ""}</span>
-  </div>;
+  return (
+    <div className={styles.actions}>
+      <button type="button" className={buttonClass} onClick={() => void copy()}>
+        <Copy size={18} aria-hidden="true" />
+        Copiar erros
+      </button>
+      <span role="status" className={styles.muted}>
+        {result === "copied" ? "Erros copiados." : result === "failed" ? "Não foi possível copiar. Selecione o texto abaixo e copie." : ""}
+      </span>
+    </div>
+  );
 }

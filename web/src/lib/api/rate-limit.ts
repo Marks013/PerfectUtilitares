@@ -28,7 +28,7 @@ export function getClientIp(headers: Headers) {
   const forwarded = headers
     .get("x-forwarded-for")
     ?.split(",")
-    .map((value) => value.trim())
+    .map(value => value.trim())
     .filter(Boolean);
   const forwardedIp = forwarded?.at(-1);
   return forwardedIp && isIP(forwardedIp) ? forwardedIp : "local";
@@ -39,10 +39,7 @@ export function getHashedRateLimitKey(prefix: string, identifier: string) {
   if (!secret && process.env.NODE_ENV === "production") {
     throw new SharedRateLimitUnavailableError();
   }
-  const identifierHash = createHmac(
-    "sha256",
-    secret || "perfectutilitares-local-rate-limit",
-  )
+  const identifierHash = createHmac("sha256", secret || "perfectutilitares-local-rate-limit")
     .update(identifier)
     .digest("hex");
   return `${prefix}:${identifierHash}`;
@@ -75,17 +72,12 @@ export function checkRateLimit(key: string, options: RateLimitOptions) {
   };
 }
 
-export async function checkSharedRateLimit(
-  key: string,
-  options: RateLimitOptions,
-) {
+export async function checkSharedRateLimit(key: string, options: RateLimitOptions) {
   const now = new Date();
   const nextReset = new Date(now.getTime() + options.windowMs);
 
   try {
-    const [bucket] = await prisma.$queryRaw<
-      Array<{ count: number; resetAt: Date }>
-    >`
+    const [bucket] = await prisma.$queryRaw<Array<{ count: number; resetAt: Date }>>`
       INSERT INTO "ApiRateLimitBucket" ("key", "count", "resetAt", "updatedAt")
       VALUES (${key}, 1, ${nextReset}, ${now})
       ON CONFLICT ("key") DO UPDATE SET

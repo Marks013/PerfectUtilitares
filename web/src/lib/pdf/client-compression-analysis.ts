@@ -1,21 +1,11 @@
-import {
-  configurePdfJsClient,
-  pdfJsClientDocumentOptions,
-} from "@/lib/pdf/pdfjs-client";
-import {
-  selectCompressionSamplePages,
-  summarizeSelectableTextPages,
-} from "@/lib/pdf/compression-detection";
+import { configurePdfJsClient, pdfJsClientDocumentOptions } from "@/lib/pdf/pdfjs-client";
+import { selectCompressionSamplePages, summarizeSelectableTextPages } from "@/lib/pdf/compression-detection";
 // PERFECT_PDF_FULL32_V2_2
 
 export type CompressionMethod = "AUTO" | "LOSSLESS" | "RASTER";
 export type CompressionColorMode = "COLOR" | "GRAYSCALE" | "MONOCHROME";
 type CompressionColorPolicy = "KEEP_DETECTED" | CompressionColorMode;
-type CompressionContentKind =
-  | "VECTOR"
-  | "MIXED"
-  | "SCANNED"
-  | "SCANNED_OCR";
+type CompressionContentKind = "VECTOR" | "MIXED" | "SCANNED" | "SCANNED_OCR";
 export type PdfCompressionAnalysis = {
   fileKey: string;
   fileName: string;
@@ -55,18 +45,13 @@ function multiplyMatrices(left: Matrix, right: Matrix): Matrix {
   ];
 }
 function asMatrix(value: unknown): Matrix | null {
-  if (
-    !Array.isArray(value) ||
-    value.length < 6 ||
-    value.slice(0, 6).some((item) => typeof item !== "number")
-  ) return null;
+  if (!Array.isArray(value) || value.length < 6 || value.slice(0, 6).some(item => typeof item !== "number")) return null;
   return value.slice(0, 6) as Matrix;
 }
 function asImageDimensions(value: unknown): ImageDimensions | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as { width?: unknown; height?: unknown };
-  return typeof candidate.width === "number" && candidate.width > 0 &&
-    typeof candidate.height === "number" && candidate.height > 0
+  return typeof candidate.width === "number" && candidate.width > 0 && typeof candidate.height === "number" && candidate.height > 0
     ? { width: candidate.width, height: candidate.height }
     : null;
 }
@@ -84,9 +69,7 @@ function median(values: number[]) {
   return (readNumber(sorted, middle - 1, "o cálculo da mediana") + upper) / 2;
 }
 function nearestDpi(value: number) {
-  return DPI_OPTIONS.reduce((nearest, option) =>
-    Math.abs(option - value) < Math.abs(nearest - value) ? option : nearest,
-  );
+  return DPI_OPTIONS.reduce((nearest, option) => (Math.abs(option - value) < Math.abs(nearest - value) ? option : nearest));
 }
 export function classifyRenderedColors(pixels: Uint8ClampedArray): CompressionColorMode {
   let contentPixels = 0;
@@ -113,25 +96,13 @@ export function classifyRenderedColors(pixels: Uint8ClampedArray): CompressionCo
   if (intermediateGrayPixels / contentPixels >= 0.02) return "GRAYSCALE";
   return "MONOCHROME";
 }
-export function deriveCompressionRecommendation(
-  analyses: PdfCompressionAnalysis[],
-): CompressionRecommendation {
-  const sourceDpis = analyses
-    .map((item) => item.sourceDpi)
-    .filter((dpi): dpi is number => dpi !== null);
+export function deriveCompressionRecommendation(analyses: PdfCompressionAnalysis[]): CompressionRecommendation {
+  const sourceDpis = analyses.map(item => item.sourceDpi).filter((dpi): dpi is number => dpi !== null);
   const sourceDpi = median(sourceDpis);
-  const allVector =
-    analyses.length > 0 &&
-    analyses.every((item) => item.contentKind === "VECTOR");
-  const hasScan = analyses.some(
-    (item) =>
-      item.contentKind === "SCANNED" || item.contentKind === "SCANNED_OCR",
-  );
-  const automaticDpi =
-    hasScan && sourceDpi !== null && sourceDpi > 150 ? 150 : sourceDpi;
-  const dpi = nearestDpi(
-    Math.max(72, Math.min(300, automaticDpi ?? 150)),
-  );
+  const allVector = analyses.length > 0 && analyses.every(item => item.contentKind === "VECTOR");
+  const hasScan = analyses.some(item => item.contentKind === "SCANNED" || item.contentKind === "SCANNED_OCR");
+  const automaticDpi = hasScan && sourceDpi !== null && sourceDpi > 150 ? 150 : sourceDpi;
+  const dpi = nearestDpi(Math.max(72, Math.min(300, automaticDpi ?? 150)));
   return {
     method: allVector ? "LOSSLESS" : "AUTO",
     dpi,
@@ -141,10 +112,7 @@ export function deriveCompressionRecommendation(
     monochromeThreshold: 160,
   };
 }
-export async function analyzePdfForCompression(
-  file: File,
-  fileKey: string,
-): Promise<PdfCompressionAnalysis> {
+export async function analyzePdfForCompression(file: File, fileKey: string): Promise<PdfCompressionAnalysis> {
   const pdfjs = await import("pdfjs-dist");
   configurePdfJsClient(pdfjs);
   const loadingTask = pdfjs.getDocument({
@@ -179,10 +147,9 @@ export async function analyzePdfForCompression(
         background: "#FFFFFF",
       }).promise;
       const [textContent, operatorList] = await Promise.all([textContentPromise, operatorListPromise]);
-      textCharacterCounts.push(textContent.items.reduce(
-        (total, item) => total + ("str" in item && typeof item.str === "string" ? item.str.trim().length : 0),
-        0,
-      ));
+      textCharacterCounts.push(
+        textContent.items.reduce((total, item) => total + ("str" in item && typeof item.str === "string" ? item.str.trim().length : 0), 0),
+      );
       colorModes.push(classifyRenderedColors(context.getImageData(0, 0, canvas.width, canvas.height).data));
       let currentMatrix = IDENTITY_MATRIX;
       const matrixStack: Matrix[] = [];
@@ -211,7 +178,11 @@ export async function analyzePdfForCompression(
           if (typeof width === "number" && width > 0 && typeof height === "number" && height > 0) {
             dimensions = { width, height };
           } else if (typeof objectId === "string") {
-            try { dimensions = asImageDimensions(page.objs.get(objectId)); } catch { dimensions = null; }
+            try {
+              dimensions = asImageDimensions(page.objs.get(objectId));
+            } catch {
+              dimensions = null;
+            }
           }
         } else if (operation === pdfjs.OPS.paintInlineImageXObject) {
           dimensions = asImageDimensions(args[0]);
@@ -237,16 +208,10 @@ export async function analyzePdfForCompression(
   const textLayer = summarizeSelectableTextPages(textCharacterCounts);
   const fullPageImageRatio = fullPageImagePages / sampledPageNumbers.length;
   const scanLike = imageCount > 0 && fullPageImageRatio >= 0.8;
-  const contentKind: CompressionContentKind = imageCount === 0
-    ? "VECTOR"
-    : scanLike
-      ? textLayer.representative ? "SCANNED_OCR" : "SCANNED"
-      : "MIXED";
+  const contentKind: CompressionContentKind = imageCount === 0 ? "VECTOR" : scanLike ? (textLayer.representative ? "SCANNED_OCR" : "SCANNED") : "MIXED";
   const sourceDpi = median(effectiveDpis);
-  const roundedDpis = effectiveDpis.map((dpi) => Math.round(dpi));
-  const colorMode = colorModes.includes("COLOR")
-    ? "COLOR"
-    : colorModes.includes("GRAYSCALE") ? "GRAYSCALE" : "MONOCHROME";
+  const roundedDpis = effectiveDpis.map(dpi => Math.round(dpi));
+  const colorMode = colorModes.includes("COLOR") ? "COLOR" : colorModes.includes("GRAYSCALE") ? "GRAYSCALE" : "MONOCHROME";
   return {
     fileKey,
     fileName: file.name,

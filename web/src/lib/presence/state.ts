@@ -1,10 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { parsePresenceTheme } from "@/lib/presence/theme";
 
-export async function readPresenceState(
-  context: { eventId: string; guestId: string },
-  now = new Date(),
-) {
+export async function readPresenceState(context: { eventId: string; guestId: string }, now = new Date()) {
   const event = await prisma.presenceEvent.findUnique({
     where: { id: context.eventId },
     select: {
@@ -74,24 +71,20 @@ export async function readPresenceState(
       timeZone: event.timeZone,
       status: event.status,
       theme: parsePresenceTheme(event.theme),
-      confirmationOpen:
-        event.status === "PUBLISHED" && event.confirmationDeadline >= now,
+      confirmationOpen: event.status === "PUBLISHED" && event.confirmationDeadline >= now,
     },
     guest: {
       ...guest,
       respondedAt: guest.respondedAt?.toISOString() ?? null,
     },
     gifts: event.gifts.map(({ reservations, _count, reservedManually, ...gift }) => {
-      const reservedCount =
-        _count.reservations + (reservedManually ? 1 : 0);
+      const reservedCount = _count.reservations + (reservedManually ? 1 : 0);
       const unlimited = gift.quantity === null;
       return {
         ...gift,
         reservedManually,
         reservedCount,
-        availableCount: unlimited
-          ? null
-          : Math.max(0, (gift.quantity ?? 0) - reservedCount),
+        availableCount: unlimited ? null : Math.max(0, (gift.quantity ?? 0) - reservedCount),
         unlimited,
         reserved: !unlimited && reservedCount >= (gift.quantity ?? 0),
         reservedByMe: reservations.length > 0,

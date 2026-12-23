@@ -1,21 +1,13 @@
 import { describe, expect, it } from "vitest";
-import {
-  calcularDuracaoEntrada,
-  formatarHorariosEntrada,
-  temTrabalhoNoturno,
-} from "./input-format";
+import { calcularDuracaoEntrada, formatarHorariosEntrada, temTrabalhoNoturno } from "./input-format";
 
 describe("formatarHorariosEntrada", () => {
   it("autoformata horarios compactos", () => {
-    expect(formatarHorariosEntrada("0800 1200 1400 1620")).toBe(
-      "08:00 12:00 14:00 16:20",
-    );
+    expect(formatarHorariosEntrada("0800 1200 1400 1620")).toBe("08:00 12:00 14:00 16:20");
   });
 
   it("autoformata horarios compactos mesmo quando o valor final e invalido", () => {
-    expect(formatarHorariosEntrada("0800 1200 1500 2500")).toBe(
-      "08:00 12:00 15:00 25:00",
-    );
+    expect(formatarHorariosEntrada("0800 1200 1500 2500")).toBe("08:00 12:00 15:00 25:00");
   });
 
   it("calcula duração da entrada", () => {

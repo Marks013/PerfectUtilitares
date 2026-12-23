@@ -5,10 +5,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { RouteErrorPanel } from "./route-error-panel";
 
-const render = (error: unknown) =>
-  renderToStaticMarkup(
-    <RouteErrorPanel error={error} retry={() => undefined} title="Falhou" description="Tente de novo." />,
-  );
+const render = (error: unknown) => renderToStaticMarkup(<RouteErrorPanel error={error} retry={() => undefined} title="Falhou" description="Tente de novo." />);
 
 describe("RouteErrorPanel", () => {
   it("mostra o código do erro do servidor e oferece nova tentativa", () => {

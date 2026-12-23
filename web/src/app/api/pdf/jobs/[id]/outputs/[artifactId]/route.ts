@@ -1,9 +1,5 @@
 import { Readable } from "node:stream";
-import {
-  enforceSharedRateLimit,
-  jsonError,
-  methodNotAllowed,
-} from "@/lib/api/security";
+import { enforceSharedRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
 import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
 import { createAttachmentHeader } from "@/lib/pdf/downloads";
 import { openPdfStorageDownload } from "@/lib/pdf/storage";
@@ -35,20 +31,12 @@ export async function GET(request: Request, context: RouteContext) {
   });
 
   if (!artifact) {
-    return jsonError(
-      404,
-      "PDF_OUTPUT_NOT_FOUND",
-      "O arquivo solicitado não está disponível.",
-    );
+    return jsonError(404, "PDF_OUTPUT_NOT_FOUND", "O arquivo solicitado não está disponível.");
   }
 
   const download = await openPdfStorageDownload(artifact.storageKey).catch(() => null);
   if (!download) {
-    return jsonError(
-      410,
-      "PDF_OUTPUT_EXPIRED",
-      "Este arquivo não está mais disponível para download.",
-    );
+    return jsonError(410, "PDF_OUTPUT_EXPIRED", "Este arquivo não está mais disponível para download.");
   }
 
   const stream = download.handle.createReadStream();

@@ -15,8 +15,16 @@ const url = (query = "id=rascunho&revision=4") => new Request(`https://example.t
 
 function fixture(month: string, fixed: number[]) {
   const input = newInput("07", "Filial sintética", month, 42);
-  const person = { ...newEmployee(42, input.shifts[0].id), id: "pessoa", registration: "0007", name: "Pessoa sintética",
-    sector: "Caixa", role: "Operador", activeFrom: `${month}-01`, shiftIds: [] };
+  const person = {
+    ...newEmployee(42, input.shifts[0].id),
+    id: "pessoa",
+    registration: "0007",
+    name: "Pessoa sintética",
+    sector: "Caixa",
+    role: "Operador",
+    activeFrom: `${month}-01`,
+    shiftIds: [],
+  };
   input.employees = [{ ...person, offMode: fixed.length ? "FIXED" : "VARIABLE", fixedOffDays: fixed }];
   return input;
 }
@@ -24,8 +32,19 @@ function fixture(month: string, fixed: number[]) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.auth.mockResolvedValue({ ok: true, actor });
-  mocks.load.mockImplementation(async () => ({ input: fixture("2027-01", [6, 5]), id: "rascunho", revision: 4, status: "DRAFT",
-    canEdit: true, canPublish: false, updatedAt: "2027-01-01", validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: 0 } } satisfies EscalaWorkspace));
+  mocks.load.mockImplementation(
+    async () =>
+      ({
+        input: fixture("2027-01", [6, 5]),
+        id: "rascunho",
+        revision: 4,
+        status: "DRAFT",
+        canEdit: true,
+        canPublish: false,
+        updatedAt: "2027-01-01",
+        validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: 0 },
+      }) satisfies EscalaWorkspace,
+  );
 });
 
 describe("GET /api/escalas/fixed-rest-changes", () => {
@@ -38,7 +57,9 @@ describe("GET /api/escalas/fixed-rest-changes", () => {
       previous: { startDate: "2026-12-01", endDate: "2026-12-31" },
       changes: { people: 1, changes: [{ registration: "0007", previousDays: ["segunda", "domingo"], days: ["sábado", "domingo"] }] },
     });
-    expect(mocks.previous).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: "tenant-teste", id: { not: "rascunho" } }) }));
+    expect(mocks.previous).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ tenantId: "tenant-teste", id: { not: "rascunho" } }) }),
+    );
   });
 
   it("responde que não há mês publicado anterior quando é o primeiro", async () => {

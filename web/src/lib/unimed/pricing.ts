@@ -12,12 +12,7 @@ export type UnimedPlanPriceDefinition = {
 };
 
 export type UnimedResolvedPlanPrice = {
-  status:
-    | "RESOLVED"
-    | "MISSING_BIRTH_DATE"
-    | "MISSING_PLAN_CODE"
-    | "MISSING_AGE_BRACKET"
-    | "MISSING_PRICE";
+  status: "RESOLVED" | "MISSING_BIRTH_DATE" | "MISSING_PLAN_CODE" | "MISSING_AGE_BRACKET" | "MISSING_PRICE";
   age: number | null;
   ageBracketCode: string | null;
   planCode: string | null;
@@ -32,12 +27,7 @@ function normalizedCode(value: string) {
 }
 
 export function approximateUnimedAge(birthDate: Date, referenceDate: Date) {
-  return Math.max(
-    0,
-    Math.floor(
-      (referenceDate.getTime() - birthDate.getTime()) / YEAR_IN_MILLISECONDS,
-    ),
-  );
+  return Math.max(0, Math.floor((referenceDate.getTime() - birthDate.getTime()) / YEAR_IN_MILLISECONDS));
 }
 
 export function resolveUnimedPlanPrice(input: {
@@ -59,11 +49,7 @@ export function resolveUnimedPlanPrice(input: {
   }
 
   const age = approximateUnimedAge(input.birthDate, input.referenceDate);
-  const bracket = input.ageBrackets.find(
-    (candidate) =>
-      age >= candidate.minAge &&
-      (candidate.maxAge === null || age <= candidate.maxAge),
-  );
+  const bracket = input.ageBrackets.find(candidate => age >= candidate.minAge && (candidate.maxAge === null || age <= candidate.maxAge));
   const planCode = input.planCode?.trim() || null;
 
   if (!planCode) {
@@ -88,14 +74,9 @@ export function resolveUnimedPlanPrice(input: {
   }
 
   const exactMatches = input.prices.filter(
-    (price) =>
-      normalizedCode(price.planCode) === normalizedCode(planCode) &&
-      normalizedCode(price.ageBracketCode) === normalizedCode(bracket.code),
+    price => normalizedCode(price.planCode) === normalizedCode(planCode) && normalizedCode(price.ageBracketCode) === normalizedCode(bracket.code),
   );
-  const bracketMatches = input.prices.filter(
-    (price) =>
-      normalizedCode(price.ageBracketCode) === normalizedCode(bracket.code),
-  );
+  const bracketMatches = input.prices.filter(price => normalizedCode(price.ageBracketCode) === normalizedCode(bracket.code));
   if (exactMatches.length > 1) {
     return {
       status: "MISSING_PRICE",
@@ -107,9 +88,7 @@ export function resolveUnimedPlanPrice(input: {
     };
   }
   const candidates = exactMatches.length > 0 ? exactMatches : bracketMatches;
-  const distinctValues = new Set(
-    candidates.map((price) => `${price.companyAmount}|${price.employeeAmount}`),
-  );
+  const distinctValues = new Set(candidates.map(price => `${price.companyAmount}|${price.employeeAmount}`));
   if (candidates.length === 0 || distinctValues.size !== 1) {
     return {
       status: "MISSING_PRICE",

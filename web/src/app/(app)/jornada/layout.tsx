@@ -16,12 +16,16 @@ export default async function JornadaLayout({ children }: { children: React.Reac
           <strong>Jornada</strong>
           {isAdmin ? <span>Administrador</span> : null}
         </header>
-        {isAdmin && <JornadaNavTabs items={[
-          { href: "/jornada/validar", label: "Validar" },
-          { href: "/jornada/regras", label: "Regras" },
-          { href: "/jornada/codigos", label: "Códigos" },
-          { href: "/jornada/historico", label: "Histórico" },
-        ]} />}
+        {isAdmin && (
+          <JornadaNavTabs
+            items={[
+              { href: "/jornada/validar", label: "Validar" },
+              { href: "/jornada/regras", label: "Regras" },
+              { href: "/jornada/codigos", label: "Códigos" },
+              { href: "/jornada/historico", label: "Histórico" },
+            ]}
+          />
+        )}
         <div className="jornada-module-page">{children}</div>
       </div>
     </Providers>

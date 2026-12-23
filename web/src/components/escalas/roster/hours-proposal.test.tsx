@@ -10,16 +10,39 @@ import { ValidationResults } from "../review/results";
 import { changeBranchWeeklyHours, coverageDefinitionChanged, newEmployee, newInput } from "../workspace/workspace-model";
 
 const review = vi.hoisted(() => ({ view: "errors" }));
-vi.mock("react", async (original) => {
+vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
   return { ...actual, useState: (initial: unknown) => actual.useState(initial === "errors" ? review.view : initial) };
 });
-afterEach(() => { review.view = "errors"; });
+afterEach(() => {
+  review.view = "errors";
+});
 
 function reference() {
   const input = newInput("02", "Centro", "2026-11", 42);
-  input.shifts = [{ id: "source", name: "44h em seis dias", segments: [{ start: 420, end: 660, kind: "WORK" }, { start: 660, end: 780, kind: "BREAK" }, { start: 780, end: 980, kind: "WORK" }] }];
-  input.employees = [{ ...newEmployee(44, "source"), weeklyHoursMode: "BRANCH", id: "a", registration: "1", name: "Ana", role: "Repositor", sector: "Loja", sourceSchedule: { report: "FPRE136", code: "1", description: "44h", weekday: "07:00-11:00 13:00-16:20", saturday: "07:00-11:00 13:00-16:20" } }];
+  input.shifts = [
+    {
+      id: "source",
+      name: "44h em seis dias",
+      segments: [
+        { start: 420, end: 660, kind: "WORK" },
+        { start: 660, end: 780, kind: "BREAK" },
+        { start: 780, end: 980, kind: "WORK" },
+      ],
+    },
+  ];
+  input.employees = [
+    {
+      ...newEmployee(44, "source"),
+      weeklyHoursMode: "BRANCH",
+      id: "a",
+      registration: "1",
+      name: "Ana",
+      role: "Repositor",
+      sector: "Loja",
+      sourceSchedule: { report: "FPRE136", code: "1", description: "44h", weekday: "07:00-11:00 13:00-16:20", saturday: "07:00-11:00 13:00-16:20" },
+    },
+  ];
   return input;
 }
 
@@ -45,9 +68,13 @@ describe("explicit branch hours selection before mass days off", () => {
   it("proposes 42h in five days from the original 44h reference, preserves meal and applies only the selected arrival anchor", () => {
     const input = reference();
     const proposal = prepareHoursProposal(input, "arrival");
-    const shifts = proposal.employees[0].shiftIds.map((id) => proposal.shifts.find((shift) => shift.id === id));
+    const shifts = proposal.employees[0].shiftIds.map(id => proposal.shifts.find(shift => shift.id === id));
     expect(shifts).toHaveLength(1);
-    expect(shifts[0]?.segments).toEqual([{ start: 420, end: 660, kind: "WORK" }, { start: 660, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }]);
+    expect(shifts[0]?.segments).toEqual([
+      { start: 420, end: 660, kind: "WORK" },
+      { start: 660, end: 780, kind: "BREAK" },
+      { start: 780, end: 1044, kind: "WORK" },
+    ]);
     expect(proposal.employees[0].weeklyHours).toBe(42);
     expect(input.shifts[0].segments[2].end).toBe(980);
     expect(input.employees[0].weeklyHours).toBe(44);
@@ -59,7 +86,7 @@ describe("explicit branch hours selection before mass days off", () => {
     const input = reference();
     input.employees.push({ ...newEmployee(42), id: "m", registration: "2", name: "Gerente", role: "Gerente", sector: "Loja", scheduleMode: "UNTIMED" });
     const departure = prepareHoursProposal(input, "departure");
-    const shift = departure.shifts.find((item) => item.id === departure.employees[0].shiftIds[0]);
+    const shift = departure.shifts.find(item => item.id === departure.employees[0].shiftIds[0]);
     expect(shift?.segments[0].start).toBe(356);
     expect(shift?.segments[2].end).toBe(980);
     expect(departure.employees[1].shiftIds).toEqual([]);
@@ -67,7 +94,9 @@ describe("explicit branch hours selection before mass days off", () => {
     const both = prepareHoursProposal(input, "both");
     expect(both.employees[0].shiftIds).toHaveLength(1);
     expect(both.shifts.find(item => item.id === both.employees[0].shiftIds[0])?.segments).toEqual([
-      { start: 420, end: 660, kind: "WORK" }, { start: 660, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" },
+      { start: 420, end: 660, kind: "WORK" },
+      { start: 660, end: 780, kind: "BREAK" },
+      { start: 780, end: 1044, kind: "WORK" },
     ]);
     expect(both.employees[1].shiftIds).toEqual([]);
   });
@@ -77,14 +106,17 @@ describe("explicit branch hours selection before mass days off", () => {
     input.employees[0].weeklyHoursMode = "INDIVIDUAL";
     const proposal = prepareHoursProposal(input, "arrival");
     expect(proposal.employees[0].weeklyHours).toBe(44);
-    const shift = proposal.shifts.find((item) => item.id === proposal.employees[0].shiftIds[0]);
+    const shift = proposal.shifts.find(item => item.id === proposal.employees[0].shiftIds[0]);
     expect(shift?.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)).toBe(528);
     expect(input.employees[0].weeklyHours).toBe(44);
   });
 
   it("preserves locked assignments while offering compatible schedule adaptation", () => {
     const input = reference();
-    input.assignments = [{ employeeId: "a", date: input.startDate, kind: "OFF", locked: true }, { employeeId: "a", date: "2026-10-27", kind: "WORK", shiftId: "source", locked: true }];
+    input.assignments = [
+      { employeeId: "a", date: input.startDate, kind: "OFF", locked: true },
+      { employeeId: "a", date: "2026-10-27", kind: "WORK", shiftId: "source", locked: true },
+    ];
     const proposal = prepareHoursProposal(input, "arrival");
     expect(proposal.assignments).toEqual(input.assignments);
     expect(proposal.employees[0].planningEnabled).not.toBe(false);
@@ -111,7 +143,7 @@ describe("explicit branch hours selection before mass days off", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0].people).toEqual(["Ana · 1", "Beatriz · 2"]);
     expect(groups[0].proposal).toEqual(["07:00–11:00 · intervalo 11:00–13:00 · 13:00–17:24 (08:24 trabalhadas)"]);
-    expect(groups[0].proposal.every((value) => value.includes("08:24 trabalhadas"))).toBe(true);
+    expect(groups[0].proposal.every(value => value.includes("08:24 trabalhadas"))).toBe(true);
     expect(groups[0].original).toBe("07:00-11:00 13:00-16:20");
   });
 
@@ -152,13 +184,25 @@ describe("explicit branch hours selection before mass days off", () => {
 
 describe("actionable grouped validation", () => {
   it("collapses thousands of pending days into one actionable cause and keeps all occurrences available", () => {
-    const issues = Array.from({ length: 4000 }, (_, i) => ({ code: "DAY_PENDING", severity: "PENDING" as const, date: "2026-11-02", employeeId: `e${i}`, message: "Dia sem definição." }));
+    const issues = Array.from({ length: 4000 }, (_, i) => ({
+      code: "DAY_PENDING",
+      severity: "PENDING" as const,
+      date: "2026-11-02",
+      employeeId: `e${i}`,
+      message: "Dia sem definição.",
+    }));
     const groups = groupValidationIssues(issues);
     expect(groups).toHaveLength(1);
     expect(groups[0].issues).toHaveLength(4000);
     expect(groups[0].guidance.target).toBe("generate");
     review.view = "reviews";
-    const html = renderToStaticMarkup(<ValidationResults input={reference()} validation={{ valid: true, readyToPublish: false, issues, summaries: [], minimumCoverageMargin: null }} onResolve={vi.fn()} />);
+    const html = renderToStaticMarkup(
+      <ValidationResults
+        input={reference()}
+        validation={{ valid: true, readyToPublish: false, issues, summaries: [], minimumCoverageMargin: null }}
+        onResolve={vi.fn()}
+      />,
+    );
     expect(html).toContain("Avisos (1)");
     expect(html).toContain("Abrir Montar escala");
     expect(html).toContain("Escala ainda não gerada");
@@ -173,7 +217,7 @@ describe("actionable grouped validation", () => {
       { code: "COVERAGE_PENDING", severity: "PENDING", message: "Setor sem demanda" },
       { code: "COVERAGE_REVIEW_PENDING", severity: "PENDING", message: "Estimar demanda" },
     ]);
-    expect(groups.map((group) => group.guidance.target)).toEqual([undefined, "coverage", "coverage"]);
+    expect(groups.map(group => group.guidance.target)).toEqual([undefined, "coverage", "coverage"]);
     expect(groups[0].guidance.instruction).toContain("publicar internamente");
     expect(groups[0].guidance.action).toBeUndefined();
     expect(groups[2].guidance.instruction).toContain("necessidade operacional conhecida");
@@ -181,7 +225,9 @@ describe("actionable grouped validation", () => {
 
   it("keeps estimated coverage gaps pending and shows them before applying the draft", () => {
     const input = reference();
-    const issues = [{ code: "ESTIMATED_COVERAGE_GAP", severity: "PENDING" as const, date: input.startDate, message: "Loja: presente 1, estimativa 2, 08:00–12:00." }];
+    const issues = [
+      { code: "ESTIMATED_COVERAGE_GAP", severity: "PENDING" as const, date: input.startDate, message: "Loja: presente 1, estimativa 2, 08:00–12:00." },
+    ];
     const groups = groupValidationIssues(issues);
     expect(groups[0].guidance.target).toBe("coverage");
     expect(groups[0].guidance.instruction).toContain("Os mínimos confirmados aparecem separadamente.");
@@ -191,10 +237,14 @@ describe("actionable grouped validation", () => {
     const input = reference();
     input.demands = [{ id: "d", date: input.startDate, sector: "Loja", start: 480, end: 720, minimum: 1, estimated: true }];
     input.policy.coverageReview = "SUGGESTED";
-    const confirmed = { ...input, demands: input.demands.map((demand) => ({ ...demand, estimated: false })), policy: { ...input.policy, coverageReview: "CONFIRMED" as const } };
+    const confirmed = {
+      ...input,
+      demands: input.demands.map(demand => ({ ...demand, estimated: false })),
+      policy: { ...input.policy, coverageReview: "CONFIRMED" as const },
+    };
     expect(coverageDefinitionChanged(input, confirmed)).toBe(false);
     expect(confirmed.demands[0].estimated).toBe(false);
-    expect(coverageDefinitionChanged(confirmed, { ...confirmed, demands: confirmed.demands.map((demand) => ({ ...demand, minimum: 2 })) })).toBe(true);
+    expect(coverageDefinitionChanged(confirmed, { ...confirmed, demands: confirmed.demands.map(demand => ({ ...demand, minimum: 2 })) })).toBe(true);
     expect(coverageDefinitionChanged(confirmed, { ...confirmed, employees: [...confirmed.employees] })).toBe(true);
     expect(coverageDefinitionChanged(confirmed, { ...confirmed, assignments: [] })).toBe(false);
   });

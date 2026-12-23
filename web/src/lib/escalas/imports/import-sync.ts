@@ -72,8 +72,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
     assignments: [],
     references: [],
   };
-  const corrections = new Map((command.registrationCorrections ?? []).map((row) => [row.line, row.registration]));
-  const submittedDetails = new Map((command.employeeDetails ?? []).map((row) => [row.registration, row]));
+  const corrections = new Map((command.registrationCorrections ?? []).map(row => [row.line, row.registration]));
+  const submittedDetails = new Map((command.employeeDetails ?? []).map(row => [row.registration, row]));
   const missingEmployeeDetails: NonNullable<ImportSyncPreview["missingEmployeeDetails"]> = [];
   let missingRegistrations: ImportSyncPreview["missingRegistrations"];
   let layout: ImportSyncPreview["layout"] = "UNRECOGNIZED",
@@ -110,7 +110,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         defaultWeeklyHours: input.defaultWeeklyHours,
         registrationCorrections: corrections,
         allowMissingEmployeeDetails: true,
-        onLayoutRecognized: (recognized) => {
+        onLayoutRecognized: recognized => {
           layout = recognized;
         },
       });
@@ -118,7 +118,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       if (layout === "FPRE136") fpre136Employees = source.employees;
       missingRegistrations = source.replacement?.missingRegistrations;
       const correctedLines = new Map<string, number>();
-      const sourceMissing = new Set(missingRegistrations?.map((row) => row.line));
+      const sourceMissing = new Set(missingRegistrations?.map(row => row.line));
       let unresolvedIdentity = false;
       for (const row of missingRegistrations ?? []) {
         const registration = corrections.get(row.line);
@@ -139,8 +139,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
           unresolvedIdentity = true;
           block("SOURCE_IDENTITY", "Esta linha não está sem matrícula no arquivo da filial selecionada.", { line });
         }
-      const rejected = source.issues.filter((issue) => issue.rejected);
-      if (rejected.some((issue) => sourceMissing.has(issue.line))) unresolvedIdentity = true;
+      const rejected = source.issues.filter(issue => issue.rejected);
+      if (rejected.some(issue => sourceMissing.has(issue.line))) unresolvedIdentity = true;
       if (!source.replacement || source.replacement.rejectedRows > rejected.length)
         block("SOURCE_PARTIAL", "Há trechos não reconhecidos. Exporte novamente o arquivo completo.");
       for (const issue of source.replacement?.paginationIssues ?? []) block("SOURCE_PARTIAL", issue.message, { line: issue.line });
@@ -154,15 +154,15 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       }
       const matched = new Set<string>(),
         seen = new Set<string>();
-      const outside = input.employees.filter((person) => !eligible(person, command.startDate, command.endDate));
+      const outside = input.employees.filter(person => !eligible(person, command.startDate, command.endDate));
       const replacements: EscalaEmployee[] = [];
-      const registrations = new Set([...input.employees, ...source.employees].map((person) => person.registration));
+      const registrations = new Set([...input.employees, ...source.employees].map(person => person.registration));
       const usedDetails = new Set<string>();
       let unknownAdmissions = 0;
       for (const row of source.employees) {
         const correctedLine = correctedLines.get(row.registration);
         const numeric = correctedLine === undefined ? null : numericRegistration(row.registration);
-        if (numeric !== null && [...registrations].some((other) => other !== row.registration && numericRegistration(other) === numeric)) {
+        if (numeric !== null && [...registrations].some(other => other !== row.registration && numericRegistration(other) === numeric)) {
           unresolvedIdentity = true;
           block(
             "SOURCE_IDENTITY",
@@ -177,7 +177,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         }
         seen.add(row.registration);
         if (!eligible(row, command.startDate, command.endDate)) {
-          const inScope = input.employees.find((person) => person.registration === row.registration && eligible(person, command.startDate, command.endDate));
+          const inScope = input.employees.find(person => person.registration === row.registration && eligible(person, command.startDate, command.endDate));
           if (correctedLine !== undefined) {
             unresolvedIdentity = true;
             block("OUTSIDE_BINDING", "O vínculo da linha com matrícula informada está fora do período. Confira os dados da fonte.", { line: correctedLine });
@@ -188,7 +188,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
           else warnings.push({ code: "OUTSIDE_SCOPE", message: "Um vínculo da fonte está fora do intervalo informado." });
           continue;
         }
-        const matches = input.employees.filter((person) => person.registration === row.registration && eligible(person, command.startDate, command.endDate));
+        const matches = input.employees.filter(person => person.registration === row.registration && eligible(person, command.startDate, command.endDate));
         if (matches.length > 1) {
           if (correctedLine !== undefined) unresolvedIdentity = true;
           block("AMBIGUOUS_REGISTRATION", "Mais de um cadastro corresponde à matrícula. Confira a matrícula completa e as datas de vínculo na origem.", {
@@ -197,7 +197,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
           continue;
         }
         const old = matches[0];
-        if (!old && outside.some((person) => person.registration === row.registration)) {
+        if (!old && outside.some(person => person.registration === row.registration)) {
           if (correctedLine !== undefined) unresolvedIdentity = true;
           block("AMBIGUOUS_REGISTRATION", "O arquivo não confirma o novo vínculo. Confira a matrícula e a admissão no cadastro de origem.", {
             line: correctedLine,
@@ -234,23 +234,22 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         const next: EscalaEmployee = old
           ? structuredClone(old)
           : { ...row, id: `imp-sync-${hash(`${actor.tenantId}\0${current.id}\0${row.registration}\0${row.activeFrom}`).slice(0, 24)}` };
-        if (!old && input.employees.some((person) => person.id === next.id)) {
+        if (!old && input.employees.some(person => person.id === next.id)) {
           block("ID_CONFLICT", "A identificação do novo vínculo colide com um registro atual.");
           continue;
         }
         const fields = source.replacement?.fieldsById[row.id] ?? [];
-        const mappedIds = row.shiftIds.map((id) => {
-          const definition = source.shifts.find((shift) => shift.id === id);
+        const mappedIds = row.shiftIds.map(id => {
+          const definition = source.shifts.find(shift => shift.id === id);
           if (!definition) {
             block("INVALID_CANDIDATE", "Há referência de horário ausente.");
             return id;
           }
-          const collision = candidate.shifts.find((shift) => shift.id === id);
+          const collision = candidate.shifts.find(shift => shift.id === id);
           if (collision && !same(collision.segments, definition.segments)) block("ID_CONFLICT", "A identificação do horário tem marcações diferentes.");
           const identical =
-            candidate.shifts.find(
-              (shift) => (old?.manualShiftBaseIds ?? old?.shiftIds ?? []).includes(shift.id) && same(shift.segments, definition.segments),
-            ) ?? candidate.shifts.find((shift) => same(shift.segments, definition.segments));
+            candidate.shifts.find(shift => (old?.manualShiftBaseIds ?? old?.shiftIds ?? []).includes(shift.id) && same(shift.segments, definition.segments)) ??
+            candidate.shifts.find(shift => same(shift.segments, definition.segments));
           if (identical) return identical.id;
           if (!collision) candidate.shifts.push(definition);
           return id;
@@ -275,7 +274,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         if (old) {
           matched.add(old.id);
           const changed = [...new Set([...Object.keys(old), ...Object.keys(next)])]
-            .filter((field) => !same(old[field as keyof EscalaEmployee], next[field as keyof EscalaEmployee]))
+            .filter(field => !same(old[field as keyof EscalaEmployee], next[field as keyof EscalaEmployee]))
             .sort();
           impact.people[changed.length ? "updated" : "unchanged"].push(personChange(next, changed));
           if (!same(old.sourceSchedule, next.sourceSchedule) || !same(old.shiftIds, next.shiftIds) || old.scheduleMode !== next.scheduleMode)
@@ -302,11 +301,11 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         block("EMPTY_SOURCE", "O arquivo não tem vínculos válidos para o período. Confira a filial e as datas na origem. Ninguém será removido.");
       const removed = unresolvedIdentity
         ? []
-        : input.employees.filter((person) => eligible(person, command.startDate, command.endDate) && !matched.has(person.id));
-      const retained = unresolvedIdentity ? input.employees.filter((person) => !matched.has(person.id)) : outside;
-      impact.people.removed = removed.map((person) => personChange(person));
-      impact.people.unchanged.push(...retained.map((person) => personChange(person)));
-      const removedIds = new Set(removed.map((person) => person.id));
+        : input.employees.filter(person => eligible(person, command.startDate, command.endDate) && !matched.has(person.id));
+      const retained = unresolvedIdentity ? input.employees.filter(person => !matched.has(person.id)) : outside;
+      impact.people.removed = removed.map(person => personChange(person));
+      impact.people.unchanged.push(...retained.map(person => personChange(person)));
+      const removedIds = new Set(removed.map(person => person.id));
       const calendarDays = new Set([...calendar.holidayDates, ...calendar.closedDates]);
       for (const day of input.assignments)
         if (removedIds.has(day.employeeId)) {
@@ -323,7 +322,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
             employeeId: person.id,
           });
       candidate.employees = [...retained, ...replacements];
-      candidate.assignments = input.assignments.filter((day) => !removedIds.has(day.employeeId));
+      candidate.assignments = input.assignments.filter(day => !removedIds.has(day.employeeId));
       // The sector of whoever leaves the team takes its movement priority with it.
       if (candidate.movementPriorities) candidate.movementPriorities = withoutOrphanMovementPriorities(candidate);
     } catch (error) {
@@ -338,7 +337,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         startDate: command.startDate,
         endDate: command.endDate,
         employees: input.employees,
-        onLayoutRecognized: (recognized) => {
+        onLayoutRecognized: recognized => {
           layout = recognized;
         },
       });
@@ -348,7 +347,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         !sourcePeriod ||
         sourcePeriod.startDate > command.startDate ||
         sourcePeriod.endDate < command.endDate ||
-        source.issues.some((issue) => issue.code === "REPORT_PERIOD_CONFLICT")
+        source.issues.some(issue => issue.code === "REPORT_PERIOD_CONFLICT")
       )
         block("SOURCE_PERIOD", "O relatório não cobre todo o período escolhido. Confira as datas e exporte de novo.");
       if (!source.replacement || source.replacement.unrecognizedRows)
@@ -371,9 +370,9 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         else if (issue.code !== "REPORT_PERIOD_CONFLICT" && issue.code !== "NO_ABSENCE_ROWS")
           warnings.push({ code: "SOURCE_WARNING", message: issue.message, line: issue.line });
       }
-      const existing = new Map(input.assignments.map((day) => [key(day), day]));
+      const existing = new Map(input.assignments.map(day => [key(day), day]));
       const incoming = new Map<string, EscalaAssignment>();
-      const employees = new Map(input.employees.map((person) => [person.id, person]));
+      const employees = new Map(input.employees.map(person => [person.id, person]));
       const closedDates = new Set(calendar.closedDates);
       const holidayDates = new Set(calendar.holidayDates);
       let skippedCalendarDays = 0;
@@ -409,7 +408,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         block("EMPTY_SOURCE", "Nenhum afastamento do arquivo se aplica à filial e ao período. Confira o relatório. Nenhum registro será removido.");
       } else {
         candidate.assignments = input.assignments.filter(
-          (day) => !(day.kind === "ABSENCE" && day.date >= command.startDate && day.date <= command.endDate) && !incoming.has(key(day)),
+          day => !(day.kind === "ABSENCE" && day.date >= command.startDate && day.date <= command.endDate) && !incoming.has(key(day)),
         );
         for (const [id, day] of incoming) {
           const old = existing.get(id);
@@ -425,23 +424,23 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
           code: "SOURCE_WARNING",
           message: `A importação confirma ${confirmedManualDays.size} dia(s) lançado(s) manualmente. Após a substituição, esses dias terão origem na importação e só poderão ser alterados pela administração.`,
         });
-      impact.people.unchanged = input.employees.map((person) => personChange(person));
+      impact.people.unchanged = input.employees.map(person => personChange(person));
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       block("SOURCE_INVALID", error instanceof EscalaError ? error.message : "Não foi possível ler o relatório de afastamentos. Exporte o FPHI105 de novo.");
     }
   }
   const journeyCodes = fpre136Employees?.length ? await reviewFpre136JourneyCodes(fpre136Employees, db) : undefined;
-  const missingJourneys = (journeyCodes ?? []).filter((reference) => reference.code === null);
+  const missingJourneys = (journeyCodes ?? []).filter(reference => reference.code === null);
   for (const reference of missingJourneys) block("SOURCE_JOURNEY_CODE", missingFpre136JourneyCodeMessage(reference.markings));
   const structuredJourneys = missingJourneys.length <= MAX_IMPORT_SYNC_JOURNEY_CODES ? missingJourneys : [];
-  const creatableJourneys = structuredJourneys.filter((reference) => reference.canCreate).map((reference) => reference.markings);
+  const creatableJourneys = structuredJourneys.filter(reference => reference.canCreate).map(reference => reference.markings);
   if (candidate.employees.length > 250) block("TOO_MANY_PEOPLE", "O resultado excede 250 colaboradores.");
   candidate.employees.sort((a, b) => a.id.localeCompare(b.id));
   candidate.assignments.sort((a, b) => key(a).localeCompare(key(b)));
-  const before = new Map(input.assignments.map((day) => [key(day), day])),
-    after = new Map(candidate.assignments.map((day) => [key(day), day]));
-  const people = new Map([...input.employees, ...candidate.employees].map((person) => [person.id, person]));
+  const before = new Map(input.assignments.map(day => [key(day), day])),
+    after = new Map(candidate.assignments.map(day => [key(day), day]));
+  const people = new Map([...input.employees, ...candidate.employees].map(person => [person.id, person]));
   let operationalAssignmentChanged = false;
   for (const id of [...new Set([...before.keys(), ...after.keys()])].sort()) {
     const old = before.get(id),
@@ -492,12 +491,12 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       block("MANUAL_REFERENCE_CONFLICT", "O resultado exige resolver referências ou atribuições manuais.");
     for (const day of input.assignments)
       if (day.kind === "WORK" && day.locked === true) {
-        const person = parsed.employees.find((person) => person.id === day.employeeId);
+        const person = parsed.employees.find(person => person.id === day.employeeId);
         if (
           person &&
           !person.shiftIds.includes(day.shiftId ?? "") &&
           person.manualShiftByDate?.[day.date] !== day.shiftId &&
-          !isSaturdayClockDay(person, day, new Map(parsed.shifts.map((shift) => [shift.id, shift])))
+          !isSaturdayClockDay(person, day, new Map(parsed.shifts.map(shift => [shift.id, shift])))
         )
           block("PROTECTED_ASSIGNMENT", "A referência importada retiraria o horário de um trabalho protegido.", { employeeId: day.employeeId, date: day.date });
       }
@@ -539,7 +538,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
     canApply: blockers.length === 0 && !noChanges,
     ...(missingRegistrations?.length ? { missingRegistrations } : {}),
     ...(missingEmployeeDetails.length ? { missingEmployeeDetails } : {}),
-    ...(structuredJourneys.length ? { missingJourneyCodes: structuredJourneys.map((reference) => reference.markings) } : {}),
+    ...(structuredJourneys.length ? { missingJourneyCodes: structuredJourneys.map(reference => reference.markings) } : {}),
     ...(creatableJourneys.length ? { creatableJourneyCodes: creatableJourneys } : {}),
     impact,
     blockers,
@@ -601,7 +600,7 @@ export async function applyAdminImport(actor: EscalaActor, raw: ImportSyncComman
   check(result.preview);
   const workspace = await saveEscala(actor, current.id, command.expectedRevision, result.candidate, false, {
     adminImport: {
-      removedAbsenceKeys: command.purpose === "ABSENCES" ? result.preview.impact.absences.removed.map((day) => key({ ...day, kind: "ABSENCE" })) : [],
+      removedAbsenceKeys: command.purpose === "ABSENCES" ? result.preview.impact.absences.removed.map(day => key({ ...day, kind: "ABSENCE" })) : [],
       invalidatesApproval: result.preview.effect.approvalInvalidated,
       audit: {
         purpose: command.purpose,

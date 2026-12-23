@@ -21,15 +21,21 @@ export type ScheduleReportSource = { workspaceId: string; revision: number };
 type ScheduleReportDay = "Sábado" | "Domingo";
 type ScheduleReportPerson = { branchCode: string; registration: string; name: string; role: string };
 type ShiftChangeRow = ScheduleReportPerson & {
-  code: string | null; clock: string; date: string; day?: ScheduleReportDay;
-  previousCode?: string | null; previousClock?: string;
+  code: string | null;
+  clock: string;
+  date: string;
+  day?: ScheduleReportDay;
+  previousCode?: string | null;
+  previousClock?: string;
 };
 type NewShiftRow = { code: string | null; clock: string; minutes: number; branches: string[]; people: number; since: string };
 type PendingRow = ScheduleReportPerson & { reason: string };
 export type ScheduleReport = {
   month: string;
   sources: { branchCode: string; branchName: string; revision: number; published: boolean }[];
-  newShifts: NewShiftRow[]; changes: ShiftChangeRow[]; pending: PendingRow[];
+  newShifts: NewShiftRow[];
+  changes: ShiftChangeRow[];
+  pending: PendingRow[];
 };
 
 type Track = "week" | "saturday" | "sunday";
@@ -39,8 +45,8 @@ type Codes = { payroll: Awaited<ReturnType<typeof registeredValidatorClocks>>; c
 type Baseline = { code: string | null; week?: Clock; saturday?: Clock };
 
 const clockOf = (marks: TurnoClockMarks): Clock => ({ key: markingKey(marks), marks });
-const trackOf = (date: string): Track => dayOfWeek(date) === 5 ? "saturday" : dayOfWeek(date) === 6 ? "sunday" : "week";
-const trackLabel = (track: Track): ScheduleReportDay | undefined => track === "saturday" ? "Sábado" : track === "sunday" ? "Domingo" : undefined;
+const trackOf = (date: string): Track => (dayOfWeek(date) === 5 ? "saturday" : dayOfWeek(date) === 6 ? "sunday" : "week");
+const trackLabel = (track: Track): ScheduleReportDay | undefined => (track === "saturday" ? "Sábado" : track === "sunday" ? "Domingo" : undefined);
 const shortDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}`;
 const payrollText = (code: number) => String(code).padStart(4, "0");
 
@@ -59,7 +65,8 @@ type CurrentCode = Awaited<ReturnType<typeof readShiftCodeHistory>>;
 /** The clock payroll currently holds. A Saturday without its own marks follows the weekday. */
 function payrollBaseline(source: EscalaEmployee["sourceSchedule"], currentCode?: CurrentCode): Baseline {
   if (source?.report !== "FPRE136") return { code: null };
-  const weekday = readImportedClockMarks(source.weekday), saturday = readImportedClockMarks(source.saturday);
+  const weekday = readImportedClockMarks(source.weekday),
+    saturday = readImportedClockMarks(source.saturday);
   const saved = /^\d{1,10}$/.test(source.code) && Number(source.code) > 0 ? Number(source.code) : null;
   const current = saved !== null && weekday && currentCode ? currentCode(saved, weekday) : saved;
   const code = current === null ? null : payrollText(current);
@@ -67,8 +74,14 @@ function payrollBaseline(source: EscalaEmployee["sourceSchedule"], currentCode?:
 }
 
 function codeFor(clock: Clock, day: Day, employee: EscalaEmployee, baseline: Baseline, codes: Codes, currentCode: CurrentCode): string | null {
-  const manual = employee.manualShiftOverrides?.find(entry => entry.shiftId === day.shiftId && day.date >= entry.effectiveFrom
-    && day.date <= entry.effectiveUntil && entry.catalogCode !== null && markingKey(entry.markings) === clock.key);
+  const manual = employee.manualShiftOverrides?.find(
+    entry =>
+      entry.shiftId === day.shiftId &&
+      day.date >= entry.effectiveFrom &&
+      day.date <= entry.effectiveUntil &&
+      entry.catalogCode !== null &&
+      markingKey(entry.markings) === clock.key,
+  );
   // A code whose clock an administrator changed later no longer names this shift.
   const chosen = manual?.catalogCode == null ? null : currentCode(manual.catalogCode, clock.marks);
   if (chosen !== null) return payrollText(chosen);
@@ -89,8 +102,11 @@ async function readCodes(shifts: readonly EscalaShift[]): Promise<Codes> {
     return { firstIn, firstOut, secondIn, secondOut };
   });
   for (let offset = 0; offset < predicates.length; offset += 250) {
-    const rows = await prisma.globalShiftCatalogEntry.findMany({ where: { OR: predicates.slice(offset, offset + 250) },
-      select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true }, orderBy: { code: "asc" } });
+    const rows = await prisma.globalShiftCatalogEntry.findMany({
+      where: { OR: predicates.slice(offset, offset + 250) },
+      select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true },
+      orderBy: { code: "asc" },
+    });
     for (const row of rows) {
       const marks = [row.firstIn, row.firstOut, row.secondIn, row.secondOut].map(minutesClock);
       if (marks.every(mark => mark !== null)) catalog.set(marks.join("|"), row.code);
@@ -103,8 +119,8 @@ async function readCodes(shifts: readonly EscalaShift[]): Promise<Codes> {
 function personDays(employee: EscalaEmployee, activeDates: string[], work: Day[], absent: boolean): Day[] | "AMBIGUOUS" {
   if (work.length) return [...work].sort((a, b) => a.date.localeCompare(b.date));
   if (absent) return [];
-  const normal = employee.fixedImportedShiftId && employee.shiftIds.includes(employee.fixedImportedShiftId)
-    ? [employee.fixedImportedShiftId] : employee.shiftIds;
+  const normal =
+    employee.fixedImportedShiftId && employee.shiftIds.includes(employee.fixedImportedShiftId) ? [employee.fixedImportedShiftId] : employee.shiftIds;
   const days: Day[] = [];
   for (const date of activeDates) {
     if (trackOf(date) !== "week") continue;
@@ -117,8 +133,16 @@ function personDays(employee: EscalaEmployee, activeDates: string[], work: Day[]
 }
 
 /** One row per date on which the clock of a weekday, Saturday or Sunday stops matching what came before. */
-function personChanges(person: ScheduleReportPerson, employee: EscalaEmployee, days: Day[], shifts: ReadonlyMap<string, EscalaShift>,
-  baseline: Baseline, codes: Codes, currentCode: CurrentCode, seen: (clock: Clock, code: string | null, date: string) => void) {
+function personChanges(
+  person: ScheduleReportPerson,
+  employee: EscalaEmployee,
+  days: Day[],
+  shifts: ReadonlyMap<string, EscalaShift>,
+  baseline: Baseline,
+  codes: Codes,
+  currentCode: CurrentCode,
+  seen: (clock: Clock, code: string | null, date: string) => void,
+) {
   const current: Record<Track, { clock?: Clock; code: string | null }> = {
     week: { clock: baseline.week, code: baseline.code },
     saturday: { clock: baseline.saturday, code: baseline.code },
@@ -129,24 +153,39 @@ function personChanges(person: ScheduleReportPerson, employee: EscalaEmployee, d
   for (const day of days) {
     const shift = day.shiftId ? shifts.get(day.shiftId) : undefined;
     const result = shift && markingsFromShift(shift);
-    if (!result?.ok) { unreadable.push(shortDate(day.date)); continue; }
-    const clock = clockOf(result.markings), track = trackOf(day.date);
+    if (!result?.ok) {
+      unreadable.push(shortDate(day.date));
+      continue;
+    }
+    const clock = clockOf(result.markings),
+      track = trackOf(day.date);
     const code = codeFor(clock, day, employee, baseline, codes, currentCode);
     seen(clock, code, day.date);
     const before = current[track];
     if (before.clock?.key === clock.key) continue;
     current[track] = { clock, code };
     // Weekday and weekend moving to the same new clock is one change, not one per kind of day.
-    const same = emitted.find(entry => entry.track !== track && entry.key === clock.key
-      && entry.previous === before.clock?.key && current[entry.track].clock?.key === clock.key);
+    const same = emitted.find(
+      entry => entry.track !== track && entry.key === clock.key && entry.previous === before.clock?.key && current[entry.track].clock?.key === clock.key,
+    );
     if (same) {
       if (track === "week") delete same.row.day;
       continue;
     }
     const label = trackLabel(track);
-    emitted.push({ track, key: clock.key, previous: before.clock?.key, row: { ...person, code, clock: clockLabel(clock.marks),
-      date: day.date, ...(label ? { day: label } : {}),
-      ...(before.clock ? { previousCode: before.code, previousClock: clockLabel(before.clock.marks) } : {}) } });
+    emitted.push({
+      track,
+      key: clock.key,
+      previous: before.clock?.key,
+      row: {
+        ...person,
+        code,
+        clock: clockLabel(clock.marks),
+        date: day.date,
+        ...(label ? { day: label } : {}),
+        ...(before.clock ? { previousCode: before.code, previousClock: clockLabel(before.clock.marks) } : {}),
+      },
+    });
   }
   return { rows: emitted.map(entry => entry.row), unreadable };
 }
@@ -188,7 +227,8 @@ export async function buildScheduleReport(actor: EscalaActor, month: string, sou
   }
   for (const markings of fpre113?.markingsByCode.values() ?? []) payrollClocks.add(markings.replaceAll(" ", "|"));
 
-  const changes: ShiftChangeRow[] = [], pending: PendingRow[] = [];
+  const changes: ShiftChangeRow[] = [],
+    pending: PendingRow[] = [];
   const newShifts = new Map<string, NewShiftRow & { keys: Set<string> }>();
   for (const workspace of workspaces) {
     const input = turnoExportPeriodInput(workspace.input);
@@ -201,10 +241,13 @@ export async function buildScheduleReport(actor: EscalaActor, month: string, sou
       if (!activeDates.length) continue;
       const person = { branchCode, registration: employee.registration, name: employee.name, role: employee.role };
       const days = personDays(employee, activeDates, index.work(employee), absent.has(employee.id));
-      if (days === "AMBIGUOUS") { pending.push({ ...person, reason: "Mais de um horário de referência e nenhum dia de trabalho na grade." }); continue; }
+      if (days === "AMBIGUOUS") {
+        pending.push({ ...person, reason: "Mais de um horário de referência e nenhum dia de trabalho na grade." });
+        continue;
+      }
       if (!days.length) continue;
       const current = workforce.get(employee.registration);
-      if (current && (current.branchCode !== branchCode || current.listed === false || current.dismissedFrom && current.dismissedFrom <= today)) {
+      if (current && (current.branchCode !== branchCode || current.listed === false || (current.dismissedFrom && current.dismissedFrom <= today))) {
         pending.push({ ...person, reason: "Cadastro mudou de filial ou saiu da base. Confira antes de alterar o horário." });
         continue;
       }
@@ -227,19 +270,26 @@ export async function buildScheduleReport(actor: EscalaActor, month: string, sou
       if (result.rows.some(row => row.code === null)) pending.push({ ...person, reason: "Horário sem código. Cadastre em Administração, Turnos e códigos." });
     }
   }
-  const byPerson = (a: ScheduleReportPerson, b: ScheduleReportPerson) => a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true })
-    || a.name.localeCompare(b.name, "pt-BR") || a.registration.localeCompare(b.registration);
+  const byPerson = (a: ScheduleReportPerson, b: ScheduleReportPerson) =>
+    a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true }) ||
+    a.name.localeCompare(b.name, "pt-BR") ||
+    a.registration.localeCompare(b.registration);
   changes.sort((a, b) => byPerson(a, b) || a.date.localeCompare(b.date));
   pending.sort(byPerson);
   // Access can be revoked while the report is being assembled.
   await requireEscalaCapability(actor, "export.integration");
   return {
     month,
-    sources: workspaces.map(workspace => ({ branchCode: canonicalBranchCode(workspace.input.branchCode), branchName: workspace.input.branchName,
-      revision: workspace.revision, published: workspace.status === "PUBLISHED" }))
+    sources: workspaces
+      .map(workspace => ({
+        branchCode: canonicalBranchCode(workspace.input.branchCode),
+        branchName: workspace.input.branchName,
+        revision: workspace.revision,
+        published: workspace.status === "PUBLISHED",
+      }))
       .sort((a, b) => a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true })),
-    newShifts: [...newShifts.values()].map(({ keys, ...row }) => ({ ...row, people: keys.size,
-      branches: row.branches.sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })) }))
+    newShifts: [...newShifts.values()]
+      .map(({ keys, ...row }) => ({ ...row, people: keys.size, branches: row.branches.sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })) }))
       .sort((a, b) => (a.code ?? "~").localeCompare(b.code ?? "~", "pt-BR", { numeric: true }) || a.clock.localeCompare(b.clock)),
     changes,
     pending,

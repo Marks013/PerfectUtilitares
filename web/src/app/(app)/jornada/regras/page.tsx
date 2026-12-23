@@ -13,19 +13,13 @@ export const metadata = {
 const diasValidos = ["util", "sabado", "domingo", "feriado"] as const;
 
 function normalizeDiasValidos(dias: string[]) {
-  return dias.filter(
-    (dia): dia is JornadaRuleFormValues["diasValidos"][number] =>
-      diasValidos.includes(dia as (typeof diasValidos)[number]),
-  );
+  return dias.filter((dia): dia is JornadaRuleFormValues["diasValidos"][number] => diasValidos.includes(dia as (typeof diasValidos)[number]));
 }
 
 export default async function RegrasPage() {
   const session = await auth();
 
-  if (
-    session?.user.status !== "ACTIVE" ||
-    session.user.role !== "ADMIN"
-  ) {
+  if (session?.user.status !== "ACTIVE" || session.user.role !== "ADMIN") {
     redirect("/dashboard");
   }
 
@@ -62,14 +56,12 @@ export default async function RegrasPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold app-text">Regras</h1>
-        <p className="mt-1 text-sm app-text-muted">
-          Jornadas usadas na validação manual.
-        </p>
+        <p className="mt-1 text-sm app-text-muted">Jornadas usadas na validação manual.</p>
       </div>
 
       <JornadaRulesManager
         canManage
-        initialRules={rules.map((rule) => ({
+        initialRules={rules.map(rule => ({
           ...rule,
           diasValidos: normalizeDiasValidos(rule.diasValidos),
           createdAt: rule.createdAt.toISOString(),
@@ -78,7 +70,7 @@ export default async function RegrasPage() {
       />
       <JornadaExceptionsManager
         users={users}
-        initialExceptions={exceptions.map((exception) => ({
+        initialExceptions={exceptions.map(exception => ({
           ...exception,
           createdAt: exception.createdAt.toISOString(),
           updatedAt: exception.updatedAt.toISOString(),

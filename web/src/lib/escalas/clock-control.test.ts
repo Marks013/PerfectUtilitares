@@ -13,7 +13,10 @@ describe("troca para sem controle de horário na ficha", () => {
     const work = (date: string, employeeId = "e"): EscalaAssignment => ({ employeeId, date, kind: "WORK", shiftId: input.shifts[0].id, locked: true });
     input.assignments = [work("2026-11-09"), work("2026-11-10"), work("2026-11-11", "outra"), work("2026-11-15")];
     expect(presenceDaysFor(input, person)).toEqual([
-      work("2026-11-09"), { employeeId: "e", date: "2026-11-10", kind: "DUTY", locked: true }, work("2026-11-11", "outra"), work("2026-11-15"),
+      work("2026-11-09"),
+      { employeeId: "e", date: "2026-11-10", kind: "DUTY", locked: true },
+      work("2026-11-11", "outra"),
+      work("2026-11-15"),
     ]);
     expect(presenceDaysFor(input, { ...person, scheduleMode: "TIMED" })).toBe(input.assignments);
   });

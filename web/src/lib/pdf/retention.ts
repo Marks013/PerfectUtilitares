@@ -37,9 +37,7 @@ export async function cleanupCompletedPdfJobInputs(jobId: string) {
   });
   if (!job) return { removed: 0 };
 
-  const removals = await Promise.allSettled(
-    job.artifacts.map((artifact) => removePdfStorageKey(artifact.storageKey)),
-  );
+  const removals = await Promise.allSettled(job.artifacts.map(artifact => removePdfStorageKey(artifact.storageKey)));
   const removedArtifactIds: string[] = [];
   let remainingInputBytes = BigInt(0);
 
@@ -82,9 +80,7 @@ export async function cleanupCompletedPdfJobInputs(jobId: string) {
 }
 
 export async function cleanupExpiredPdfJobs(now = new Date()) {
-  const staleRunningBefore = new Date(
-    now.getTime() - PDF_STALE_RUNNING_JOB_HOURS * 60 * 60 * 1_000,
-  );
+  const staleRunningBefore = new Date(now.getTime() - PDF_STALE_RUNNING_JOB_HOURS * 60 * 60 * 1_000);
   const expiredJobs = await prisma.pdfJob.findMany({
     where: {
       OR: [
@@ -117,8 +113,7 @@ export async function cleanupExpiredPdfJobs(now = new Date()) {
         data: {
           completedAt: now,
           errorCode: "PDF_JOB_STALE",
-          errorMessage:
-            "O processamento foi interrompido e os arquivos expiraram.",
+          errorMessage: "O processamento foi interrompido e os arquivos expiraram.",
           expiresAt: now,
           status: "EXPIRED",
         },
@@ -154,12 +149,14 @@ export async function cleanupExpiredPdfJobs(now = new Date()) {
       });
       // A failed removal must not keep a full page of expired jobs at the
       // front of the maintenance queue on every pass.
-      await prisma.pdfJob.updateMany({
-        where: { id: job.id, status: "EXPIRED", expiresAt: { lte: now } },
-        data: { expiresAt: new Date(now.getTime() + FILE_DELETION_RETRY_MS) },
-      }).catch((retryError) => {
-        Sentry.captureException(retryError, { tags: { pdfRetentionReschedule: true } });
-      });
+      await prisma.pdfJob
+        .updateMany({
+          where: { id: job.id, status: "EXPIRED", expiresAt: { lte: now } },
+          data: { expiresAt: new Date(now.getTime() + FILE_DELETION_RETRY_MS) },
+        })
+        .catch(retryError => {
+          Sentry.captureException(retryError, { tags: { pdfRetentionReschedule: true } });
+        });
     }
   }
 

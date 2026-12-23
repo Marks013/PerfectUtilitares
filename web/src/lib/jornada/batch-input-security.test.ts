@@ -22,24 +22,20 @@ describe("Jornada XLSX resource limits", { timeout: 30_000 }, () => {
     ["3", "XFE3", "índice de coluna"],
     ["3", "ZZZZZZZZ3", "referência de célula"],
   ])("rejects row %s and cell %s before allocating a sparse array", async (row, cell, error) => {
-    const zip = workbook(
-      `<worksheet><sheetData><row r="${row}"><c r="${cell}"><v>1</v></c></row></sheetData></worksheet>`,
-    );
+    const zip = workbook(`<worksheet><sheetData><row r="${row}"><c r="${cell}"><v>1</v></c></row></sheetData></worksheet>`);
     await expect(parseJornadaBatchXlsx(zip)).rejects.toThrow(error);
   });
 
   it("keeps valid sparse positions at Excel's row and column boundaries", async () => {
-    const zip = workbook(
-      '<worksheet><sheetData><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>',
-    );
+    const zip = workbook('<worksheet><sheetData><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>');
     const { rows } = await parseJornadaBatchXlsx(zip);
     expect(rows[1_048_575]?.[16_383]).toBe(1);
   });
 
   it("não deixa célula ou linha vazia formatada engolir a seguinte", async () => {
     const zip = workbook(
-      '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" s="2"/><c r="C1"><v>3</v></c><c r="D1" s="2"/><c r="E1"><v>5</v></c></row>'
-      + '<row r="2" s="1"/><row r="3"><c r="A3"><v>9</v></c></row></sheetData></worksheet>',
+      '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" s="2"/><c r="C1"><v>3</v></c><c r="D1" s="2"/><c r="E1"><v>5</v></c></row>' +
+        '<row r="2" s="1"/><row r="3"><c r="A3"><v>9</v></c></row></sheetData></worksheet>',
     );
     const { rows } = await parseJornadaBatchXlsx(zip);
     expect(rows).toEqual([[1, "", 3, "", 5], [], [9]]);
@@ -57,10 +53,13 @@ describe("Jornada XLSX resource limits", { timeout: 30_000 }, () => {
   });
 
   const sheetName = "xl/worksheets/sheet1.xml";
-  const minimal = () => Buffer.from(zipSync({
-    [sheetName]: strToU8('<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>'),
-    "xl/media/image1.png": strToU8("não é usado".repeat(100)),
-  }));
+  const minimal = () =>
+    Buffer.from(
+      zipSync({
+        [sheetName]: strToU8('<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>'),
+        "xl/media/image1.png": strToU8("não é usado".repeat(100)),
+      }),
+    );
 
   it.each([
     ["arquivo truncado", (zip: Buffer) => zip.subarray(0, zip.length - 30)],

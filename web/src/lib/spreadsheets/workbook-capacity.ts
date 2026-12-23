@@ -31,27 +31,30 @@ export async function withWorkbookCapacity<T>(
   let activeOperation: Promise<T> | undefined;
   try {
     assertWorkbookActive(controller.signal, errors);
-    return await prisma.$transaction(async (tx) => {
-      assertWorkbookActive(controller.signal, errors);
-      for (let slot = 1; slot <= 2; slot += 1) {
-        const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
+    return await prisma.$transaction(
+      async tx => {
+        assertWorkbookActive(controller.signal, errors);
+        for (let slot = 1; slot <= 2; slot += 1) {
+          const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
           SELECT pg_try_advisory_xact_lock(${LOCK_NAMESPACE}, ${slot}) AS "acquired"
         `;
-        if (!lock?.acquired) continue;
-        try {
-          assertWorkbookActive(controller.signal, errors);
-          activeOperation = operation(controller.signal);
-          const result = await activeOperation;
-          assertWorkbookActive(controller.signal, errors);
-          return result;
-        } catch (error) {
-          failedInOperation = true;
-          operationError = error;
-          throw error;
+          if (!lock?.acquired) continue;
+          try {
+            assertWorkbookActive(controller.signal, errors);
+            activeOperation = operation(controller.signal);
+            const result = await activeOperation;
+            assertWorkbookActive(controller.signal, errors);
+            return result;
+          } catch (error) {
+            failedInOperation = true;
+            operationError = error;
+            throw error;
+          }
         }
-      }
-      throw errors.create("BUSY");
-    }, { maxWait: 5_000, timeout: 120_000 });
+        throw errors.create("BUSY");
+      },
+      { maxWait: 5_000, timeout: 120_000 },
+    );
   } catch (error) {
     const hadOperationError = failedInOperation;
     const savedOperationError = operationError;

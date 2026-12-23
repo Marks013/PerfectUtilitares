@@ -4,10 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import type {
-  InvitationFormValues,
-  TenantFormValues,
-} from "./users-manager-model";
+import type { InvitationFormValues, TenantFormValues } from "./users-manager-model";
 import {
   type Invitation,
   invitationDefaults,
@@ -24,20 +21,9 @@ import {
   type UserEditValues,
   type UsersManagerProps,
 } from "./users-manager-model";
-import {
-  saveManagedUser,
-  deleteManagedUser,
-  createManagedTenant,
-  createUserInvitation,
-  copyInvitationUrl,
-} from "./users-manager-api";
+import { saveManagedUser, deleteManagedUser, createManagedTenant, createUserInvitation, copyInvitationUrl } from "./users-manager-api";
 
-export function useUsersManager({
-  initialUsers,
-  initialTenants,
-  initialInvitations,
-  currentUserId,
-}: UsersManagerProps) {
+export function useUsersManager({ initialUsers, initialTenants, initialInvitations, currentUserId }: UsersManagerProps) {
   const queryClient = useQueryClient();
   const [users, setUsers] = useState(() => sortUsers(initialUsers));
   const [tenants, setTenants] = useState(() => sortTenants(initialTenants));
@@ -56,22 +42,13 @@ export function useUsersManager({
   const [copyInviteError, setCopyInviteError] = useState<string | null>(null);
 
   const firstTenantId = tenants[0]?.id ?? "";
-  const tenantOptions = useMemo(
-    () => tenants.map((tenant) => ({ value: tenant.id, label: tenant.name })),
-    [tenants],
-  );
+  const tenantOptions = useMemo(() => tenants.map(tenant => ({ value: tenant.id, label: tenant.name })), [tenants]);
 
   const editForm = useForm<UserEditInput, unknown, UserEditValues>({
     resolver: zodResolver(userEditSchema),
-    values: editingUser
-      ? userEditDefaults(editingUser, firstTenantId)
-      : undefined,
+    values: editingUser ? userEditDefaults(editingUser, firstTenantId) : undefined,
   });
-  const invitationForm = useForm<
-    InvitationFormInput,
-    unknown,
-    InvitationFormValues
-  >({
+  const invitationForm = useForm<InvitationFormInput, unknown, InvitationFormValues>({
     resolver: zodResolver(invitationFormSchema),
     defaultValues: invitationDefaults(firstTenantId),
   });
@@ -81,23 +58,10 @@ export function useUsersManager({
   });
 
   const saveMutation = useMutation({
-    mutationFn: ({
-      user,
-      values,
-    }: {
-      user: ManagedUser;
-      values: UserEditValues;
-      context: number;
-      submittedFields: string;
-    }) => saveManagedUser(user, values),
+    mutationFn: ({ user, values }: { user: ManagedUser; values: UserEditValues; context: number; submittedFields: string }) => saveManagedUser(user, values),
     onSuccess(user, { context, submittedFields }) {
-      setUsers((current) =>
-        sortUsers(current.map((item) => (item.id === user.id ? user : item))),
-      );
-      if (
-        context === editingContext.current &&
-        JSON.stringify(editForm.getValues()) === submittedFields
-      ) {
+      setUsers(current => sortUsers(current.map(item => (item.id === user.id ? user : item))));
+      if (context === editingContext.current && JSON.stringify(editForm.getValues()) === submittedFields) {
         activeUser.current = user;
         setEditingUserState(user);
         editForm.reset(userEditDefaults(user, firstTenantId));
@@ -114,7 +78,7 @@ export function useUsersManager({
         return;
       }
 
-      setUsers((current) => current.filter((item) => item.id !== user.id));
+      setUsers(current => current.filter(item => item.id !== user.id));
       void queryClient.invalidateQueries({ queryKey: ["admin", "usage"] });
       if (activeUser.current?.id === user.id) {
         setEditingUser(null);
@@ -126,7 +90,7 @@ export function useUsersManager({
     mutationFn: createManagedTenant,
     onSuccess(tenant) {
       const created = { ...tenant, _count: tenant._count ?? { users: 0 } };
-      setTenants((current) => sortTenants([...current, created]));
+      setTenants(current => sortTenants([...current, created]));
       tenantForm.reset({ name: "", slug: "" });
       invitationForm.setValue("tenantId", tenant.id);
     },
@@ -138,7 +102,7 @@ export function useUsersManager({
       setInviteSent(invitation);
       setCopiedInvite(false);
       setCopyInviteError(null);
-      setInvitations((current) => [invitation, ...current.filter(({ id }) => id !== invitation.id)].slice(0, 50));
+      setInvitations(current => [invitation, ...current.filter(({ id }) => id !== invitation.id)].slice(0, 50));
       if (invitation.deliveryStatus !== "PENDING" && invitation.deliveryStatus !== "REJECTED") {
         invitationForm.reset(invitationDefaults(invitation.tenantId));
       }
@@ -160,30 +124,24 @@ export function useUsersManager({
       setCopiedInvite(true);
     } catch {
       setCopiedInvite(false);
-      setCopyInviteError(
-        "Não foi possível copiar automaticamente. Selecione o link e copie manualmente.",
-      );
+      setCopyInviteError("Não foi possível copiar automaticamente. Selecione o link e copie manualmente.");
     }
   }
 
-  function submitEdit(
-    event?: Parameters<ReturnType<typeof editForm.handleSubmit>>[0],
-  ) {
+  function submitEdit(event?: Parameters<ReturnType<typeof editForm.handleSubmit>>[0]) {
     const user = activeUser.current;
     const context = editingContext.current;
     const submittedFields = JSON.stringify(editForm.getValues());
-    return editForm.handleSubmit((values) => {
+    return editForm.handleSubmit(values => {
       if (!user || context !== editingContext.current) return;
       saveMutation.mutate({ user, values, context, submittedFields });
     })(event);
   }
-  const submitInvitation = invitationForm.handleSubmit((values) => {
+  const submitInvitation = invitationForm.handleSubmit(values => {
     setInviteSent(null);
     inviteMutation.mutate(values);
   });
-  const submitTenant = tenantForm.handleSubmit((values) =>
-    tenantMutation.mutate(values),
-  );
+  const submitTenant = tenantForm.handleSubmit(values => tenantMutation.mutate(values));
 
   return {
     users,

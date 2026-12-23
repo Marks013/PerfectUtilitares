@@ -5,11 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Pencil, Plus, Power, Save, X } from "lucide-react";
 import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import {
-  jornadaRuleSchema,
-  type JornadaRuleFormInput,
-  type JornadaRuleFormValues,
-} from "@/lib/jornada/rule-schema";
+import { jornadaRuleSchema, type JornadaRuleFormInput, type JornadaRuleFormValues } from "@/lib/jornada/rule-schema";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
@@ -51,13 +47,7 @@ function sortRules(rules: JornadaRule[]) {
 
 const getErrorMessage = (response: Response) => readResponseErrorMessage(response, "Falha ao salvar regra");
 
-export function JornadaRulesManager({
-  initialRules,
-  canManage,
-}: {
-  initialRules: JornadaRule[];
-  canManage: boolean;
-}) {
+export function JornadaRulesManager({ initialRules, canManage }: { initialRules: JornadaRule[]; canManage: boolean }) {
   const [rules, setRules] = useState(() => sortRules(initialRules));
   const [editingId, setEditingId] = useState<string | null>(null);
   const editorVersion = useRef(0);
@@ -78,29 +68,15 @@ export function JornadaRulesManager({
     }
   }, [form, horasSemanais]);
 
-  const editingRule = useMemo(
-    () => rules.find((rule) => rule.id === editingId) ?? null,
-    [editingId, rules],
-  );
+  const editingRule = useMemo(() => rules.find(rule => rule.id === editingId) ?? null, [editingId, rules]);
 
   const saveMutation = useMutation({
-    mutationFn: async ({
-      id,
-      values,
-    }: {
-      id: string | null;
-      values: JornadaRuleFormValues;
-      version: number;
-      draft: string;
-    }) => {
-      const response = await fetch(
-        id ? `/api/jornada/regras/${id}` : "/api/jornada/regras",
-        {
-          method: id ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(values),
-        },
-      );
+    mutationFn: async ({ id, values }: { id: string | null; values: JornadaRuleFormValues; version: number; draft: string }) => {
+      const response = await fetch(id ? `/api/jornada/regras/${id}` : "/api/jornada/regras", {
+        method: id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
 
       if (!response.ok) {
         throw new Error(await getErrorMessage(response));
@@ -109,18 +85,13 @@ export function JornadaRulesManager({
       return (await response.json()) as JornadaRule;
     },
     onSuccess(rule, submitted) {
-      setRules((current) => {
-        const exists = current.some((item) => item.id === rule.id);
-        const next = exists
-          ? current.map((item) => (item.id === rule.id ? rule : item))
-          : [rule, ...current];
+      setRules(current => {
+        const exists = current.some(item => item.id === rule.id);
+        const next = exists ? current.map(item => (item.id === rule.id ? rule : item)) : [rule, ...current];
 
         return sortRules(next);
       });
-      if (
-        editorVersion.current === submitted.version &&
-        JSON.stringify(form.getValues()) === submitted.draft
-      ) {
+      if (editorVersion.current === submitted.version && JSON.stringify(form.getValues()) === submitted.draft) {
         newRule();
       }
     },
@@ -139,9 +110,7 @@ export function JornadaRulesManager({
       return (await response.json()) as JornadaRule;
     },
     onSuccess(rule) {
-      setRules((current) =>
-        sortRules(current.map((item) => (item.id === rule.id ? rule : item))),
-      );
+      setRules(current => sortRules(current.map(item => (item.id === rule.id ? rule : item))));
       if (editingId === rule.id) {
         newRule();
       }
@@ -173,9 +142,7 @@ export function JornadaRulesManager({
   function submit(event: SubmitEvent<HTMLFormElement>) {
     const version = editorVersion.current;
     const draft = JSON.stringify(form.getValues());
-    return form.handleSubmit((values) =>
-      saveMutation.mutate({ id: editingId, values, version, draft }),
-    )(event);
+    return form.handleSubmit(values => saveMutation.mutate({ id: editingId, values, version, draft }))(event);
   }
 
   return (
@@ -183,14 +150,8 @@ export function JornadaRulesManager({
       <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold app-text">
-              {editingRule ? "Editar regra" : "Nova regra"}
-            </h2>
-            <p className="mt-1 text-sm app-text-muted">
-              {canManage
-                ? "Configuração usada pela validação manual."
-                : "Somente administradores alteram regras."}
-            </p>
+            <h2 className="text-base font-semibold app-text">{editingRule ? "Editar regra" : "Nova regra"}</h2>
+            <p className="mt-1 text-sm app-text-muted">{canManage ? "Configuração usada pela validação manual." : "Somente administradores alteram regras."}</p>
           </div>
           {editingRule ? (
             <button
@@ -207,11 +168,7 @@ export function JornadaRulesManager({
         <form onSubmit={submit} className="mt-5 space-y-4">
           <label className="block text-sm font-medium app-text">
             Nome
-            <input
-              {...form.register("nome")}
-              disabled={!canManage}
-              className={`${textFieldClass} app-disabled-surface`}
-            />
+            <input {...form.register("nome")} disabled={!canManage} className={`${textFieldClass} app-disabled-surface`} />
           </label>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -251,11 +208,7 @@ export function JornadaRulesManager({
             </label>
             <label className="block text-sm font-medium app-text">
               Status
-              <select
-                {...form.register("active")}
-                disabled={!canManage}
-                className={`${textFieldClass} app-disabled-surface`}
-              >
+              <select {...form.register("active")} disabled={!canManage} className={`${textFieldClass} app-disabled-surface`}>
                 <option value="true">Ativa</option>
                 <option value="false">Inativa</option>
               </select>
@@ -297,27 +250,16 @@ export function JornadaRulesManager({
                 disabled={!canManage}
                 className={`${textFieldClass} app-disabled-surface`}
               />
-              <span className="mt-1 block text-xs font-normal app-text-muted">
-                Ex.: 240 = 04:00; 300 = 05:00. Vale para cada bloco trabalhado.
-              </span>
+              <span className="mt-1 block text-xs font-normal app-text-muted">Ex.: 240 = 04:00; 300 = 05:00. Vale para cada bloco trabalhado.</span>
             </label>
           </div>
 
           <fieldset disabled={!canManage} className="space-y-2">
-            <legend className="text-sm font-medium app-text">
-              Dias válidos
-            </legend>
+            <legend className="text-sm font-medium app-text">Dias válidos</legend>
             <div className="grid gap-2 sm:grid-cols-2">
-              {diasValidos.map((dia) => (
-                <label
-                  key={dia.value}
-                  className="flex items-center gap-2 app-radius-md border app-border px-3 py-2 text-sm app-text"
-                >
-                  <input
-                    type="checkbox"
-                    value={dia.value}
-                    {...form.register("diasValidos")}
-                  />
+              {diasValidos.map(dia => (
+                <label key={dia.value} className="flex items-center gap-2 app-radius-md border app-border px-3 py-2 text-sm app-text">
+                  <input type="checkbox" value={dia.value} {...form.register("diasValidos")} />
                   {dia.label}
                 </label>
               ))}
@@ -361,11 +303,9 @@ export function JornadaRulesManager({
             </tr>
           </thead>
           <tbody>
-            {rules.map((rule) => (
+            {rules.map(rule => (
               <tr key={rule.id} className="border-t app-border">
-                <td className="px-4 py-3 font-medium app-text">
-                  {rule.nome}
-                </td>
+                <td className="px-4 py-3 font-medium app-text">{rule.nome}</td>
                 <td className="px-4 py-3">{rule.duracaoMinutos} min</td>
                 <td className="px-4 py-3">
                   {rule.intervaloMin}-{rule.intervaloMax} min
@@ -373,18 +313,8 @@ export function JornadaRulesManager({
                 <td className="px-4 py-3">{rule.limitePeriodoMinutos} min</td>
                 <td className="px-4 py-3">{rule.diasValidos.join(", ")}</td>
                 <td className="px-4 py-3">
-                  <span
-                    className={
-                      rule.active
-                        ? "inline-flex items-center gap-1 app-text-success"
-                        : "inline-flex items-center gap-1 app-text-muted"
-                    }
-                  >
-                    {rule.active ? (
-                      <Check className="size-4" aria-hidden="true" />
-                    ) : (
-                      <X className="size-4" aria-hidden="true" />
-                    )}
+                  <span className={rule.active ? "inline-flex items-center gap-1 app-text-success" : "inline-flex items-center gap-1 app-text-muted"}>
+                    {rule.active ? <Check className="size-4" aria-hidden="true" /> : <X className="size-4" aria-hidden="true" />}
                     {rule.active ? "Ativa" : "Inativa"}
                   </span>
                 </td>

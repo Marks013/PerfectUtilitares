@@ -16,7 +16,8 @@ export async function completeMonthlyDraft(actor: EscalaActor, request: Request,
   if (!inheritance || saved.openedExisting || saved.status !== "DRAFT") return saved;
   const review = { ...saved, monthlyInheritance: { ...inheritance, status: "REVIEW" as const } };
   const stop = (reviewReason: NonNullable<EscalaMonthlyInheritance["reviewReason"]>, retryAfterSeconds?: number) => ({
-    ...review, monthlyInheritance: { ...review.monthlyInheritance, reviewReason, ...(retryAfterSeconds ? { retryAfterSeconds } : {}) },
+    ...review,
+    monthlyInheritance: { ...review.monthlyInheritance, reviewReason, ...(retryAfterSeconds ? { retryAfterSeconds } : {}) },
   });
   if (inheritance.sourceStatus !== "PUBLISHED") return stop("UNPUBLISHED");
   if (!saved.canEdit) return stop("ACCESS");
@@ -25,8 +26,7 @@ export async function completeMonthlyDraft(actor: EscalaActor, request: Request,
 
   try {
     const context = await requireEscalaCapability(actor, "schedule.generate", saved.input.branchCode);
-    if (!decideEscalaPermission(context, "workspace.save").allowed || !decideEscalaPermission(context, "schedule.apply").allowed)
-      return stop("ACCESS");
+    if (!decideEscalaPermission(context, "workspace.save").allowed || !decideEscalaPermission(context, "schedule.apply").allowed) return stop("ACCESS");
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-solver", limit: 6, windowMs: 120_000 });
     if (limited) {
       const seconds = Number(limited.headers.get("Retry-After"));
@@ -40,21 +40,30 @@ export async function completeMonthlyDraft(actor: EscalaActor, request: Request,
     if (!request.signal.aborted && proposal.result.status === "INFEASIBLE") {
       const specific = proposal.result.conflicts?.filter(conflict => conflict.code === WEEKLY_CONTINUITY_CONFLICT);
       const conflicts = specific?.length ? specific : weeklyContinuityConflicts(saved.input, saved.validation?.issues ?? []);
-      return { ...review, monthlyInheritance: { ...review.monthlyInheritance, reviewReason: "CONFLICT", ...(conflicts.length ? { continuityConflicts: conflicts } : {}) } };
+      return {
+        ...review,
+        monthlyInheritance: { ...review.monthlyInheritance, reviewReason: "CONFLICT", ...(conflicts.length ? { continuityConflicts: conflicts } : {}) },
+      };
     }
     if (request.signal.aborted) return stop("INTERRUPTED");
-    if ((proposal.result.status !== "FEASIBLE" && proposal.result.status !== "OPTIMAL")
-      || !proposal.proposalProof || !isOperationallyReusable(proposal.validation)) return stop("INCOMPLETE");
+    if (
+      (proposal.result.status !== "FEASIBLE" && proposal.result.status !== "OPTIMAL") ||
+      !proposal.proposalProof ||
+      !isOperationallyReusable(proposal.validation)
+    )
+      return stop("INCOMPLETE");
 
     const complete = await saveEscala(actor, saved.id, saved.revision, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
-    return { ...complete, monthlyInheritance: isOperationallyReusable(complete.validation)
-      ? { ...inheritance, status: "READY" } : stop("INCOMPLETE").monthlyInheritance };
+    return {
+      ...complete,
+      monthlyInheritance: isOperationallyReusable(complete.validation) ? { ...inheritance, status: "READY" } : stop("INCOMPLETE").monthlyInheritance,
+    };
   } catch (error) {
     if (request.signal.aborted) return stop("INTERRUPTED");
     console.warn({ event: "escala_monthly_auto_completion_stopped", status: error instanceof EscalaError ? error.status : undefined });
     // The initial draft is already stored. Recheck access and return the current
     // revision, including if another session changed it during the calculation.
     const reason = error instanceof EscalaError && (error.status === 401 || error.status === 403) ? "ACCESS" : "TECHNICAL";
-    return { ...await getEscalaForRead(actor, saved.id), monthlyInheritance: stop(reason).monthlyInheritance };
+    return { ...(await getEscalaForRead(actor, saved.id)), monthlyInheritance: stop(reason).monthlyInheritance };
   }
 }

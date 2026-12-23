@@ -10,11 +10,17 @@ export function validateEmployeeForm(edited: EscalaEmployee, team: EscalaEmploye
   const draft = hasNoClock(edited) ? withoutDatedClocks(edited) : edited;
   const errors: Record<string, string> = {};
   const result = escalaEmployeeSchema.safeParse({ ...draft, leadership: currentLeadership(draft) });
-  if (!result.success) for (const issue of result.error.issues) {
-    const field = String(issue.path[0] ?? "form");
-    errors[field] ??= issue.message;
-  }
-  for (const [field, label] of [["registration", "a matrícula"], ["name", "o nome"], ["sector", "o setor"], ["role", "o cargo"]] as const) {
+  if (!result.success)
+    for (const issue of result.error.issues) {
+      const field = String(issue.path[0] ?? "form");
+      errors[field] ??= issue.message;
+    }
+  for (const [field, label] of [
+    ["registration", "a matrícula"],
+    ["name", "o nome"],
+    ["sector", "o setor"],
+    ["role", "o cargo"],
+  ] as const) {
     if (!draft[field].trim()) errors[field] = `Informe ${label}.`;
   }
   if (!team.some(person => person.id === draft.id)) {

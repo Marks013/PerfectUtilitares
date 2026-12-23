@@ -1,18 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  enforcePersistentRateLimit,
-  readJsonBody,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforcePersistentRateLimit, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { SharedRateLimitUnavailableError } from "@/lib/api/rate-limit";
 
 const rateLimitMocks = vi.hoisted(() => ({
   checkSharedRateLimit: vi.fn(),
 }));
 
-vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
+vi.mock("@/lib/api/rate-limit", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkSharedRateLimit: rateLimitMocks.checkSharedRateLimit,
 }));
@@ -105,9 +99,7 @@ describe("api security", () => {
     });
 
     expect(requireContentType(validRequest, ["application/json"])).toBeNull();
-    expect(requireContentType(invalidRequest, ["application/json"])?.status).toBe(
-      415,
-    );
+    expect(requireContentType(invalidRequest, ["application/json"])?.status).toBe(415);
   });
 
   it("rejects malformed content-length headers", () => {
@@ -154,10 +146,7 @@ describe("api security", () => {
       resetAt: Date.now() + 60_000,
     });
 
-    const response = await enforcePersistentRateLimit(
-      new Request("http://localhost/api/test"),
-      { keyPrefix: "test", limit: 3, windowMs: 60_000 },
-    );
+    const response = await enforcePersistentRateLimit(new Request("http://localhost/api/test"), { keyPrefix: "test", limit: 3, windowMs: 60_000 });
 
     expect(response).toBeNull();
     expect(rateLimitMocks.checkSharedRateLimit).toHaveBeenCalledOnce();
@@ -170,10 +159,7 @@ describe("api security", () => {
       resetAt: Date.now() + 30_000,
     });
 
-    const response = await enforcePersistentRateLimit(
-      new Request("http://localhost/api/test"),
-      { keyPrefix: "test", limit: 3, windowMs: 60_000 },
-    );
+    const response = await enforcePersistentRateLimit(new Request("http://localhost/api/test"), { keyPrefix: "test", limit: 3, windowMs: 60_000 });
 
     expect(response?.status).toBe(429);
     expect(Number(response?.headers.get("retry-after"))).toBeGreaterThan(0);
@@ -186,10 +172,7 @@ describe("api security", () => {
       }),
     );
 
-    const response = await enforcePersistentRateLimit(
-      new Request("http://localhost/api/test"),
-      { keyPrefix: "test", limit: 3, windowMs: 60_000 },
-    );
+    const response = await enforcePersistentRateLimit(new Request("http://localhost/api/test"), { keyPrefix: "test", limit: 3, windowMs: 60_000 });
 
     expect(response?.status).toBe(503);
     expect(response?.headers.get("retry-after")).toBe("30");

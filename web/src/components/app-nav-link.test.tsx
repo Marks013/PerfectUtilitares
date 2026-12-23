@@ -8,7 +8,8 @@ describe("canonical navigation state", () => {
   it.each(["/escala", "/escalas", "/escala/consulta"])("marks the module at %s and always links to its canonical entry", path => {
     state.path = path;
     const html = renderToStaticMarkup(<AppNavLink href="/escala">Escalas 5×2</AppNavLink>);
-    expect(html).toContain('aria-current="page"'); expect(html).toContain('href="/escala"');
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('href="/escala"');
   });
   it.each([null, "/escala-outra", "/admin", "/fotos"])("does not mark an unrelated or unresolved path %s", path => {
     state.path = path;

@@ -14,24 +14,37 @@ export const holidayRestCommands = (value: HolidayRestSave | undefined): readonl
   value === undefined ? undefined : "length" in value ? value : [value];
 
 /** Single confirmations keep the audit shape they always had. */
-export const holidayRestAudit = (commands: readonly ClosedHolidayRestCommand[]) => commands.length === 1 ? commands[0]
-  : { bulk: commands.length, approved: commands.filter(command => command.approved).length };
+export const holidayRestAudit = (commands: readonly ClosedHolidayRestCommand[]) =>
+  commands.length === 1 ? commands[0] : { bulk: commands.length, approved: commands.filter(command => command.approved).length };
 
 /** The saved input must differ from the current one only by these confirmations. */
-export function assertHolidayRestSave(actor: EscalaActor, current: EscalaInput, input: EscalaInput,
-  commands: readonly ClosedHolidayRestCommand[], publish: boolean, optionCount: number) {
+export function assertHolidayRestSave(
+  actor: EscalaActor,
+  current: EscalaInput,
+  input: EscalaInput,
+  commands: readonly ClosedHolidayRestCommand[],
+  publish: boolean,
+  optionCount: number,
+) {
   if (!actor.admin || actor.moduleSessionId || publish || optionCount !== 1)
     throw new EscalaError(403, "ESCALA_HOLIDAY_REST_ADMIN_ONLY", "Somente o administrador pode confirmar ou retirar esta exceção no rascunho.");
   if (commands.some(command => command.approved) && process.env.ESCALAS_HOLIDAY_REST_WRITES === "0")
-    throw new EscalaError(409, "ESCALA_HOLIDAY_REST_WRITES_PAUSED", "A confirmação individual está temporariamente indisponível. O planejamento não foi alterado.");
+    throw new EscalaError(
+      409,
+      "ESCALA_HOLIDAY_REST_WRITES_PAUSED",
+      "A confirmação individual está temporariamente indisponível. O planejamento não foi alterado.",
+    );
   if (!commands.length || stableEscalaJson(commands.reduce(editClosedHolidayRest, current)) !== stableEscalaJson(input))
     throw new EscalaError(422, "ESCALA_HOLIDAY_REST_INELIGIBLE", "A confirmação só pode alterar a data e a pessoa selecionadas.");
 }
 
 /** Inside the write lock: current permission, current holidays, and no registered holiday work on a confirmed day. */
-export async function assertHolidayRestTransaction(actor: EscalaActor, tx: Prisma.TransactionClient,
+export async function assertHolidayRestTransaction(
+  actor: EscalaActor,
+  tx: Prisma.TransactionClient,
   context: { workspaceId: string; current: EscalaInput; expectedRevision: number; approvalId: string | null | undefined },
-  commands: readonly ClosedHolidayRestCommand[]) {
+  commands: readonly ClosedHolidayRestCommand[],
+) {
   await requireEscalaCapability(actor, "settings.manage", undefined, tx);
   if (context.approvalId) await loadEscalaApproval(actor, context.approvalId, tx, context.current);
   const approved = commands.filter(command => command.approved);
@@ -40,15 +53,24 @@ export async function assertHolidayRestTransaction(actor: EscalaActor, tx: Prism
   const blocked = "Retire o lançamento de trabalho deste feriado antes de confirmar a folga.";
   if (approved.length === 1) {
     const [{ employeeId, date }] = approved;
-    const work = await tx.escalaHolidayWorkHours.findFirst({ where: { tenantId: actor.tenantId, workspaceId: context.workspaceId,
-      employeeId, date, revision: { lte: context.expectedRevision } }, orderBy: { revision: "desc" }, select: { removed: true } });
+    const work = await tx.escalaHolidayWorkHours.findFirst({
+      where: { tenantId: actor.tenantId, workspaceId: context.workspaceId, employeeId, date, revision: { lte: context.expectedRevision } },
+      orderBy: { revision: "desc" },
+      select: { removed: true },
+    });
     if (work && !work.removed) throw new EscalaError(409, "ESCALA_HOLIDAY_REST_HAS_WORK", blocked);
     return;
   }
   const rows = await tx.escalaHolidayWorkHours.findMany({
-    where: { tenantId: actor.tenantId, workspaceId: context.workspaceId, revision: { lte: context.expectedRevision },
-      employeeId: { in: [...new Set(approved.map(command => command.employeeId))] }, date: { in: [...new Set(approved.map(command => command.date))] } },
-    orderBy: { revision: "desc" }, select: { employeeId: true, date: true, removed: true },
+    where: {
+      tenantId: actor.tenantId,
+      workspaceId: context.workspaceId,
+      revision: { lte: context.expectedRevision },
+      employeeId: { in: [...new Set(approved.map(command => command.employeeId))] },
+      date: { in: [...new Set(approved.map(command => command.date))] },
+    },
+    orderBy: { revision: "desc" },
+    select: { employeeId: true, date: true, removed: true },
   });
   const latest = new Map<string, boolean>();
   for (const row of rows) if (!latest.has(`${row.employeeId}\0${row.date}`)) latest.set(`${row.employeeId}\0${row.date}`, row.removed);

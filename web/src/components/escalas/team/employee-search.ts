@@ -5,9 +5,7 @@ function searchText(value: string) {
 }
 type Searchable = Pick<EscalaEmployee, "id" | "name" | "registration" | "sector" | "role">;
 export function indexEmployees<T extends Searchable>(employees: readonly T[]) {
-  return employees.map(employee => ({ employee,
-    text: searchText(`${employee.name} ${employee.registration} ${employee.sector} ${employee.role}`),
-  }));
+  return employees.map(employee => ({ employee, text: searchText(`${employee.name} ${employee.registration} ${employee.sector} ${employee.role}`) }));
 }
 export function searchEmployees<T>(index: readonly { employee: T; text: string }[], query: string) {
   const words = searchText(query).split(/\s+/u).filter(Boolean);

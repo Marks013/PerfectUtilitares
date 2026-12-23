@@ -1,14 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
-import {
-  sendPresenceInvitationEmail,
-  sendPresenceReminderEmail,
-} from "@/lib/email/resend";
+import { sendPresenceInvitationEmail, sendPresenceReminderEmail } from "@/lib/email/resend";
 import { prisma } from "@/lib/prisma";
-import {
-  derivePresenceInvitationToken,
-  derivePresenceShortCode,
-  hashPresenceSecret,
-} from "@/lib/presence/tokens";
+import { derivePresenceInvitationToken, derivePresenceShortCode, hashPresenceSecret } from "@/lib/presence/tokens";
 import { confirmPresenceProviderSend } from "@/lib/presence/webhook";
 
 const SENDING_STALE_MS = 5 * 60 * 1_000;
@@ -43,10 +36,7 @@ function deliveryErrorCode(error: unknown) {
 }
 
 function retryAt(attemptCount: number, now: Date) {
-  const delay = Math.min(
-    60_000 * 2 ** Math.max(0, attemptCount - 1),
-    MAX_RETRY_DELAY_MS,
-  );
+  const delay = Math.min(60_000 * 2 ** Math.max(0, attemptCount - 1), MAX_RETRY_DELAY_MS);
   return new Date(now.getTime() + delay);
 }
 
@@ -63,10 +53,7 @@ function recoverableSending(now: Date) {
 }
 
 const eligibleRecipient = {
-  OR: [
-    { lastErrorCode: null },
-    { lastErrorCode: { notIn: ["RECIPIENT_CHANGED", "INVITATION_CHANGED"] } },
-  ],
+  OR: [{ lastErrorCode: null }, { lastErrorCode: { notIn: ["RECIPIENT_CHANGED", "INVITATION_CHANGED"] } }],
 };
 
 const openDeliveryEvent = (now: Date) => ({
@@ -75,18 +62,10 @@ const openDeliveryEvent = (now: Date) => ({
 });
 
 const eligibleReminder = {
-  OR: [
-    { kind: { not: "REMINDER" as const } },
-    { guest: { rsvpStatus: "PENDING" as const } },
-  ],
+  OR: [{ kind: { not: "REMINDER" as const } }, { guest: { rsvpStatus: "PENDING" as const } }],
 };
 
-async function processPresenceDelivery(
-  deliveryId: string,
-  baseUrl: string,
-  actorUserId: string | null,
-  now = new Date(),
-): Promise<DeliveryResult> {
+async function processPresenceDelivery(deliveryId: string, baseUrl: string, actorUserId: string | null, now = new Date()): Promise<DeliveryResult> {
   const claimed = await prisma.presenceDelivery.updateMany({
     where: {
       id: deliveryId,
@@ -192,7 +171,7 @@ async function processPresenceDelivery(
   let accessPrepared = false;
 
   try {
-    accessPrepared = await prisma.$transaction(async (tx) => {
+    accessPrepared = await prisma.$transaction(async tx => {
       const prepared = await tx.presenceGuest.updateMany({
         where: { id: guest.id, email: guest.email, accessVersion: guest.accessVersion },
         data: {
@@ -206,7 +185,9 @@ async function processPresenceDelivery(
 
       const active = await tx.presenceDelivery.findUnique({
         where: {
-          id: delivery.id, status: "SENDING", attemptCount: delivery.attemptCount,
+          id: delivery.id,
+          status: "SENDING",
+          attemptCount: delivery.attemptCount,
           event: openDeliveryEvent(new Date(Math.max(now.getTime(), Date.now()))),
           AND: [eligibleReminder],
         },
@@ -230,7 +211,9 @@ async function processPresenceDelivery(
 
     const stillOpen = await prisma.presenceDelivery.findUnique({
       where: {
-        id: delivery.id, status: "SENDING", attemptCount: delivery.attemptCount,
+        id: delivery.id,
+        status: "SENDING",
+        attemptCount: delivery.attemptCount,
         event: openDeliveryEvent(new Date(Math.max(now.getTime(), Date.now()))),
         AND: [eligibleReminder],
       },
@@ -238,18 +221,12 @@ async function processPresenceDelivery(
     });
     if (!stillOpen) throw new Error("PRESENCE_DELIVERY_NO_LONGER_ACTIVE");
 
-    const sendEmail =
-      delivery.kind === "REMINDER"
-        ? sendPresenceReminderEmail
-        : sendPresenceInvitationEmail;
+    const sendEmail = delivery.kind === "REMINDER" ? sendPresenceReminderEmail : sendPresenceInvitationEmail;
     providerMessageId = await sendEmail({
       to: guest.email,
       name: guest.name,
       eventTitle: delivery.event.title,
-      eventDate: eventDateLabel(
-        delivery.event.startsAt,
-        delivery.event.timeZone,
-      ),
+      eventDate: eventDateLabel(delivery.event.startsAt, delivery.event.timeZone),
       venueName: delivery.event.venueName,
       inviteUrl,
       idempotencyKey: `presence/${delivery.id}`,
@@ -257,7 +234,8 @@ async function processPresenceDelivery(
   } catch (error) {
     const errorCode = deliveryErrorCode(error);
     try {
-      if (accessPrepared) await prisma.$transaction(async (transaction) => {
+      if (accessPrepared)
+        await prisma.$transaction(async transaction => {
           const rollback = await transaction.presenceGuest.updateMany({
             where: {
               id: guest.id,
@@ -278,7 +256,7 @@ async function processPresenceDelivery(
               data: { revokedAt: null },
             });
           }
-      });
+        });
     } catch {
       Sentry.captureMessage("Presence access rollback failed", {
         level: "error",
@@ -307,7 +285,10 @@ async function processPresenceDelivery(
   const sentAt = new Date();
   try {
     const confirmed = await confirmPresenceProviderSend({
-      deliveryId: delivery.id, attemptCount: delivery.attemptCount, providerMessageId, sentAt,
+      deliveryId: delivery.id,
+      attemptCount: delivery.attemptCount,
+      providerMessageId,
+      sentAt,
     });
     if (!confirmed) return { deliveryId, guestId: delivery.guestId, status: "SKIPPED" };
   } catch {
@@ -341,21 +322,18 @@ async function processPresenceDelivery(
  * Records the missing deliveries in one write and returns the ids in input order.
  * The unique (event, idempotency key) rule leaves repeated requests untouched.
  */
-async function ensureDeliveries(
-  eventId: string,
-  rows: Array<{ guestId: string; idempotencyKey: string; kind?: "REMINDER" }>,
-) {
+async function ensureDeliveries(eventId: string, rows: Array<{ guestId: string; idempotencyKey: string; kind?: "REMINDER" }>) {
   if (rows.length === 0) return [];
   await prisma.presenceDelivery.createMany({
-    data: rows.map((row) => ({ eventId, ...row })),
+    data: rows.map(row => ({ eventId, ...row })),
     skipDuplicates: true,
   });
   const stored = await prisma.presenceDelivery.findMany({
-    where: { eventId, idempotencyKey: { in: rows.map((row) => row.idempotencyKey) } },
+    where: { eventId, idempotencyKey: { in: rows.map(row => row.idempotencyKey) } },
     select: { id: true, idempotencyKey: true },
   });
-  const ids = new Map(stored.map((row) => [row.idempotencyKey, row.id]));
-  return rows.flatMap((row) => ids.get(row.idempotencyKey) ?? []);
+  const ids = new Map(stored.map(row => [row.idempotencyKey, row.id]));
+  return rows.flatMap(row => ids.get(row.idempotencyKey) ?? []);
 }
 
 export async function deliverPresenceInvitations(input: {
@@ -387,7 +365,7 @@ export async function deliverPresenceInvitations(input: {
     return { kind: "CONFIRMATION_CLOSED" as const };
   }
 
-  const guestsById = new Map(event.guests.map((guest) => [guest.id, guest]));
+  const guestsById = new Map(event.guests.map(guest => [guest.id, guest]));
   const results: DeliveryResult[] = [];
   const pending: Array<{ guestId: string; idempotencyKey: string }> = [];
   for (const guestId of guestIds) {
@@ -407,24 +385,12 @@ export async function deliverPresenceInvitations(input: {
 
   for (let index = 0; index < deliveryIds.length; index += 5) {
     const chunk = deliveryIds.slice(index, index + 5);
-    results.push(
-      ...(await Promise.all(
-        chunk.map((deliveryId) =>
-          processPresenceDelivery(deliveryId, input.baseUrl, input.actorUserId),
-        ),
-      )),
-    );
+    results.push(...(await Promise.all(chunk.map(deliveryId => processPresenceDelivery(deliveryId, input.baseUrl, input.actorUserId)))));
   }
   return { kind: "OK" as const, results };
 }
 
-export async function retryPresenceInvitation(input: {
-  eventId: string;
-  deliveryId: string;
-  tenantId: string;
-  actorUserId: string;
-  baseUrl: string;
-}) {
+export async function retryPresenceInvitation(input: { eventId: string; deliveryId: string; tenantId: string; actorUserId: string; baseUrl: string }) {
   const now = new Date();
   const delivery = await prisma.presenceDelivery.findFirst({
     where: {
@@ -433,7 +399,11 @@ export async function retryPresenceInvitation(input: {
       event: { tenantId: input.tenantId },
     },
     select: {
-      id: true, status: true, createdAt: true, providerMessageId: true, lastErrorCode: true,
+      id: true,
+      status: true,
+      createdAt: true,
+      providerMessageId: true,
+      lastErrorCode: true,
       event: { select: { status: true, confirmationDeadline: true } },
     },
   });
@@ -454,7 +424,10 @@ export async function retryPresenceInvitation(input: {
 
   const reset = await prisma.presenceDelivery.updateMany({
     where: {
-      id: delivery.id, status: delivery.status, lastErrorCode: delivery.lastErrorCode, providerMessageId: null,
+      id: delivery.id,
+      status: delivery.status,
+      lastErrorCode: delivery.lastErrorCode,
+      providerMessageId: null,
       event: { ...openDeliveryEvent(new Date()), tenantId: input.tenantId },
       AND: [eligibleReminder],
     },
@@ -469,25 +442,13 @@ export async function retryPresenceInvitation(input: {
       ? { kind: "EVENT_CLOSED" as const }
       : { kind: "DELIVERY_BUSY" as const };
   }
-  const result = await processPresenceDelivery(
-    delivery.id,
-    input.baseUrl,
-    input.actorUserId,
-  );
+  const result = await processPresenceDelivery(delivery.id, input.baseUrl, input.actorUserId);
   return { kind: "OK" as const, result };
 }
 
-export async function processDuePresenceReminders(input: {
-  baseUrl: string;
-  now?: Date;
-  eventLimit?: number;
-  guestPageSize?: number;
-}) {
+export async function processDuePresenceReminders(input: { baseUrl: string; now?: Date; eventLimit?: number; guestPageSize?: number }) {
   const now = input.now ?? new Date();
-  const guestPageSize = Math.min(
-    Math.max(input.guestPageSize ?? REMINDER_GUEST_PAGE_SIZE, 1),
-    REMINDER_GUEST_PAGE_SIZE,
-  );
+  const guestPageSize = Math.min(Math.max(input.guestPageSize ?? REMINDER_GUEST_PAGE_SIZE, 1), REMINDER_GUEST_PAGE_SIZE);
   const events = await prisma.presenceEvent.findMany({
     where: {
       status: "PUBLISHED",
@@ -524,7 +485,7 @@ export async function processDuePresenceReminders(input: {
 
       const deliveryIds = await ensureDeliveries(
         event.id,
-        guests.map((guest) => ({
+        guests.map(guest => ({
           guestId: guest.id,
           idempotencyKey: `reminder:${reminderKey}:${guest.id}`,
           kind: "REMINDER" as const,
@@ -532,13 +493,9 @@ export async function processDuePresenceReminders(input: {
       );
 
       for (let index = 0; index < deliveryIds.length; index += 5) {
-        const results = await Promise.all(
-          deliveryIds
-            .slice(index, index + 5)
-            .map((id) => processPresenceDelivery(id, input.baseUrl, null, now)),
-        );
-        sent += results.filter((result) => result.status === "SENT").length;
-        failed += results.filter((result) => result.status === "FAILED").length;
+        const results = await Promise.all(deliveryIds.slice(index, index + 5).map(id => processPresenceDelivery(id, input.baseUrl, null, now)));
+        sent += results.filter(result => result.status === "SENT").length;
+        failed += results.filter(result => result.status === "FAILED").length;
       }
 
       cursor = guests.at(-1)?.id;
@@ -558,11 +515,7 @@ export async function processDuePresenceReminders(input: {
   return { events: events.length, sent, failed };
 }
 
-export async function retryDuePresenceDeliveries(input: {
-  baseUrl: string;
-  now?: Date;
-  limit?: number;
-}) {
+export async function retryDuePresenceDeliveries(input: { baseUrl: string; now?: Date; limit?: number }) {
   const now = input.now ?? new Date();
   const deliveries = await prisma.presenceDelivery.findMany({
     where: {
@@ -590,7 +543,7 @@ export async function retryDuePresenceDeliveries(input: {
   const results: DeliveryResult[] = [];
   for (let index = 0; index < queues.length; index += 5) {
     const chunk = await Promise.all(
-      queues.slice(index, index + 5).map(async (ids) => {
+      queues.slice(index, index + 5).map(async ids => {
         const outcomes: DeliveryResult[] = [];
         for (const id of ids) {
           outcomes.push(await processPresenceDelivery(id, input.baseUrl, null, now));
@@ -602,7 +555,7 @@ export async function retryDuePresenceDeliveries(input: {
   }
   return {
     processed: results.length,
-    sent: results.filter((result) => result.status === "SENT").length,
-    failed: results.filter((result) => result.status === "FAILED").length,
+    sent: results.filter(result => result.status === "SENT").length,
+    failed: results.filter(result => result.status === "FAILED").length,
   };
 }

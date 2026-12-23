@@ -6,8 +6,11 @@ import { groupValidationIssues } from "./validation-guidance";
 
 const lib = join(process.cwd(), "src/lib/escalas");
 const sources = [
-  ...readdirSync(join(lib, "validation")).filter(file => /^validation[\w-]*\.ts$/.test(file) && !file.endsWith(".test.ts")).map(file => join(lib, "validation", file)),
-  join(lib, "hours-reference.ts"), join(lib, "shift-catalog/manual-override.ts"),
+  ...readdirSync(join(lib, "validation"))
+    .filter(file => /^validation[\w-]*\.ts$/.test(file) && !file.endsWith(".test.ts"))
+    .map(file => join(lib, "validation", file)),
+  join(lib, "hours-reference.ts"),
+  join(lib, "shift-catalog/manual-override.ts"),
 ];
 
 /** Codes the validators emit with a literal, read from the source so a new rule cannot ship without orientation. */

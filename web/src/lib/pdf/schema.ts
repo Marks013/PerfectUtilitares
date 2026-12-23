@@ -30,14 +30,10 @@ export const pdfJobCreateSchema = z.object({
 
 export const pdfCompressionOptionsSchema = z
   .object({
-    quality: z
-      .enum(["SOURCE", "AUTOMATIC", "CUSTOM", "SCREEN", "BALANCED", "PRINT"])
-      .default("BALANCED"),
+    quality: z.enum(["SOURCE", "AUTOMATIC", "CUSTOM", "SCREEN", "BALANCED", "PRINT"]).default("BALANCED"),
     method: z.enum(["AUTO", "LOSSLESS", "RASTER"]).optional(),
     dpi: z.number().int().min(72).max(300).optional(),
-    colorMode: z
-      .enum(["KEEP_DETECTED", "COLOR", "GRAYSCALE", "MONOCHROME"])
-      .optional(),
+    colorMode: z.enum(["KEEP_DETECTED", "COLOR", "GRAYSCALE", "MONOCHROME"]).optional(),
     imageQuality: z.number().int().min(35).max(95).optional(),
     monochromeThreshold: z.number().int().min(64).max(224).optional(),
     userOverrides: z
@@ -55,13 +51,7 @@ export const pdfCompressionOptionsSchema = z
   })
   .superRefine((options, context) => {
     if (options.quality !== "SOURCE" && options.quality !== "CUSTOM") return;
-    const requiredFields = [
-      "method",
-      "dpi",
-      "colorMode",
-      "imageQuality",
-      "monochromeThreshold",
-    ] as const;
+    const requiredFields = ["method", "dpi", "colorMode", "imageQuality", "monochromeThreshold"] as const;
     for (const field of requiredFields) {
       if (options[field] === undefined) {
         context.addIssue({
@@ -72,11 +62,9 @@ export const pdfCompressionOptionsSchema = z
       }
     }
   })
-  .transform((options) => {
+  .transform(options => {
     const preset =
-      options.quality === "SCREEN" ||
-      options.quality === "BALANCED" ||
-      options.quality === "PRINT"
+      options.quality === "SCREEN" || options.quality === "BALANCED" || options.quality === "PRINT"
         ? PDF_COMPRESSION_PRESETS[options.quality]
         : PDF_COMPRESSION_PRESETS.BALANCED;
     return {
@@ -85,8 +73,7 @@ export const pdfCompressionOptionsSchema = z
       dpi: options.dpi ?? preset.dpi,
       colorMode: options.colorMode ?? preset.colorMode,
       imageQuality: options.imageQuality ?? preset.imageQuality,
-      monochromeThreshold:
-        options.monochromeThreshold ?? preset.monochromeThreshold,
+      monochromeThreshold: options.monochromeThreshold ?? preset.monochromeThreshold,
       userOverrides: {
         ...NO_PDF_COMPRESSION_OVERRIDES,
         ...(options.userOverrides ??
@@ -128,26 +115,21 @@ const pdfPageInstructionSchema = z.object({
   id: z.string().min(1).max(100),
   artifactId: z.string().min(8).max(64),
   sourcePage: z.number().int().min(1).max(10_000),
-  rotation: z.union([
-    z.literal(0),
-    z.literal(90),
-    z.literal(180),
-    z.literal(270),
-  ]),
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
   crop: pdfCropSchema.optional(),
 });
 
 export const pdfManifestSchema = z.object({
   version: z.literal(1),
-  pages: z.array(pdfPageInstructionSchema).min(1).max(MAX_PDF_MANIFEST_PAGES)
-    .refine(pages => new Set(pages.map(page => page.id)).size === pages.length,
-      "Cada página precisa de um identificador próprio."),
+  pages: z
+    .array(pdfPageInstructionSchema)
+    .min(1)
+    .max(MAX_PDF_MANIFEST_PAGES)
+    .refine(pages => new Set(pages.map(page => page.id)).size === pages.length, "Cada página precisa de um identificador próprio."),
 });
 
 const normalizedCoordinateSchema = z.number().min(0).max(1);
-const annotationColorSchema = z
-  .string()
-  .regex(/^#[0-9a-f]{6}$/i, "Use uma cor hexadecimal válida.");
+const annotationColorSchema = z.string().regex(/^#[0-9a-f]{6}$/i, "Use uma cor hexadecimal válida.");
 
 const pdfAnnotationBaseSchema = z.object({
   id: z.string().min(1).max(100),
@@ -172,11 +154,11 @@ const pdfAreaAnnotationSchema = pdfAnnotationBaseSchema
     height: z.number().positive().max(1),
     opacity: z.number().min(0.05).max(1),
   })
-  .refine((annotation) => annotation.x + annotation.width <= 1, {
+  .refine(annotation => annotation.x + annotation.width <= 1, {
     message: "A marcação ultrapassa a largura da página.",
     path: ["width"],
   })
-  .refine((annotation) => annotation.y + annotation.height <= 1, {
+  .refine(annotation => annotation.y + annotation.height <= 1, {
     message: "A marcação ultrapassa a altura da página.",
     path: ["height"],
   });
@@ -196,11 +178,7 @@ const pdfDrawAnnotationSchema = pdfAnnotationBaseSchema.extend({
   opacity: z.number().min(0.05).max(1),
 });
 
-const pdfAnnotationSchema = z.union([
-  pdfTextAnnotationSchema,
-  pdfAreaAnnotationSchema,
-  pdfDrawAnnotationSchema,
-]);
+const pdfAnnotationSchema = z.union([pdfTextAnnotationSchema, pdfAreaAnnotationSchema, pdfDrawAnnotationSchema]);
 
 export const pdfAnnotationsSchema = z.array(pdfAnnotationSchema).max(5_000);
 

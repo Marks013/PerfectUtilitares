@@ -1,19 +1,9 @@
 "use client";
 
 import { MAX_FILE_BYTES } from "@/lib/reajuste-salarial/limits";
-import {
-  salaryRevisionRoleMatches,
-  salaryRevisionUsesGeneralPercentage,
-} from "@/lib/reajuste-salarial/salary-revision-matching";
-import {
-  parseMoneyCents,
-  parsePercentageBasisPoints,
-} from "@/lib/reajuste-salarial/money";
-import type {
-  SalaryRevisionAnalysis,
-  SalaryRevisionAnalysisEmployee,
-  SalaryRevisionScope,
-} from "@/lib/reajuste-salarial/salary-revision-types";
+import { salaryRevisionRoleMatches, salaryRevisionUsesGeneralPercentage } from "@/lib/reajuste-salarial/salary-revision-matching";
+import { parseMoneyCents, parsePercentageBasisPoints } from "@/lib/reajuste-salarial/money";
+import type { SalaryRevisionAnalysis, SalaryRevisionAnalysisEmployee, SalaryRevisionScope } from "@/lib/reajuste-salarial/salary-revision-types";
 
 export type SalaryRevisionRuleDraft = {
   id: string;
@@ -54,63 +44,41 @@ function centsOrNull(value: string) {
   }
 }
 
-export function candidatesForRule(
-  analysis: SalaryRevisionAnalysis,
-  rule: SalaryRevisionRuleDraft,
-) {
+export function candidatesForRule(analysis: SalaryRevisionAnalysis, rule: SalaryRevisionRuleDraft) {
   const minimum = centsOrNull(rule.minimumSalary);
   const maximum = centsOrNull(rule.maximumSalary);
   if (minimum === null || maximum === null || maximum < minimum) return [];
-  return analysis.employees.filter((employee) => {
+  return analysis.employees.filter(employee => {
     const salary = BigInt(employee.currentSalaryCents);
-    return salary >= minimum && salary <= maximum &&
-      salaryRevisionRoleMatches(employee.role, rule.roleFilter);
+    return salary >= minimum && salary <= maximum && salaryRevisionRoleMatches(employee.role, rule.roleFilter);
   });
 }
 
-export function updateSalaryRevisionRule(
-  analysis: SalaryRevisionAnalysis | null,
-  rule: SalaryRevisionRuleDraft,
-  patch: Partial<SalaryRevisionRuleDraft>,
-) {
+export function updateSalaryRevisionRule(analysis: SalaryRevisionAnalysis | null, rule: SalaryRevisionRuleDraft, patch: Partial<SalaryRevisionRuleDraft>) {
   const next = { ...rule, ...patch };
   if (analysis) {
-    const eligible = new Set(candidatesForRule(analysis, next).map((employee) => employee.registration));
-    next.selectedRegistrations = next.selectedRegistrations.filter((registration) => eligible.has(registration));
+    const eligible = new Set(candidatesForRule(analysis, next).map(employee => employee.registration));
+    next.selectedRegistrations = next.selectedRegistrations.filter(registration => eligible.has(registration));
   }
   return next;
 }
 
-export function selectSalaryRevisionCandidates(
-  analysis: SalaryRevisionAnalysis,
-  rules: SalaryRevisionRuleDraft[],
-  rule: SalaryRevisionRuleDraft,
-  query = "",
-) {
+export function selectSalaryRevisionCandidates(analysis: SalaryRevisionAnalysis, rules: SalaryRevisionRuleDraft[], rule: SalaryRevisionRuleDraft, query = "") {
   const unavailable = selectedByOtherRules(rules, rule.id);
   const matchesSearch = createEmployeeSearchMatcher(query);
   const matches = candidatesForRule(analysis, rule)
-    .filter((employee) => !unavailable.has(employee.registration) && matchesSearch(employee))
-    .map((employee) => employee.registration);
+    .filter(employee => !unavailable.has(employee.registration) && matchesSearch(employee))
+    .map(employee => employee.registration);
   return query.trim() ? [...new Set([...rule.selectedRegistrations, ...matches])] : matches;
 }
 
-export function selectedByOtherRules(
-  rules: SalaryRevisionRuleDraft[],
-  ruleId: string,
-) {
-  return new Set(
-    rules
-      .filter((rule) => rule.id !== ruleId)
-      .flatMap((rule) => rule.selectedRegistrations),
-  );
+export function selectedByOtherRules(rules: SalaryRevisionRuleDraft[], ruleId: string) {
+  return new Set(rules.filter(rule => rule.id !== ruleId).flatMap(rule => rule.selectedRegistrations));
 }
 
 export function formatClientCents(value: string | bigint) {
   const cents = typeof value === "bigint" ? value : BigInt(value);
-  const whole = (cents / 100n)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const whole = (cents / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return `R$ ${whole},${(cents % 100n).toString().padStart(2, "0")}`;
 }
 
@@ -143,9 +111,7 @@ export function validateSalaryRevisionGeneration(
     messages.push("Adicione ao menos uma regra para reajustar somente os selecionados.");
   }
   const selectedGlobally = new Set<string>();
-  const employeeByRegistration = new Map(
-    analysis?.employees.map((employee) => [employee.registration, employee]) ?? [],
-  );
+  const employeeByRegistration = new Map(analysis?.employees.map(employee => [employee.registration, employee]) ?? []);
   for (const rule of rules) {
     const minimum = centsOrNull(rule.minimumSalary);
     const maximum = centsOrNull(rule.maximumSalary);
@@ -156,8 +122,11 @@ export function validateSalaryRevisionGeneration(
       continue;
     }
     if (calculation === "percentage") {
-      try { parsePercentageBasisPoints(rule.percentage ?? ""); }
-      catch { messages.push(`Informe um percentual próprio entre 0,01 e 100,00 na regra ${rule.name}.`); }
+      try {
+        parsePercentageBasisPoints(rule.percentage ?? "");
+      } catch {
+        messages.push(`Informe um percentual próprio entre 0,01 e 100,00 na regra ${rule.name}.`);
+      }
     }
     if (maximum < minimum) {
       messages.push(`A faixa da regra ${rule.name} está invertida.`);
@@ -192,7 +161,7 @@ export function validateSalaryRevisionGeneration(
 
 export function serializeSalaryRevisionRules(rules: SalaryRevisionRuleDraft[]) {
   return JSON.stringify(
-    rules.map((rule) => ({
+    rules.map(rule => ({
       id: rule.id,
       name: rule.name.trim(),
       minimumSalaryCents: parseMoneyCents(rule.minimumSalary).toString(),
@@ -210,16 +179,16 @@ export function serializeSalaryRevisionRules(rules: SalaryRevisionRuleDraft[]) {
 }
 
 function normalizeSearch(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleUpperCase("pt-BR");
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLocaleUpperCase("pt-BR");
 }
 
 export function createEmployeeSearchMatcher(query: string) {
   const normalized = normalizeSearch(query);
   return (employee: SalaryRevisionAnalysisEmployee) =>
-    !normalized || [
-      employee.employeeName,
-      employee.registration,
-      employee.role,
-      employee.branchAlias,
-    ].some((value) => normalizeSearch(value).includes(normalized));
+    !normalized ||
+    [employee.employeeName, employee.registration, employee.role, employee.branchAlias].some(value => normalizeSearch(value).includes(normalized));
 }

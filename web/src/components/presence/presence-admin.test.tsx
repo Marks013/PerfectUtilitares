@@ -28,17 +28,19 @@ describe("presence admin loading", () => {
 
   it("refuses an answer that belongs to another event", async () => {
     read.mockResolvedValue(Response.json(summary("B")));
-    await expect(client().fetchQuery({ ...eventDetailOptions("A"), retry: false }))
-      .rejects.toThrow("Não foi possível carregar o evento selecionado.");
+    await expect(client().fetchQuery({ ...eventDetailOptions("A"), retry: false })).rejects.toThrow("Não foi possível carregar o evento selecionado.");
   });
 
   it("cancels a slow background read when a change asks for fresh data", async () => {
     const signals: AbortSignal[] = [];
     const answers: ((response: Response) => void)[] = [];
-    read.mockImplementation((_input, init) => new Promise((resolve) => {
-      signals.push(init?.signal as AbortSignal);
-      answers.push(resolve);
-    }));
+    read.mockImplementation(
+      (_input, init) =>
+        new Promise(resolve => {
+          signals.push(init?.signal as AbortSignal);
+          answers.push(resolve);
+        }),
+    );
     const queries = client();
     const observer = new QueryObserver(queries, eventDetailOptions("A"));
     const stop = observer.subscribe(() => undefined);

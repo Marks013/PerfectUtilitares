@@ -3,18 +3,33 @@ import type { WorkerOptions } from "node:worker_threads";
 import { strToU8, zipSync } from "fflate";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 const compiled = vi.hoisted(() => ({ worker: "" }));
-vi.mock("node:worker_threads", async (importOriginal) => {
+vi.mock("node:worker_threads", async importOriginal => {
   const actual = await importOriginal<typeof import("node:worker_threads")>();
-  return { ...actual, Worker: class extends actual.Worker {
-    constructor(_filename: string, options: WorkerOptions) { super(compiled.worker, { ...options, eval: true }); }
-  } };
+  return {
+    ...actual,
+    Worker: class extends actual.Worker {
+      constructor(_filename: string, options: WorkerOptions) {
+        super(compiled.worker, { ...options, eval: true });
+      }
+    },
+  };
 });
 beforeAll(async () => {
   // Exercise the production worker in a real thread without relying on stale dist files.
-  const output = await build({ entryPoints: ["src/workers/unimed-workbook-worker.ts"], bundle: true, platform: "node", format: "cjs", target: "node24", write: false, logLevel: "silent" });
+  const output = await build({
+    entryPoints: ["src/workers/unimed-workbook-worker.ts"],
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node24",
+    write: false,
+    logLevel: "silent",
+  });
   compiled.worker = output.outputFiles[0].text;
 });
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({ $queryRaw: async () => [{ acquired: true }] }) } }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: { $transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({ $queryRaw: async () => [{ acquired: true }] }) },
+}));
 import { readAddressWorkbook, readPayrollLoanWorkbook } from "./workbook-processing";
 import { parseAddressRows } from "./importer-workbook";
 
@@ -27,10 +42,17 @@ const ADDRESSES: Cells = [
   [123, "Colaborador de teste", "", "Rua Exemplo", 10, "Centro", "87000000", "Cidade Exemplo", "PR", ""],
 ];
 function sheetXml(rows: Cells) {
-  const sheetRows = rows.map((row, index) => `<row r="${index + 1}">${row.map((value, column) => {
-    const ref = `${String.fromCharCode(65 + column)}${index + 1}`;
-    return typeof value === "number" ? `<c r="${ref}"><v>${value}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
-  }).join("")}</row>`).join("");
+  const sheetRows = rows
+    .map(
+      (row, index) =>
+        `<row r="${index + 1}">${row
+          .map((value, column) => {
+            const ref = `${String.fromCharCode(65 + column)}${index + 1}`;
+            return typeof value === "number" ? `<c r="${ref}"><v>${value}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
+          })
+          .join("")}</row>`,
+    )
+    .join("");
   return `<worksheet xmlns="${SHEET}"><sheetData>${sheetRows}</sheetData></worksheet>`;
 }
 function workbook(sheets: Record<string, Cells> = { Endereços: ADDRESSES }) {
@@ -54,20 +76,30 @@ describe("Unimed real XLSX worker", () => {
   });
   it("prefers Planilha1 for payroll loans and accepts GERAL when it is missing", async () => {
     const signal = new AbortController().signal;
-    await expect(readPayrollLoanWorkbook(workbook({ GERAL: [["geral"]], " planilha1 ": [["bruto", 7]] }), signal))
-      .resolves.toEqual({ sheet: " planilha1 ", rows: [["bruto", 7]] });
-    await expect(readPayrollLoanWorkbook(workbook({ Resumo: [["x"]], Geral: [["geral"]] }), signal))
-      .resolves.toEqual({ sheet: "Geral", rows: [["geral"]] });
-    await expect(readPayrollLoanWorkbook(workbook({ Resumo: [["x"]] }), signal))
-      .rejects.toMatchObject({ code: "UNIMED_PAYROLL_LOAN_FILE_INVALID", status: 400, message: expect.stringContaining("Planilha1") });
+    await expect(readPayrollLoanWorkbook(workbook({ GERAL: [["geral"]], " planilha1 ": [["bruto", 7]] }), signal)).resolves.toEqual({
+      sheet: " planilha1 ",
+      rows: [["bruto", 7]],
+    });
+    await expect(readPayrollLoanWorkbook(workbook({ Resumo: [["x"]], Geral: [["geral"]] }), signal)).resolves.toEqual({ sheet: "Geral", rows: [["geral"]] });
+    await expect(readPayrollLoanWorkbook(workbook({ Resumo: [["x"]] }), signal)).rejects.toMatchObject({
+      code: "UNIMED_PAYROLL_LOAN_FILE_INVALID",
+      status: 400,
+      message: expect.stringContaining("Planilha1"),
+    });
   });
   it("reads the largest accepted payroll sheet within the worker memory limit", async () => {
-    const row = Array.from({ length: 22 }, (_, column) => column % 3 ? `Valor sintético ${column}` : 1000 + column);
+    const row = Array.from({ length: 22 }, (_, column) => (column % 3 ? `Valor sintético ${column}` : 1000 + column));
     const { rows } = await readPayrollLoanWorkbook(workbook({ Planilha1: Array.from({ length: 25_000 }, () => row) }), new AbortController().signal);
     expect(rows).toHaveLength(25_000);
   }, 40_000);
   it("rejects malformed archives without exposing parser or cell internals", async () => {
-    await expect(readAddressWorkbook(Buffer.from("private data"), new AbortController().signal)).rejects.toMatchObject({ code: "UNIMED_ADDRESS_FILE_INVALID", status: 400 });
-    await expect(readPayrollLoanWorkbook(Buffer.from("private data"), new AbortController().signal)).rejects.toMatchObject({ code: "UNIMED_PAYROLL_LOAN_FILE_INVALID", status: 400 });
+    await expect(readAddressWorkbook(Buffer.from("private data"), new AbortController().signal)).rejects.toMatchObject({
+      code: "UNIMED_ADDRESS_FILE_INVALID",
+      status: 400,
+    });
+    await expect(readPayrollLoanWorkbook(Buffer.from("private data"), new AbortController().signal)).rejects.toMatchObject({
+      code: "UNIMED_PAYROLL_LOAN_FILE_INVALID",
+      status: 400,
+    });
   });
 });

@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadWorkspaceSnapshot, postWorkspaceCommand } from "./workspace-client";
 
 const workspace = { id: "icaraima", revision: 42, input: { branchCode: "02", visibleMonth: "2026-12" } };
-const partial = () => new Response('{"id":"icaraima","revision":42,"input":{', {
-  status: 200, headers: { "Content-Type": "application/json" },
-});
+const partial = () =>
+  new Response('{"id":"icaraima","revision":42,"input":{', {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -26,9 +28,17 @@ describe("leitura de um rascunho de Escalas", () => {
 
   it("não reaproveita um carregamento cancelado nem aceita outro planejamento", async () => {
     const controller = new AbortController();
-    const request = vi.fn().mockImplementationOnce(async () => ({ status: 200, ok: true,
-      json: async () => { controller.abort(); throw new SyntaxError(); },
-    })).mockResolvedValueOnce(Response.json({ ...workspace, id: "outra-filial" }));
+    const request = vi
+      .fn()
+      .mockImplementationOnce(async () => ({
+        status: 200,
+        ok: true,
+        json: async () => {
+          controller.abort();
+          throw new SyntaxError();
+        },
+      }))
+      .mockResolvedValueOnce(Response.json({ ...workspace, id: "outra-filial" }));
     vi.stubGlobal("fetch", request);
     await expect(loadWorkspaceSnapshot(workspace.id, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(request).toHaveBeenCalledTimes(1);
@@ -37,7 +47,10 @@ describe("leitura de um rascunho de Escalas", () => {
   });
 
   it("não repete acesso negado nem um comando SAVE com confirmação incompleta", async () => {
-    const request = vi.fn().mockResolvedValueOnce(Response.json({ error: { code: "ESCALA_BRANCH_FORBIDDEN" } }, { status: 403 })).mockResolvedValueOnce(partial());
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ error: { code: "ESCALA_BRANCH_FORBIDDEN" } }, { status: 403 }))
+      .mockResolvedValueOnce(partial());
     vi.stubGlobal("fetch", request);
     await expect(loadWorkspaceSnapshot(workspace.id, new AbortController().signal)).rejects.toMatchObject({ code: "ESCALA_BRANCH_FORBIDDEN", status: 403 });
     expect(request).toHaveBeenCalledTimes(1);

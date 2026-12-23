@@ -75,7 +75,7 @@ const columnName = ({ ref }: Cell) => {
 /** O formato XLSX exige as células de cada linha na ordem das colunas (Z antes de AA). */
 const inColumnOrder = (cells: Cell[]) =>
   cells
-    .map((cell) => ({ cell, name: columnName(cell) }))
+    .map(cell => ({ cell, name: columnName(cell) }))
     .sort((a, b) => a.name.length - b.name.length || (a.name < b.name ? -1 : 1))
     .map(({ cell }) => cell);
 const rowXml = (number: number, cells: Cell[], height?: number) =>
@@ -99,27 +99,27 @@ function periodLabel(dates: readonly string[]) {
 function hiddenDays(input: EscalaInput, dates: readonly string[], rows: readonly VacationGridRow[]) {
   const lastDate = dates[dates.length - 1];
   const calendar = vacationCalendar(input, dates, lastDate);
-  const employees = new Map(input.employees.map((employee) => [employee.registration, employee]));
-  const assignments = new Map(input.assignments.map((day) => [`${day.employeeId}\0${day.date}`, day]));
-  const people: Person[] = rows.map((row) => {
+  const employees = new Map(input.employees.map(employee => [employee.registration, employee]));
+  const assignments = new Map(input.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
+  const people: Person[] = rows.map(row => {
     const employee = employees.get(row.registration);
     if (!employee || !isEscalaPlanningParticipant(employee)) return { ...row, mask: UNKNOWN.repeat(dates.length), next: UNKNOWN.repeat(2) };
     const employed = (date: string) => employee.activeFrom <= date && (!employee.activeUntil || date <= employee.activeUntil);
     const fixedRest = (date: string) => employed(date) && (calendar.fixedWeekend ? [5, 6] : employee.fixedOffDays).includes(dayOfWeek(date));
     // "-" marks a day outside the employment: its AF (dismissed) is missing information here, not an absence.
     const mask = dates
-      .map((date) => {
+      .map(date => {
         if (!employed(date)) return "-";
         const kind = assignments.get(`${employee.id}\0${date}`)?.kind;
         return kind === "WORK" || kind === "DUTY" ? "T" : !kind && fixedRest(date) ? "F" : UNKNOWN;
       })
       .join("");
     const next = [1, 2]
-      .map((offset) => {
+      .map(offset => {
         const date = addDays(lastDate, offset);
         const kind =
           employed(date) && date > calendar.endDate
-            ? employee.planningFuture?.find((day) => day.employeeId === employee.id && day.date === date)?.kind
+            ? employee.planningFuture?.find(day => day.employeeId === employee.id && day.date === date)?.kind
             : undefined;
         if (calendar.holidays.has(date) || kind === "HOLIDAY" || kind === "OFF" || calendar.closures.has(date)) return "F";
         return kind ? "T" : fixedRest(date) ? "F" : UNKNOWN;
@@ -136,7 +136,7 @@ function classify(person: Person, day: number) {
 }
 
 function startAnswer(person: Person, day: number, blocked: boolean, dayNumber: number): string | number {
-  const [own, second, third] = [0, 1, 2].map((offset) => classify(person, day + offset));
+  const [own, second, third] = [0, 1, 2].map(offset => classify(person, day + offset));
   if (own === "F") return "F";
   if (own === "A") return "AF";
   if (blocked || second === "F" || third === "F") return "";
@@ -172,7 +172,7 @@ function arrange(people: readonly Person[]) {
     if (!firstOfSector.has(fold(person.sector))) firstOfSector.set(fold(person.sector), index + 1);
   });
   const keys = people.map((person, index) => {
-    const before = people.filter((other) => fold(other.sector) === fold(person.sector) && collator.compare(other.name, person.name) < 0).length;
+    const before = people.filter(other => fold(other.sector) === fold(person.sector) && collator.compare(other.name, person.name) < 0).length;
     // A posição na Escala desempata, então duas linhas nunca têm a mesma chave, mesmo sem nome ou repetidas.
     return (firstOfSector.get(fold(person.sector)) as number) * 1000000 + before * 1000 + index + 1;
   });
@@ -197,10 +197,10 @@ function arrange(people: readonly Person[]) {
 
 function dataSheet(dates: readonly string[], people: readonly Person[], order: ReturnType<typeof arrange>, slots: number) {
   const count = dates.length;
-  const [matColumn, nameColumn, roleColumn, titleColumn, maskColumn, nextColumn] = [0, 1, 2, 3, 4, 5].map((offset) => column(count + 3 + offset));
-  const [regColumn, masksColumn, nextsColumn] = [0, 1, 2].map((offset) => column(count + 10 + offset));
+  const [matColumn, nameColumn, roleColumn, titleColumn, maskColumn, nextColumn] = [0, 1, 2, 3, 4, 5].map(offset => column(count + 3 + offset));
+  const [regColumn, masksColumn, nextsColumn] = [0, 1, 2].map(offset => column(count + 10 + offset));
   const [codeColumn, kindColumn] = [column(count + 14), column(count + 15)];
-  const [eMat, eSector, eName, key, found, foundSector, position] = [0, 1, 2, 3, 4, 5, 6].map((offset) => column(count + 17 + offset));
+  const [eMat, eSector, eName, key, found, foundSector, position] = [0, 1, 2, 3, 4, 5, 6].map(offset => column(count + 17 + offset));
   const meanings = [...MEANINGS];
   const table = `$${codeColumn}$1:$${kindColumn}$${meanings.length}`;
   const lookup = (values: string, row: number) => `INDEX($${values}:$${values},MATCH($${matColumn}${row},$${regColumn}:$${regColumn},0))&""`;
@@ -364,7 +364,7 @@ function visibleSheet(
       { ref: `${column(at + 1)}3`, style: ids.note, value: label },
     ];
   });
-  const days = new Map(layout.days.map((day) => [day.index, day.date]));
+  const days = new Map(layout.days.map(day => [day.index, day.date]));
   const weekdayCells: Cell[] = layout.days.map(({ date, index }) => ({
     ref: `${column(index)}5`,
     style: painted.has(date) ? ids.weekdayHoliday : ids.weekday,
@@ -403,7 +403,7 @@ function visibleSheet(
       { ref: `C${number}`, style: ids.name, value: person?.name, formula: source(data.nameColumn) },
     ];
     for (const { day, index } of layout.days) {
-      const [own, second] = [0, 1].map((offset) => source(column(1 + day + offset)));
+      const [own, second] = [0, 1].map(offset => source(column(1 + day + offset)));
       // Os três dias são vizinhos na aba oculta, então uma contagem no intervalo substitui três comparações. `end` é o terceiro.
       const end = `${column(3 + day)}${number}`;
       const open = blocked(day) ? '""' : `IF(COUNTIF(${second}:${end},"F"),"",IF(COUNTIF(${own}:${end},"${UNKNOWN}"),"?",${column(index)}$6))`;
@@ -426,16 +426,16 @@ function visibleSheet(
   ]);
   const gaps = new Set(layout.gaps);
   const widthFor = (values: string[], minimum: number, maximum: number) =>
-    Math.min(maximum, Math.max(minimum, ...values.map((value) => Math.ceil(value.length * 1.1) + 2)));
+    Math.min(maximum, Math.max(minimum, ...values.map(value => Math.ceil(value.length * 1.1) + 2)));
   const widths = [
     widthFor(
-      people.flatMap((person) => [person.role, person.sector]),
+      people.flatMap(person => [person.role, person.sector]),
       18,
       30,
     ),
     11,
     widthFor(
-      people.map((person) => person.name),
+      people.map(person => person.name),
       27,
       40,
     ),
@@ -458,15 +458,15 @@ export function vacationSuggestionSheets(
   branch: string,
   rows: readonly VacationGridRow[],
 ): ExtraSheets | undefined {
-  if (!rows.length || !dates.some((date) => dayOfWeek(date) < 5)) return undefined;
+  if (!rows.length || !dates.some(date => dayOfWeek(date) < 5)) return undefined;
   const { calendar, people } = hiddenDays(input, dates, rows);
   const painted = new Set([...calendar.holidays, ...calendar.closures]);
   // Uma vez por dia do período: a resposta não muda de pessoa para pessoa.
-  const closedStart = dates.map((date) => [0, 1, 2].some((offset) => painted.has(addDays(date, offset))));
+  const closedStart = dates.map(date => [0, 1, 2].some(offset => painted.has(addDays(date, offset))));
   const blocked = (day: number) => closedStart[day];
   const order = arrange(people);
   const slots = order.lines.length + SPARE_ROWS;
-  return (styles) => {
+  return styles => {
     const ids = vacationStyles(styles);
     const data = dataSheet(dates, people, order, slots);
     return {

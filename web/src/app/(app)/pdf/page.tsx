@@ -170,23 +170,16 @@ export default function PdfPage() {
           <h1>Ferramentas PDF</h1>
         </div>
         <div className="pdf-hub__summary">
-          <p>
-            Escolha uma ação e trabalhe em uma área visual, mantendo sempre o
-            arquivo original preservado.
-          </p>
+          <p>Escolha uma ação e trabalhe em uma área visual, mantendo sempre o arquivo original preservado.</p>
         </div>
       </header>
 
       <section className="pdf-tool-groups" aria-label="Ferramentas PDF">
-        {toolGroups.map((group) => (
-          <section
-            key={group.title}
-            className="pdf-tool-group"
-            data-tone={group.tone}
-          >
+        {toolGroups.map(group => (
+          <section key={group.title} className="pdf-tool-group" data-tone={group.tone}>
             <h2>{group.title}</h2>
             <div className="pdf-tool-list">
-              {group.tools.map((tool) => {
+              {group.tools.map(tool => {
                 const Icon = tool.icon;
                 const content = (
                   <>
@@ -201,11 +194,7 @@ export default function PdfPage() {
                 );
 
                 return (
-                  <Link
-                    key={tool.href}
-                    href={tool.href}
-                    className="pdf-tool-item"
-                  >
+                  <Link key={tool.href} href={tool.href} className="pdf-tool-item">
                     {content}
                   </Link>
                 );

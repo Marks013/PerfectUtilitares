@@ -12,10 +12,7 @@ export const metadata = {
 export default async function CodigosPage() {
   const session = await auth();
 
-  if (
-    session?.user.status !== "ACTIVE" ||
-    session.user.role !== "ADMIN"
-  ) {
+  if (session?.user.status !== "ACTIVE" || session.user.role !== "ADMIN") {
     redirect("/dashboard");
   }
 
@@ -25,14 +22,10 @@ export default async function CodigosPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold app-text">Códigos</h1>
-        <p className="mt-1 text-sm app-text-muted">
-          Banco de códigos de horários.
-        </p>
+        <p className="mt-1 text-sm app-text-muted">Banco de códigos de horários.</p>
       </div>
 
-      <CodigoJornadaManager
-        initialPage={initialPage}
-      />
+      <CodigoJornadaManager initialPage={initialPage} />
     </div>
   );
 }

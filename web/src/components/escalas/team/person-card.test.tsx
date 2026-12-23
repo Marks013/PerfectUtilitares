@@ -10,14 +10,43 @@ vi.mock("../shared/lazy-details", () => import("../shared/lazy-details-test-supp
 function fixture() {
   const input = newInput("07", "Loja sintética", "2026-12", 42);
   const shiftId = input.shifts[0].id;
-  const person = { ...newEmployee(42, shiftId), id: "p1", registration: "0042", name: "Pessoa sintética", sector: "Caixa", role: "Operador",
-    sex: "F" as const, activeFrom: "2025-03-01", offMode: "MIXED" as const, fixedOffDays: [6], holidayRestStanding: true, allowTwoConsecutiveSundays: true,
-    manualShiftOverrides: [{ catalogCode: 1520, shiftId: "m", markings: ["08:00", "12:00", "13:00", "17:24"] as [string, string, string, string],
-      effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-20" }] };
-  const absence = (date: string, extra: Partial<EscalaAssignment> = {}): EscalaAssignment => ({ employeeId: "p1", date, kind: "ABSENCE", absenceReason: "MEDICAL_CERTIFICATE", ...extra });
+  const person = {
+    ...newEmployee(42, shiftId),
+    id: "p1",
+    registration: "0042",
+    name: "Pessoa sintética",
+    sector: "Caixa",
+    role: "Operador",
+    sex: "F" as const,
+    activeFrom: "2025-03-01",
+    offMode: "MIXED" as const,
+    fixedOffDays: [6],
+    holidayRestStanding: true,
+    allowTwoConsecutiveSundays: true,
+    manualShiftOverrides: [
+      {
+        catalogCode: 1520,
+        shiftId: "m",
+        markings: ["08:00", "12:00", "13:00", "17:24"] as [string, string, string, string],
+        effectiveFrom: "2026-12-14",
+        effectiveUntil: "2026-12-20",
+      },
+    ],
+  };
+  const absence = (date: string, extra: Partial<EscalaAssignment> = {}): EscalaAssignment => ({
+    employeeId: "p1",
+    date,
+    kind: "ABSENCE",
+    absenceReason: "MEDICAL_CERTIFICATE",
+    ...extra,
+  });
   input.employees = [person];
-  input.assignments = [absence("2026-12-02"), absence("2026-12-03"), absence("2026-12-10", { absenceSource: "MANUAL", absenceReason: "VACATION" }),
-    { employeeId: "p2", date: "2026-12-04", kind: "ABSENCE" }];
+  input.assignments = [
+    absence("2026-12-02"),
+    absence("2026-12-03"),
+    absence("2026-12-10", { absenceSource: "MANUAL", absenceReason: "VACATION" }),
+    { employeeId: "p2", date: "2026-12-04", kind: "ABSENCE" },
+  ];
   return { input, person };
 }
 

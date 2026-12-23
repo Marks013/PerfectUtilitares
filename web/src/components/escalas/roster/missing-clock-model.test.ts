@@ -33,11 +33,22 @@ describe("typed clock for a person without a compatible clock", () => {
     const input = newInput("07", "Filial 07", "2026-12", 42);
     const ana = { ...newEmployee(42, input.shifts[0].id), id: "ana", registration: "10", name: "Ana" };
     const bia = { ...newEmployee(42, input.shifts[0].id), id: "bia", registration: "20", name: "Bia" };
-    const clock: RestOnlyClockContext = { employeeId: "ana", registration: "10", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: false,
-      others: [{ registration: "20", requiredMinutes: [504], availableMinutes: [] }, { employeeId: "ana", registration: "10", requiredMinutes: [504], availableMinutes: [] },
-        { registration: "99", requiredMinutes: [504], availableMinutes: [] }] };
-    expect(missingClockPeople(clock, { employees: [ana, bia] }).map(person => [person.employeeId, person.name, person.availableMinutes]))
-      .toEqual([["ana", "Ana", [480]], ["bia", "Bia", []]]);
+    const clock: RestOnlyClockContext = {
+      employeeId: "ana",
+      registration: "10",
+      requiredMinutes: [504],
+      availableMinutes: [480],
+      fixedWeekend: false,
+      others: [
+        { registration: "20", requiredMinutes: [504], availableMinutes: [] },
+        { employeeId: "ana", registration: "10", requiredMinutes: [504], availableMinutes: [] },
+        { registration: "99", requiredMinutes: [504], availableMinutes: [] },
+      ],
+    };
+    expect(missingClockPeople(clock, { employees: [ana, bia] }).map(person => [person.employeeId, person.name, person.availableMinutes])).toEqual([
+      ["ana", "Ana", [480]],
+      ["bia", "Bia", []],
+    ]);
   });
 
   it("starts on the first working day of the person, skipping a closed holiday", () => {

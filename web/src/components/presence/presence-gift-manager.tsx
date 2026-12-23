@@ -112,7 +112,7 @@ export function PresenceGiftManager({
       await presenceApi(url, { method, ...(body && { body: JSON.stringify(body) }) });
       await onRefresh();
     },
-    onError: (error) => onError(clientErrorMessage(error, "Não foi possível atualizar a lista de presentes.")),
+    onError: error => onError(clientErrorMessage(error, "Não foi possível atualizar a lista de presentes.")),
   });
   const busy = change.isPending ? change.variables.key : null;
   const notice = change.isSuccess ? change.variables.message : "";
@@ -128,7 +128,10 @@ export function PresenceGiftManager({
 
   async function run(key: string, url: string, method: Change["method"], message: string, body?: object) {
     if (change.isPending) return false;
-    return change.mutateAsync({ key, url, method, message, body }).then(() => true, () => false);
+    return change.mutateAsync({ key, url, method, message, body }).then(
+      () => true,
+      () => false,
+    );
   }
 
   function openGiftEditor(key: string, trigger: HTMLButtonElement) {
@@ -183,8 +186,8 @@ export function PresenceGiftManager({
   }
 
   function moveGift(gift: PresenceGiftAdmin, delta: number) {
-    const peers = detail.gifts.filter((item) => item.categoryId === gift.categoryId);
-    const target = peers[peers.findIndex((item) => item.id === gift.id) + delta];
+    const peers = detail.gifts.filter(item => item.categoryId === gift.categoryId);
+    const target = peers[peers.findIndex(item => item.id === gift.id) + delta];
     if (!target) return;
     const orderedIds = detail.gifts.map(({ id }) => (id === gift.id ? target.id : id === target.id ? gift.id : id));
     void run("gift-order", giftUrl, "PATCH", "Ordem dos presentes atualizada.", { orderedIds });
@@ -209,7 +212,7 @@ export function PresenceGiftManager({
       busy={Boolean(busy)}
       saving={busy === (category?.id ?? "new-category")}
       onCancel={closeCategoryEditor}
-      onSubmit={(values) => void saveCategory(values, category)}
+      onSubmit={values => void saveCategory(values, category)}
     />
   );
 
@@ -240,14 +243,14 @@ export function PresenceGiftManager({
           className={`${styles.button} ${styles.primary}`}
           aria-expanded={giftEditor === "new"}
           disabled={Boolean(busy)}
-          onClick={(event) => (giftEditor === "new" ? closeGiftEditor() : openGiftEditor("new", event.currentTarget))}
+          onClick={event => (giftEditor === "new" ? closeGiftEditor() : openGiftEditor("new", event.currentTarget))}
         >
           <Plus aria-hidden="true" /> Novo presente
         </button>
       </header>
 
       {giftEditor === "new" && (
-        <GiftForm detail={detail} busy={Boolean(busy)} saving={busy === "new-gift"} onCancel={closeGiftEditor} onSubmit={(values) => void saveGift(values)} />
+        <GiftForm detail={detail} busy={Boolean(busy)} saving={busy === "new-gift"} onCancel={closeGiftEditor} onSubmit={values => void saveGift(values)} />
       )}
 
       <details className={styles.categories}>
@@ -263,7 +266,7 @@ export function PresenceGiftManager({
             className={styles.button}
             aria-expanded={categoryEditor === "new"}
             disabled={Boolean(busy)}
-            onClick={(event) => toggleCategoryEditor("new", event.currentTarget)}
+            onClick={event => toggleCategoryEditor("new", event.currentTarget)}
           >
             <Plus aria-hidden="true" /> Nova categoria
           </button>
@@ -288,7 +291,7 @@ export function PresenceGiftManager({
                     first={index === 0}
                     last={index === detail.giftCategories.length - 1}
                     disabled={Boolean(busy)}
-                    onMove={(delta) => moveCategory(index, delta)}
+                    onMove={delta => moveCategory(index, delta)}
                   />
                   <button
                     type="button"
@@ -296,7 +299,7 @@ export function PresenceGiftManager({
                     aria-expanded={categoryEditor === category.id}
                     aria-label={`Editar categoria ${category.name}`}
                     disabled={Boolean(busy)}
-                    onClick={(event) => toggleCategoryEditor(category.id, event.currentTarget)}
+                    onClick={event => toggleCategoryEditor(category.id, event.currentTarget)}
                   >
                     <Pencil aria-hidden="true" /> Editar
                   </button>
@@ -320,12 +323,12 @@ export function PresenceGiftManager({
           Buscar presente
           <span className={styles.search}>
             <Search aria-hidden="true" />
-            <input ref={searchInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nome ou descrição" />
+            <input ref={searchInput} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome ou descrição" />
           </span>
         </label>
         <label className={styles.field}>
           Categoria
-          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+          <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
             <option value="ALL">Todas as categorias</option>
             <option value="UNCATEGORIZED">Sem categoria</option>
             <CategoryOptions categories={detail.giftCategories} />
@@ -333,7 +336,7 @@ export function PresenceGiftManager({
         </label>
         <label className={styles.field}>
           Situação
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
             <option value="ALL">Todas as situações</option>
             <option value="AVAILABLE">Disponíveis</option>
             <option value="RESERVED">Escolhidos</option>
@@ -356,7 +359,7 @@ export function PresenceGiftManager({
         )}
       </p>
 
-      {groups.map((group) => (
+      {groups.map(group => (
         <section key={group.id ?? "uncategorized"} className={styles.group}>
           <h3>
             {group.emoji && <span aria-hidden="true">{group.emoji}</span>} {group.name}
@@ -390,7 +393,7 @@ export function PresenceGiftManager({
                         first={index === 0}
                         last={index === group.gifts.length - 1}
                         disabled={Boolean(busy)}
-                        onMove={(delta) => moveGift(gift, delta)}
+                        onMove={delta => moveGift(gift, delta)}
                       />
                     )}
                     <button
@@ -399,7 +402,7 @@ export function PresenceGiftManager({
                       aria-expanded={giftEditor === gift.id}
                       aria-label={`Editar ${gift.title}`}
                       disabled={Boolean(busy)}
-                      onClick={(event) => (giftEditor === gift.id ? closeGiftEditor() : openGiftEditor(gift.id, event.currentTarget))}
+                      onClick={event => (giftEditor === gift.id ? closeGiftEditor() : openGiftEditor(gift.id, event.currentTarget))}
                     >
                       <Pencil aria-hidden="true" /> Editar
                     </button>
@@ -442,7 +445,7 @@ export function PresenceGiftManager({
                     busy={Boolean(busy)}
                     saving={busy === gift.id}
                     onCancel={closeGiftEditor}
-                    onSubmit={(values) => void saveGift(values, gift)}
+                    onSubmit={values => void saveGift(values, gift)}
                   />
                 )}
               </li>

@@ -25,7 +25,7 @@ export async function handleFeriasRequest(request: Request, exporting: boolean):
     const pressure = await requireResourceCapacity({ inputBytes: FERIAS_MAX_FILE_BYTES, multiplier: 8 });
     if (pressure) return pressure;
 
-    return await withFeriasProcessing(request.signal, async (signal) => {
+    return await withFeriasProcessing(request.signal, async signal => {
       const input = await readFeriasRequest(request, signal, exporting);
       const parsed = await runFeriasWorkbook({ action: "parse", buffer: input.buffer }, signal);
       const analysis = await analyzeFerias(tenantId, parsed.rows, parsed.competency, input.choices, input.fileHash);

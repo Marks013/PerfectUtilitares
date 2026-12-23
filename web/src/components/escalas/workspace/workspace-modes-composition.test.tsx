@@ -23,9 +23,30 @@ describe("workspace mode composition", () => {
     expect(input.employees).toEqual(original.employees);
     expect(input.shifts).toEqual(original.shifts);
     expect(input.policy).toEqual(original.policy);
-    const workspace: EscalaWorkspace = { id: "plan", revision: 1, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-11-12", input, validation };
-    mocked.model.mockReturnValue({ input, workspace, workspaces: [], canCreate: false, canEdit: true,
-      busy: "", notice: "", error: "", dirty: false, localBackup: true, saveState: "saved", validation });
+    const workspace: EscalaWorkspace = {
+      id: "plan",
+      revision: 1,
+      status: "DRAFT",
+      canEdit: true,
+      canPublish: true,
+      updatedAt: "2026-11-12",
+      input,
+      validation,
+    };
+    mocked.model.mockReturnValue({
+      input,
+      workspace,
+      workspaces: [],
+      canCreate: false,
+      canEdit: true,
+      busy: "",
+      notice: "",
+      error: "",
+      dirty: false,
+      localBackup: true,
+      saveState: "saved",
+      validation,
+    });
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     expect(html).toMatch(new RegExp(`<input(?=[^>]*value="${mode}")(?=[^>]*checked="")[^>]*>`));
     expect(html).toContain("Alternar dias de 8h e 9h na semana de 42h");
@@ -47,4 +68,6 @@ describe("workspace mode composition", () => {
 });
 
 // These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
-beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });
+beforeEach(() => {
+  vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1");
+});

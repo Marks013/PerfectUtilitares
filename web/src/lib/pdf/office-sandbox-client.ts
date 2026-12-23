@@ -36,8 +36,7 @@ async function readResponse(response: IncomingMessage) {
 
   const lengthHeader = response.headers["content-length"];
   const length = Number(lengthHeader);
-  if (response.headers["content-type"] !== "application/pdf" || !lengthHeader ||
-      !/^\d+$/.test(lengthHeader) || length < 1 || length > MAX_PDF_FILE_BYTES) {
+  if (response.headers["content-type"] !== "application/pdf" || !lengthHeader || !/^\d+$/.test(lengthHeader) || length < 1 || length > MAX_PDF_FILE_BYTES) {
     response.destroy();
     throw invalidOutput();
   }
@@ -63,8 +62,7 @@ async function convert(socketPath: string, inputPath: string) {
   }
   const extension = path.extname(inputPath).toLowerCase();
   const input = await stat(inputPath);
-  if ((extension !== ".docx" && extension !== ".xlsx") ||
-      !input.isFile() || input.size < 1 || input.size > MAX_PDF_FILE_BYTES) {
+  if ((extension !== ".docx" && extension !== ".xlsx") || !input.isFile() || input.size < 1 || input.size > MAX_PDF_FILE_BYTES) {
     throw new PdfOfficeError("OFFICE_SANDBOX_DOCUMENT_REJECTED", "Envie um documento Word ou Excel válido de até 100 MB.");
   }
 
@@ -73,23 +71,27 @@ async function convert(socketPath: string, inputPath: string) {
   const deadline = AbortSignal.timeout(PDF_OFFICE_FILE_TIMEOUT_SECONDS * 1_000);
   const signal = jobSignal ? AbortSignal.any([jobSignal, deadline]) : deadline;
   try {
-    const attempt = () => new Promise<Uint8Array>((resolve, reject) => {
-      const transport = request({
-        socketPath,
-        path: `/convert/${extension.slice(1)}`,
-        method: "POST",
-        agent: false,
-        headers: { "Content-Type": "application/octet-stream", "Content-Length": input.size },
-        signal,
-      }, (response) => {
-        void readResponse(response).then(resolve, reject);
+    const attempt = () =>
+      new Promise<Uint8Array>((resolve, reject) => {
+        const transport = request(
+          {
+            socketPath,
+            path: `/convert/${extension.slice(1)}`,
+            method: "POST",
+            agent: false,
+            headers: { "Content-Type": "application/octet-stream", "Content-Length": input.size },
+            signal,
+          },
+          response => {
+            void readResponse(response).then(resolve, reject);
+          },
+        );
+        transport.once("error", reject);
+        const file = createReadStream(inputPath);
+        file.once("error", error => transport.destroy(error));
+        transport.once("close", () => file.destroy());
+        file.pipe(transport);
       });
-      transport.once("error", reject);
-      const file = createReadStream(inputPath);
-      file.once("error", (error) => transport.destroy(error));
-      transport.once("close", () => file.destroy());
-      file.pipe(transport);
-    });
     // The response can reach us just before the sandbox has freed its job slot.
     // Retry only its explicit busy response, not an ambiguous conversion failure.
     try {

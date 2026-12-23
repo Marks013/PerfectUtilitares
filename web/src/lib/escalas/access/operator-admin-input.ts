@@ -8,17 +8,31 @@ const MAX_PERMISSION_VERSION = 2_147_483_647;
 const invisibleOrControl = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 const visible = (value: string) => !invisibleOrControl.test(value);
 const username = z.string().max(256).transform(normalizeEscalaOperatorUsername).pipe(z.string());
-const displayName = z.string().max(512).refine(visible)
-  .transform(value => value.normalize("NFKC").trim().replace(/\p{Zs}+/gu, " "))
+const displayName = z
+  .string()
+  .max(512)
+  .refine(visible)
+  .transform(value =>
+    value
+      .normalize("NFKC")
+      .trim()
+      .replace(/\p{Zs}+/gu, " "),
+  )
   .refine(value => visible(value) && value.length > 0 && Array.from(value).length <= 120);
-const operatorId = z.string().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u);
+const operatorId = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[\p{L}\p{N}_.:-]+$/u);
 const expectedPermissionVersion = z.number().int().min(1).max(MAX_PERMISSION_VERSION);
-const branchCode = z.string().max(640).refine(visible).transform(canonicalBranchCode)
-  .pipe(z.string().min(1).max(160));
-const capabilities = z.array(z.enum(ESCALA_OPERATOR_CAPABILITIES)).max(ESCALA_OPERATOR_CAPABILITIES.length)
+const branchCode = z.string().max(640).refine(visible).transform(canonicalBranchCode).pipe(z.string().min(1).max(160));
+const capabilities = z
+  .array(z.enum(ESCALA_OPERATOR_CAPABILITIES))
+  .max(ESCALA_OPERATOR_CAPABILITIES.length)
   .refine(values => new Set(values).size === values.length)
   .transform(values => ESCALA_OPERATOR_CAPABILITIES.filter(capability => values.includes(capability)));
-const branchGrants = z.array(z.strictObject({ branchCode, active: z.boolean(), capabilities }))
+const branchGrants = z
+  .array(z.strictObject({ branchCode, active: z.boolean(), capabilities }))
   .max(ESCALA_OPERATOR_MAX_BRANCH_GRANTS)
   .superRefine((grants, context) => {
     const seen = new Set<string>();
@@ -48,14 +62,21 @@ function canonicalCommand(command: z.output<typeof commandSchema>) {
 
 export type EscalaOperatorAdminCommand = ReturnType<typeof canonicalCommand>;
 type InputIssue = Readonly<{ path: string; reason: "UNKNOWN_FIELDS" | "INVALID_VALUE" }>;
-export type EscalaOperatorAdminInputResult = Readonly<{
-  ok: true; command: EscalaOperatorAdminCommand;
-}> | Readonly<{
-  ok: false; code: "INVALID_OPERATOR_COMMAND"; issues: readonly InputIssue[];
-}>;
+export type EscalaOperatorAdminInputResult =
+  | Readonly<{
+      ok: true;
+      command: EscalaOperatorAdminCommand;
+    }>
+  | Readonly<{
+      ok: false;
+      code: "INVALID_OPERATOR_COMMAND";
+      issues: readonly InputIssue[];
+    }>;
 
 const invalid = (path: string): EscalaOperatorAdminInputResult => ({
-  ok: false, code: "INVALID_OPERATOR_COMMAND", issues: [{ path, reason: "INVALID_VALUE" }],
+  ok: false,
+  code: "INVALID_OPERATOR_COMMAND",
+  issues: [{ path, reason: "INVALID_VALUE" }],
 });
 
 /**
@@ -70,20 +91,27 @@ export function parseEscalaOperatorAdminCommand(input: unknown): EscalaOperatorA
   if ("branchGrants" in input && Array.isArray(input.branchGrants)) {
     if (input.branchGrants.length > ESCALA_OPERATOR_MAX_BRANCH_GRANTS) return invalid("branchGrants");
     for (const [index, grant] of input.branchGrants.entries()) {
-      if (typeof grant === "object" && grant !== null && "capabilities" in grant
-        && Array.isArray(grant.capabilities) && grant.capabilities.length > ESCALA_OPERATOR_CAPABILITIES.length) {
+      if (
+        typeof grant === "object" &&
+        grant !== null &&
+        "capabilities" in grant &&
+        Array.isArray(grant.capabilities) &&
+        grant.capabilities.length > ESCALA_OPERATOR_CAPABILITIES.length
+      ) {
         return invalid(`branchGrants.${index}.capabilities`);
       }
     }
   }
   const parsed = commandSchema.safeParse(input);
-  if (!parsed.success) return {
-    ok: false,
-    code: "INVALID_OPERATOR_COMMAND",
-    // Never return the rejected values or unknown property names to logs/UI.
-    issues: parsed.error.issues.slice(0, 12).map(issue => ({
-      path: issue.path.join("."), reason: issue.code === "unrecognized_keys" ? "UNKNOWN_FIELDS" : "INVALID_VALUE",
-    })),
-  };
+  if (!parsed.success)
+    return {
+      ok: false,
+      code: "INVALID_OPERATOR_COMMAND",
+      // Never return the rejected values or unknown property names to logs/UI.
+      issues: parsed.error.issues.slice(0, 12).map(issue => ({
+        path: issue.path.join("."),
+        reason: issue.code === "unrecognized_keys" ? "UNKNOWN_FIELDS" : "INVALID_VALUE",
+      })),
+    };
   return { ok: true, command: canonicalCommand(parsed.data) };
 }

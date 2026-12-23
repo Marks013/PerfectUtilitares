@@ -7,7 +7,7 @@ export const calculationRequestSchema = z
     dependentIds: z
       .array(z.string().trim().min(8).max(64))
       .max(6)
-      .refine((ids) => new Set(ids).size === ids.length, {
+      .refine(ids => new Set(ids).size === ids.length, {
         message: "Não repita dependentes no mesmo cálculo.",
       }),
     manualDependents: z
@@ -23,12 +23,9 @@ export const calculationRequestSchema = z
           .strict(),
       )
       .max(6)
-      .refine(
-        (dependents) =>
-          new Set(dependents.map((dependent) => dependent.clientId)).size ===
-          dependents.length,
-        { message: "Não repita dependentes manuais no mesmo cálculo." },
-      )
+      .refine(dependents => new Set(dependents.map(dependent => dependent.clientId)).size === dependents.length, {
+        message: "Não repita dependentes manuais no mesmo cálculo.",
+      })
       .default([]),
     reasonCode: z.number().int().min(1).max(9_999),
     exclusionDate: dateOnlySchema,
@@ -37,8 +34,7 @@ export const calculationRequestSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    const dependentCount =
-      value.dependentIds.length + value.manualDependents.length;
+    const dependentCount = value.dependentIds.length + value.manualDependents.length;
     if (dependentCount > 6) {
       context.addIssue({
         code: "custom",
@@ -57,15 +53,11 @@ export const calculationRequestSchema = z
       if (dependent.birthDate > value.exclusionDate) {
         context.addIssue({
           code: "custom",
-          message:
-            "O nascimento do dependente não pode ocorrer após a exclusão.",
+          message: "O nascimento do dependente não pode ocorrer após a exclusão.",
           path: ["manualDependents", index, "birthDate"],
         });
       }
-      if (
-        dependent.inclusionDate &&
-        dependent.inclusionDate > value.exclusionDate
-      ) {
+      if (dependent.inclusionDate && dependent.inclusionDate > value.exclusionDate) {
         context.addIssue({
           code: "custom",
           message: "A inclusão do dependente não pode ocorrer após a exclusão.",
@@ -73,10 +65,7 @@ export const calculationRequestSchema = z
         });
       }
     });
-    if (
-      value.planEnrollmentDate &&
-      value.planEnrollmentDate > value.exclusionDate
-    ) {
+    if (value.planEnrollmentDate && value.planEnrollmentDate > value.exclusionDate) {
       context.addIssue({
         code: "custom",
         message: "A inclusão no plano não pode ocorrer após a exclusão.",
@@ -85,6 +74,4 @@ export const calculationRequestSchema = z
     }
   });
 
-export type UnimedCalculationRequest = z.output<
-  typeof calculationRequestSchema
->;
+export type UnimedCalculationRequest = z.output<typeof calculationRequestSchema>;

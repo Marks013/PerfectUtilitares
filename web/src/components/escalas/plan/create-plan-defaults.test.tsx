@@ -5,18 +5,28 @@ import { createPlanDefaults } from "./create-plan-defaults";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 
 const plan = (id: string, branchCode: string, branchName: string, month: string, status: "DRAFT" | "PUBLISHED" = "DRAFT"): WorkspaceSummary => ({
-  id, revision: 1, status, updatedAt: "2026-12-01T00:00:00.000Z",
-  input: { branchCode, branchName, startDate: `${month}-01`, endDate: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10), visibleMonth: month },
+  id,
+  revision: 1,
+  status,
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  input: {
+    branchCode,
+    branchName,
+    startDate: `${month}-01`,
+    endDate: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10),
+    visibleMonth: month,
+  },
 });
 
-const plans = [
-  plan("a", "01", "Matriz", "2026-12", "PUBLISHED"),
-  plan("b", "01", "Matriz", "2027-01", "PUBLISHED"),
-  plan("c", "07", "Hiper", "2026-12"),
-];
+const plans = [plan("a", "01", "Matriz", "2026-12", "PUBLISHED"), plan("b", "01", "Matriz", "2027-01", "PUBLISHED"), plan("c", "07", "Hiper", "2026-12")];
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-22T15:00:00-03:00")); });
-afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-22T15:00:00-03:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("new plan defaults", () => {
   it("fills the branch name and the month after its latest plan", () => {

@@ -80,30 +80,28 @@ export function FilesSection(props: {
           onTab={setFilesTab}
           downloads={
             <>
-              {(hasRoster || (referencesOnly && hasHourReferences(input)) || workspace.status === "PUBLISHED") &&
-                !approvalRevoked && (
-                  <Publication
-                    view="files"
-                    workforceUpdateInWorkspace
-                    key={`${workspace.id}:${generationMode}`}
-                    workspace={workspace}
-                    order={order}
-                    validation={model.validation}
-                    dirty={model.dirty}
-                    outdated={model.outdated}
-                    busy={Boolean(model.busy || model.recovery || exportInProgress)}
-                    onPublish={model.publish}
-                    onRegenerate={generate ? () => setArea("generate") : undefined}
-                    onPrepare={model.flushDraft}
-                    isCurrent={model.isCurrentRevision}
-                    candidatePending={Boolean(model.generated)}
-                    canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)}
-                    onUseCandidate={model.applyGenerated}
-                    onExportStateChange={onExportStateChange}
-                  />
-                )}
-              {(can("export.schedule.pdf") ||
-                (!approvalRevoked && (canReadReports || can("export.schedule.xlsx")))) && (
+              {(hasRoster || (referencesOnly && hasHourReferences(input)) || workspace.status === "PUBLISHED") && !approvalRevoked && (
+                <Publication
+                  view="files"
+                  workforceUpdateInWorkspace
+                  key={`${workspace.id}:${generationMode}`}
+                  workspace={workspace}
+                  order={order}
+                  validation={model.validation}
+                  dirty={model.dirty}
+                  outdated={model.outdated}
+                  busy={Boolean(model.busy || model.recovery || exportInProgress)}
+                  onPublish={model.publish}
+                  onRegenerate={generate ? () => setArea("generate") : undefined}
+                  onPrepare={model.flushDraft}
+                  isCurrent={model.isCurrentRevision}
+                  candidatePending={Boolean(model.generated)}
+                  canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)}
+                  onUseCandidate={model.applyGenerated}
+                  onExportStateChange={onExportStateChange}
+                />
+              )}
+              {(can("export.schedule.pdf") || (!approvalRevoked && (canReadReports || can("export.schedule.xlsx")))) && (
                 <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
                   <h3 id="escala-reports-title" className={styles.sectionTitle}>
                     Relatórios

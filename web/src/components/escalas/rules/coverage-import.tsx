@@ -34,8 +34,14 @@ export function Coverage({
 }) {
   const { register, control, handleSubmit, setValue, getValues } = useForm({
     defaultValues: {
-      startDate: input.startDate, endDate: input.endDate, weekdays: [0, 1, 2, 3, 4, 5, 6],
-      sector: "", role: "", start: "08:00", end: "18:00", minimum: 1,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      sector: "",
+      role: "",
+      start: "08:00",
+      end: "18:00",
+      minimum: 1,
     },
   });
   const [startDate, weekdays, minimum] = useWatch({ control, name: ["startDate", "weekdays", "minimum"] });
@@ -52,16 +58,16 @@ export function Coverage({
     setPage(0);
   }, [review]);
   const demands = input.demands
-    .filter((demand) => !isAdministrativeEscalaSector(demand.sector))
+    .filter(demand => !isAdministrativeEscalaSector(demand.sector))
     .sort(
       (a, b) => a.date.localeCompare(b.date) || compareSectors(a.sector, b.sector) || (a.role ?? "").localeCompare(b.role ?? "", "pt-BR") || a.start - b.start,
     );
-  const filtered = demands.filter((demand) => (!filterSector || demand.sector === filterSector) && (!filterDate || demand.date === filterDate));
+  const filtered = demands.filter(demand => (!filterSector || demand.sector === filterSector) && (!filterDate || demand.date === filterDate));
   const pages = Math.max(1, Math.ceil(filtered.length / 15));
   const currentPage = Math.min(page, pages - 1);
   const summary = summarizeAutomaticCoverage(input);
-  const explicitCount = demands.filter((demand) => demand.estimated !== true).length;
-  const submit = handleSubmit((values) => {
+  const explicitCount = demands.filter(demand => demand.estimated !== true).length;
+  const submit = handleSubmit(values => {
     setError("");
     try {
       const { startDate, endDate, weekdays, sector, role, minimum } = values;
@@ -72,8 +78,8 @@ export function Coverage({
         throw new Error("Informe setor, dias, faixa dentro do dia civil e mínimo inteiro entre zero e 250. Zero deve ser uma decisão operacional explícita.");
       if (startDate < input.startDate || endDate > input.endDate || endDate < startDate)
         throw new Error("As datas precisam estar dentro do período da proposta.");
-      const selectedDates = datesBetween(startDate, endDate).filter((date) => weekdays.includes((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
-      const additions = selectedDates.map((date) => ({
+      const selectedDates = datesBetween(startDate, endDate).filter(date => weekdays.includes((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
+      const additions = selectedDates.map(date => ({
         id: crypto.randomUUID(),
         date,
         sector: sector.trim(),
@@ -83,9 +89,9 @@ export function Coverage({
         minimum,
         estimated: false,
       }));
-      const duplicates = additions.some((next) =>
+      const duplicates = additions.some(next =>
         input.demands.some(
-          (item) =>
+          item =>
             item.estimated !== true &&
             item.date === next.date &&
             item.sector === next.sector &&
@@ -133,7 +139,7 @@ export function Coverage({
             </tr>
           </thead>
           <tbody>
-            {summary.map((group) => (
+            {summary.map(group => (
               <tr key={JSON.stringify([group.sector, group.role])}>
                 <th scope="row" className="p-2 font-medium">
                   {group.sector || "Sem setor"}
@@ -159,7 +165,7 @@ export function Coverage({
       <p className="text-sm">
         {explicitCount} faixa(s) marcada(s) como mínimo obrigatório. Esses valores são preservados; só a estimativa automática se ajusta.
       </p>
-      {isDecember2026Cutover(input) && input.demands.some((demand) => demand.estimated === true) && !matchesCoverageBasis(input) && (
+      {isDecember2026Cutover(input) && input.demands.some(demand => demand.estimated === true) && !matchesCoverageBasis(input) && (
         <div className="space-y-2">
           <p className="text-sm">
             A referência salva não corresponde ao cálculo atual. Recalcular atualiza só as estimativas do rascunho; os mínimos e os dias da grade não mudam.
@@ -174,11 +180,11 @@ export function Coverage({
                 const refreshed = refreshInformationalCoverage({
                   ...input,
                   coverageBasis: undefined,
-                  demands: input.demands.filter((demand) => demand.estimated !== true),
+                  demands: input.demands.filter(demand => demand.estimated !== true),
                 });
                 onChange(refreshed);
                 setNotice(
-                  refreshed.demands.some((demand) => demand.estimated === true)
+                  refreshed.demands.some(demand => demand.estimated === true)
                     ? "Estimativas recalculadas no rascunho. A grade e os mínimos confirmados foram preservados."
                     : "Algumas faixas ainda estão sem estimativa. Confira a presença prevista pelos horários da grade.",
                 );
@@ -240,77 +246,28 @@ export function Coverage({
           <fieldset disabled={disabled} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Field label="A partir de">
-                {(id) => (
-                  <input
-                    id={id}
-                    required
-                    type="date"
-                    min={input.startDate}
-                    max={input.endDate}
-                    {...register("startDate")}
-                    className={controlClass}
-                  />
-                )}
+                {id => <input id={id} required type="date" min={input.startDate} max={input.endDate} {...register("startDate")} className={controlClass} />}
               </Field>
               <Field label="Até">
-                {(id) => (
-                  <input
-                    id={id}
-                    required
-                    type="date"
-                    min={startDate}
-                    max={input.endDate}
-                    {...register("endDate")}
-                    className={controlClass}
-                  />
-                )}
+                {id => <input id={id} required type="date" min={startDate} max={input.endDate} {...register("endDate")} className={controlClass} />}
               </Field>
               <Field label="Setor da cobertura">
-                {(id) => (
-                  <input
-                    id={id}
-                    required
-                    maxLength={100}
-                    {...register("sector")}
-                    className={controlClass}
-                    list="escala-sectors"
-                  />
-                )}
+                {id => <input id={id} required maxLength={100} {...register("sector")} className={controlClass} list="escala-sectors" />}
               </Field>
               <Field label="Cargo necessário, se específico">
-                {(id) => (
-                  <input id={id} maxLength={100} {...register("role")} className={controlClass} list="escala-roles" />
-                )}
+                {id => <input id={id} maxLength={100} {...register("role")} className={controlClass} list="escala-roles" />}
               </Field>
               <Field label="Início da faixa (HH:MM)">
-                {(id) => (
-                  <input
-                    id={id}
-                    required
-                    maxLength={5}
-                    inputMode="numeric"
-                    {...register("start")}
-                    className={controlClass}
-                  />
-                )}
+                {id => <input id={id} required maxLength={5} inputMode="numeric" {...register("start")} className={controlClass} />}
               </Field>
               <Field label="Fim da faixa (HH:MM)">
-                {(id) => (
-                  <input
-                    id={id}
-                    required
-                    maxLength={5}
-                    inputMode="numeric"
-                    {...register("end")}
-                    className={controlClass}
-                  />
-                )}
+                {id => <input id={id} required maxLength={5} inputMode="numeric" {...register("end")} className={controlClass} />}
               </Field>
               <Field
                 label="Mínimo de pessoas trabalhando"
                 hint="Zero declara expressamente que não há mínimo nessa faixa; não significa que ela foi esquecida."
               >
-                {(id) => (
+                {id => (
                   <input
                     id={id}
                     type="number"
@@ -318,23 +275,23 @@ export function Coverage({
                     max={250}
                     required
                     value={minimum}
-                    onChange={(event) => setValue("minimum", Number(event.target.value))}
+                    onChange={event => setValue("minimum", Number(event.target.value))}
                     className={controlClass}
                   />
                 )}
               </Field>
             </div>
             <datalist id="escala-sectors">
-              {[...new Set(input.employees.filter((person) => !isAdministrativeEscalaSector(person.sector)).map((person) => person.sector))]
+              {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))]
                 .sort(compareSectors)
-                .map((value) => (
+                .map(value => (
                   <option key={value} value={value} />
                 ))}
             </datalist>
             <datalist id="escala-roles">
-              {[...new Set(input.employees.filter((person) => !isAdministrativeEscalaSector(person.sector)).map((person) => person.role))]
+              {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.role))]
                 .sort((a, b) => a.localeCompare(b, "pt-BR"))
-                .map((value) => (
+                .map(value => (
                   <option key={value} value={value} />
                 ))}
             </datalist>
@@ -346,9 +303,9 @@ export function Coverage({
                     key={day}
                     label={day}
                     checked={weekdays.includes(index)}
-                    onChange={(checked) => {
+                    onChange={checked => {
                       const previous = getValues("weekdays");
-                      setValue("weekdays", checked ? [...previous, index] : previous.filter((value) => value !== index));
+                      setValue("weekdays", checked ? [...previous, index] : previous.filter(value => value !== index));
                     }}
                   />
                 ))}
@@ -372,18 +329,18 @@ export function Coverage({
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Filtrar setor da cobertura">
-            {(id) => (
+            {id => (
               <select
                 id={id}
                 className={controlClass}
                 value={filterSector}
-                onChange={(event) => {
+                onChange={event => {
                   setFilterSector(event.target.value);
                   setPage(0);
                 }}
               >
                 <option value="">Todos os setores</option>
-                {[...new Set(demands.map((demand) => demand.sector))].sort(compareSectors).map((value) => (
+                {[...new Set(demands.map(demand => demand.sector))].sort(compareSectors).map(value => (
                   <option key={value} value={value}>
                     {value}
                   </option>
@@ -392,7 +349,7 @@ export function Coverage({
             )}
           </Field>
           <Field label="Filtrar dia da cobertura">
-            {(id) => (
+            {id => (
               <input
                 id={id}
                 className={controlClass}
@@ -400,7 +357,7 @@ export function Coverage({
                 min={input.startDate}
                 max={input.endDate}
                 value={filterDate}
-                onChange={(event) => {
+                onChange={event => {
                   setFilterDate(event.target.value);
                   setPage(0);
                 }}
@@ -410,7 +367,7 @@ export function Coverage({
         </div>
         <p className="text-sm">{filtered.length} faixas na seleção. Confira setor, dia, horário e mínimo; nenhuma faixa é alterada apenas por abrir a lista.</p>
         <div className="space-y-2">
-          {filtered.slice(currentPage * 15, currentPage * 15 + 15).map((demand) => (
+          {filtered.slice(currentPage * 15, currentPage * 15 + 15).map(demand => (
             <div key={demand.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-app-border py-2 text-sm">
               <p>
                 {displayDate(demand.date)} · {demand.sector} / {demand.role || "Todos os cargos"} · {clock(demand.start)}–{clock(demand.end)} ·{" "}
@@ -421,7 +378,7 @@ export function Coverage({
                   type="button"
                   className={buttonClass}
                   disabled={disabled}
-                  onClick={() => onChange(proposeAutomaticCoverage({ ...input, demands: input.demands.filter((item) => item.id !== demand.id) }))}
+                  onClick={() => onChange(proposeAutomaticCoverage({ ...input, demands: input.demands.filter(item => item.id !== demand.id) }))}
                 >
                   Remover
                   <span className="sr-only">

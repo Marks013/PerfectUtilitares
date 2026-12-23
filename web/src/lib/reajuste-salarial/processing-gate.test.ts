@@ -16,16 +16,12 @@ import { runWithReajusteProcessingSlot } from "./processing-gate";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
-    callback({ $queryRaw: mocks.queryRaw }),
-  );
+  mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback({ $queryRaw: mocks.queryRaw }));
 });
 
 describe("salary adjustment distributed processing gate", () => {
   it("runs the operation after acquiring one of the two PostgreSQL slots", async () => {
-    mocks.queryRaw
-      .mockResolvedValueOnce([{ acquired: false }])
-      .mockResolvedValueOnce([{ acquired: true }]);
+    mocks.queryRaw.mockResolvedValueOnce([{ acquired: false }]).mockResolvedValueOnce([{ acquired: true }]);
     const operation = vi.fn(async () => "done");
 
     await expect(runWithReajusteProcessingSlot(operation)).resolves.toEqual({
@@ -56,15 +52,12 @@ describe("salary adjustment distributed processing gate", () => {
     );
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await expect(
-      runWithReajusteProcessingSlot(async () => "not-run"),
-    ).resolves.toEqual({ status: "unavailable" });
+    await expect(runWithReajusteProcessingSlot(async () => "not-run")).resolves.toEqual({ status: "unavailable" });
     const context = { errorType: "PrismaClientKnownRequestError", code: "P2028" };
     expect(log).toHaveBeenCalledExactlyOnceWith("REAJUSTE_PROCESSING_GATE_FAILED", context);
-    expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ message: "Reajuste processing gate failed" }),
-      { tags: { component: "reajuste-processing-gate", ...context } },
-    );
+    expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: "Reajuste processing gate failed" }), {
+      tags: { component: "reajuste-processing-gate", ...context },
+    });
     log.mockRestore();
   });
 });

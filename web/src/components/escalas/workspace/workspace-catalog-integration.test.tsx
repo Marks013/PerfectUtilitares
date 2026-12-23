@@ -9,17 +9,62 @@ import { newEmployee, newInput } from "./workspace-model";
 const mocked = vi.hoisted(() => ({ model: vi.fn() }));
 vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: mocked.model }));
 
-const branch: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Filial", branches: [{ code: "07", label: "Centro", capabilities: ["workspace.read", "workspace.save", "employee.manage", "shift.manage", "export.schedule.pdf", "export.schedule.xlsx"] }] };
+const branch: EscalaClientAccess = {
+  channel: "USERNAME",
+  administrator: false,
+  allBranches: false,
+  roleLabel: "Filial",
+  branches: [
+    {
+      code: "07",
+      label: "Centro",
+      capabilities: ["workspace.read", "workspace.save", "employee.manage", "shift.manage", "export.schedule.pdf", "export.schedule.xlsx"],
+    },
+  ],
+};
 function plan(): EscalaWorkspace {
   const input = newInput("07", "Centro", "2026-12", 42);
-  input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "person", name: "Pessoa sintética", registration: "0007", sector: "Atendimento", role: "Operador" }];
-  return { id: "saved-plan", revision: 3, status: "DRAFT", input, canEdit: true, canPublish: true, updatedAt: "2026-11-14", validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null } };
+  input.employees = [
+    { ...newEmployee(42, input.shifts[0].id), id: "person", name: "Pessoa sintética", registration: "0007", sector: "Atendimento", role: "Operador" },
+  ];
+  return {
+    id: "saved-plan",
+    revision: 3,
+    status: "DRAFT",
+    input,
+    canEdit: true,
+    canPublish: true,
+    updatedAt: "2026-11-14",
+    validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null },
+  };
 }
 function state(workspace: EscalaWorkspace | null = null, plans: EscalaWorkspace[] = workspace ? [workspace] : []) {
-  return { workspace, input: workspace?.input ?? null, workspaces: plans, canCreate: true, canEdit: Boolean(workspace), validation: workspace?.validation ?? null,
-    dirty: false, saveState: "saved", busy: "", notice: "", error: "", problem: null, localBackup: true, recovery: null, generated: null, conflict: null, outdated: false };
+  return {
+    workspace,
+    input: workspace?.input ?? null,
+    workspaces: plans,
+    canCreate: true,
+    canEdit: Boolean(workspace),
+    validation: workspace?.validation ?? null,
+    dirty: false,
+    saveState: "saved",
+    busy: "",
+    notice: "",
+    error: "",
+    problem: null,
+    localBackup: true,
+    recovery: null,
+    generated: null,
+    conflict: null,
+    outdated: false,
+  };
 }
-const markup = (access: EscalaClientAccess | null) => renderToStaticMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+const markup = (access: EscalaClientAccess | null) =>
+  renderToStaticMarkup(
+    <EscalaAccessProvider value={access}>
+      <EscalasWorkspace />
+    </EscalaAccessProvider>,
+  );
 const catalogCount = (html: string) => (html.match(/>Turnos e arquivos de integração<\/summary>/g) ?? []).length;
 
 beforeEach(() => mocked.model.mockReturnValue(state()));
@@ -36,7 +81,11 @@ describe("workspace catalog entry", () => {
   it("fails closed for missing context and an account that has only scoped grants", () => {
     mocked.model.mockReturnValue(state(plan()));
     expect(catalogCount(markup(null))).toBe(0);
-    const scoped: EscalaClientAccess = { ...branch, channel: "ACCOUNT", branches: [{ ...branch.branches[0], capabilities: ["workspace.read", "settings.manage", "export.integration"] }] };
+    const scoped: EscalaClientAccess = {
+      ...branch,
+      channel: "ACCOUNT",
+      branches: [{ ...branch.branches[0], capabilities: ["workspace.read", "settings.manage", "export.integration"] }],
+    };
     const html = markup(scoped);
     expect(html).not.toContain(">Empresa</button>");
     expect(catalogCount(html)).toBe(0);

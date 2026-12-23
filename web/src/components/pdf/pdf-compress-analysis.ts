@@ -24,7 +24,11 @@ export async function mapClientWithConcurrency<T, R>(items: readonly T[], concur
  */
 export async function analyzeCompressionFiles(
   files: readonly File[],
-  { signal, cache, onProgress }: {
+  {
+    signal,
+    cache,
+    onProgress,
+  }: {
     signal: AbortSignal;
     cache: WeakMap<File, PdfCompressionAnalysis>;
     onProgress: (completed: number) => void;
@@ -32,7 +36,7 @@ export async function analyzeCompressionFiles(
 ) {
   let completed = 0;
   let failed = 0;
-  const results = await mapClientWithConcurrency(files, 2, async (file) => {
+  const results = await mapClientWithConcurrency(files, 2, async file => {
     if (signal.aborted) return null;
     try {
       const analysis = cache.get(file) ?? (await analyzePdfForCompression(file, getFileKey(file)));

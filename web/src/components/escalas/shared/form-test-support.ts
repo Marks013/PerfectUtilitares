@@ -24,8 +24,15 @@ function formApi(values: { current: Values }, defaultValues: Values, changed: ()
     control: values,
     setValue,
     getValues: (name: string) => values.current[name],
-    reset: () => { values.current = { ...defaultValues }; changed(); },
-    register: (name: string) => ({ name, ref: (_element?: unknown) => {}, onChange: (event: { target: { value: string } }) => setValue(name, event.target.value) }),
+    reset: () => {
+      values.current = { ...defaultValues };
+      changed();
+    },
+    register: (name: string) => ({
+      name,
+      ref: (_element?: unknown) => {},
+      onChange: (event: { target: { value: string } }) => setValue(name, event.target.value),
+    }),
     handleSubmit: (valid: (input: Values) => unknown) => (event: { preventDefault: () => void }) => {
       event.preventDefault();
       return valid(values.current);

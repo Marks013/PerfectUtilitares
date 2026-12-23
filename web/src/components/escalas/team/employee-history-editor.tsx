@@ -34,11 +34,9 @@ export function HistoryEditor({
           </tr>
         </thead>
         <tbody>
-          {dates.map((date) => {
-            const entry = entries.find((item) => item.date === date);
-            const outside =
-              Boolean(employee.activeFrom && date < employee.activeFrom) ||
-              Boolean(employee.activeUntil && date > employee.activeUntil);
+          {dates.map(date => {
+            const entry = entries.find(item => item.date === date);
+            const outside = Boolean(employee.activeFrom && date < employee.activeFrom) || Boolean(employee.activeUntil && date > employee.activeUntil);
             return (
               <tr key={date} className="border-t border-app-border">
                 <th scope="row" className="p-2 font-normal">
@@ -51,10 +49,10 @@ export function HistoryEditor({
                     className={controlClass}
                     value={entry?.kind ?? ""}
                     disabled={outside && !entry}
-                    onChange={(event) => {
+                    onChange={event => {
                       const kind = event.target.value as EscalaAssignment["kind"] | "";
                       if (!kind) {
-                        onChange(entries.filter((item) => item.date !== date));
+                        onChange(entries.filter(item => item.date !== date));
                         return;
                       }
                       onChange(
@@ -68,9 +66,11 @@ export function HistoryEditor({
                     }}
                   >
                     <option value="">{outside ? "Sem vínculo" : "Não informado"}</option>
-                    {(employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING")
-                      ? <option value="DUTY">Trabalho sem horário fixo</option>
-                      : <option value="WORK">Trabalho</option>}
+                    {employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? (
+                      <option value="DUTY">Trabalho sem horário fixo</option>
+                    ) : (
+                      <option value="WORK">Trabalho</option>
+                    )}
                     <option value="OFF">Folga</option>
                     <option value="ABSENCE">Ausência</option>
                   </select>
@@ -82,7 +82,7 @@ export function HistoryEditor({
                       required
                       className={controlClass}
                       value={entry.shiftId ?? ""}
-                      onChange={(event) =>
+                      onChange={event =>
                         onChange(
                           replaceAssignment(entries, {
                             ...entry,
@@ -92,7 +92,11 @@ export function HistoryEditor({
                       }
                     >
                       <option value="">Selecione o turno</option>
-                      {clockGroups.map(({ key, clocks, title }) => <option key={key} value={(clocks.find(shift => shift.id === entry.shiftId) ?? clocks[0]).id}>{title}</option>)}
+                      {clockGroups.map(({ key, clocks, title }) => (
+                        <option key={key} value={(clocks.find(shift => shift.id === entry.shiftId) ?? clocks[0]).id}>
+                          {title}
+                        </option>
+                      ))}
                     </select>
                   ) : (
                     <span className="text-app-muted">—</span>

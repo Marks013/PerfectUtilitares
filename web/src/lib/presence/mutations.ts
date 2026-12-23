@@ -24,7 +24,7 @@ export async function updatePresenceConfirmation(
     childCount: number;
   }>
 > {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const guest = await tx.presenceGuest.findFirst({
       where: { id: context.guestId, eventId: context.eventId },
       select: {
@@ -34,10 +34,7 @@ export async function updatePresenceConfirmation(
       },
     });
     if (!guest) return { ok: false, code: "NOT_FOUND" };
-    if (
-      guest.event.status !== "PUBLISHED" ||
-      guest.event.confirmationDeadline < now
-    ) {
+    if (guest.event.status !== "PUBLISHED" || guest.event.confirmationDeadline < now) {
       return { ok: false, code: "CLOSED" };
     }
     const adultCount = input.status === "CONFIRMED" ? input.adultCount : 0;
@@ -63,8 +60,7 @@ export async function updatePresenceConfirmation(
       data: {
         eventId: context.eventId,
         guestId: context.guestId,
-        action:
-          input.status === "CONFIRMED" ? "CONFIRM_ATTENDANCE" : "DECLINE_ATTENDANCE",
+        action: input.status === "CONFIRMED" ? "CONFIRM_ATTENDANCE" : "DECLINE_ATTENDANCE",
         entityType: "PresenceGuest",
         entityId: context.guestId,
         metadata: {
@@ -90,7 +86,7 @@ export async function reservePresenceGift(
   giftId: string,
   now = new Date(),
 ): Promise<PresenceMutationResult<{ revision: number }>> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const currentEvent = await tx.presenceEvent.findUnique({
       where: { id: context.eventId },
       select: { status: true },
@@ -100,9 +96,7 @@ export async function reservePresenceGift(
       return { ok: false, code: "CLOSED" };
     }
 
-    await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "PresenceGift" WHERE "id" = ${giftId} AND "eventId" = ${context.eventId} FOR UPDATE`,
-    );
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PresenceGift" WHERE "id" = ${giftId} AND "eventId" = ${context.eventId} FOR UPDATE`);
 
     const gift = await tx.presenceGift.findFirst({
       where: { id: giftId, eventId: context.eventId, active: true },
@@ -142,9 +136,7 @@ export async function reservePresenceGift(
     await tx.presenceGift.update({
       where: { id: gift.id },
       data: {
-        ...(gift.reservedByGuestId
-          ? {}
-          : { reservedByGuestId: context.guestId, reservedAt: now }),
+        ...(gift.reservedByGuestId ? {} : { reservedByGuestId: context.guestId, reservedAt: now }),
         version: { increment: 1 },
       },
     });
@@ -171,7 +163,7 @@ export async function releasePresenceGift(
   context: { eventId: string; guestId: string },
   giftId: string,
 ): Promise<PresenceMutationResult<{ revision: number }>> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const eventStatus = await tx.presenceEvent.findUnique({
       where: { id: context.eventId },
       select: { status: true },
@@ -181,9 +173,7 @@ export async function releasePresenceGift(
       return { ok: false, code: "CLOSED" };
     }
 
-    await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "PresenceGift" WHERE "id" = ${giftId} AND "eventId" = ${context.eventId} FOR UPDATE`,
-    );
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PresenceGift" WHERE "id" = ${giftId} AND "eventId" = ${context.eventId} FOR UPDATE`);
 
     const gift = await tx.presenceGift.findFirst({
       where: { id: giftId, eventId: context.eventId, active: true },
@@ -225,9 +215,7 @@ export async function releasePresenceGift(
         ...(gift.reservedByGuestId === context.guestId
           ? {
               reservedByGuestId: replacement?.guestId ?? null,
-              reservedAt:
-                replacement?.reservedAt ??
-                (gift.reservedManually ? gift.reservedAt : null),
+              reservedAt: replacement?.reservedAt ?? (gift.reservedManually ? gift.reservedAt : null),
             }
           : {}),
         version: { increment: 1 },

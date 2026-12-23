@@ -3,8 +3,20 @@ import { partialFileBranches } from "./global-workforce-coverage";
 
 describe("arquivo que traz só parte da filial", () => {
   it("avisa quando muitas pessoas de uma filial somem de uma vez", () => {
-    expect(partialFileBranches(new Map([["07", 50], ["01", 2], ["06", 6]]), new Map([["07", 147], ["01", 51], ["06", 124]])))
-      .toEqual([{ branchCode: "07", removed: 50, listedBefore: 147 }]);
+    expect(
+      partialFileBranches(
+        new Map([
+          ["07", 50],
+          ["01", 2],
+          ["06", 6],
+        ]),
+        new Map([
+          ["07", 147],
+          ["01", 51],
+          ["06", 124],
+        ]),
+      ),
+    ).toEqual([{ branchCode: "07", removed: 50, listedBefore: 147 }]);
   });
 
   it("não avisa para poucas saídas, mesmo que sejam muitas em proporção", () => {

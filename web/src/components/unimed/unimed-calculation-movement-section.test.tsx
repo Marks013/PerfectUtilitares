@@ -52,15 +52,17 @@ describe("Unimed movement form contract", () => {
 
   it("associates validation errors with each control without inventing date bounds", () => {
     const input = props();
-    const html = renderToStaticMarkup(<UnimedCalculationMovementSection
-      {...input}
-      form={{ ...input.form, planEnrollmentDate: "", exclusionDate: "" }}
-      errors={{
-        reasonCode: "Selecione um motivo",
-        planEnrollmentDate: "Informe a inclusão",
-        exclusionDate: "Informe a exclusão",
-      }}
-    />);
+    const html = renderToStaticMarkup(
+      <UnimedCalculationMovementSection
+        {...input}
+        form={{ ...input.form, planEnrollmentDate: "", exclusionDate: "" }}
+        errors={{
+          reasonCode: "Selecione um motivo",
+          planEnrollmentDate: "Informe a inclusão",
+          exclusionDate: "Informe a exclusão",
+        }}
+      />,
+    );
     for (const field of ["reason", "enrollment", "exclusion"]) {
       expect(html).toContain(`aria-describedby="unimed-${field}-error"`);
       expect(html).toContain(`id="unimed-${field}-error"`);
@@ -72,15 +74,11 @@ describe("Unimed movement form contract", () => {
   it("forwards reason, date and billing changes to their correct state handlers", () => {
     const input = props();
     const tree = UnimedCalculationMovementSection(input);
-    control(tree, (item) => item.id === "unimed-reason")
-      .onChange?.({ target: { value: "1" } });
-    control(tree, (item) => item.id === "unimed-enrollment")
-      .onChange?.({ target: { value: "2026-07-01" } });
-    control(tree, (item) => item.id === "unimed-exclusion")
-      .onChange?.({ target: { value: "2026-09-20" } });
+    control(tree, item => item.id === "unimed-reason").onChange?.({ target: { value: "1" } });
+    control(tree, item => item.id === "unimed-enrollment").onChange?.({ target: { value: "2026-07-01" } });
+    control(tree, item => item.id === "unimed-exclusion").onChange?.({ target: { value: "2026-09-20" } });
     for (const value of ["OPEN", "AUTOMATIC_DAY_25"]) {
-      control(tree, (item) => item.name === "billing-closure" && item.value === value)
-        .onChange?.({ target: { value } });
+      control(tree, item => item.name === "billing-closure" && item.value === value).onChange?.({ target: { value } });
     }
     expect(input.updateForm.mock.calls).toEqual([
       ["reasonCode", "1"],

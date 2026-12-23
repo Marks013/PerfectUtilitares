@@ -19,10 +19,10 @@ import { changeContinuousWorkLimit, clock, errorMessage } from "../workspace/wor
 export function ContinuousWorkOption({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
   if (usesEntryOnlyClockProfile(input)) return null;
   const enabled = input.policy.limitContinuousWorkBlocks === true;
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const longLocked =
     enabled &&
-    input.assignments.some((day) => {
+    input.assignments.some(day => {
       const shift = day.locked && day.kind === "WORK" && day.shiftId ? shifts.get(day.shiftId) : undefined;
       return shift && requiresWorkBlockBalance(shift);
     });
@@ -33,7 +33,7 @@ export function ContinuousWorkOption({ input, disabled, onChange }: { input: Esc
           label={`Equilibrar os dois períodos de trabalho em até ${TURNO_WORK_BLOCK_LIMIT_CLOCK} cada`}
           checked={enabled}
           disabled={disabled}
-          onChange={(checked) => onChange(changeContinuousWorkLimit(input, checked))}
+          onChange={checked => onChange(changeContinuousWorkLimit(input, checked))}
         />
         <p className={styles.muted}>
           Nas propostas automáticas com dois períodos de trabalho, redistribui o tempo antes e depois do intervalo, mantendo a duração total da jornada e a
@@ -54,14 +54,14 @@ function duration(shift: EscalaShift) {
   return shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
 }
 function shiftText(shift: EscalaShift) {
-  return shift.segments.map((segment) => `${segment.kind === "BREAK" ? "intervalo " : ""}${clock(segment.start)}–${clock(segment.end)}`).join(" · ");
+  return shift.segments.map(segment => `${segment.kind === "BREAK" ? "intervalo " : ""}${clock(segment.start)}–${clock(segment.end)}`).join(" · ");
 }
 
 /** Group equivalent proposals so a branch review does not require editing each person. */
 export function hoursProposalGroups(input: EscalaInput, proposed: EscalaInput) {
-  const before = new Map(input.employees.map((person) => [person.id, person]));
-  const beforeShifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
-  const afterShifts = new Map(proposed.shifts.map((shift) => [shift.id, shift]));
+  const before = new Map(input.employees.map(person => [person.id, person]));
+  const beforeShifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const afterShifts = new Map(proposed.shifts.map(shift => [shift.id, shift]));
   const groups = new Map<string, { sector: string; role: string; original: string; proposal: string[]; people: string[] }>();
   for (const person of sortEmployees(proposed.employees)) {
     if (isAdministrativeEscalaSector(person.sector)) continue;
@@ -69,7 +69,7 @@ export function hoursProposalGroups(input: EscalaInput, proposed: EscalaInput) {
     const original =
       person.sourceSchedule?.weekday ||
       previous?.shiftIds
-        .map((id) => {
+        .map(id => {
           const shift = beforeShifts.get(id);
           return shift ? shiftText(shift) : "";
         })
@@ -83,7 +83,7 @@ export function hoursProposalGroups(input: EscalaInput, proposed: EscalaInput) {
           ? [input.generationMode === "HOURS_ONLY" ? "Sem horário fixo · informe uma referência para propor a jornada" : "Sem horário fixo · folgas planejadas"]
           : person.scheduleMode === "UNTIMED"
             ? [input.generationMode === "HOURS_ONLY" ? "ENC · sem horário fixo, nenhum horário foi atribuído" : "ENC · folgas planejadas sem horário fixo"]
-            : person.shiftIds.flatMap((id) => {
+            : person.shiftIds.flatMap(id => {
                 const shift = afterShifts.get(id);
                 return shift ? [`${shiftText(shift)} (${clock(duration(shift))} trabalhadas)`] : [];
               });
@@ -116,9 +116,9 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
   const fixedWeekend = usesEntryOnlyClockProfile(input);
   const groups = hoursProposalGroups(input, input);
   const mixed = input.defaultWeeklyHours === 42 && Boolean(input.mixed42Sectors?.length);
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const timed = input.employees.some(
-    (person) =>
+    person =>
       isEscalaPlanningParticipant(person) &&
       person.scheduleMode !== "UNTIMED" &&
       person.scheduleMode !== "MISSING" &&
@@ -175,8 +175,8 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
           ) : timed ? (
             <fieldset disabled={disabled} className="flex flex-wrap items-end gap-3">
               <Field label="Como ajustar os horários?">
-                {(id) => (
-                  <select id={id} className={controlClass} value={anchor} onChange={(event) => setAnchor(event.target.value as Anchor)}>
+                {id => (
+                  <select id={id} className={controlClass} value={anchor} onChange={event => setAnchor(event.target.value as Anchor)}>
                     <option value="both">Automático · comparar alternativas conforme cobertura</option>
                     <option value="arrival">Manual · Manter entrada e intervalo, ajustar a saída</option>
                     <option value="departure">Manual · Manter saída e intervalo, ajustar a entrada</option>
@@ -204,7 +204,7 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
             <div className="space-y-2 text-sm">
               <h4 className="font-semibold">Horários que precisam de escolha individual</h4>
               <ul>
-                {exceptions.map((person) => (
+                {exceptions.map(person => (
                   <li key={person.employeeId}>
                     {person.registration} · {person.name}: {person.reason}
                   </li>
@@ -245,14 +245,14 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                 </tr>
               </thead>
               <tbody>
-                {groups.map((group) => (
+                {groups.map(group => (
                   <tr key={group.key} className="border-t border-app-border">
                     <th scope="row" className="p-2 font-normal">
                       {group.sector} / {group.role}
                       <details>
                         <summary className="cursor-pointer py-2">{group.people.length} colaborador(es)</summary>
                         <ul>
-                          {group.people.map((name) => (
+                          {group.people.map(name => (
                             <li key={name}>{name}</li>
                           ))}
                         </ul>
@@ -260,7 +260,7 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                     </th>
                     <td className="p-2">{group.original}</td>
                     <td className="p-2">
-                      {group.proposal.map((value) => (
+                      {group.proposal.map(value => (
                         <p key={value}>{value}</p>
                       ))}
                     </td>

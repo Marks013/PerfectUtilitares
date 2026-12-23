@@ -52,7 +52,9 @@ function endpoint(path: "/solve" | "/cancel"): URL {
     const url = new URL(path, base);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("Invalid URL");
     return url;
-  } catch { throw new EscalaSolverError("SOLVER_UNAVAILABLE"); }
+  } catch {
+    throw new EscalaSolverError("SOLVER_UNAVAILABLE");
+  }
 }
 
 async function boundedJson(response: Response, limit: number): Promise<unknown> {
@@ -68,24 +70,36 @@ async function boundedJson(response: Response, limit: number): Promise<unknown> 
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) { logSolverRejection("transport-body", "BODY_LIMIT", { actual: size, expected: limit }); await reader.cancel(); throw new EscalaSolverError("SOLVER_INVALID_RESPONSE"); }
+      if (size > limit) {
+        logSolverRejection("transport-body", "BODY_LIMIT", { actual: size, expected: limit });
+        await reader.cancel();
+        throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");
+      }
       chunks.push(value);
     }
-    try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
-    catch { logSolverRejection("transport-json", "JSON_INVALID"); throw new EscalaSolverError("SOLVER_INVALID_RESPONSE"); }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      logSolverRejection("transport-json", "JSON_INVALID");
+      throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");
+    }
   } catch (error) {
     if (!(error instanceof EscalaSolverError)) logSolverRejection("transport-body", "BODY_READ");
     throw error;
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export async function cancelSolverOperation(operation: SolverOperation) {
   let response: Response;
   try {
     response = await fetch(endpoint("/cancel"), {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret()}` },
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret()}` },
       body: JSON.stringify({ requestId: operation.operationId, cancelToken: operation.cancelToken }),
-      signal: AbortSignal.timeout(3500), cache: "no-store",
+      signal: AbortSignal.timeout(3500),
+      cache: "no-store",
     });
   } catch (error) {
     if (error instanceof EscalaSolverError) throw error;
@@ -109,30 +123,37 @@ function scopedHistory(entries: EscalaAssignment[]) {
   return entries.map(({ employeeId: _employeeId, ...entry }) => entry);
 }
 
-export async function requestSolver(input: EscalaInput, options: SolverOptions & {
-  coverageComparison?: CoverageComparisonBounds;
-  coverageServiceProtection?: CoverageServiceProtection;
-  repairDecemberPresence?: boolean;
-} = {}) {
+export async function requestSolver(
+  input: EscalaInput,
+  options: SolverOptions & {
+    coverageComparison?: CoverageComparisonBounds;
+    coverageServiceProtection?: CoverageServiceProtection;
+    repairDecemberPresence?: boolean;
+  } = {},
+) {
   if (options.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
   const { trainingTransfers: _privateTransfers, ...wireInput } = input;
   const workerIds = new Set(input.employees.filter(person => person.planningEnabled !== false).map(person => person.id));
   const training = trainingCoverageExclusions(input).filter(({ employeeId }) => workerIds.has(employeeId));
-  const body = JSON.stringify({ input: {
-    ...wireInput, policy: workerRestPolicy(input), storeClosingMinutes: storeClosingMinutes(input),
-    employees: input.employees.map(person => ({
-      ...person,
-      history: scopedHistory(person.history),
-      ...(person.planningHistory ? { planningHistory: scopedHistory(person.planningHistory) } : {}),
-      ...(person.planningFuture ? { planningFuture: scopedHistory(person.planningFuture) } : {}),
-    })),
-    ...(options.initialAssignments ? { _initialAssignments: options.initialAssignments } : {}),
-    ...(options.coverageComparison ? { _coverageComparison: options.coverageComparison } : {}),
-    ...(options.coverageServiceProtection ? { _coverageServiceProtection: options.coverageServiceProtection } : {}),
-    ...(training.length ? { _trainingCoverageExclusions: training } : {}),
-    // The Python worker retains this private wire marker for compatibility; it is not a pair limit.
-    ...(options.repairDecemberPresence ? { _restPairTarget: 20 } : {}),
-  } });
+  const body = JSON.stringify({
+    input: {
+      ...wireInput,
+      policy: workerRestPolicy(input),
+      storeClosingMinutes: storeClosingMinutes(input),
+      employees: input.employees.map(person => ({
+        ...person,
+        history: scopedHistory(person.history),
+        ...(person.planningHistory ? { planningHistory: scopedHistory(person.planningHistory) } : {}),
+        ...(person.planningFuture ? { planningFuture: scopedHistory(person.planningFuture) } : {}),
+      })),
+      ...(options.initialAssignments ? { _initialAssignments: options.initialAssignments } : {}),
+      ...(options.coverageComparison ? { _coverageComparison: options.coverageComparison } : {}),
+      ...(options.coverageServiceProtection ? { _coverageServiceProtection: options.coverageServiceProtection } : {}),
+      ...(training.length ? { _trainingCoverageExclusions: training } : {}),
+      // The Python worker retains this private wire marker for compatibility; it is not a pair limit.
+      ...(options.repairDecemberPresence ? { _restPairTarget: 20 } : {}),
+    },
+  });
   if (Buffer.byteLength(body, "utf8") > maxSolverRequestBytes) throw new EscalaSolverError("SOLVER_INPUT_TOO_LARGE");
   const operation = { operationId: options.operationId || randomUUID(), cancelToken: options.cancelToken || randomBytes(32).toString("hex") };
   const timeout = AbortSignal.timeout(options.repairDecemberPresence ? 32_000 : 20_000);
@@ -140,9 +161,16 @@ export async function requestSolver(input: EscalaInput, options: SolverOptions &
   let response: Response;
   try {
     response = await fetch(endpoint("/solve"), {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret()}`,
-        "X-Request-ID": operation.operationId, "X-Cancel-Token": operation.cancelToken },
-      body, signal, cache: "no-store",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${secret()}`,
+        "X-Request-ID": operation.operationId,
+        "X-Cancel-Token": operation.cancelToken,
+      },
+      body,
+      signal,
+      cache: "no-store",
     });
     if (response.ok) {
       const result = await boundedJson(response, 8 * 1024 * 1024);

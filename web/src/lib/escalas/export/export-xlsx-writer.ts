@@ -38,9 +38,9 @@ const TYPED_STYLES = REPORT_STYLES.replace(
   .replace(
     "</cellXfs>",
     [164, 165, 1]
-      .flatMap((numFmtId) =>
+      .flatMap(numFmtId =>
         [0, 3].map(
-          (fillId) =>
+          fillId =>
             `<xf numFmtId="${numFmtId}" fontId="0" fillId="${fillId}" borderId="1" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>`,
         ),
       )
@@ -48,7 +48,7 @@ const TYPED_STYLES = REPORT_STYLES.replace(
       '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
       [0, 3]
         .map(
-          (fillId) =>
+          fillId =>
             `<xf numFmtId="166" fontId="0" fillId="${fillId}" borderId="1" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>`,
         )
         .join("") +
@@ -57,7 +57,7 @@ const TYPED_STYLES = REPORT_STYLES.replace(
 const ROSTER_STYLES = TYPED_STYLES.replace('<fills count="7">', `<fills count="${7 + ROSTER_STATE_COLORS.length}">`)
   .replace(
     "</fills>",
-    `${ROSTER_STATE_COLORS.map((color) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color.slice(1)}"/><bgColor indexed="64"/></patternFill></fill>`).join("")}</fills>`,
+    `${ROSTER_STATE_COLORS.map(color => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color.slice(1)}"/><bgColor indexed="64"/></patternFill></fill>`).join("")}</fills>`,
   )
   .replace('<cellXfs count="20">', `<cellXfs count="${20 + ROSTER_STATE_COLORS.length}">`)
   .replace(
@@ -79,7 +79,7 @@ const XML_INVALID = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff
 export function xml(value: unknown) {
   return String(value ?? "")
     .replace(XML_INVALID, "")
-    .replace(/[&<>"']/g, (character) => XML_ENTITIES[character] ?? character);
+    .replace(/[&<>"']/g, character => XML_ENTITIES[character] ?? character);
 }
 
 export const dateCell = (date: string): SpreadsheetCell => ({ value: Date.parse(`${date}T00:00:00Z`) / 86400000 + 25569, format: "date" });
@@ -132,7 +132,7 @@ function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length, 
   const columns = widths
     .map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"${index >= visibleWidths.length ? ' hidden="1"' : ""}/>`)
     .join("");
-  const merges = [1, 2, 3].map((row) => `A${row}:${lastVisible}${row}`);
+  const merges = [1, 2, 3].map(row => `A${row}:${lastVisible}${row}`);
   if (filterRows < rows.length) merges.push(`A${filterRows + 1}:E${filterRows + 1}`);
   const firstDataCell = `A${header + 1}`;
   const view = grid
@@ -196,13 +196,13 @@ function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length, 
     })
     .join(
       "",
-    )}</sheetData><autoFilter ref="A${header}:${lastVisible}${filterRows}"/><mergeCells count="${merges.length}">${merges.map((range) => `<mergeCell ref="${range}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
+    )}</sheetData><autoFilter ref="A${header}:${lastVisible}${filterRows}"/><mergeCells count="${merges.length}">${merges.map(range => `<mergeCell ref="${range}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
 }
 
 export function writeWorkbook(sheets: Worksheet[], extra?: ExtraSheets): Uint8Array {
   const appendix = extra?.(ROSTER_STYLES);
   const extraSheets = appendix?.sheets ?? [];
-  const names = [...sheets.map((entry) => ({ name: entry.name, hidden: false })), ...extraSheets];
+  const names = [...sheets.map(entry => ({ name: entry.name, hidden: false })), ...extraSheets];
   const extraNames = extraSheets
     .map((entry, index) =>
       Object.entries(entry.definedNames ?? {})

@@ -18,9 +18,7 @@ export class PdfWorkspaceError extends Error {}
 
 export class PdfOutputMissingError extends PdfWorkspaceError {
   constructor() {
-    super(
-      "Não conseguimos concluir este arquivo. Abra-o novamente e tente outra vez. Se o problema continuar, fale com o suporte.",
-    );
+    super("Não conseguimos concluir este arquivo. Abra-o novamente e tente outra vez. Se o problema continuar, fale com o suporte.");
     this.name = "PdfOutputMissingError";
   }
 }
@@ -52,15 +50,16 @@ async function fetchPdfJobResponse<TArtifact>(jobId: string, signal: AbortSignal
     throw error;
   });
   if (response.status === 404 || response.status === 410) throw new PdfJobUnavailableError();
-  const body = await response.json().catch(() => null) as { job?: PollablePdfJob<TArtifact> } & ApiError | null;
+  const body = (await response.json().catch(() => null)) as ({ job?: PollablePdfJob<TArtifact> } & ApiError) | null;
   signal.throwIfAborted();
   if (!response.ok) {
     if (response.status >= 500 || response.status === 408 || response.status === 429) {
       throw new PdfPollingRetryError(retryAfterMs(response));
     }
-    const fallback = response.status === 401 || response.status === 403
-      ? "Não foi possível consultar este processamento. Confira sua sessão e seu acesso."
-      : "Não foi possível consultar o processamento.";
+    const fallback =
+      response.status === 401 || response.status === 403
+        ? "Não foi possível consultar este processamento. Confira sua sessão e seu acesso."
+        : "Não foi possível consultar o processamento.";
     throw new PdfWorkspaceError(body?.error?.message ?? fallback);
   }
   const job = body?.job;
@@ -140,9 +139,7 @@ export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
 
       consecutiveFailures += 1;
       if (consecutiveFailures === 2) {
-        onConnectionIssue(
-          "Conexão com o servidor interrompida. Tentando reconectar sem cancelar o processamento…",
-        );
+        onConnectionIssue("Conexão com o servidor interrompida. Tentando reconectar sem cancelar o processamento…");
       }
       const backoff = Math.min(10_000, 1_000 * 2 ** (consecutiveFailures - 1));
       await wait(Math.max(backoff, error.retryAfterMs), signal);

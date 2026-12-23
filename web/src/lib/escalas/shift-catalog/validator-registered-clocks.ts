@@ -17,9 +17,14 @@ function definition(row: { code: number; markings: string; linkOnly: boolean }):
     throw new EscalaError(500, "TURNO_PAYROLL_REFERENCE_INVALID", "Um código da folha não pôde ser lido na base de Escalas.");
   }
   const code = String(row.code);
-  return { code: row.code, name: row.markings, markings, fromValidator: true,
+  return {
+    code: row.code,
+    name: row.markings,
+    markings,
+    fromValidator: true,
     ...(row.linkOnly ? { payrollLinkOnly: true } : {}),
-    ...(code.length < 4 ? { validatorCodeText: code.padStart(4, "0") } : {}) };
+    ...(code.length < 4 ? { validatorCodeText: code.padStart(4, "0") } : {}),
+  };
 }
 
 export async function getValidatorTurnoClock(code: number, db: Database = prisma): Promise<TurnoCatalogEntryDto | null> {
@@ -30,13 +35,16 @@ export async function getValidatorTurnoClock(code: number, db: Database = prisma
 }
 
 export async function listValidatorTurnoClocks(duration: number, db: Database = prisma): Promise<TurnoCatalogEntryDto[]> {
-  if (!Number.isInteger(duration) || duration < 1 || duration > 360 && duration !== FORTY_HOUR_DAY_MINUTES) return [];
+  if (!Number.isInteger(duration) || duration < 1 || (duration > 360 && duration !== FORTY_HOUR_DAY_MINUTES)) return [];
   requirePayrollReferenceCutoverComplete();
   const rows = await db.escalaPayrollShiftReference.findMany({ where: { linkOnly: false }, select: columns, orderBy: { code: "desc" } });
   return rows.map(definition).filter(entry => turnoClockWorkMinutes(entry.markings).reduce((sum, minutes) => sum + minutes, 0) === duration);
 }
 
-export async function registeredValidatorClocks(clocks: readonly TurnoClockMarks[], context: "OPTIONS" | "EXPORT" = "OPTIONS"): Promise<Map<string, ValidatorClock>> {
+export async function registeredValidatorClocks(
+  clocks: readonly TurnoClockMarks[],
+  context: "OPTIONS" | "EXPORT" = "OPTIONS",
+): Promise<Map<string, ValidatorClock>> {
   requirePayrollReferenceCutoverComplete();
   return readPayrollClocks(clocks, context);
 }
@@ -49,14 +57,20 @@ export async function registeredReducedClockKeys(clocks: readonly TurnoClockMark
 async function readPayrollClocks(clocks: readonly TurnoClockMarks[], context: "OPTIONS" | "EXPORT" | "REDUCED"): Promise<Map<string, ValidatorClock>> {
   const candidates = new Set<string>();
   for (const marks of clocks) {
-    const [first, second] = turnoClockWorkMinutes(marks), total = first + second;
-    if (total > 0 && (context === "EXPORT" || total <= 360 || context === "OPTIONS" && (total === 440 || total === 480))) candidates.add(marks.join(" "));
+    const [first, second] = turnoClockWorkMinutes(marks),
+      total = first + second;
+    if (total > 0 && (context === "EXPORT" || total <= 360 || (context === "OPTIONS" && (total === 440 || total === 480)))) candidates.add(marks.join(" "));
   }
   if (candidates.size === 0) return new Map();
   if (context === "REDUCED") requirePayrollReferenceCutoverComplete();
   const entries = await prisma.escalaPayrollShiftReference.findMany({ where: { markings: { in: [...candidates] } }, select: columns });
-  return new Map(entries.map(row => {
-    const entry = definition(row);
-    return [markingKey(entry.markings), context === "REDUCED" ? {} : { code: entry.code, ...(entry.validatorCodeText ? { validatorCodeText: entry.validatorCodeText } : {}) }];
-  }));
+  return new Map(
+    entries.map(row => {
+      const entry = definition(row);
+      return [
+        markingKey(entry.markings),
+        context === "REDUCED" ? {} : { code: entry.code, ...(entry.validatorCodeText ? { validatorCodeText: entry.validatorCodeText } : {}) },
+      ];
+    }),
+  );
 }

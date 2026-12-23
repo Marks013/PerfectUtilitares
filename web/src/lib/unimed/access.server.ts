@@ -20,29 +20,19 @@ type UnimedAccessFail = {
 
 export type UnimedAccessGuard = UnimedAccessOk | UnimedAccessFail;
 
-export async function requireUnimedAccess(
-  action: UnimedAction,
-): Promise<UnimedAccessGuard> {
+export async function requireUnimedAccess(action: UnimedAction): Promise<UnimedAccessGuard> {
   const session = await getUnimedModuleSession();
   if (!session) {
     return {
       ok: false,
-      response: jsonError(
-        401,
-        "UNIMED_ACCESS_REQUIRED",
-        "Digite a senha do módulo Unimed para continuar.",
-      ),
+      response: jsonError(401, "UNIMED_ACCESS_REQUIRED", "Digite a senha do módulo Unimed para continuar."),
     };
   }
 
   if (!canUseUnimed({ role: "OPERATOR", accessLevel: session.level }, action)) {
     return {
       ok: false,
-      response: jsonError(
-        403,
-        "UNIMED_FORBIDDEN",
-        "A senha utilizada não permite realizar esta ação no módulo Unimed.",
-      ),
+      response: jsonError(403, "UNIMED_FORBIDDEN", "A senha utilizada não permite realizar esta ação no módulo Unimed."),
     };
   }
 

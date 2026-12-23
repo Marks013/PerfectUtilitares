@@ -1,22 +1,9 @@
 import { z } from "zod";
-import {
-  PHOTO_DEFAULTS,
-  cropAreaSchema,
-  photoSettingsSchema,
-  type CropArea,
-  type PhotoSettings,
-} from "@/lib/photos/schema";
+import { PHOTO_DEFAULTS, cropAreaSchema, photoSettingsSchema, type CropArea, type PhotoSettings } from "@/lib/photos/schema";
 import { PhotoProcessingError, type PhotoInput } from "@/lib/photos/processor";
 
 export function isUploadedFile(value: FormDataEntryValue | null): value is File {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "arrayBuffer" in value &&
-    "name" in value &&
-    "size" in value &&
-    "type" in value
-  );
+  return typeof value === "object" && value !== null && "arrayBuffer" in value && "name" in value && "size" in value && "type" in value;
 }
 
 export function parsePhotoSettings(formData: FormData): PhotoSettings {
@@ -49,10 +36,7 @@ export function parseCropArea(formData: FormData): CropArea | undefined {
   try {
     return cropAreaSchema.parse(JSON.parse(rawCrop));
   } catch {
-    throw new PhotoProcessingError(
-      "INVALID_CROP",
-      "Área de corte inválida. Ajuste o recorte da foto e tente novamente.",
-    );
+    throw new PhotoProcessingError("INVALID_CROP", "Área de corte inválida. Ajuste o recorte da foto e tente novamente.");
   }
 }
 
@@ -66,10 +50,7 @@ export function parseBatchCropAreas(formData: FormData): Record<string, CropArea
   try {
     return z.record(z.string(), cropAreaSchema).parse(JSON.parse(rawCrops));
   } catch {
-    throw new PhotoProcessingError(
-      "INVALID_CROP",
-      "Uma ou mais áreas de corte do lote são inválidas. Ajuste o recorte das fotos e tente novamente.",
-    );
+    throw new PhotoProcessingError("INVALID_CROP", "Uma ou mais áreas de corte do lote são inválidas. Ajuste o recorte das fotos e tente novamente.");
   }
 }
 
@@ -90,10 +71,7 @@ export function parseBatchEdits(formData: FormData, fileCount: number) {
     }
     return z.array(batchEditSchema).length(fileCount).parse(JSON.parse(raw));
   } catch {
-    throw new PhotoProcessingError(
-      "INVALID_PHOTO_EDITS",
-      "Os ajustes não correspondem às fotos selecionadas. Selecione o lote novamente.",
-    );
+    throw new PhotoProcessingError("INVALID_PHOTO_EDITS", "Os ajustes não correspondem às fotos selecionadas. Selecione o lote novamente.");
   }
 }
 
@@ -106,7 +84,7 @@ export async function readPhotoInput(file: File): Promise<PhotoInput> {
 }
 
 export function zodIssues(error: z.ZodError) {
-  return error.issues.map((issue) => ({
+  return error.issues.map(issue => ({
     path: issue.path.join("."),
     message: issue.message,
   }));

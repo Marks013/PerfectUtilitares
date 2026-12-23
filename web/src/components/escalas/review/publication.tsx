@@ -34,7 +34,7 @@ type FileState = {
 const CONTENT = { rest: "Folgas", hours: "Horários", both: "Folgas e horários" };
 
 function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
-  const unique = [...new Set(issues.map((issue) => [issue.date ? displayDate(issue.date) : "", issue.message].filter(Boolean).join(" · ")))];
+  const unique = [...new Set(issues.map(issue => [issue.date ? displayDate(issue.date) : "", issue.message].filter(Boolean).join(" · ")))];
   return (
     <div id="escala-publication-estimates" className={styles.stackSmall}>
       <p>
@@ -42,7 +42,7 @@ function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
       </p>
       <p>Confira a necessidade real da operação. Estes avisos não impedem a aprovação interna.</p>
       <ul className="list-disc pl-5">
-        {unique.slice(0, 3).map((message) => (
+        {unique.slice(0, 3).map(message => (
           <li key={message}>{message}</li>
         ))}
       </ul>
@@ -50,7 +50,7 @@ function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
         <details>
           <summary className={styles.disclosureTrigger}>Ver mais {unique.length - 3}</summary>
           <ul className="list-disc pl-5">
-            {unique.slice(3).map((message) => (
+            {unique.slice(3).map(message => (
               <li key={message}>{message}</li>
             ))}
           </ul>
@@ -62,13 +62,13 @@ function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
 
 function ApprovalBlockers({ issues, workspace }: { issues: EscalaIssue[]; workspace: EscalaWorkspace }) {
   const people = new Map(
-    workspace.input.employees.map((person) => [person.id, person.name ? `${person.name} (matrícula ${person.registration})` : person.registration]),
+    workspace.input.employees.map(person => [person.id, person.name ? `${person.name} (matrícula ${person.registration})` : person.registration]),
   );
-  const missingDays = issues.filter((issue) => issue.code === "DAY_PENDING");
-  const confirmedDeficits = issues.filter((issue) => issue.code === "COVERAGE_DEFICIT");
-  const otherIssues = issues.filter((issue) => issue.code !== "DAY_PENDING" && issue.code !== "COVERAGE_DEFICIT");
+  const missingDays = issues.filter(issue => issue.code === "DAY_PENDING");
+  const confirmedDeficits = issues.filter(issue => issue.code === "COVERAGE_DEFICIT");
+  const otherIssues = issues.filter(issue => issue.code !== "DAY_PENDING" && issue.code !== "COVERAGE_DEFICIT");
   const examples = (items: EscalaIssue[], label: (issue: EscalaIssue) => string) => {
-    const unique = [...new Map(items.map((issue) => [JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]), issue]))];
+    const unique = [...new Map(items.map(issue => [JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]), issue]))];
     return (
       <ul className="list-disc pl-5">
         {unique.slice(0, 3).map(([key, issue]) => (
@@ -90,7 +90,7 @@ function ApprovalBlockers({ issues, workspace }: { issues: EscalaIssue[]; worksp
               ? "Confira a planilha e ajuste somente os dias indicados na grade, conforme as marcações corretas."
               : "Confira e preencha os dias indicados na grade."}
           </p>
-          {examples(missingDays, (issue) => {
+          {examples(missingDays, issue => {
             const person = issue.employeeId ? people.get(issue.employeeId) : undefined;
             return [issue.date ? displayDate(issue.date) : undefined, person].filter(Boolean).join(" · ") || issue.message;
           })}
@@ -102,7 +102,7 @@ function ApprovalBlockers({ issues, workspace }: { issues: EscalaIssue[]; worksp
             <strong>Mínimos confirmados não atendidos ({confirmedDeficits.length})</strong>
           </p>
           <p>Confira a equipe e os horários das faixas indicadas.</p>
-          {examples(confirmedDeficits, (issue) => (issue.date ? `${displayDate(issue.date)} · ${issue.message}` : issue.message))}
+          {examples(confirmedDeficits, issue => (issue.date ? `${displayDate(issue.date)} · ${issue.message}` : issue.message))}
         </div>
       )}
       {otherIssues.length > 0 && (
@@ -110,7 +110,7 @@ function ApprovalBlockers({ issues, workspace }: { issues: EscalaIssue[]; worksp
           <p>
             <strong>Outros ajustes antes de publicar ({otherIssues.length})</strong>
           </p>
-          {examples(otherIssues, (issue) => (issue.date ? `${displayDate(issue.date)} · ${issue.message}` : issue.message))}
+          {examples(otherIssues, issue => (issue.date ? `${displayDate(issue.date)} · ${issue.message}` : issue.message))}
         </div>
       )}
     </div>
@@ -161,7 +161,7 @@ export function Publication({
   const hoursOnly = workspace.input.generationMode === "HOURS_ONLY";
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   const history = workbookHistoryDates(workspace.input);
-  const hasAssignments = workspace.input.assignments.some((day) => !history.has(day.date));
+  const hasAssignments = workspace.input.assignments.some(day => !history.has(day.date));
   const [localMode, setLocalMode] = useState<EscalaExportMode>(() => mode ?? defaultEscalaExportMode(workspace.input, hoursOnly));
   const selectedMode = hoursOnly ? "hours" : (mode ?? localMode);
   const access = useEscalaClientAccess();
@@ -183,7 +183,7 @@ export function Publication({
   const reviewOutdated = !published && (outdated || needsSync);
   const confirmed = isReviewedRevisionCurrent(reviewed, workspace, dirty, reviewOutdated);
   useEffect(() => {
-    setReviewed((previous) => (canReview && isReviewedRevisionCurrent(previous, workspace, dirty, reviewOutdated) ? previous : null));
+    setReviewed(previous => (canReview && isReviewedRevisionCurrent(previous, workspace, dirty, reviewOutdated) ? previous : null));
   }, [workspace, dirty, reviewOutdated, canReview]);
   const [exporting, setExporting] = useState<Format | null>(null);
   const [exportHidden, setExportHidden] = useState(false);
@@ -200,7 +200,7 @@ export function Publication({
     const owned = urls.current;
     return () => {
       mounted.current = false;
-      owned.forEach((url) => {
+      owned.forEach(url => {
         URL.revokeObjectURL(url);
       });
       owned.clear();
@@ -215,7 +215,7 @@ export function Publication({
   const readyToReopen = published && canReopen && !dirty && !busy && !exporting;
   const blockers =
     !published && !referencesOnly && !dirty && !blocked && validation?.readyToPublish === false
-      ? validation.issues.filter((issue) => issue.severity !== "WARNING")
+      ? validation.issues.filter(issue => issue.severity !== "WARNING")
       : [];
   const estimates = !published && !referencesOnly && !dirty && !blocked ? (validation?.issues.filter(isInformationalCoverageIssue) ?? []) : [];
   const confirmRevision = (checked: boolean) =>
@@ -318,7 +318,7 @@ export function Publication({
         ? `${snapshot.input.startDate}-a-${snapshot.input.endDate}`
         : (snapshot.input.visibleMonth ?? snapshot.input.startDate);
       const filename = `escala-${snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-")}-${period}-r${snapshot.revision}-${capturedMode}${draftForReview ? "-rascunho" : ""}.${format}`;
-      setFiles((previous) => ({
+      setFiles(previous => ({
         ...previous,
         [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order, draftForReview },
       }));
@@ -375,13 +375,13 @@ export function Publication({
       {allowedFormats.length > 0 && (
         <>
           <Field label="Conteúdo do PDF e XLSX">
-            {(id) => (
+            {id => (
               <select
                 id={id}
                 className={controlClass}
                 disabled={Boolean(exporting) || hoursOnly}
                 value={selectedMode}
-                onChange={(event) => {
+                onChange={event => {
                   const value = event.target.value as EscalaExportMode;
                   if (onModeChange) onModeChange(value);
                   else setLocalMode(value);
@@ -399,7 +399,7 @@ export function Publication({
             </p>
           )}
           <div className={styles.fileGrid}>
-            {allowedFormats.map((format) => {
+            {allowedFormats.map(format => {
               const file = files[format];
               const current = file && isDownloadCurrent(file, format);
               const label = isDraftPdf(format) ? "PDF do rascunho" : format.toUpperCase();
@@ -463,7 +463,7 @@ export function Publication({
         </div>
       )}
       <p role="status" aria-live="polite" className="sr-only">
-        {exporting ? "Arquivo em processamento" : allowedFormats.some((format) => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}
+        {exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}
       </p>
       {error && (
         <p role="alert" className={styles.errorText}>

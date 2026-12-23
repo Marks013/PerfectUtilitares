@@ -11,11 +11,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { normalizePresenceGiftCategoryName } from "@/lib/presence/gift-category";
-import {
-  presenceGiftCategoryCreateSchema,
-  presenceGiftCategoryOrderSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { presenceGiftCategoryCreateSchema, presenceGiftCategoryOrderSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -55,7 +51,7 @@ export async function POST(request: Request, context: RouteContext) {
 
   try {
     const last = await prisma.presenceGiftCategory.aggregate({ where: { eventId }, _max: { position: true } });
-    const category = await prisma.$transaction(async (tx) => {
+    const category = await prisma.$transaction(async tx => {
       const created = await tx.presenceGiftCategory.create({
         data: {
           eventId,
@@ -67,7 +63,9 @@ export async function POST(request: Request, context: RouteContext) {
         select: { id: true, name: true, emoji: true, position: true, _count: { select: { gifts: true } } },
       });
       await tx.presenceEvent.update({ where: { id: eventId }, data: { publicRevision: { increment: 1 } } });
-      await tx.presenceActivity.create({ data: { eventId, actorUserId: guard.session.user.id, action: "CREATE", entityType: "PresenceGiftCategory", entityId: created.id } });
+      await tx.presenceActivity.create({
+        data: { eventId, actorUserId: guard.session.user.id, action: "CREATE", entityType: "PresenceGiftCategory", entityId: created.id },
+      });
       return created;
     });
     return NextResponse.json(category, { status: 201, headers: { "Cache-Control": "private, no-store" } });
@@ -90,7 +88,8 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!body.ok) return body.response;
   const parsed = presenceGiftCategoryOrderSchema.safeParse(body.data);
   if (!parsed.success) return jsonError(400, "VALIDATION_ERROR", "Revise a ordem das categorias.", zodPresenceIssues(parsed.error));
-  if (new Set(parsed.data.orderedIds).size !== parsed.data.orderedIds.length) return jsonError(400, "DUPLICATE_CATEGORY", "A ordem contém categorias repetidas.");
+  if (new Set(parsed.data.orderedIds).size !== parsed.data.orderedIds.length)
+    return jsonError(400, "DUPLICATE_CATEGORY", "A ordem contém categorias repetidas.");
   const { eventId } = await context.params;
   if (!(await eventForAdmin(eventId, tenantId))) return jsonError(404, "EVENT_NOT_FOUND", "Evento não encontrado.");
   const count = await prisma.presenceGiftCategory.count({ where: { eventId, id: { in: parsed.data.orderedIds } } });
@@ -103,5 +102,9 @@ export async function PATCH(request: Request, context: RouteContext) {
   return NextResponse.json({ reordered: count }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-export function GET() { return methodNotAllowed(["POST", "PATCH"]); }
-export function DELETE() { return methodNotAllowed(["POST", "PATCH"]); }
+export function GET() {
+  return methodNotAllowed(["POST", "PATCH"]);
+}
+export function DELETE() {
+  return methodNotAllowed(["POST", "PATCH"]);
+}

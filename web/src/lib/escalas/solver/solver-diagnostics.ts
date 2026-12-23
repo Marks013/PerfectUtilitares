@@ -163,7 +163,7 @@ export function logSolverRejection(stage: string, code: string, details: Details
       paths.add(
         issue.path
           .slice(0, 6)
-          .map((part) => (typeof part === "number" ? "[]" : typeof part === "string" && fields.has(part) ? part : "*"))
+          .map(part => (typeof part === "number" ? "[]" : typeof part === "string" && fields.has(part) ? part : "*"))
           .join("."),
       );
   }

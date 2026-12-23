@@ -26,12 +26,7 @@ vi.mock("@/lib/unimed/access", () => ({
   canUseUnimed: vi.fn(() => true),
 }));
 
-import {
-  getUnimedCalculationConfiguration,
-  getUnimedPriceHistory,
-  getUnimedSnapshotConfiguration,
-  saveUnimedConfiguration,
-} from "@/lib/unimed/configuration";
+import { getUnimedCalculationConfiguration, getUnimedPriceHistory, getUnimedSnapshotConfiguration, saveUnimedConfiguration } from "@/lib/unimed/configuration";
 import { resolveUnimedPlanPrice } from "./pricing";
 
 const validConfiguration = {
@@ -143,7 +138,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Unimed configuration history", () => {
-  it.each(["previous", "future"] as const)("reconciles same-date add-ons with a %s period", async (side) => {
+  it.each(["previous", "future"] as const)("reconciles same-date add-ons with a %s period", async side => {
     const tenantId = "tenant-12345678";
     const validFrom = new Date("2026-08-01");
     const previous = { tenantId, code: "AEROMEDICO", validFrom: new Date("2026-07-01"), validTo: new Date("2026-07-31") };
@@ -153,51 +148,34 @@ describe("Unimed configuration history", () => {
     const neighboring = side === "previous" ? previous : future;
     let rows = [neighboring, current, other];
     const tx = transactionClient();
-    tx.unimedPlanPriceVersion.findMany.mockImplementation(async (args) =>
-      args.where.validFrom
-        ? []
-        : side === "future"
-          ? [{ validFrom: future.validFrom }, { validFrom }]
-          : [{ validFrom }, { validFrom: previous.validFrom }],
+    tx.unimedPlanPriceVersion.findMany.mockImplementation(async args =>
+      args.where.validFrom ? [] : side === "future" ? [{ validFrom: future.validFrom }, { validFrom }] : [{ validFrom }, { validFrom: previous.validFrom }],
     );
     if (side === "previous") {
       tx.unimedAddonPriceVersion.findMany.mockResolvedValue([]);
       tx.unimedBillingSetting.findFirst.mockResolvedValue(null);
     }
     tx.unimedAddonPriceVersion.deleteMany.mockImplementation(async ({ where }) => {
-      rows = rows.filter((row) => {
+      rows = rows.filter(row => {
         if (row.tenantId !== where.tenantId) return true;
         if (where.validFrom instanceof Date) {
-          return row.validFrom.getTime() !== where.validFrom.getTime() ||
-            where.code?.notIn.includes(row.code);
+          return row.validFrom.getTime() !== where.validFrom.getTime() || where.code?.notIn.includes(row.code);
         }
-        return where.validFrom.notIn.some(
-          (date: Date) => date.getTime() === row.validFrom.getTime(),
-        );
+        return where.validFrom.notIn.some((date: Date) => date.getTime() === row.validFrom.getTime());
       });
     });
     tx.unimedAddonPriceVersion.upsert.mockImplementation(async ({ create }) => {
-      rows = rows.filter((row) =>
-        row.tenantId !== create.tenantId ||
-        row.code !== create.code ||
-        row.validFrom.getTime() !== create.validFrom.getTime(),
-      );
+      rows = rows.filter(row => row.tenantId !== create.tenantId || row.code !== create.code || row.validFrom.getTime() !== create.validFrom.getTime());
       rows.push(create);
     });
     mocks.findAddonPrices.mockImplementation(async ({ where }) =>
-      rows.filter((row) =>
-        row.tenantId === where.tenantId &&
-        row.validFrom <= where.validFrom.lte &&
-        (!row.validTo || row.validTo >= where.validFrom.lte),
-      ),
+      rows.filter(row => row.tenantId === where.tenantId && row.validFrom <= where.validFrom.lte && (!row.validTo || row.validTo >= where.validFrom.lte)),
     );
-    mocks.transaction.mockImplementation(async (callback) => callback(tx));
+    mocks.transaction.mockImplementation(async callback => callback(tx));
 
     const read = async (date: string, tenant = tenantId) => {
       mocks.transaction.mockImplementationOnce(async callback => callback(readClient));
-      return (await getUnimedCalculationConfiguration(tenant, new Date(date))).addonPrices.map(
-        ({ code }) => code,
-      );
+      return (await getUnimedCalculationConfiguration(tenant, new Date(date))).addonPrices.map(({ code }) => code);
     };
 
     const replacement = {
@@ -220,10 +198,7 @@ describe("Unimed configuration history", () => {
   it("loads only the four data sets required by the calculation", async () => {
     const referenceDate = new Date("2026-08-15T00:00:00.000Z");
 
-    const configuration = await getUnimedCalculationConfiguration(
-      "tenant-12345678",
-      referenceDate,
-    );
+    const configuration = await getUnimedCalculationConfiguration("tenant-12345678", referenceDate);
 
     expect(configuration).toEqual({
       ageBrackets: [{ code: "00-18" }],
@@ -240,26 +215,17 @@ describe("Unimed configuration history", () => {
   it("keeps a retroactive version bounded by the next future version", async () => {
     const tx = transactionClient();
     tx.unimedPlanPriceVersion.findMany.mockResolvedValueOnce([
-        { validFrom: new Date("2026-09-01T00:00:00.000Z") },
-        { validFrom: new Date("2026-08-01T00:00:00.000Z") },
-      ]);
-    mocks.transaction.mockImplementation(
-      async (callback: (client: typeof tx) => unknown) =>
-        Promise.resolve(callback(tx)),
-    );
+      { validFrom: new Date("2026-09-01T00:00:00.000Z") },
+      { validFrom: new Date("2026-08-01T00:00:00.000Z") },
+    ]);
+    mocks.transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) => Promise.resolve(callback(tx)));
 
-    await saveUnimedConfiguration(
-      "tenant-12345678",
-      "user-12345678",
-      validConfiguration,
-    );
+    await saveUnimedConfiguration("tenant-12345678", "user-12345678", validConfiguration);
 
     const expectedPreviousEnd = new Date("2026-07-31T00:00:00.000Z");
     const expectedRetroactiveEnd = new Date("2026-08-31T00:00:00.000Z");
 
-    expect(tx.unimedPlanPriceVersion.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { validTo: expectedPreviousEnd } }),
-    );
+    expect(tx.unimedPlanPriceVersion.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { validTo: expectedPreviousEnd } }));
     expect(tx.unimedPlanPriceVersion.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({ validTo: expectedRetroactiveEnd }),
@@ -289,33 +255,18 @@ describe("Unimed configuration history", () => {
   it("keeps only 2027 and 2026 when the 2027 competence is saved", async () => {
     const tx = transactionClient();
     tx.unimedPlanPriceVersion.findMany.mockResolvedValueOnce([
-        { validFrom: new Date("2026-08-01T00:00:00.000Z") },
-        { validFrom: new Date("2025-08-01T00:00:00.000Z") },
-      ]);
+      { validFrom: new Date("2026-08-01T00:00:00.000Z") },
+      { validFrom: new Date("2025-08-01T00:00:00.000Z") },
+    ]);
     tx.unimedAddonPriceVersion.findMany.mockResolvedValueOnce([]);
     tx.unimedBillingSetting.findFirst.mockResolvedValueOnce(null);
     tx.unimedCalculationRuleVersion.findFirst.mockResolvedValueOnce(null);
-    mocks.transaction.mockImplementation(
-      async (callback: (client: typeof tx) => unknown) =>
-        Promise.resolve(callback(tx)),
-    );
+    mocks.transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) => Promise.resolve(callback(tx)));
 
-    const result = await saveUnimedConfiguration(
-      "tenant-12345678",
-      "user-12345678",
-      { ...validConfiguration, validFrom: "2027-08-01" },
-    );
-    const retainedDates = [
-      new Date("2027-08-01T00:00:00.000Z"),
-      new Date("2026-08-01T00:00:00.000Z"),
-    ];
+    const result = await saveUnimedConfiguration("tenant-12345678", "user-12345678", { ...validConfiguration, validFrom: "2027-08-01" });
+    const retainedDates = [new Date("2027-08-01T00:00:00.000Z"), new Date("2026-08-01T00:00:00.000Z")];
 
-    for (const repository of [
-      tx.unimedPlanPriceVersion,
-      tx.unimedAddonPriceVersion,
-      tx.unimedBillingSetting,
-      tx.unimedCalculationRuleVersion,
-    ]) {
+    for (const repository of [tx.unimedPlanPriceVersion, tx.unimedAddonPriceVersion, tx.unimedBillingSetting, tx.unimedCalculationRuleVersion]) {
       expect(repository.deleteMany).toHaveBeenCalledWith({
         where: {
           tenantId: "tenant-12345678",
@@ -347,9 +298,11 @@ describe("Unimed configuration history", () => {
     await expect(saveUnimedConfiguration("tenant-a", "user-1", candidate)).resolves.toMatchObject({
       removedConfigurationPeriods: ["2026-12-01"],
     });
-    expect(tx.unimedBillingSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ ageBracketSnapshot: candidate.ageBrackets }),
-    }));
+    expect(tx.unimedBillingSetting.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ ageBracketSnapshot: candidate.ageBrackets }),
+      }),
+    );
     expect(tx.unimedAgeBracket.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: {} }));
   });
 
@@ -361,12 +314,16 @@ describe("Unimed configuration history", () => {
     ]);
     tx.unimedBillingSetting.findFirst.mockResolvedValue(null);
     mocks.transaction.mockImplementation(async callback => callback(tx));
-    await expect(saveUnimedConfiguration("tenant-a", "user-1", {
-      ...validConfiguration, validFrom: "2027-01-01",
-    })).resolves.toMatchObject({ removedConfigurationPeriods: [] });
+    await expect(
+      saveUnimedConfiguration("tenant-a", "user-1", {
+        ...validConfiguration,
+        validFrom: "2027-01-01",
+      }),
+    ).resolves.toMatchObject({ removedConfigurationPeriods: [] });
     expect(tx.unimedPlanPriceVersion.deleteMany).toHaveBeenCalledWith({
       where: {
-        tenantId: "tenant-a", validFrom: new Date("2027-01-01"),
+        tenantId: "tenant-a",
+        validFrom: new Date("2027-01-01"),
         NOT: { OR: [{ ageBracketId: "bracket-1", planCode: "1013" }] },
       },
     });
@@ -378,13 +335,18 @@ describe("Unimed configuration history", () => {
   it("saves the official document for reasons 1, 2 and 8 whatever the form sends", async () => {
     const tx = transactionClient();
     mocks.transaction.mockImplementation(async callback => callback(tx));
-    await saveUnimedConfiguration("tenant-a", "user-1", { ...validConfiguration, reasons: [
-      { code: 1, label: "Dependente", documentKind: "NONE" },
-      { code: 8, label: "Dispensa", documentKind: "RN561" },
-      { code: 9, label: "Outro", documentKind: "INACTIVE_TERM" },
-    ] });
+    await saveUnimedConfiguration("tenant-a", "user-1", {
+      ...validConfiguration,
+      reasons: [
+        { code: 1, label: "Dependente", documentKind: "NONE" },
+        { code: 8, label: "Dispensa", documentKind: "RN561" },
+        { code: 9, label: "Outro", documentKind: "INACTIVE_TERM" },
+      ],
+    });
     expect(tx.unimedExclusionReason.upsert.mock.calls.map(([call]) => [call.update.documentKind, call.create.documentKind])).toEqual([
-      ["RN561", "RN561"], ["INACTIVE_TERM", "INACTIVE_TERM"], ["INACTIVE_TERM", "INACTIVE_TERM"],
+      ["RN561", "RN561"],
+      ["INACTIVE_TERM", "INACTIVE_TERM"],
+      ["INACTIVE_TERM", "INACTIVE_TERM"],
     ]);
   });
 
@@ -393,22 +355,33 @@ describe("Unimed configuration history", () => {
       { ...validConfiguration.ageBrackets[0], code: "LOW", maxAge: 39 },
       { ...validConfiguration.ageBrackets[0], code: "HIGH", minAge: 40, maxAge: null, sortOrder: 2 },
     ];
-    const future = [{ ...past[0], maxAge: 49 }, { ...past[1], minAge: 50 }];
+    const future = [
+      { ...past[0], maxAge: 49 },
+      { ...past[1], minAge: 50 },
+    ];
     mocks.findBilling.mockImplementation(async ({ where }) => ({
       ageBracketSnapshot: where.validFrom.lte.getUTCFullYear() === 2026 ? past : future,
     }));
-    mocks.findPlanPrices.mockResolvedValue(future.map((ageBracket, i) => ({
-      ageBracket, planCode: "1013", companyAmount: { toFixed: () => i ? "120.00" : "80.00" },
-      employeeAmount: { toFixed: () => "40.00" },
-    })));
+    mocks.findPlanPrices.mockResolvedValue(
+      future.map((ageBracket, i) => ({
+        ageBracket,
+        planCode: "1013",
+        companyAmount: { toFixed: () => (i ? "120.00" : "80.00") },
+        employeeAmount: { toFixed: () => "40.00" },
+      })),
+    );
     const referenceDate = new Date("2026-12-01");
     const configuration = await getUnimedCalculationConfiguration("tenant-a", referenceDate);
     const price = resolveUnimedPlanPrice({
-      birthDate: new Date("1982-01-01"), referenceDate, planCode: "1013",
+      birthDate: new Date("1982-01-01"),
+      referenceDate,
+      planCode: "1013",
       ageBrackets: configuration.ageBrackets,
       prices: configuration.planPrices.map(({ ageBracket, planCode, companyAmount, employeeAmount }) => ({
-        planCode, ageBracketCode: ageBracket.code,
-        companyAmount: companyAmount.toFixed(2), employeeAmount: employeeAmount.toFixed(2),
+        planCode,
+        ageBracketCode: ageBracket.code,
+        companyAmount: companyAmount.toFixed(2),
+        employeeAmount: employeeAmount.toFixed(2),
       })),
     });
     expect(price).toMatchObject({ ageBracketCode: "HIGH", companyAmount: "120.00" });
@@ -417,10 +390,12 @@ describe("Unimed configuration history", () => {
     const snapshot = await getUnimedSnapshotConfiguration("tenant-a", referenceDate, {
       ...readClient,
       unimedCalculationRuleVersion: { findFirst: vi.fn() },
-      unimedExclusionReason: { findMany: vi.fn().mockResolvedValue([
-        { code: 8, label: "Dispensa S/J", documentKind: "RN561" },
-        { code: 9, label: "Outro", documentKind: "RN561" },
-      ]) },
+      unimedExclusionReason: {
+        findMany: vi.fn().mockResolvedValue([
+          { code: 8, label: "Dispensa S/J", documentKind: "RN561" },
+          { code: 9, label: "Outro", documentKind: "RN561" },
+        ]),
+      },
     } as never);
     expect(snapshot.reasons.map(reason => reason.documentKind)).toEqual(["INACTIVE_TERM", "RN561"]);
     expect(snapshot.ageBrackets).toEqual(past);
@@ -430,25 +405,20 @@ describe("Unimed configuration history", () => {
   it("returns active and previous price tables in chronological order", async () => {
     const activeDate = new Date("2026-08-01T00:00:00.000Z");
     const previousDate = new Date("2025-08-01T00:00:00.000Z");
-    mocks.findPlanPrices
-      .mockResolvedValueOnce([
-        { validFrom: activeDate },
-        { validFrom: previousDate },
-      ])
-      .mockResolvedValueOnce([
-        {
-          validFrom: activeDate,
-          validTo: new Date("2027-07-31T00:00:00.000Z"),
-          planCode: "UNIFIED",
-          ageBracket: { code: "00-18", sortOrder: 1 },
-        },
-        {
-          validFrom: previousDate,
-          validTo: new Date("2026-07-31T00:00:00.000Z"),
-          planCode: "UNIFIED",
-          ageBracket: { code: "00-18", sortOrder: 1 },
-        },
-      ]);
+    mocks.findPlanPrices.mockResolvedValueOnce([{ validFrom: activeDate }, { validFrom: previousDate }]).mockResolvedValueOnce([
+      {
+        validFrom: activeDate,
+        validTo: new Date("2027-07-31T00:00:00.000Z"),
+        planCode: "UNIFIED",
+        ageBracket: { code: "00-18", sortOrder: 1 },
+      },
+      {
+        validFrom: previousDate,
+        validTo: new Date("2026-07-31T00:00:00.000Z"),
+        planCode: "UNIFIED",
+        ageBracket: { code: "00-18", sortOrder: 1 },
+      },
+    ]);
     mocks.findAddonPrices.mockResolvedValueOnce([
       { validFrom: activeDate, code: "FUNERAL" },
       { validFrom: previousDate, code: "FUNERAL" },

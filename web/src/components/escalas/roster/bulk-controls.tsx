@@ -34,9 +34,9 @@ export function BulkControls({ input, disabled, onChange }: { input: EscalaInput
         Gere novamente a proposta após aplicar. Se houver dias bloqueados, a configuração em lote será recusada.
       </p>
       <Field label="Carga semanal da equipe">
-        {(id) => (
-          <select id={id} className={controlClass} value={hours} disabled={disabled} onChange={(event) => setHours(Number(event.target.value) as WeeklyHours)}>
-            {weeklyHoursOptions(hours).map((value) => (
+        {id => (
+          <select id={id} className={controlClass} value={hours} disabled={disabled} onChange={event => setHours(Number(event.target.value) as WeeklyHours)}>
+            {weeklyHoursOptions(hours).map(value => (
               <option key={value} value={value}>
                 {value} horas
               </option>
@@ -59,8 +59,8 @@ export function BulkControls({ input, disabled, onChange }: { input: EscalaInput
         </>
       )}
       <p className="text-sm font-semibold">
-        {input.employees.filter((person) => person.planningEnabled !== false).length} incluídos na geração ·{" "}
-        {input.employees.filter((person) => person.planningEnabled === false).length} fora da geração
+        {input.employees.filter(person => person.planningEnabled !== false).length} incluídos na geração ·{" "}
+        {input.employees.filter(person => person.planningEnabled === false).length} fora da geração
       </p>
       <button
         type="button"

@@ -14,8 +14,14 @@ import { ScheduleWorkbookImport } from "./schedule-workbook-import";
 import { newEmployee, newInput } from "../workspace/workspace-model";
 
 // Exercise the real component handlers with stateful hooks; browser coverage remains in E2E.
-const createHooks = vi.hoisted(() => () => ({ slots: [] as unknown[], deps: [] as (readonly unknown[] | undefined)[],
-  cursor: 0, layout: [] as (() => void)[], effects: [] as (() => void)[], cleanup: [] as ((() => void) | undefined)[] }));
+const createHooks = vi.hoisted(() => () => ({
+  slots: [] as unknown[],
+  deps: [] as (readonly unknown[] | undefined)[],
+  cursor: 0,
+  layout: [] as (() => void)[],
+  effects: [] as (() => void)[],
+  cleanup: [] as ((() => void) | undefined)[],
+}));
 let hooks = createHooks();
 let changed = false;
 vi.mock("react-hook-form", () => import("../shared/form-test-support"));
@@ -29,7 +35,7 @@ vi.mock("react", async importOriginal => {
     }
     return hooks.slots[slot] as T;
   }
-  function queueEffect(queue: 'effects' | 'layout', effect: () => unknown, deps?: readonly unknown[]) {
+  function queueEffect(queue: "effects" | "layout", effect: () => unknown, deps?: readonly unknown[]) {
     const current = hooks;
     const slot = current.cursor++;
     if (deps && current.deps[slot]?.length === deps.length && deps.every((value, i) => Object.is(value, current.deps[slot]?.[i]))) return;
@@ -37,29 +43,45 @@ vi.mock("react", async importOriginal => {
     current[queue].push(() => {
       current.cleanup[slot]?.();
       const cleanup = effect();
-      current.cleanup[slot] = typeof cleanup === "function" ? cleanup as () => void : undefined;
+      current.cleanup[slot] = typeof cleanup === "function" ? (cleanup as () => void) : undefined;
     });
   }
-  return { ...actual,
+  return {
+    ...actual,
     useState<T>(initial: T | (() => T)) {
       const slot = hooks.cursor++;
       if (!(slot in hooks.slots)) hooks.slots[slot] = typeof initial === "function" ? (initial as () => T)() : initial;
       const current = hooks;
-      return [current.slots[slot] as T, (next: T | ((previous: T) => T)) => {
-        const previous = current.slots[slot] as T;
-        const value = typeof next === "function" ? (next as (value: T) => T)(previous) : next;
-        if (!Object.is(previous, value)) { current.slots[slot] = value; changed = true; }
-      }];
+      return [
+        current.slots[slot] as T,
+        (next: T | ((previous: T) => T)) => {
+          const previous = current.slots[slot] as T;
+          const value = typeof next === "function" ? (next as (value: T) => T)(previous) : next;
+          if (!Object.is(previous, value)) {
+            current.slots[slot] = value;
+            changed = true;
+          }
+        },
+      ];
     },
-    useRef<T>(initial: T) { const slot = hooks.cursor++; if (!(slot in hooks.slots)) hooks.slots[slot] = { current: initial }; return hooks.slots[slot]; },
-    useId() { return `synthetic-${hooks.cursor++}`; },
+    useRef<T>(initial: T) {
+      const slot = hooks.cursor++;
+      if (!(slot in hooks.slots)) hooks.slots[slot] = { current: initial };
+      return hooks.slots[slot];
+    },
+    useId() {
+      return `synthetic-${hooks.cursor++}`;
+    },
     useMemo: memo,
     useCallback: <T,>(callback: T, deps: readonly unknown[]) => memo(() => callback, deps),
-    useEffect(effect: () => unknown, deps?: readonly unknown[]) { queueEffect("effects", effect, deps); },
-    useLayoutEffect(effect: () => unknown, deps?: readonly unknown[]) { queueEffect("layout", effect, deps); },
+    useEffect(effect: () => unknown, deps?: readonly unknown[]) {
+      queueEffect("effects", effect, deps);
+    },
+    useLayoutEffect(effect: () => unknown, deps?: readonly unknown[]) {
+      queueEffect("layout", effect, deps);
+    },
   };
 });
-
 
 const access = vi.hoisted(() => ({ channel: "ACCOUNT", administrator: true, allBranches: true }));
 vi.mock("../access-context", () => ({ useEscalaClientAccess: () => access }));
@@ -149,23 +171,42 @@ it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
   const state = createHooks();
   const input = newInput("07", "Filial sintética", "2026-12", 42);
   const workspace: EscalaWorkspace = {
-    id: "sintetico", revision: 2, status: "DRAFT", input, canEdit: true, canPublish: false, updatedAt: "2026-12-01",
+    id: "sintetico",
+    revision: 2,
+    status: "DRAFT",
+    input,
+    canEdit: true,
+    canPublish: false,
+    updatedAt: "2026-12-01",
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
   };
-  const previewResponse = () => Response.json({ preview: {
-    previewId: "a".repeat(64), dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }], newShifts: [],
-    fixed: [], people: 1, restChanges: 1, clockChanges: 0, preserved: 0,
-  } });
-  const fetcher = vi.fn().mockImplementationOnce(previewResponse)
+  const previewResponse = () =>
+    Response.json({
+      preview: {
+        previewId: "a".repeat(64),
+        dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+        newShifts: [],
+        fixed: [],
+        people: 1,
+        restChanges: 1,
+        clockChanges: 0,
+        preserved: 0,
+      },
+    });
+  const fetcher = vi
+    .fn()
+    .mockImplementationOnce(previewResponse)
     .mockResolvedValueOnce(Response.json({ error: { message: "O turno foi retirado do catálogo." } }, { status: 422 }))
     .mockImplementationOnce(previewResponse);
   const onApplied = vi.fn();
-  const importControl = {}, otherAreaControl = {};
+  const importControl = {},
+    otherAreaControl = {};
   const panel = { open: true, contains: (element: unknown) => element === importControl };
   const previewHeading = {
-    closest: (selector: string) => selector === "details" ? panel : null,
+    closest: (selector: string) => (selector === "details" ? panel : null),
     ownerDocument: { activeElement: importControl, body: {} },
-    focus: vi.fn(), scrollIntoView: vi.fn(),
+    focus: vi.fn(),
+    scrollIntoView: vi.fn(),
   };
   vi.stubGlobal("fetch", fetcher);
   const paint = () => {
@@ -182,7 +223,10 @@ it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
     changed = false;
   };
   const settleWorkbook = async () => {
-    for (let i = 0; i < 30; i++) { if (changed) paint(); await Promise.resolve(); }
+    for (let i = 0; i < 30; i++) {
+      if (changed) paint();
+      await Promise.resolve();
+    }
     if (changed) paint();
   };
   paint();
@@ -212,31 +256,74 @@ it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
 });
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
+  const promise = new Promise<T>(done => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
-function preview(workspace: EscalaWorkspace, command: ImportSyncCommand, blockers: ImportSyncPreview["blockers"] = [], fileHash = "0".repeat(64)): ImportSyncPreview {
+function preview(
+  workspace: EscalaWorkspace,
+  command: ImportSyncCommand,
+  blockers: ImportSyncPreview["blockers"] = [],
+  fileHash = "0".repeat(64),
+): ImportSyncPreview {
   const { purpose, startDate, endDate, completeScopeConfirmed } = command;
   const { branchCode, startDate: workspaceStartDate, endDate: workspaceEndDate, visibleMonth } = workspace.input;
   const added = purpose === "EMPLOYEES" ? [{ id: "new-person", registration: "0002", name: "Synthetic imported", fields: [] }] : [];
   const absences = purpose === "ABSENCES" && !blockers.length ? [{ employeeId: "existing", date: startDate, registration: "0001" }] : [];
   return {
-    contractVersion: 1, purpose, layout: purpose === "ABSENCES" ? "FPHI105" : "ESCALA_TEMPLATE",
-    context: { workspaceId: workspace.id, revision: workspace.revision, branchCode, workspaceStartDate, workspaceEndDate, visibleMonth: visibleMonth ?? null, status: workspace.status },
+    contractVersion: 1,
+    purpose,
+    layout: purpose === "ABSENCES" ? "FPHI105" : "ESCALA_TEMPLATE",
+    context: {
+      workspaceId: workspace.id,
+      revision: workspace.revision,
+      branchCode,
+      workspaceStartDate,
+      workspaceEndDate,
+      visibleMonth: visibleMonth ?? null,
+      status: workspace.status,
+    },
     scope: { startDate, endDate },
     coverage: { completeScopeConfirmed, sourcePeriod: null, basis: "ADMIN_DECLARATION" },
-    fileHash, expectedImpactHash: "1".repeat(64), canApply: completeScopeConfirmed && !blockers.length,
-    impact: { people: { added, updated: [], removed: [], unchanged: [] }, absences: { added: absences, removed: [], unchanged: [] }, assignments: [], references: [] },
-    blockers, warnings: [],
-    counts: { addedPeople: added.length, updatedPeople: 0, removedPeople: 0, unchangedPeople: 0, addedAbsenceDays: absences.length, removedAbsenceDays: 0, unchangedAbsenceDays: 0, assignmentChanges: 0, blockers: blockers.length },
-    effect: { nextStatus: "DRAFT", needsRegeneration: true, approvalInvalidated: false, approvedPolicyVersionIdBefore: null, approvedPolicyVersionIdAfter: null },
+    fileHash,
+    expectedImpactHash: "1".repeat(64),
+    canApply: completeScopeConfirmed && !blockers.length,
+    impact: {
+      people: { added, updated: [], removed: [], unchanged: [] },
+      absences: { added: absences, removed: [], unchanged: [] },
+      assignments: [],
+      references: [],
+    },
+    blockers,
+    warnings: [],
+    counts: {
+      addedPeople: added.length,
+      updatedPeople: 0,
+      removedPeople: 0,
+      unchangedPeople: 0,
+      addedAbsenceDays: absences.length,
+      removedAbsenceDays: 0,
+      unchangedAbsenceDays: 0,
+      assignmentChanges: 0,
+      blockers: blockers.length,
+    },
+    effect: {
+      nextStatus: "DRAFT",
+      needsRegeneration: true,
+      approvalInvalidated: false,
+      approvedPolicyVersionIdBefore: null,
+      approvedPolicyVersionIdAfter: null,
+    },
   };
 }
-function replaceWith(replacement: ReplaceImport = async (_file, command) => {
-  const summary = preview(props.workspace, command);
-  if (command.action === "PREVIEW_REPLACE") return { preview: summary };
-  return { summary, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
-}) {
+function replaceWith(
+  replacement: ReplaceImport = async (_file, command) => {
+    const summary = preview(props.workspace, command);
+    if (command.action === "PREVIEW_REPLACE") return { preview: summary };
+    return { summary, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
+  },
+) {
   const replaceImport = vi.fn(replacement);
   props = { ...props, replaceImport };
   render();
@@ -258,14 +345,28 @@ beforeEach(async () => {
   childKey = null;
   vi.useFakeTimers();
   vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 0; });
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback(0);
+    return 0;
+  });
   vi.stubGlobal("crypto", { randomUUID, subtle: { digest: async () => new ArrayBuffer(32) } });
   const input = newInput("06", "Synthetic", "2026-12", 42);
-  input.employees = [{ ...newEmployee(42), id: "existing", registration: "0001", name: "Synthetic existing", sector: "Store", role: "Clerk", scheduleMode: "MISSING" }];
+  input.employees = [
+    { ...newEmployee(42), id: "existing", registration: "0001", name: "Synthetic existing", sector: "Store", role: "Clerk", scheduleMode: "MISSING" },
+  ];
   props = {
-    disabled: false, replaceImport: vi.fn<ReplaceImport>(),
-    workspace: { id: "plan-06", revision: 4, status: "DRAFT", input, canEdit: true, canPublish: true,
-      updatedAt: "2026-11-21T00:00:00Z", validation: { valid: true, issues: [], summaries: [], readyToPublish: true, minimumCoverageMargin: 0 } },
+    disabled: false,
+    replaceImport: vi.fn<ReplaceImport>(),
+    workspace: {
+      id: "plan-06",
+      revision: 4,
+      status: "DRAFT",
+      input,
+      canEdit: true,
+      canPublish: true,
+      updatedAt: "2026-11-21T00:00:00Z",
+      validation: { valid: true, issues: [], summaries: [], readyToPublish: true, minimumCoverageMargin: 0 },
+    },
   };
   component = ImportEmployees;
   render();
@@ -280,10 +381,14 @@ afterEach(() => {
 
 it("liga a pendência de código FPRE136 à conferência de novo, sem habilitar a substituição", async () => {
   const markings = "08:00 12:00 13:00 17:24";
-  const replaceImport = replaceWith(async (_file, command) => ({ preview: {
-    ...preview(props.workspace, command, [{ code: "SOURCE_JOURNEY_CODE", message: "Sem código." }]),
-    layout: "FPRE136", missingJourneyCodes: [markings], creatableJourneyCodes: [markings],
-  } }));
+  const replaceImport = replaceWith(async (_file, command) => ({
+    preview: {
+      ...preview(props.workspace, command, [{ code: "SOURCE_JOURNEY_CODE", message: "Sem código." }]),
+      layout: "FPRE136",
+      missingJourneyCodes: [markings],
+      creatableJourneyCodes: [markings],
+    },
+  }));
   await select();
   await click(checkPreview());
   const controls = nodes(tree);
@@ -291,7 +396,8 @@ it("liga a pendência de código FPRE136 à conferência de novo, sem habilitar 
   const blocker = controls.find(node => node.type === Fpre136MissingJourneys);
   expect(recheck?.props).toMatchObject({ disabled: false, ref: expect.any(Object) });
   expect(blocker?.props).toMatchObject({
-    reviewButton: (recheck?.props as { ref?: unknown } | undefined)?.ref, missing: [markings],
+    reviewButton: (recheck?.props as { ref?: unknown } | undefined)?.ref,
+    missing: [markings],
   });
   expect(apply()?.disabled).toBe(true);
   expect(replaceImport).toHaveBeenCalledOnce();
@@ -301,10 +407,15 @@ describe.each([
   { purpose: "EMPLOYEES" as ImportSyncPurpose, entry: ImportEmployees },
   { purpose: "ABSENCES" as ImportSyncPurpose, entry: AbsenceImport },
 ])("replacement lifecycle ($purpose)", ({ purpose, entry }) => {
-  beforeEach(async () => { component = entry; render(); await settle(); });
+  beforeEach(async () => {
+    component = entry;
+    render();
+    await settle();
+  });
 
   it("aborts work on a different planning context and applies only the newer revision", async () => {
-    const previous = deferred<ImportReplacementResult>(), recent = deferred<ImportReplacementResult>();
+    const previous = deferred<ImportReplacementResult>(),
+      recent = deferred<ImportReplacementResult>();
     const replace = replaceWith().mockReturnValueOnce(previous.promise).mockReturnValueOnce(recent.promise);
     const original = props.workspace;
     await select();
@@ -373,7 +484,11 @@ describe.each([
     expect(apply()?.disabled).toBe(false);
     const { workspace } = props;
     const date = workspace.input.startDate;
-    await setWorkspace({ ...workspace, revision: 5, input: { ...workspace.input, assignments: [{ employeeId: "existing", date, kind: "OFF", locked: true }] } });
+    await setWorkspace({
+      ...workspace,
+      revision: 5,
+      input: { ...workspace.input, assignments: [{ employeeId: "existing", date, kind: "OFF", locked: true }] },
+    });
     expect(apply()).toBeUndefined();
     expect(replace).toHaveBeenCalledTimes(1);
     replace.mockImplementationOnce(async (_file, command) => ({
@@ -395,8 +510,10 @@ describe("replacement request feedback", () => {
       const result = preview(props.workspace, command, corrected ? [] : [{ code: "SOURCE_IDENTITY", line: 3, message: "Informe a matrícula." }]);
       result.layout = "FPRE136";
       result.missingRegistrations = [{ ...missing, resolved: corrected }];
-      result.expectedImpactHash = (corrected ? command.registrationCorrections?.[0]?.registration === "0007" ? "7" : "8" : "0").repeat(64);
-      return command.action === "PREVIEW_REPLACE" ? { preview: result } : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
+      result.expectedImpactHash = (corrected ? (command.registrationCorrections?.[0]?.registration === "0007" ? "7" : "8") : "0").repeat(64);
+      return command.action === "PREVIEW_REPLACE"
+        ? { preview: result }
+        : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
     });
     await select();
     await click(checkPreview());
@@ -422,7 +539,11 @@ describe("replacement request feedback", () => {
     control("checkbox", 1)({ target: { checked: true } });
     await settle();
     await click(apply());
-    expect(replace.mock.calls[3][1]).toMatchObject({ action: "APPLY_REPLACE", expectedImpactHash: "8".repeat(64), registrationCorrections: [{ line: 3, registration: "0008" }] });
+    expect(replace.mock.calls[3][1]).toMatchObject({
+      action: "APPLY_REPLACE",
+      expectedImpactHash: "8".repeat(64),
+      registrationCorrections: [{ line: 3, registration: "0008" }],
+    });
   });
 
   it("asks for the missing sex and admission, then requires a fresh preview after any edit", async () => {
@@ -433,20 +554,28 @@ describe("replacement request feedback", () => {
       result.canApply = Boolean(saved?.sex && saved.activeFrom);
       result.expectedImpactHash = (saved?.sex === "F" ? "f" : "a").repeat(64);
       if (!result.canApply) result.missingEmployeeDetails = [pending];
-      return command.action === "PREVIEW_REPLACE" ? { preview: result } : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
+      return command.action === "PREVIEW_REPLACE"
+        ? { preview: result }
+        : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
     });
     await select();
     await click(checkPreview());
     expect(renderToStaticMarkup(tree)).toContain("Pessoa nova · Matrícula 0002");
     expect(renderToStaticMarkup(tree)).toContain("Data de admissão");
     expect(apply()?.disabled).toBe(true);
-    const setSex = (sex: string) => nodes(tree).find(node => node.type === "select")?.props.onChange?.({ target: { value: sex } });
+    const setSex = (sex: string) =>
+      nodes(tree)
+        .find(node => node.type === "select")
+        ?.props.onChange?.({ target: { value: sex } });
     setSex("M");
     await settle();
     control("date")({ target: { value: "2026-12-05" } });
     await settle();
     await click(checkPreview());
-    expect(replace.mock.calls[1][1]).toMatchObject({ action: "PREVIEW_REPLACE", employeeDetails: [{ registration: "0002", sex: "M", activeFrom: "2026-12-05" }] });
+    expect(replace.mock.calls[1][1]).toMatchObject({
+      action: "PREVIEW_REPLACE",
+      employeeDetails: [{ registration: "0002", sex: "M", activeFrom: "2026-12-05" }],
+    });
     control("checkbox", 1)({ target: { checked: true } });
     await settle();
     expect(apply()?.disabled).toBe(false);
@@ -459,8 +588,11 @@ describe("replacement request feedback", () => {
     control("checkbox", 1)({ target: { checked: true } });
     await settle();
     await click(apply());
-    expect(replace.mock.calls[3][1]).toMatchObject({ action: "APPLY_REPLACE", expectedImpactHash: "f".repeat(64),
-      employeeDetails: [{ registration: "0002", sex: "F", activeFrom: "2026-12-05" }] });
+    expect(replace.mock.calls[3][1]).toMatchObject({
+      action: "APPLY_REPLACE",
+      expectedImpactHash: "f".repeat(64),
+      employeeDetails: [{ registration: "0002", sex: "F", activeFrom: "2026-12-05" }],
+    });
   });
 
   it("does not carry a registration correction across a file or saved revision change", async () => {
@@ -488,9 +620,12 @@ describe("replacement request feedback", () => {
   it("reports identical team without offering to save a revision", async () => {
     const replace = replaceWith(async (_file, command) => {
       const result = preview(props.workspace, command);
-      result.canApply = false; result.effect.noChanges = true;
-      result.impact.people.added = []; result.counts.addedPeople = 0;
-      result.impact.people.unchanged = [{ id: "existing", registration: "0001", name: "Pessoa existente", fields: [] }]; result.counts.unchangedPeople = 1;
+      result.canApply = false;
+      result.effect.noChanges = true;
+      result.impact.people.added = [];
+      result.counts.addedPeople = 0;
+      result.impact.people.unchanged = [{ id: "existing", registration: "0001", name: "Pessoa existente", fields: [] }];
+      result.counts.unchangedPeople = 1;
       return { preview: result };
     });
     await select();
@@ -542,7 +677,10 @@ describe("replacement request feedback", () => {
     component = AbsenceImport;
     replaceWith(async (_file, command) => {
       const result = preview(props.workspace, command);
-      result.warnings.push({ code: "SOURCE_WARNING", message: "2 apontamentos de falta ficaram fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações." });
+      result.warnings.push({
+        code: "SOURCE_WARNING",
+        message: "2 apontamentos de falta ficaram fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações.",
+      });
       return { preview: result };
     });
     await select();
@@ -561,7 +699,9 @@ describe("replacement request feedback", () => {
       result.impact.people.removed = [removed];
       result.counts.removedPeople = 1;
       result.warnings = [{ code: "UNKNOWN_BINDING", message: "Admissão desconhecida.", employeeId: "new-person" }];
-      return command.action === "PREVIEW_REPLACE" ? { preview: result } : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
+      return command.action === "PREVIEW_REPLACE"
+        ? { preview: result }
+        : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
     });
     await select();
     await click(checkPreview());
@@ -633,7 +773,8 @@ describe("replacement request feedback", () => {
   });
 
   it("ignores an unauthorized reply from a previous planning context", async () => {
-    const response = deferred<Response>(), unlock = vi.fn();
+    const response = deferred<Response>(),
+      unlock = vi.fn();
     window.addEventListener("escalas:unlock-required", unlock);
     const fetcher = vi.fn((_url: string, _options: RequestInit) => response.promise);
     useHttp(fetcher);

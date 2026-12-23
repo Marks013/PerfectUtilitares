@@ -60,7 +60,7 @@ export async function runPdfOperation(
     return onProgress(progress);
   };
   const manifest = STRUCTURAL_OPERATIONS.has(job.operation) ? parseManifest(job.options) : null;
-  const artifactsById = new Map(inputArtifacts.map((artifact) => [artifact.id, artifact]));
+  const artifactsById = new Map(inputArtifacts.map(artifact => [artifact.id, artifact]));
   const writtenStorageKeys: string[] = [];
   const written = <T extends WrittenOutput>(output: T) => {
     writtenStorageKeys.push(output.storageKey);
@@ -75,45 +75,36 @@ export async function runPdfOperation(
     if (job.operation === "COMPRESS") {
       const options = pdfCompressionOptionsSchema.parse(job.options ?? {});
       const configuredConcurrency = Number(process.env.PDF_COMPRESSION_FILE_CONCURRENCY ?? 2);
-      const fileConcurrency = Number.isInteger(configuredConcurrency) && configuredConcurrency >= 1 && configuredConcurrency <= 4
-        ? configuredConcurrency
-        : 2;
+      const fileConcurrency = Number.isInteger(configuredConcurrency) && configuredConcurrency >= 1 && configuredConcurrency <= 4 ? configuredConcurrency : 2;
       const itemProgress = new Map<string, number>();
-      const results = await mapWithConcurrency(
-        [...inputArtifacts],
-        fileConcurrency,
-        async (input) => {
-          const baseName = input.originalName.replace(/\.pdf$/i, "");
-          let lastPersisted = -10;
-          try {
-            const output = await compressPdfFile({
-              inputStorageKey: input.storageKey,
-              jobId: job.id,
-              onProgress: async (progress) => {
-                itemProgress.set(input.id, progress);
-                if (progress < 100 && progress - lastPersisted < 5) return;
-                lastPersisted = progress;
-                const aggregate = inputArtifacts.reduce(
-                  (total, artifact) => total + (itemProgress.get(artifact.id) ?? 0),
-                  0,
-                ) / inputArtifacts.length;
-                await reportProgress(5 + aggregate * 0.85);
-              },
-              options,
-              outputName: `${baseName || "documento"}-comprimido.pdf`,
-            });
-            itemProgress.set(input.id, 100);
-            written(output);
-            return { ok: true as const, input, output };
-          } catch (error) {
-            itemProgress.set(input.id, 100);
-            return { ok: false as const, input, error };
-          }
-        },
-      );
-      const succeeded = results.filter((result) => result.ok);
+      const results = await mapWithConcurrency([...inputArtifacts], fileConcurrency, async input => {
+        const baseName = input.originalName.replace(/\.pdf$/i, "");
+        let lastPersisted = -10;
+        try {
+          const output = await compressPdfFile({
+            inputStorageKey: input.storageKey,
+            jobId: job.id,
+            onProgress: async progress => {
+              itemProgress.set(input.id, progress);
+              if (progress < 100 && progress - lastPersisted < 5) return;
+              lastPersisted = progress;
+              const aggregate = inputArtifacts.reduce((total, artifact) => total + (itemProgress.get(artifact.id) ?? 0), 0) / inputArtifacts.length;
+              await reportProgress(5 + aggregate * 0.85);
+            },
+            options,
+            outputName: `${baseName || "documento"}-comprimido.pdf`,
+          });
+          itemProgress.set(input.id, 100);
+          written(output);
+          return { ok: true as const, input, output };
+        } catch (error) {
+          itemProgress.set(input.id, 100);
+          return { ok: false as const, input, error };
+        }
+      });
+      const succeeded = results.filter(result => result.ok);
       if (!succeeded.length) {
-        const originalError = results.find((result) => !result.ok)?.error;
+        const originalError = results.find(result => !result.ok)?.error;
         if (originalError) throw originalError;
         throw new PdfProcessingError("PDF_COMPRESSION_BATCH_FAILED", "Nenhum arquivo do lote pôde ser compactado.");
       }
@@ -157,11 +148,7 @@ export async function runPdfOperation(
         onProgress: reportProgress,
       });
       const firstInput = requireFirstInput(inputArtifacts);
-      const output = written(await writePdfOutput(
-        job.id,
-        `${firstInput.originalName.replace(/\.(?:jpe?g|png|webp)$/i, "") || "imagens"}.pdf`,
-        outputBytes,
-      ));
+      const output = written(await writePdfOutput(job.id, `${firstInput.originalName.replace(/\.(?:jpe?g|png|webp)$/i, "") || "imagens"}.pdf`, outputBytes));
       return finished([{ ...output, mimeType: "application/pdf", pageCount: inputArtifacts.length }]);
     }
 
@@ -170,18 +157,23 @@ export async function runPdfOperation(
         throw new PdfProcessingError("PDF_OFFICE_BATCH_LIMIT", PDF_OFFICE_BATCH_LIMIT_MESSAGE);
       }
       const extension = job.operation === "PDF_TO_WORD" ? "docx" : "xlsx";
-      const mimeType = extension === "docx"
-        ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      const mimeType =
+        extension === "docx"
+          ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       const outputs: PdfOperationOutput[] = [];
       const deadline = Date.now() + 480_000;
       for (const [index, input] of inputArtifacts.entries()) {
         let imagePages: number[] = [];
         const bytes = await convertPdfToOffice({
-          jobId: job.id, storageKey: input.storageKey, extension,
+          jobId: job.id,
+          storageKey: input.storageKey,
+          extension,
           timeoutMs: deadline - Date.now(),
-          onImagePages: (pages) => { imagePages = pages; },
-          onProgress: (progress) => reportProgress(5 + ((index + progress / 100) / inputArtifacts.length) * 90),
+          onImagePages: pages => {
+            imagePages = pages;
+          },
+          onProgress: progress => reportProgress(5 + ((index + progress / 100) / inputArtifacts.length) * 90),
         });
         const baseName = input.originalName.replace(/\.pdf$/i, "") || "documento";
         const output = written(await writeOfficeOutput(job.id, `${baseName}.${extension}`, extension, bytes));
@@ -204,8 +196,7 @@ export async function runPdfOperation(
         const baseName = input.originalName.replace(/\.(?:pdf|docx|xlsx)$/i, "") || "documento";
         const bytes = await convertOfficeToPdf({
           jobId: job.id,
-          onProgress: (progress) =>
-            reportProgress(inputProgressStart + (progress / 100) * inputProgressSpan),
+          onProgress: progress => reportProgress(inputProgressStart + (progress / 100) * inputProgressSpan),
           storageKey: input.storageKey,
         });
         const output = written(await writePdfOutput(job.id, `${baseName}.pdf`, bytes));
@@ -216,8 +207,7 @@ export async function runPdfOperation(
     }
 
     if (job.operation === "PDF_TO_JPG") {
-      const savedOptions = job.options && typeof job.options === "object" && !Array.isArray(job.options)
-        ? job.options as Record<string, unknown> : {};
+      const savedOptions = job.options && typeof job.options === "object" && !Array.isArray(job.options) ? (job.options as Record<string, unknown>) : {};
       const options = pdfToJpgOptionsSchema.parse(savedOptions.jpg ?? savedOptions);
       const outputs: PdfOperationOutput[] = [];
       const firstInput = requireFirstInput(inputArtifacts);
@@ -228,12 +218,7 @@ export async function runPdfOperation(
         quality: options.quality,
         onProgress: reportProgress,
         async onOutput(_instruction, bytes, outputIndex) {
-          const output = written(await writeBinaryOutput(
-            job.id,
-            numberedPageName(firstInput.originalName, outputIndex + 1, "jpg"),
-            "jpg",
-            bytes,
-          ));
+          const output = written(await writeBinaryOutput(job.id, numberedPageName(firstInput.originalName, outputIndex + 1, "jpg"), "jpg", bytes));
           outputs[outputIndex] = { ...output, mimeType: "image/jpeg", pageCount: 1 };
         },
       });
@@ -249,11 +234,7 @@ export async function runPdfOperation(
         manifest: requireStructuralManifest(manifest),
         onProgress: reportProgress,
         async onOutput(_instruction, bytes, outputIndex) {
-          const output = written(await writePdfOutput(
-            job.id,
-            numberedPageName(firstInput.originalName, outputIndex + 1, "pdf"),
-            bytes,
-          ));
+          const output = written(await writePdfOutput(job.id, numberedPageName(firstInput.originalName, outputIndex + 1, "pdf"), bytes));
           outputs[outputIndex] = { ...output, mimeType: "application/pdf", pageCount: 1 };
         },
       });
@@ -274,22 +255,16 @@ export async function runPdfOperation(
           })
         : structuralBytes;
     const firstInput = requireFirstInput(inputArtifacts);
-    const output = written(await writePdfOutput(
-      job.id,
-      createOutputName(firstInput.originalName, job.operation),
-      outputBytes,
-    ));
-    return finished([{
-      ...output,
-      mimeType: "application/pdf",
-      pageCount: requireStructuralManifest(manifest).pages.length,
-    }]);
+    const output = written(await writePdfOutput(job.id, createOutputName(firstInput.originalName, job.operation), outputBytes));
+    return finished([
+      {
+        ...output,
+        mimeType: "application/pdf",
+        pageCount: requireStructuralManifest(manifest).pages.length,
+      },
+    ]);
   } catch (error) {
-    await Promise.all(
-      writtenStorageKeys.map((storageKey) =>
-        removePdfStorageKey(storageKey).catch(() => undefined),
-      ),
-    );
+    await Promise.all(writtenStorageKeys.map(storageKey => removePdfStorageKey(storageKey).catch(() => undefined)));
     throw error;
   }
 }

@@ -1,10 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
-import {
-  presenceErrorContractSchema,
-  presenceStateContractSchema,
-  type PresenceStateContract,
-} from "@/lib/presence/public-contract";
+import { presenceErrorContractSchema, presenceStateContractSchema, type PresenceStateContract } from "@/lib/presence/public-contract";
 
 const MIN_POLL_DELAY_MS = 10_000;
 const MAX_POLL_DELAY_MS = 30_000;
@@ -69,7 +65,7 @@ export function useInvitationState(eventSlug: string, guestSlug: string) {
     },
     gcTime: 0,
     retry: false,
-    refetchInterval: (current) => (current.state.data ? pollDelay.current : false),
+    refetchInterval: current => (current.state.data ? pollDelay.current : false),
     refetchOnWindowFocus: "always",
     refetchOnReconnect: false,
   });
@@ -83,7 +79,7 @@ export function useInvitationState(eventSlug: string, guestSlug: string) {
       await queryClient.cancelQueries({ queryKey });
       etag.current = null;
       pollDelay.current = MIN_POLL_DELAY_MS;
-      queryClient.setQueryData<PresenceStateContract>(queryKey, (state) => state && update(state));
+      queryClient.setQueryData<PresenceStateContract>(queryKey, state => state && update(state));
       void queryClient.invalidateQueries({ queryKey });
     },
     async reload() {

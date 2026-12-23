@@ -126,7 +126,7 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
     invalidRows: 0,
     unrecognizedRows: 0,
     totalRows: 0,
-    hasBranchSections: rows.some((row) => row.length === 1 && branchSection.test(row[0].trim())),
+    hasBranchSections: rows.some(row => row.length === 1 && branchSection.test(row[0].trim())),
     ignoredAttendanceRows: 0,
     companyCodes,
   };
@@ -137,8 +137,8 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
     result.unrecognizedRows++;
     issue(line, code, message);
   };
-  const hasPages = rows.some((row) => pageLabel.test(normalized(row[2])));
-  const hasFooters = rows.some((row) => row.length === 1 && footerLabel.test(normalized(row[0])));
+  const hasPages = rows.some(row => pageLabel.test(normalized(row[2])));
+  const hasFooters = rows.some(row => row.length === 1 && footerLabel.test(normalized(row[0])));
   const pageNumbers = new Map<string, number>();
   let branchCode: string | undefined,
     pageCompany: string | undefined,
@@ -156,7 +156,7 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
   for (const row of rows) {
     const line = nextLine;
     nextLine += 1 + row.reduce((count, field) => count + (field.match(/\r\n|[\r\n]/g)?.length ?? 0), 0);
-    if (row.every((value) => !value.trim())) continue;
+    if (row.every(value => !value.trim())) continue;
     if (pageLabel.test(normalized(row[2]))) {
       checkPage();
       const company = (row[0] ?? "").trim(),
@@ -212,7 +212,7 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
       pageHasHeader = true;
       continue;
     }
-    if (![0, 1, 2].every((column) => /^\d+$/.test(row[column]?.trim()))) {
+    if (![0, 1, 2].every(column => /^\d+$/.test(row[column]?.trim()))) {
       result.unrecognizedRows++;
       // An unrecognized section cannot give its branch context to the following rows.
       if (result.hasBranchSections && row.length === 1) {
@@ -279,7 +279,7 @@ export function previewFphi105Import(buffer: Buffer, options: AbsenceImportOptio
   options.onLayoutRecognized?.("FPHI105");
   const branchCode = options.branchCode ? canonicalBranchCode(options.branchCode) : undefined;
   if (report.hasBranchSections && !branchCode) throw new EscalaError(400, "ESCALA_ABSENCE_OPTIONS", "Selecione a filial do relatório FPHI105.");
-  const records = report.records.filter((record) => !report.hasBranchSections || record.branchCode === branchCode);
+  const records = report.records.filter(record => !report.hasBranchSections || record.branchCode === branchCode);
   const result: AbsenceImportPreview = {
     assignments: [],
     counts: {
@@ -361,7 +361,7 @@ export function previewFphi105Import(buffer: Buffer, options: AbsenceImportOptio
   if (!result.counts.totalRows) issue(0, "NO_ABSENCE_ROWS", "Nenhum afastamento foi encontrado para a filial. Nenhuma alteração será aplicada.");
   result.assignments = [...days.values()].sort((a, b) => a.employeeId.localeCompare(b.employeeId) || a.date.localeCompare(b.date));
   result.counts.days = result.assignments.length;
-  result.counts.employees = new Set(result.assignments.map((item) => item.employeeId)).size;
+  result.counts.employees = new Set(result.assignments.map(item => item.employeeId)).size;
   result.issues.sort((a, b) => a.line - b.line);
   return result;
 }
@@ -371,7 +371,7 @@ export { mergeAbsenceAssignments } from "../absence-merge";
 /** Rows left out of a partly valid file, to be shown in the preview. The parser's own issues come first. */
 export function fphi105IgnoredRows(report: Pick<Fphi105Report, "issues" | "unrecognizedRows">) {
   const rows = report.issues.map(({ line, message }) => ({ line, message }));
-  const flagged = new Set(report.issues.filter((item) => /^(INVALID_REPORT_|REPORT_PERIOD_)/.test(item.code)).map((item) => item.line));
+  const flagged = new Set(report.issues.filter(item => /^(INVALID_REPORT_|REPORT_PERIOD_)/.test(item.code)).map(item => item.line));
   // Structural issues are already counted in unrecognizedRows; only the extra unrecognized lines remain.
   return { rows, unrecognized: Math.max(0, report.unrecognizedRows - flagged.size) };
 }

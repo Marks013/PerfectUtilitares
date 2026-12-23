@@ -9,11 +9,12 @@ const endpoint = "/api/unimed/email/reconciliacao";
 const maxRecipients = 10;
 const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 const field = "min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 py-2 text-sm";
-const action = "inline-flex min-h-11 items-center justify-center rounded-xl bg-app-action-blue px-4 text-sm font-bold text-app-action-text transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50";
+const action =
+  "inline-flex min-h-11 items-center justify-center rounded-xl bg-app-action-blue px-4 text-sm font-bold text-app-action-text transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50";
 type Attempt = { id: string; updatedAt: string; subjectSequence: number | null };
 
 async function readResponse<T>(response: Response): Promise<T> {
-  const body = await response.json() as T & { error?: { message?: string } };
+  const body = (await response.json()) as T & { error?: { message?: string } };
   if (!response.ok) throw new Error(body.error?.message ?? "Não foi possível concluir esta ação.");
   return body;
 }
@@ -56,11 +57,11 @@ export function UnimedEmailReconciliation() {
       setNotice("");
     },
     onSuccess: (_result, { eventId: recorded }) => {
-      queryClient.setQueryData<Attempt[]>(attemptsKey, (current) => (current ?? []).filter((item) => item.id !== recorded));
+      queryClient.setQueryData<Attempt[]>(attemptsKey, current => (current ?? []).filter(item => item.id !== recorded));
       reset(emptyResult);
       setNotice("Resultado registrado. Nenhum e-mail foi reenviado.");
     },
-    onError: (failure) => setError(clientErrorMessage(failure, "Não foi possível registrar a confirmação.")),
+    onError: failure => setError(clientErrorMessage(failure, "Não foi possível registrar a confirmação.")),
   });
   const loading = list.isFetching || record.isPending;
 
@@ -72,11 +73,11 @@ export function UnimedEmailReconciliation() {
       setError(clientErrorMessage(failure, "Não foi possível consultar os envios."));
       return;
     }
-    if (!data?.some((attempt) => attempt.id === getValues("eventId"))) reset(emptyResult);
+    if (!data?.some(attempt => attempt.id === getValues("eventId"))) reset(emptyResult);
     else setValue("confirmed", false);
   }
 
-  const reconcile = handleSubmit((values) => {
+  const reconcile = handleSubmit(values => {
     if (loading || !values.eventId || !values.confirmed) return;
     const deliveredRecipients = Number(values.deliveredRecipients);
     const rejectedRecipients = Number(values.rejectedRecipients);
@@ -92,30 +93,46 @@ export function UnimedEmailReconciliation() {
     <section aria-labelledby={`${id}-title`} className="my-5 space-y-4 rounded-2xl border border-app-border bg-app-shell p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id={`${id}-title`} className="text-base font-bold">Envios de e-mail a conferir</h2>
+          <h2 id={`${id}-title`} className="text-base font-bold">
+            Envios de e-mail a conferir
+          </h2>
           <p className="mt-1 text-sm text-app-muted">Consulte a entrega no serviço de e-mail antes de registrar o resultado. Esta ação não envia mensagens.</p>
         </div>
         <button type="button" className={action} disabled={loading} onClick={() => void load()}>
           {loading ? "Aguarde…" : attempts ? "Atualizar lista" : "Consultar envios"}
         </button>
       </div>
-      {notice && <p role="status" className="text-sm">{notice}</p>}
-      {error && <p role="alert" className="text-sm font-semibold text-app-danger-text">{error}</p>}
+      {notice && (
+        <p role="status" className="text-sm">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm font-semibold text-app-danger-text">
+          {error}
+        </p>
+      )}
       {attempts && attempts.length === 0 && <p className="text-sm">Nenhum envio aguardando conferência.</p>}
       {attempts && attempts.length > 0 && (
         <form className="space-y-3" onSubmit={reconcile}>
           <label className="block space-y-1 text-sm font-semibold">
             <span>Envio a conferir</span>
-            <select className={field} disabled={loading} required {...register("eventId", {
-              onChange: (event) => {
-                reset({ ...emptyResult, eventId: event.target.value });
-                setError("");
-              },
-            })}>
+            <select
+              className={field}
+              disabled={loading}
+              required
+              {...register("eventId", {
+                onChange: event => {
+                  reset({ ...emptyResult, eventId: event.target.value });
+                  setError("");
+                },
+              })}
+            >
               <option value="">Selecione pela referência</option>
               {attempts.map(attempt => (
                 <option key={attempt.id} value={attempt.id}>
-                  {dateTime.format(new Date(attempt.updatedAt))} · {attempt.id}{attempt.subjectSequence ? ` · envio ${attempt.subjectSequence} do dia` : ""}
+                  {dateTime.format(new Date(attempt.updatedAt))} · {attempt.id}
+                  {attempt.subjectSequence ? ` · envio ${attempt.subjectSequence} do dia` : ""}
                 </option>
               ))}
             </select>
@@ -137,7 +154,9 @@ export function UnimedEmailReconciliation() {
                 <input type="checkbox" required {...register("confirmed")} />
                 Conferi o resultado para todos os destinatários.
               </label>
-              <button type="submit" className={action} disabled={!confirmed}>Registrar resultado</button>
+              <button type="submit" className={action} disabled={!confirmed}>
+                Registrar resultado
+              </button>
             </fieldset>
           )}
         </form>

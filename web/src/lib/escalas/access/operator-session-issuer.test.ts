@@ -2,8 +2,17 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  tenant: vi.fn(), lock: vi.fn(), operator: vi.fn(), policy: vi.fn(), list: vi.fn(), revoke: vi.fn(),
-  create: vi.fn(), audit: vi.fn(), remove: vi.fn(), transaction: vi.fn(), commit: vi.fn(),
+  tenant: vi.fn(),
+  lock: vi.fn(),
+  operator: vi.fn(),
+  policy: vi.fn(),
+  list: vi.fn(),
+  revoke: vi.fn(),
+  create: vi.fn(),
+  audit: vi.fn(),
+  remove: vi.fn(),
+  transaction: vi.fn(),
+  commit: vi.fn(),
   accessLock: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
@@ -23,19 +32,27 @@ const noWrites = () => {
 };
 
 beforeEach(() => {
-  vi.resetAllMocks(); vi.useFakeTimers(); vi.setSystemTime(now);
+  vi.resetAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
   vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "s".repeat(48));
   vi.stubEnv("UNIMED_ACCESS_SESSION_TTL_MINUTES", "480");
   vi.stubEnv("DEFAULT_TENANT_SLUG", " configured-company ");
   mocks.tenant.mockResolvedValue({ id: "tenant-a" });
   mocks.lock.mockResolvedValue([{ id: "operator-1" }]);
-  mocks.operator.mockResolvedValue(operator()); mocks.policy.mockResolvedValue(policy());
-  mocks.list.mockResolvedValue([]); mocks.revoke.mockResolvedValue({ count: 0 });
-  mocks.create.mockResolvedValue({ id: "session-new" }); mocks.audit.mockResolvedValue({ id: "audit-1" });
+  mocks.operator.mockResolvedValue(operator());
+  mocks.policy.mockResolvedValue(policy());
+  mocks.list.mockResolvedValue([]);
+  mocks.revoke.mockResolvedValue({ count: 0 });
+  mocks.create.mockResolvedValue({ id: "session-new" });
+  mocks.audit.mockResolvedValue({ id: "audit-1" });
   mocks.transaction.mockImplementation(async operation => {
     const result = await operation({
-      tenant: { findUnique: mocks.tenant }, $queryRaw: mocks.lock, $executeRaw: mocks.accessLock,
-      escalaOperator: { findUnique: mocks.operator }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
+      tenant: { findUnique: mocks.tenant },
+      $queryRaw: mocks.lock,
+      $executeRaw: mocks.accessLock,
+      escalaOperator: { findUnique: mocks.operator },
+      escalaModuleAccessPolicy: { findUnique: mocks.policy },
       escalaModuleSession: { findMany: mocks.list, updateMany: mocks.revoke, create: mocks.create, deleteMany: mocks.remove },
       auditLog: { create: mocks.audit },
     });
@@ -43,7 +60,10 @@ beforeEach(() => {
     return result;
   });
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 describe("username-only scoped Escalas session issuance", () => {
   it("issues a real signed cookie with a hash, tenant-bound versions and ID-only audit", async () => {
@@ -54,14 +74,26 @@ describe("username-only scoped Escalas session issuance", () => {
     expect(mocks.tenant).toHaveBeenCalledWith({ where: { slug: "configured-company" }, select: { id: true } });
     expect(mocks.operator).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId_id: { tenantId: "tenant-a", id: "operator-1" } } }));
     expect(mocks.policy).toHaveBeenCalledWith({ where: { tenantId: "tenant-a" }, select: { tenantId: true, mode: true, version: true } });
-    expect(mocks.create).toHaveBeenCalledWith({ data: {
-      tenantId: "tenant-a", operatorId: "operator-1", tokenHash: createHash("sha256").update(`escalas:${token}`).digest("hex"),
-      permissionVersion: 3, accessPolicyVersion: 2, createdAt: now, expiresAt: result?.expiresAt,
-    }, select: { id: true } });
-    expect(mocks.audit).toHaveBeenCalledWith({ data: {
-      action: "LOGIN", entity: "EscalaModuleSession", entityId: "session-new",
-      metadata: { accessChannel: "ESCALAS_USERNAME_ONLY", tenantId: "tenant-a", operatorId: "operator-1", permissionVersion: 3, accessPolicyVersion: 2 },
-    } });
+    expect(mocks.create).toHaveBeenCalledWith({
+      data: {
+        tenantId: "tenant-a",
+        operatorId: "operator-1",
+        tokenHash: createHash("sha256").update(`escalas:${token}`).digest("hex"),
+        permissionVersion: 3,
+        accessPolicyVersion: 2,
+        createdAt: now,
+        expiresAt: result?.expiresAt,
+      },
+      select: { id: true },
+    });
+    expect(mocks.audit).toHaveBeenCalledWith({
+      data: {
+        action: "LOGIN",
+        entity: "EscalaModuleSession",
+        entityId: "session-new",
+        metadata: { accessChannel: "ESCALAS_USERNAME_ONLY", tenantId: "tenant-a", operatorId: "operator-1", permissionVersion: 3, accessPolicyVersion: 2 },
+      },
+    });
     expect(JSON.stringify(mocks.create.mock.calls)).not.toContain(token);
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toMatch(/maria|username|tokenHash/);
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted", maxWait: 5_000, timeout: 5_000 });
@@ -82,8 +114,15 @@ describe("username-only scoped Escalas session issuance", () => {
   it("awaits the operator lock and reads the profile and policy versions only after the wait", async () => {
     let release!: (rows: { id: string }[]) => void;
     let reached!: () => void;
-    const acquired = new Promise<void>(resolve => { reached = resolve; });
-    mocks.lock.mockImplementationOnce(() => { reached(); return new Promise(resolve => { release = resolve; }); });
+    const acquired = new Promise<void>(resolve => {
+      reached = resolve;
+    });
+    mocks.lock.mockImplementationOnce(() => {
+      reached();
+      return new Promise(resolve => {
+        release = resolve;
+      });
+    });
     const pending = createEscalaScopedModuleSession("maria");
     await acquired;
     expect(mocks.lock).toHaveBeenCalledOnce();
@@ -130,8 +169,10 @@ describe("username-only scoped Escalas session issuance", () => {
 
   it("rejects a renamed, inactive, mismatched or ambiguous operator after the lock", async () => {
     for (const value of [
-      { ...operator(), active: false }, { ...operator(), usernameNormalized: "renamed" },
-      { ...operator(), tenantId: "tenant-b" }, { ...operator(), id: "other-operator" },
+      { ...operator(), active: false },
+      { ...operator(), usernameNormalized: "renamed" },
+      { ...operator(), tenantId: "tenant-b" },
+      { ...operator(), id: "other-operator" },
     ]) {
       mocks.operator.mockResolvedValueOnce(value);
       expect(await createEscalaScopedModuleSession("maria")).toBeNull();
@@ -142,7 +183,13 @@ describe("username-only scoped Escalas session issuance", () => {
   });
 
   it("requires a current SCOPED policy from the same tenant", async () => {
-    for (const value of [null, { ...policy(), mode: "ADMIN_ONLY" }, { ...policy(), mode: "LEGACY" }, { ...policy(), mode: "unknown" }, { ...policy(), tenantId: "tenant-b" }]) {
+    for (const value of [
+      null,
+      { ...policy(), mode: "ADMIN_ONLY" },
+      { ...policy(), mode: "LEGACY" },
+      { ...policy(), mode: "unknown" },
+      { ...policy(), tenantId: "tenant-b" },
+    ]) {
       mocks.policy.mockResolvedValueOnce(value);
       expect(await createEscalaScopedModuleSession("maria")).toBeNull();
     }
@@ -161,10 +208,14 @@ describe("username-only scoped Escalas session issuance", () => {
 
   it("requires a readable branch and rejects foreign or ambiguous grants", async () => {
     for (const branchGrants of [
-      [], [{ ...grant(), active: false }], [{ ...grant(), capabilities: [] }],
+      [],
+      [{ ...grant(), active: false }],
+      [{ ...grant(), capabilities: [] }],
       [{ ...grant(), capabilities: ["access.manage", "settings.manage"] }],
-      [{ ...grant(), capabilities: ["schedule.generate"] }], [{ ...grant(), branchCode: " " }],
-      [{ ...grant(), tenantId: "tenant-b" }], [{ ...grant(), operatorId: "operator-other" }],
+      [{ ...grant(), capabilities: ["schedule.generate"] }],
+      [{ ...grant(), branchCode: " " }],
+      [{ ...grant(), tenantId: "tenant-b" }],
+      [{ ...grant(), operatorId: "operator-other" }],
       [grant(), { ...grant(), branchCode: "001" }],
     ]) {
       mocks.operator.mockResolvedValueOnce({ ...operator(), branchGrants });
@@ -174,7 +225,12 @@ describe("username-only scoped Escalas session issuance", () => {
   });
 
   it("treats ADMIN as an operational name and never copies a forged role or capabilities to the session", async () => {
-    mocks.operator.mockResolvedValueOnce({ ...operator(), usernameNormalized: "admin", role: "ADMIN", branchGrants: [{ ...grant(), capabilities: ["workspace.read", "access.manage"] }] });
+    mocks.operator.mockResolvedValueOnce({
+      ...operator(),
+      usernameNormalized: "admin",
+      role: "ADMIN",
+      branchGrants: [{ ...grant(), capabilities: ["workspace.read", "access.manage"] }],
+    });
     expect(await createEscalaScopedModuleSession("ADMIN")).not.toBeNull();
     const data = mocks.create.mock.calls[0][0].data;
     expect(data.operatorId).toBe("operator-1");
@@ -183,7 +239,11 @@ describe("username-only scoped Escalas session issuance", () => {
     expect(data).not.toHaveProperty("userId");
   });
 
-  it.each([["15", 900], ["1440", 86_400], ["invalid", 28_800]] as const)("preserves the existing TTL configuration %s", async (configured, seconds) => {
+  it.each([
+    ["15", 900],
+    ["1440", 86_400],
+    ["invalid", 28_800],
+  ] as const)("preserves the existing TTL configuration %s", async (configured, seconds) => {
     vi.stubEnv("UNIMED_ACCESS_SESSION_TTL_MINUTES", configured);
     const result = await createEscalaScopedModuleSession("maria");
     expect(result?.maxAgeSeconds).toBe(seconds);
@@ -204,13 +264,16 @@ describe("username-only scoped Escalas session issuance", () => {
     noWrites();
   });
 
-  it.each(["tenant", "lock", "operator", "policy", "list", "revoke", "create", "audit"] as const)("propagates %s failure without returning a session or retrying the transaction", async step => {
-    const failure = new Error(`synthetic ${step} failure`);
-    mocks[step].mockRejectedValueOnce(failure);
-    await expect(createEscalaScopedModuleSession("maria")).rejects.toBe(failure);
-    expect(mocks.commit).not.toHaveBeenCalled();
-    expect(mocks.transaction).toHaveBeenCalledOnce();
-    expect(mocks.remove).not.toHaveBeenCalled();
-    if (step === "create") expect(mocks.audit).not.toHaveBeenCalled();
-  });
+  it.each(["tenant", "lock", "operator", "policy", "list", "revoke", "create", "audit"] as const)(
+    "propagates %s failure without returning a session or retrying the transaction",
+    async step => {
+      const failure = new Error(`synthetic ${step} failure`);
+      mocks[step].mockRejectedValueOnce(failure);
+      await expect(createEscalaScopedModuleSession("maria")).rejects.toBe(failure);
+      expect(mocks.commit).not.toHaveBeenCalled();
+      expect(mocks.transaction).toHaveBeenCalledOnce();
+      expect(mocks.remove).not.toHaveBeenCalled();
+      if (step === "create") expect(mocks.audit).not.toHaveBeenCalled();
+    },
+  );
 });

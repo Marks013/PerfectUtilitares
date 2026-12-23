@@ -28,9 +28,7 @@ describe("scripts/ensure-env.mjs", () => {
     await writeFile(path.join(directory, ".env.example"), content);
 
     const childEnv = { ...process.env };
-    for (const key of [
-      "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM_EMAIL", "CUSTOM_OPERATION_FLAG",
-    ]) {
+    for (const key of ["SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM_EMAIL", "CUSTOM_OPERATION_FLAG"]) {
       delete childEnv[key];
     }
 

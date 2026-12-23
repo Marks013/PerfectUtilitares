@@ -14,11 +14,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  PRESENCE_GIFT_LIMIT,
-  presenceEventUpdateSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { PRESENCE_GIFT_LIMIT, presenceEventUpdateSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { parsePresenceTheme } from "@/lib/presence/theme";
 import { prisma } from "@/lib/prisma";
 
@@ -27,11 +23,7 @@ export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ eventId: string }> };
 function tenantRequired() {
-  return jsonError(
-    403,
-    "ADMIN_TENANT_REQUIRED",
-    "Vincule o administrador a uma empresa para gerenciar eventos.",
-  );
+  return jsonError(403, "ADMIN_TENANT_REQUIRED", "Vincule o administrador a uma empresa para gerenciar eventos.");
 }
 
 export async function GET(_request: Request, context: RouteContext) {
@@ -154,14 +146,17 @@ export async function GET(_request: Request, context: RouteContext) {
   const gifts = withGiftAvailability(event.gifts);
   const analytics = presenceEventAnalytics(rsvpGroups, deliveryGroups, gifts);
 
-  return NextResponse.json({
-    ...event,
-    gifts,
-    theme: parsePresenceTheme(event.theme),
-    analytics,
-  }, {
-    headers: { "Cache-Control": "private, no-store" },
-  });
+  return NextResponse.json(
+    {
+      ...event,
+      gifts,
+      theme: parsePresenceTheme(event.theme),
+      analytics,
+    },
+    {
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
@@ -190,12 +185,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!json.ok) return json.response;
   const parsed = presenceEventUpdateSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise os dados do evento.",
-      zodPresenceIssues(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise os dados do evento.", zodPresenceIssues(parsed.error));
   }
 
   const { eventId } = await context.params;
@@ -227,17 +217,12 @@ export async function PATCH(request: Request, context: RouteContext) {
         where: { id: current.id, tenantId },
         data: {
           ...parsed.data,
-          coverPhotoId: parsed.data.theme ? parsed.data.theme.coverPhotoId ?? null : undefined,
+          coverPhotoId: parsed.data.theme ? (parsed.data.theme.coverPhotoId ?? null) : undefined,
           startsAt: parsed.data.startsAt ? startsAt : undefined,
-          confirmationDeadline: parsed.data.confirmationDeadline
-            ? confirmationDeadline
-            : undefined,
-          reminderAt:
-            parsed.data.reminderAt === undefined ? undefined : reminderAt,
-          reminderProcessedAt:
-            parsed.data.reminderAt === undefined ? undefined : null,
-          retentionUntil:
-            parsed.data.retentionUntil === undefined ? undefined : retentionUntil,
+          confirmationDeadline: parsed.data.confirmationDeadline ? confirmationDeadline : undefined,
+          reminderAt: parsed.data.reminderAt === undefined ? undefined : reminderAt,
+          reminderProcessedAt: parsed.data.reminderAt === undefined ? undefined : null,
+          retentionUntil: parsed.data.retentionUntil === undefined ? undefined : retentionUntil,
           publicRevision: { increment: 1 },
           activities: {
             create: {
@@ -261,10 +246,14 @@ export async function PATCH(request: Request, context: RouteContext) {
         },
       }),
       // Os links dos convidados acompanham a nova data. Validade definida à mão fica como está.
-      ...(movesDate ? [prisma.presenceGuest.updateMany({
-        where: { eventId: current.id, accessExpiresAt: defaultPresenceAccessExpiry(current.startsAt) },
-        data: { accessExpiresAt: defaultPresenceAccessExpiry(startsAt) },
-      })] : []),
+      ...(movesDate
+        ? [
+            prisma.presenceGuest.updateMany({
+              where: { eventId: current.id, accessExpiresAt: defaultPresenceAccessExpiry(current.startsAt) },
+              data: { accessExpiresAt: defaultPresenceAccessExpiry(startsAt) },
+            }),
+          ]
+        : []),
     ]);
 
     return NextResponse.json(event, {
@@ -272,15 +261,8 @@ export async function PATCH(request: Request, context: RouteContext) {
     });
   } catch (error) {
     if (parsed.data.theme?.coverPhotoId && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return missingCover();
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return jsonError(
-        409,
-        "EVENT_SLUG_EXISTS",
-        "Este endereço de evento já está em uso. Escolha outro.",
-      );
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return jsonError(409, "EVENT_SLUG_EXISTS", "Este endereço de evento já está em uso. Escolha outro.");
     }
     throw error;
   }
@@ -310,18 +292,11 @@ export async function DELETE(request: Request, context: RouteContext) {
     return jsonError(404, "EVENT_NOT_FOUND", "Evento não encontrado.");
   }
   if (event.status !== "DRAFT" && event.status !== "ARCHIVED") {
-    return jsonError(
-      409,
-      "EVENT_DELETE_REQUIRES_ARCHIVE",
-      "Encerre e arquive o evento antes de excluí-lo definitivamente.",
-    );
+    return jsonError(409, "EVENT_DELETE_REQUIRES_ARCHIVE", "Encerre e arquive o evento antes de excluí-lo definitivamente.");
   }
 
   await prisma.presenceEvent.delete({ where: { id: event.id } });
-  return NextResponse.json(
-    { deleted: true },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
+  return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export function POST() {

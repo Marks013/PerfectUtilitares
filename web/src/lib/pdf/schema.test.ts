@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  pdfCompressionOptionsSchema,
-  pdfJobCreateSchema,
-  pdfJobUpdateSchema,
-  pdfManifestSchema,
-} from "@/lib/pdf/schema";
+import { pdfCompressionOptionsSchema, pdfJobCreateSchema, pdfJobUpdateSchema, pdfManifestSchema } from "@/lib/pdf/schema";
 
 describe("pdf schemas", () => {
   const page = {
@@ -21,17 +16,12 @@ describe("pdf schemas", () => {
   });
 
   it("rejects unknown operations", () => {
-    expect(
-      pdfJobCreateSchema.safeParse({ operation: "EXECUTE_COMMAND" }).success,
-    ).toBe(false);
+    expect(pdfJobCreateSchema.safeParse({ operation: "EXECUTE_COMMAND" }).success).toBe(false);
   });
 
-  it.each(["PDF_TO_WORD", "PDF_TO_EXCEL"])(
-    "accepts local structured office export %s",
-    (operation) => {
-      expect(pdfJobCreateSchema.safeParse({ operation }).success).toBe(true);
-    },
-  );
+  it.each(["PDF_TO_WORD", "PDF_TO_EXCEL"])("accepts local structured office export %s", operation => {
+    expect(pdfJobCreateSchema.safeParse({ operation }).success).toBe(true);
+  });
 
   it("accepts a versioned page manifest", () => {
     const parsed = pdfJobUpdateSchema.parse({
@@ -98,9 +88,7 @@ describe("pdf schemas", () => {
         pages: [{ ...page, rotation: 45 }],
       }).success,
     ).toBe(false);
-    expect(pdfManifestSchema.safeParse({ version: 1, pages: [] }).success).toBe(
-      false,
-    );
+    expect(pdfManifestSchema.safeParse({ version: 1, pages: [] }).success).toBe(false);
   });
 
   it("expands compact compression defaults without forcing color", () => {

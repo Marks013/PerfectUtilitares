@@ -30,7 +30,10 @@ export function ApprovalAdministration({
   const input = workspace.input;
   const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, administrative, workspace.revision, input.periodMode);
   const form = useForm<ApprovalFields>({ defaultValues: { models: {}, includeProtectedDays: false, reviewed: false, selected: "" } });
-  const [models = {}, includeProtectedDays, reviewed, selected] = useWatch({ control: form.control, name: ["models", "includeProtectedDays", "reviewed", "selected"] });
+  const [models = {}, includeProtectedDays, reviewed, selected] = useWatch({
+    control: form.control,
+    name: ["models", "includeProtectedDays", "reviewed", "selected"],
+  });
   const running = useRef(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
@@ -47,7 +50,7 @@ export function ApprovalAdministration({
   const error = operation.isError
     ? clientErrorMessage(operation.error, operation.variables.kind === "approve" ? "Não foi possível aprovar." : "Não foi possível revogar.")
     : "";
-  const selectedPolicy = policies.policies.find((policy) => policy.id === selected);
+  const selectedPolicy = policies.policies.find(policy => policy.id === selected);
   if (!administrative) return null;
   /** Any change to what would be approved withdraws the authorization. */
   function change(field: "models" | "includeProtectedDays", value: Record<string, string> | boolean) {
@@ -67,15 +70,15 @@ export function ApprovalAdministration({
       throw new Error("A revisão mudou durante a conferência. Confira a revisão salva e marque a conferência novamente.");
     const chosen = form.getValues("models");
     const regimeModelSelections = saved.input.employees
-      .filter((person) => Boolean(chosen[person.id]?.trim()))
-      .map((person) => ({ id: crypto.randomUUID(), employeeId: person.id, label: chosen[person.id].trim() }));
+      .filter(person => Boolean(chosen[person.id]?.trim()))
+      .map(person => ({ id: crypto.randomUUID(), employeeId: person.id, label: chosen[person.id].trim() }));
     const command: EscalaApprovePolicyCommand = {
       action: "APPROVE",
       input: saved.input,
       origin: { workspaceId: saved.id, revision: saved.revision },
       regimeModelSelections,
       selectedSeedAssignments: form.getValues("includeProtectedDays")
-        ? saved.input.assignments.flatMap((day) =>
+        ? saved.input.assignments.flatMap(day =>
             day.kind === "ABSENCE" || day.kind === "HOLIDAY" ? [{ employeeId: day.employeeId, date: day.date, kind: day.kind }] : [],
           )
         : [],
@@ -107,12 +110,12 @@ export function ApprovalAdministration({
       </p>
       <fieldset disabled={disabled || busy} className={styles.stackSmall}>
         <p>Escolha os cadastros que servirão de modelo. Cada novo colaborador herda o regime do exemplar; não herda seu histórico pessoal.</p>
-        {input.employees.map((person) => (
+        {input.employees.map(person => (
           <div key={person.id} className={styles.stackSmall}>
             <Check
               label={`Liberar modelo a partir de ${person.name} · ${person.registration}`}
               checked={person.id in models}
-              onChange={(value) => {
+              onChange={value => {
                 const next = { ...form.getValues("models") };
                 if (value) next[person.id] = `${person.sector} · ${person.role}`;
                 else delete next[person.id];
@@ -121,14 +124,14 @@ export function ApprovalAdministration({
             />
             {person.id in models && (
               <Field label={`Nome do modelo de ${person.name}`}>
-                {(id) => (
+                {id => (
                   <input
                     id={id}
                     required
                     maxLength={120}
                     className={controlClass}
                     value={models[person.id]}
-                    onChange={(event) => change("models", { ...form.getValues("models"), [person.id]: event.target.value })}
+                    onChange={event => change("models", { ...form.getValues("models"), [person.id]: event.target.value })}
                   />
                 )}
               </Field>
@@ -138,22 +141,26 @@ export function ApprovalAdministration({
         <Check
           label="Incluir os afastamentos e feriados já registrados como dados iniciais aprovados"
           checked={includeProtectedDays}
-          onChange={(value) => change("includeProtectedDays", value)}
+          onChange={value => change("includeProtectedDays", value)}
         />
-        <Check label="Autorizo esta filial a usar a configuração, os modelos e os dados iniciais desta revisão" checked={reviewed} onChange={(value) => form.setValue("reviewed", value)} />
+        <Check
+          label="Autorizo esta filial a usar a configuração, os modelos e os dados iniciais desta revisão"
+          checked={reviewed}
+          onChange={value => form.setValue("reviewed", value)}
+        />
         <button
           type="button"
           className={primaryClass}
-          disabled={!reviewed || Object.keys(models).length === 0 || Object.values(models).some((label) => !label.trim())}
+          disabled={!reviewed || Object.keys(models).length === 0 || Object.values(models).some(label => !label.trim())}
           onClick={() => run("approve")}
         >
           Liberar esta configuração para a filial
         </button>
         <Field label="Versão aprovada deste período">
-          {(id) => (
-            <select id={id} className={controlClass} value={selectedPolicy?.id ?? ""} onChange={(event) => form.setValue("selected", event.target.value)}>
+          {id => (
+            <select id={id} className={controlClass} value={selectedPolicy?.id ?? ""} onChange={event => form.setValue("selected", event.target.value)}>
               <option value="">Escolha a versão</option>
-              {policies.policies.map((policy) => (
+              {policies.policies.map(policy => (
                 <option key={policy.id} value={policy.id}>
                   Versão {policy.version} · {policy.regimeModels.length} modelo(s)
                 </option>

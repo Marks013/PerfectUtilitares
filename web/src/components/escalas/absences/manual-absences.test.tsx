@@ -3,17 +3,23 @@ import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { ManualAbsences } from "./manual-absences";
 
-const workspace = { id: "plan", revision: 4, input: {
-  startDate: "2026-11-30", endDate: "2027-01-03", visibleMonth: "2026-12",
-  employees: [{ id: "p", name: "Ana", registration: "10", activeFrom: "2026-12-01" }],
-  assignments: [
-    { employeeId: "p", date: "2026-11-30", kind: "ABSENCE" },
-    { employeeId: "p", date: "2026-12-01", kind: "ABSENCE", absenceSource: "MANUAL" },
-    { employeeId: "p", date: "2026-12-02", kind: "ABSENCE", absenceSource: "MANUAL" },
-    { employeeId: "p", date: "2026-12-03", kind: "ABSENCE" },
-    { employeeId: "p", date: "2026-12-04", kind: "ABSENCE", absenceSource: "MANUAL", locked: true },
-  ],
-} } as unknown as EscalaWorkspace;
+const workspace = {
+  id: "plan",
+  revision: 4,
+  input: {
+    startDate: "2026-11-30",
+    endDate: "2027-01-03",
+    visibleMonth: "2026-12",
+    employees: [{ id: "p", name: "Ana", registration: "10", activeFrom: "2026-12-01" }],
+    assignments: [
+      { employeeId: "p", date: "2026-11-30", kind: "ABSENCE" },
+      { employeeId: "p", date: "2026-12-01", kind: "ABSENCE", absenceSource: "MANUAL" },
+      { employeeId: "p", date: "2026-12-02", kind: "ABSENCE", absenceSource: "MANUAL" },
+      { employeeId: "p", date: "2026-12-03", kind: "ABSENCE" },
+      { employeeId: "p", date: "2026-12-04", kind: "ABSENCE", absenceSource: "MANUAL", locked: true },
+    ],
+  },
+} as unknown as EscalaWorkspace;
 
 describe("manual absence panel", () => {
   function render(administrator = false, disabled = false) {

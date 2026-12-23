@@ -25,7 +25,7 @@ const acceptFormSchema = z
       .min(8, "A confirmação deve ter pelo menos 8 caracteres.")
       .max(BCRYPT_PASSWORD_MAX_LENGTH, "A senha deve ter no máximo 72 caracteres."),
   })
-  .refine((value) => value.password === value.confirmPassword, {
+  .refine(value => value.password === value.confirmPassword, {
     path: ["confirmPassword"],
     message: "As senhas não conferem. Digite a mesma senha nos dois campos.",
   });
@@ -64,23 +64,19 @@ export function AcceptInvitationForm({ token }: { token: string }) {
     },
   });
 
-  const submit = form.handleSubmit((values) => {
+  const submit = form.handleSubmit(values => {
     if (!mutation.isPending && !mutation.isSuccess) mutation.mutate(values);
   });
 
   return (
-    <form
-      onSubmit={submit}
-      aria-labelledby="set-password-title"
-      className={styles.card}
-    >
+    <form onSubmit={submit} aria-labelledby="set-password-title" className={styles.card}>
       <div className={styles.formHead}>
-        <span className={styles.formIcon}><KeyRound size={20} aria-hidden="true" /></span>
+        <span className={styles.formIcon}>
+          <KeyRound size={20} aria-hidden="true" />
+        </span>
         <h1 id="set-password-title">Definir senha</h1>
       </div>
-      <p className={styles.description}>
-        Crie ou redefina sua senha para acessar o sistema.
-      </p>
+      <p className={styles.description}>Crie ou redefina sua senha para acessar o sistema.</p>
 
       <label className={styles.field}>
         Senha
@@ -120,9 +116,7 @@ export function AcceptInvitationForm({ token }: { token: string }) {
 
       {mutation.isError ? (
         <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
-          {mutation.error instanceof TypeError
-            ? "Falha de conexão. Verifique sua internet e tente salvar novamente."
-            : mutation.error.message}
+          {mutation.error instanceof TypeError ? "Falha de conexão. Verifique sua internet e tente salvar novamente." : mutation.error.message}
         </p>
       ) : null}
 
@@ -133,18 +127,11 @@ export function AcceptInvitationForm({ token }: { token: string }) {
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={mutation.isPending || mutation.isSuccess}
-        className={styles.action}
-      >
+      <button type="submit" disabled={mutation.isPending || mutation.isSuccess} className={styles.action}>
         {mutation.isPending ? "Salvando..." : "Salvar senha"}
       </button>
 
-      <Link
-        href="/login"
-        className={styles.link}
-      >
+      <Link href="/login" className={styles.link}>
         Voltar ao login
       </Link>
     </form>

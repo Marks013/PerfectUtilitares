@@ -18,12 +18,12 @@ const identifier = z
   .regex(/^[\p{L}\p{N}_.:-]+$/u, "Identificador inválido");
 const label = z.string().trim().min(1).max(160);
 const date = z.string().refine(isDate, "Informe uma data real no formato AAAA-MM-DD, entre 1900 e 2099");
-const planningDate = date.refine((value) => value >= "2000-01-01", "O período de planejamento deve estar entre 2000 e 2099");
+const planningDate = date.refine(value => value >= "2000-01-01", "O período de planejamento deve estar entre 2000 e 2099");
 const weeklyHours = z.union([z.literal(40), z.literal(42), z.literal(44)]);
 const days = z
   .array(z.number().int().min(0).max(6))
   .max(7)
-  .refine((value) => new Set(value).size === value.length, "Dias duplicados");
+  .refine(value => new Set(value).size === value.length, "Dias duplicados");
 
 const assignment = z
   .strictObject({
@@ -132,9 +132,9 @@ export const escalaEmployeeSchema = z
         sectors: z
           .array(label)
           .max(250)
-          .refine((values) => new Set(values).size === values.length, "Setores de responsabilidade duplicados"),
+          .refine(values => new Set(values).size === values.length, "Setores de responsabilidade duplicados"),
       })
-      .refine((value) => value.role !== "NONE" || value.sectors.length === 0, "Sem liderança não deve conter setores de responsabilidade")
+      .refine(value => value.role !== "NONE" || value.sectors.length === 0, "Sem liderança não deve conter setores de responsabilidade")
       .optional(),
     weeklyHoursMode: z.enum(["BRANCH", "INDIVIDUAL"]).optional(),
     simulationDailyMinutes: z.number().int().min(1).max(600).optional(),
@@ -145,7 +145,7 @@ export const escalaEmployeeSchema = z
       .array(identifier)
       .min(1)
       .max(12)
-      .refine((ids) => new Set(ids).size === ids.length, "Referências de horários duplicadas")
+      .refine(ids => new Set(ids).size === ids.length, "Referências de horários duplicadas")
       .optional(),
     fixedImportedShiftId: identifier.optional(),
     planningEnabled: z.boolean().optional(),
@@ -155,11 +155,11 @@ export const escalaEmployeeSchema = z
       .array(identifier)
       .min(1)
       .max(12)
-      .refine((ids) => new Set(ids).size === ids.length, "Referências base duplicadas")
+      .refine(ids => new Set(ids).size === ids.length, "Referências base duplicadas")
       .optional(),
     manualShiftByDate: z
       .record(date, identifier)
-      .refine((map) => Object.keys(map).length <= 42, "Vigência manual excede o horizonte")
+      .refine(map => Object.keys(map).length <= 42, "Vigência manual excede o horizonte")
       .optional(),
     planningExclusionReason: z.string().trim().max(240).optional(),
     sourceSchedule: z
@@ -224,7 +224,7 @@ const policy = z
         reviewedBy: z.string().trim().max(160),
         reviewed: z.boolean(),
       })
-      .refine((value) => !value.validFrom || !value.validUntil || value.validUntil >= value.validFrom, "Vigência do acordo inválida")
+      .refine(value => !value.validFrom || !value.validUntil || value.validUntil >= value.validFrom, "Vigência do acordo inválida")
       .optional(),
     mealIntervalAgreement: z
       .strictObject({
@@ -235,7 +235,7 @@ const policy = z
         reviewed: z.boolean(),
         maximumMinutes: z.number().int().min(121).max(360),
       })
-      .refine((value) => !value.validFrom || !value.validUntil || value.validUntil >= value.validFrom, "Vigência do acordo de intervalo inválida")
+      .refine(value => !value.validFrom || !value.validUntil || value.validUntil >= value.validFrom, "Vigência do acordo de intervalo inválida")
       .optional(),
     operationalCertificate: z
       .strictObject({
@@ -248,7 +248,7 @@ const policy = z
         holidays: z.boolean(),
         after20: z.boolean(),
       })
-      .refine((value) => !value.validFrom || !value.validUntil || value.validUntil >= value.validFrom, "Vigência da certidão inválida")
+      .refine(value => !value.validFrom || !value.validUntil || value.validUntil >= value.validFrom, "Vigência da certidão inválida")
       .optional(),
     minInterShiftMinutes: z.number().int().min(660).max(1440),
     minWeeklyRestMinutes: z.number().int().min(2100).max(4320),
@@ -275,15 +275,15 @@ const policy = z
   })
   .superRefine((value, context) => {
     if (value.validUntil < value.validFrom) context.addIssue({ code: "custom", path: ["validUntil"], message: "Fim de vigência anterior ao início" });
-    if (value.paidHolidayDates?.some((day) => !isPlanningClosedHoliday(day)))
+    if (value.paidHolidayDates?.some(day => !isPlanningClosedHoliday(day)))
       context.addIssue({
         code: "custom",
         path: ["paidHolidayDates"],
         message: "Feriado fechado automático só pode ser Ano Novo, Dia do Trabalhador ou Natal. Outros fechamentos não criam abono de jornada.",
       });
-    if (value.paidHolidayDates?.some((day) => !value.closedDates.includes(day) || !value.holidayDates.includes(day)))
+    if (value.paidHolidayDates?.some(day => !value.closedDates.includes(day) || !value.holidayDates.includes(day)))
       context.addIssue({ code: "custom", path: ["paidHolidayDates"], message: "Feriado fechado deve constar no calendário e nos fechamentos" });
-    if (value.authorizedHolidayDates.some((day) => !value.holidayDates.includes(day)))
+    if (value.authorizedHolidayDates.some(day => !value.holidayDates.includes(day)))
       context.addIssue({ code: "custom", path: ["authorizedHolidayDates"], message: "Autorizações devem corresponder a feriados cadastrados" });
   });
 
@@ -353,13 +353,13 @@ export const escalaInputSchema = z
     mixed42Sectors: z
       .array(label)
       .max(250)
-      .refine((sectors) => new Set(sectors).size === sectors.length, "Setores duplicados na jornada mista")
+      .refine(sectors => new Set(sectors).size === sectors.length, "Setores duplicados na jornada mista")
       .optional(),
     movementPriorities: z
       .array(
         z
           .strictObject({ startDate: date, endDate: date, sector: label.optional(), level: z.enum(["LOW", "NORMAL", "HIGH"]) })
-          .refine((value) => value.endDate >= value.startDate, "Fim da prioridade anterior ao início"),
+          .refine(value => value.endDate >= value.startDate, "Fim da prioridade anterior ao início"),
       )
       .max(250)
       .optional(),
@@ -453,7 +453,7 @@ export const escalaInputSchema = z
       value.scheduleWorkbookLegacyPrefixOmitted &&
       (!isDecember2026Cutover(value) ||
         !value.scheduleWorkbookDates?.length ||
-        value.scheduleWorkbookDates.some((day) => day < "2026-12-13" || day > "2026-12-31"))
+        value.scheduleWorkbookDates.some(day => day < "2026-12-13" || day > "2026-12-31"))
     ) {
       context.addIssue({
         code: "custom",
@@ -486,8 +486,8 @@ export const escalaInputSchema = z
         seen.add(item.id);
       });
     }
-    const employeeIds = new Set(value.employees.map((person) => person.id));
-    const shiftIds = new Set(value.shifts.map((item) => item.id));
+    const employeeIds = new Set(value.employees.map(person => person.id));
+    const shiftIds = new Set(value.shifts.map(item => item.id));
     const checkAssignments = (entries: z.infer<typeof assignment>[], path: (string | number)[], personId?: string, future = false) => {
       const seen = new Set<string>();
       entries.forEach((entry, index) => {
@@ -515,13 +515,13 @@ export const escalaInputSchema = z
     };
     checkAssignments(value.assignments, ["assignments"]);
     value.employees.forEach((person, index) => {
-      if (person.shiftIds.some((id) => !shiftIds.has(id)))
+      if (person.shiftIds.some(id => !shiftIds.has(id)))
         context.addIssue({ code: "custom", path: ["employees", index, "shiftIds"], message: "Turno permitido inexistente" });
-      if (person.originalShiftIds?.some((id) => !shiftIds.has(id)))
+      if (person.originalShiftIds?.some(id => !shiftIds.has(id)))
         context.addIssue({ code: "custom", path: ["employees", index, "originalShiftIds"], message: "Referência original de horário inexistente" });
       checkAssignments(person.history, ["employees", index, "history"], person.id);
       checkAssignments(person.planningHistory ?? [], ["employees", index, "planningHistory"], person.id);
-      if (person.manualShiftBaseIds?.some((id) => !shiftIds.has(id)))
+      if (person.manualShiftBaseIds?.some(id => !shiftIds.has(id)))
         context.addIssue({ code: "custom", path: ["employees", index, "manualShiftBaseIds"], message: "Referência base inexistente" });
       const intervals = [...(person.manualShiftOverrides ?? [])].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
       if (!intervals.length && (person.manualShiftBaseIds || person.manualShiftByDate))
@@ -553,14 +553,14 @@ export const escalaInputSchema = z
             // Older revisions may still store a correct, redundant projection for
             // a workbook history date. Such a choice is never applied to that date.
             if (workbookHistory.has(day) && !Object.hasOwn(person.manualShiftByDate, day)) continue;
-            const selection = intervals.find((entry) => day >= entry.effectiveFrom && day <= entry.effectiveUntil);
+            const selection = intervals.find(entry => day >= entry.effectiveFrom && day <= entry.effectiveUntil);
             if (selection && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) expected[day] = selection.shiftId;
           }
         const ordered = (map: Record<string, string>) => JSON.stringify(Object.entries(map).sort(([a], [b]) => a.localeCompare(b)));
         if (
           !intervals.length ||
           ordered(expected) !== ordered(person.manualShiftByDate) ||
-          Object.values(person.manualShiftByDate).some((id) => !shiftIds.has(id))
+          Object.values(person.manualShiftByDate).some(id => !shiftIds.has(id))
         )
           context.addIssue({ code: "custom", path: ["employees", index, "manualShiftByDate"], message: "Mapa manual divergente da seleção persistida" });
       }
@@ -568,7 +568,7 @@ export const escalaInputSchema = z
       const duplicate = value.employees
         .slice(0, index)
         .some(
-          (previous) =>
+          previous =>
             previous.registration === person.registration &&
             previous.activeFrom <= (person.activeUntil ?? "2099-12-31") &&
             person.activeFrom <= (previous.activeUntil ?? "2099-12-31"),
@@ -584,7 +584,7 @@ export const escalaInputSchema = z
       if (demand.end <= demand.start || demand.date < value.startDate || demand.date > value.endDate)
         context.addIssue({ code: "custom", path: ["demands", index], message: "Faixa de cobertura inválida ou fora do período" });
     });
-    const movementSectors = new Set([...value.employees.map((person) => person.sector), ...value.demands.map((demand) => demand.sector)]);
+    const movementSectors = new Set([...value.employees.map(person => person.sector), ...value.demands.map(demand => demand.sector)]);
     value.movementPriorities?.forEach((priority, index) => {
       if (priority.startDate < value.startDate || priority.endDate > value.endDate)
         context.addIssue({ code: "custom", path: ["movementPriorities", index], message: "Prioridade de movimento fora do período da escala" });

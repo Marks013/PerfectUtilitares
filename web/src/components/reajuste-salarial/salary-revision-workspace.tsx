@@ -3,10 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import type {
-  SalaryRevisionAnalysis,
-  SalaryRevisionScope,
-} from "@/lib/reajuste-salarial/salary-revision-types";
+import type { SalaryRevisionAnalysis, SalaryRevisionScope } from "@/lib/reajuste-salarial/salary-revision-types";
 import { salaryRevisionUsesGeneralPercentage } from "@/lib/reajuste-salarial/salary-revision-matching";
 import {
   formatClientCents,
@@ -66,19 +63,21 @@ export function useSalaryRevisionWorkspaceController() {
   });
 
   const busy = analyzing.isPending || generation.isPending;
-  const state: SalaryRevisionClientState =
-    analyzing.isPending ? { status: "analyzing" }
-    : generation.isPending ? { status: "generating", progress }
-    : problems.length > 0 ? { status: "error", messages: problems }
-    : analyzing.isError ? { status: "error", messages: failureMessages(analyzing.error, "Falha de conexão durante a análise.") }
-    : generation.isError ? { status: "error", messages: failureMessages(generation.error, "Falha de conexão durante a geração.") }
-    : generation.isSuccess ? { status: "success", fileName: generation.data.fileName }
-    : { status: analysis ? "ready" : "idle" };
+  const state: SalaryRevisionClientState = analyzing.isPending
+    ? { status: "analyzing" }
+    : generation.isPending
+      ? { status: "generating", progress }
+      : problems.length > 0
+        ? { status: "error", messages: problems }
+        : analyzing.isError
+          ? { status: "error", messages: failureMessages(analyzing.error, "Falha de conexão durante a análise.") }
+          : generation.isError
+            ? { status: "error", messages: failureMessages(generation.error, "Falha de conexão durante a geração.") }
+            : generation.isSuccess
+              ? { status: "success", fileName: generation.data.fileName }
+              : { status: analysis ? "ready" : "idle" };
   const usesGeneralPercentage = salaryRevisionUsesGeneralPercentage(adjustmentScope, rules);
-  const specialCount = useMemo(
-    () => new Set(rules.flatMap((rule) => rule.selectedRegistrations)).size,
-    [rules],
-  );
+  const specialCount = useMemo(() => new Set(rules.flatMap(rule => rule.selectedRegistrations)).size, [rules]);
 
   /** What the screen said about the last attempt no longer applies. */
   function clearOutcome() {
@@ -118,13 +117,16 @@ export function useSalaryRevisionWorkspaceController() {
       return;
     }
     const signal = analysisRequest.start();
-    analyzing.mutate({ file: selected, signal }, {
-      onSuccess: (received) => {
-        if (signal.aborted) return;
-        setAnalysis(received);
-        setValue("rules", []);
+    analyzing.mutate(
+      { file: selected, signal },
+      {
+        onSuccess: received => {
+          if (signal.aborted) return;
+          setAnalysis(received);
+          setValue("rules", []);
+        },
       },
-    });
+    );
   }
 
   function addRule() {
@@ -148,26 +150,30 @@ export function useSalaryRevisionWorkspaceController() {
 
   function updateRule(id: string, patch: Partial<SalaryRevisionRuleDraft>) {
     if (busy) return;
-    setRules(getValues("rules").map((rule) => (rule.id === id ? updateSalaryRevisionRule(analysis, rule, patch) : rule)));
+    setRules(getValues("rules").map(rule => (rule.id === id ? updateSalaryRevisionRule(analysis, rule, patch) : rule)));
   }
 
   function selectRange(id: string) {
     if (busy || !analysis) return;
     const current = getValues("rules");
-    setRules(current.map((rule) => (rule.id === id
-      ? { ...rule, selectedRegistrations: selectSalaryRevisionCandidates(analysis, current, rule, getValues("search")) }
-      : rule)));
+    setRules(
+      current.map(rule =>
+        rule.id === id ? { ...rule, selectedRegistrations: selectSalaryRevisionCandidates(analysis, current, rule, getValues("search")) } : rule,
+      ),
+    );
   }
 
   function toggleRegistration(id: string, registration: string) {
     if (busy) return;
-    setRules(getValues("rules").map((rule) => {
-      if (rule.id !== id) return rule;
-      const selected = new Set(rule.selectedRegistrations);
-      if (selected.has(registration)) selected.delete(registration);
-      else selected.add(registration);
-      return { ...rule, selectedRegistrations: [...selected] };
-    }));
+    setRules(
+      getValues("rules").map(rule => {
+        if (rule.id !== id) return rule;
+        const selected = new Set(rule.selectedRegistrations);
+        if (selected.has(registration)) selected.delete(registration);
+        else selected.add(registration);
+        return { ...rule, selectedRegistrations: [...selected] };
+      }),
+    );
   }
 
   function generate() {
@@ -188,11 +194,14 @@ export function useSalaryRevisionWorkspaceController() {
     data.set("rules", serializeSalaryRevisionRules(values.rules));
     setProgress(0);
     const signal = generationRequest.start();
-    generation.mutate({ data, signal }, {
-      onSuccess: ({ blob, fileName }) => {
-        if (!signal.aborted) downloadBlob(blob, fileName);
+    generation.mutate(
+      { data, signal },
+      {
+        onSuccess: ({ blob, fileName }) => {
+          if (!signal.aborted) downloadBlob(blob, fileName);
+        },
       },
-    });
+    );
   }
 
   return {
@@ -207,7 +216,7 @@ export function useSalaryRevisionWorkspaceController() {
     percentage,
     removeRule: (id: string) => {
       if (busy) return;
-      setRules(getValues("rules").filter((rule) => rule.id !== id));
+      setRules(getValues("rules").filter(rule => rule.id !== id));
     },
     reset,
     rules,

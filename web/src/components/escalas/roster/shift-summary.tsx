@@ -23,7 +23,7 @@ export function ShiftSummary({
 }) {
   const codes = escalaShiftCodes(input);
   const people = input.employees.filter(isEscalaPlanningParticipant);
-  const peopleById = new Map(people.map((person) => [person.id, person]));
+  const peopleById = new Map(people.map(person => [person.id, person]));
   const visible = new Set(operationalDates(input));
   const usedByShift = new Map<string, Set<string>>();
   for (const assignment of input.assignments) {
@@ -43,7 +43,7 @@ export function ShiftSummary({
     ids.add(person.id);
     usedByShift.set(assignment.shiftId, ids);
   }
-  const shifts = input.shifts.filter((shift) => !usedOnly || usedByShift.has(shift.id));
+  const shifts = input.shifts.filter(shift => !usedOnly || usedByShift.has(shift.id));
   if (!shifts.length)
     return (
       <p className={styles.muted}>
@@ -56,15 +56,15 @@ export function ShiftSummary({
     <div className={styles.shiftSummary}>
       <p className={styles.muted}>T01, T02 e demais códigos identificam horários distintos. Intervalos não contam como atendimento.</p>
       <ul className={styles.shiftList} aria-label={usedOnly ? "Turnos utilizados na escala" : "Turnos disponíveis para a proposta"}>
-        {shifts.map((shift) => {
-          const users = people.filter((person) => usedByShift.get(shift.id)?.has(person.id));
-          const allowed = people.filter((person) => person.shiftIds.includes(shift.id));
+        {shifts.map(shift => {
+          const users = people.filter(person => usedByShift.get(shift.id)?.has(person.id));
+          const allowed = people.filter(person => person.shiftIds.includes(shift.id));
           const references = users.length ? users : allowed;
-          const sectors = [...new Set(references.map((person) => person.sector))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-          const work = shift.segments.filter((segment) => segment.kind === "WORK");
-          const pauses = shift.segments.filter((segment) => segment.kind !== "WORK");
+          const sectors = [...new Set(references.map(person => person.sector))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+          const work = shift.segments.filter(segment => segment.kind === "WORK");
+          const pauses = shift.segments.filter(segment => segment.kind !== "WORK");
           const minutes = work.reduce((sum, segment) => sum + segment.end - segment.start, 0);
-          const paid = pauses.filter((segment) => segment.kind === "PAID_BREAK").reduce((sum, segment) => sum + segment.end - segment.start, 0);
+          const paid = pauses.filter(segment => segment.kind === "PAID_BREAK").reduce((sum, segment) => sum + segment.end - segment.start, 0);
           const sources = new Map<string, { code: string; weekday: string; saturday: string; description: string }>();
           for (const person of references) if (person.sourceSchedule) sources.set(JSON.stringify(person.sourceSchedule), person.sourceSchedule);
           return (
@@ -76,15 +76,13 @@ export function ShiftSummary({
               <dl className={styles.shiftFacts}>
                 <div>
                   <dt>Horário proposto</dt>
-                  <dd>{work.map((segment) => `${escalaDuration(segment.start)}–${escalaDuration(segment.end)}`).join(" / ") || "Sem período de trabalho"}</dd>
+                  <dd>{work.map(segment => `${escalaDuration(segment.start)}–${escalaDuration(segment.end)}`).join(" / ") || "Sem período de trabalho"}</dd>
                 </div>
                 <div>
                   <dt>Intervalo</dt>
                   <dd>
                     {pauses
-                      .map(
-                        (segment) => `${escalaDuration(segment.start)}–${escalaDuration(segment.end)}${segment.kind === "PAID_BREAK" ? " (remunerado)" : ""}`,
-                      )
+                      .map(segment => `${escalaDuration(segment.start)}–${escalaDuration(segment.end)}${segment.kind === "PAID_BREAK" ? " (remunerado)" : ""}`)
                       .join(" / ") || "Sem intervalo informado"}
                   </dd>
                 </div>

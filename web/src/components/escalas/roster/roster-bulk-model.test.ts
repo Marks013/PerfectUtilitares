@@ -5,16 +5,42 @@ import { canSelectRosterBulkDay, prepareRosterBulkWork } from "./roster-bulk-mod
 import { applyRosterChanges, inspectRosterChanges } from "./roster-model";
 import { newEmployee, newInput } from "../workspace/workspace-model";
 
-const first = "2026-12-14", second = "2026-12-15";
+const first = "2026-12-14",
+  second = "2026-12-15";
 const work = (date: string, shiftId = "day"): EscalaAssignment => ({ employeeId: "person", date, kind: "WORK", shiftId, locked: false });
 
 function fixture() {
   const input = newInput("06", "Filial", "2026-12", 42);
-  const person = { ...newEmployee(42, "day"), id: "person", registration: "1", name: "Pessoa", activeFrom: "2026-12-01", sector: "Caixa", role: "Caixa", scheduleMode: "TIMED" as const };
+  const person = {
+    ...newEmployee(42, "day"),
+    id: "person",
+    registration: "1",
+    name: "Pessoa",
+    activeFrom: "2026-12-01",
+    sector: "Caixa",
+    role: "Caixa",
+    scheduleMode: "TIMED" as const,
+  };
   input.employees = [person];
   input.shifts = [
-    { id: "day", name: "Diurno", segments: [{ start: 360, end: 600, kind: "WORK" }, { start: 600, end: 660, kind: "BREAK" }, { start: 660, end: 924, kind: "WORK" }] },
-    { id: "late", name: "Tarde", segments: [{ start: 780, end: 1020, kind: "WORK" }, { start: 1020, end: 1080, kind: "BREAK" }, { start: 1080, end: 1344, kind: "WORK" }] },
+    {
+      id: "day",
+      name: "Diurno",
+      segments: [
+        { start: 360, end: 600, kind: "WORK" },
+        { start: 600, end: 660, kind: "BREAK" },
+        { start: 660, end: 924, kind: "WORK" },
+      ],
+    },
+    {
+      id: "late",
+      name: "Tarde",
+      segments: [
+        { start: 780, end: 1020, kind: "WORK" },
+        { start: 1020, end: 1080, kind: "BREAK" },
+        { start: 1080, end: 1344, kind: "WORK" },
+      ],
+    },
   ];
   return { input, person };
 }
@@ -67,9 +93,15 @@ describe("seleção em lote na grade", () => {
   it("reserva folgas fixas, fechamento de fim de semana, vínculo e modo só de horários", () => {
     const { input, person } = fixture();
     const saturday = "2026-12-19";
-    const allowed = (value: EscalaInput, date: string) => canSelectRosterBulkDay({
-      input: value, person, date, mode: "WORK", visible: new Set([first, second, saturday]), protectedDates: manualCalendarProtection(value),
-    });
+    const allowed = (value: EscalaInput, date: string) =>
+      canSelectRosterBulkDay({
+        input: value,
+        person,
+        date,
+        mode: "WORK",
+        visible: new Set([first, second, saturday]),
+        protectedDates: manualCalendarProtection(value),
+      });
     expect(allowed(input, saturday)).toBe(true);
     expect(allowed({ ...input, generationMode: "HOURS_ONLY" }, first)).toBe(false);
     person.sector = "Afastados";
@@ -84,9 +116,17 @@ describe("seleção em lote na grade", () => {
 
   it("seleciona ausência em dias vazios, trabalho/presença ou folga desbloqueados", () => {
     const { input, person } = fixture();
-    const allowed = (assignment?: EscalaAssignment, managed = false) => canSelectRosterBulkDay({
-      input, person, date: first, assignment, mode: "ABSENCE", visible: new Set([first]), protectedDates: manualCalendarProtection(input), managed,
-    });
+    const allowed = (assignment?: EscalaAssignment, managed = false) =>
+      canSelectRosterBulkDay({
+        input,
+        person,
+        date: first,
+        assignment,
+        mode: "ABSENCE",
+        visible: new Set([first]),
+        protectedDates: manualCalendarProtection(input),
+        managed,
+      });
     const day = work(first);
     expect(allowed()).toBe(true);
     expect(allowed(day)).toBe(true);
@@ -104,9 +144,17 @@ describe("seleção em lote na grade", () => {
     const { input, person } = fixture();
     person.fixedOffDays = [0]; // Segunda-feira (first)
     input.policy.closedDates = [first];
-    const allowed = (assignment?: EscalaAssignment, managed = true) => canSelectRosterBulkDay({
-      input, person, date: first, assignment, mode: "ABSENCE", visible: new Set([first]), protectedDates: manualCalendarProtection(input), managed,
-    });
+    const allowed = (assignment?: EscalaAssignment, managed = true) =>
+      canSelectRosterBulkDay({
+        input,
+        person,
+        date: first,
+        assignment,
+        mode: "ABSENCE",
+        visible: new Set([first]),
+        protectedDates: manualCalendarProtection(input),
+        managed,
+      });
     const off = { employeeId: "person", date: first, kind: "OFF" as const, locked: true };
     expect(allowed()).toBe(true);
     expect(allowed(off)).toBe(true);
@@ -124,7 +172,10 @@ describe("seleção em lote na grade", () => {
     input.assignments = [unlocked, { ...unlocked, date: second }];
     const next = prepareRosterBulkWork(input, person.id, [first, second]);
     expect(next.input.assignments).toEqual([work(first), work(second)]);
-    input.assignments = [{ ...unlocked, locked: true }, { ...unlocked, date: second }];
+    input.assignments = [
+      { ...unlocked, locked: true },
+      { ...unlocked, date: second },
+    ];
     expect(() => prepareRosterBulkWork(input, person.id, [first, second])).toThrow(/preenchido/);
   });
 
@@ -138,7 +189,9 @@ describe("seleção em lote na grade", () => {
     person.manualShiftByDate = { [first]: "late", [second]: "day" };
     const edits = [work(first, "late"), work(second)];
     for (const edit of edits) {
-      expect(inspectRosterChanges(input, applyRosterChanges(input, [edit])).newErrors).not.toContainEqual(expect.objectContaining({ code: "INTER_SHIFT_REST" }));
+      expect(inspectRosterChanges(input, applyRosterChanges(input, [edit])).newErrors).not.toContainEqual(
+        expect.objectContaining({ code: "INTER_SHIFT_REST" }),
+      );
     }
     const next = prepareRosterBulkWork(input, person.id, [first, second]);
     expect(next.impact.newErrors).toContainEqual(expect.objectContaining({ code: "INTER_SHIFT_REST", date: second }));

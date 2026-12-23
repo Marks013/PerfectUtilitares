@@ -1,15 +1,8 @@
 import { ZipArchive } from "archiver";
 import { PassThrough, Readable } from "node:stream";
-import {
-  enforceSharedRateLimit,
-  jsonError,
-  methodNotAllowed,
-} from "@/lib/api/security";
+import { enforceSharedRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
 import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
-import {
-  createAttachmentHeader,
-  uniqueDownloadName,
-} from "@/lib/pdf/downloads";
+import { createAttachmentHeader, uniqueDownloadName } from "@/lib/pdf/downloads";
 import { openPdfStorageDownload } from "@/lib/pdf/storage";
 import { orderedPageArtifacts } from "@/lib/pdf/numbered-output";
 import { prisma } from "@/lib/prisma";
@@ -56,11 +49,7 @@ export async function GET(request: Request, context: RouteContext) {
   }
 
   if (job.status !== "SUCCEEDED" || !job.artifacts.length) {
-    return jsonError(
-      409,
-      "PDF_OUTPUT_NOT_READY",
-      "Os arquivos ainda não estão prontos para download.",
-    );
+    return jsonError(409, "PDF_OUTPUT_NOT_READY", "Os arquivos ainda não estão prontos para download.");
   }
 
   const count = job.artifacts.length;
@@ -72,11 +61,7 @@ export async function GET(request: Request, context: RouteContext) {
     "X-Output-Count": String(count),
   };
   if (reservedZipDescriptors + count > ZIP_DESCRIPTOR_BUDGET) {
-    return jsonError(
-      503,
-      "PDF_ZIP_BUSY",
-      "Há downloads de ZIP em andamento. Tente novamente em instantes.",
-    );
+    return jsonError(503, "PDF_ZIP_BUSY", "Há downloads de ZIP em andamento. Tente novamente em instantes.");
   }
   reservedZipDescriptors += count;
   const files: Array<Awaited<ReturnType<typeof openPdfStorageDownload>> & { originalName: string }> = [];
@@ -90,16 +75,12 @@ export async function GET(request: Request, context: RouteContext) {
   try {
     for (const artifact of orderedPageArtifacts(job.operation, job.artifacts)) {
       request.signal.throwIfAborted();
-      files.push({ ...await openPdfStorageDownload(artifact.storageKey), originalName: artifact.originalName });
+      files.push({ ...(await openPdfStorageDownload(artifact.storageKey)), originalName: artifact.originalName });
     }
     request.signal.throwIfAborted();
   } catch {
     await releaseFiles();
-    return jsonError(
-      410,
-      "PDF_OUTPUT_EXPIRED",
-      "Um ou mais arquivos não estão mais disponíveis para download.",
-    );
+    return jsonError(410, "PDF_OUTPUT_EXPIRED", "Um ou mais arquivos não estão mais disponíveis para download.");
   }
 
   const output = new PassThrough();

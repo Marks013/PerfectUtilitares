@@ -1,9 +1,24 @@
 import { z } from "zod";
-import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
+import {
+  enforcePersistentRateLimit,
+  jsonError,
+  methodNotAllowed,
+  readJsonBody,
+  requireContentType,
+  requireMaxContentLength,
+  requireSameOrigin,
+} from "@/lib/api/security";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { previewMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-admin-preview.server";
 import { holidayWorkChangesSchema, municipalHolidaySettingsSchema } from "@/lib/escalas/holidays/municipal-holiday-settings";
-import { assertHolidayWorkChanges, municipalHolidaySettingsWritesEnabled, readMunicipalHolidayAdminSettings, requireMunicipalHolidayAdministrator, requireMunicipalHolidaySettingsWrites, saveMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings.server";
+import {
+  assertHolidayWorkChanges,
+  municipalHolidaySettingsWritesEnabled,
+  readMunicipalHolidayAdminSettings,
+  requireMunicipalHolidayAdministrator,
+  requireMunicipalHolidaySettingsWrites,
+  saveMunicipalHolidaySettings,
+} from "@/lib/escalas/holidays/municipal-holiday-settings.server";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";
@@ -18,15 +33,16 @@ export async function GET() {
   if (!guard.ok) return guard.response;
   try {
     await requireMunicipalHolidayAdministrator(guard.actor);
-    return escalaJson({ ...await readMunicipalHolidayAdminSettings(guard.actor.tenantId), writesEnabled: municipalHolidaySettingsWritesEnabled() });
-  } catch (error) { return escalaFailure(error); }
+    return escalaJson({ ...(await readMunicipalHolidayAdminSettings(guard.actor.tenantId)), writesEnabled: municipalHolidaySettingsWritesEnabled() });
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
 async function handleCalendarChange(request: Request, preview: boolean) {
   const guard = await requireEscalaAccess();
   if (!guard.ok) return guard.response;
-  const requestError = requireSameOrigin(request) ?? requireContentType(request, ["application/json"])
-    ?? requireMaxContentLength(request, 64 * 1024);
+  const requestError = requireSameOrigin(request) ?? requireContentType(request, ["application/json"]) ?? requireMaxContentLength(request, 64 * 1024);
   if (requestError) return requestError;
   try {
     await requireMunicipalHolidayAdministrator(guard.actor);
@@ -42,11 +58,19 @@ async function handleCalendarChange(request: Request, preview: boolean) {
       assertHolidayWorkChanges(settings, holidayWorkChanges ?? []);
       return escalaJson(await previewMunicipalHolidaySettings(guard.actor.tenantId, expectedRevision, settings));
     }
-    return escalaJson({ ...await saveMunicipalHolidaySettings(guard.actor, expectedRevision, settings, holidayWorkChanges), writesEnabled: true });
-  } catch (error) { return escalaFailure(error); }
+    return escalaJson({ ...(await saveMunicipalHolidaySettings(guard.actor, expectedRevision, settings, holidayWorkChanges)), writesEnabled: true });
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
-export function PUT(request: Request) { return handleCalendarChange(request, false); }
-export function POST(request: Request) { return handleCalendarChange(request, true); }
-export function PATCH() { return methodNotAllowed(["GET", "POST", "PUT"]); }
+export function PUT(request: Request) {
+  return handleCalendarChange(request, false);
+}
+export function POST(request: Request) {
+  return handleCalendarChange(request, true);
+}
+export function PATCH() {
+  return methodNotAllowed(["GET", "POST", "PUT"]);
+}
 export const DELETE = PATCH;

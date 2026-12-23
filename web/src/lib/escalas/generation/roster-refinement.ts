@@ -15,7 +15,16 @@ import { validateEmployee } from "../validation/validation-employee";
 import { workJourney } from "../validation/validation-time";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation } from "../types";
 
-type Slice = { start: number; end: number; present: number; general: number; roleMinimum: Map<string, number>; rolePresent: Map<string, number>; roleMissing: number; deficit: number };
+type Slice = {
+  start: number;
+  end: number;
+  present: number;
+  general: number;
+  roleMinimum: Map<string, number>;
+  rolePresent: Map<string, number>;
+  roleMissing: number;
+  deficit: number;
+};
 type Exchange = { work: EscalaAssignment; off: EscalaAssignment };
 type Candidate = Exchange & { person: EscalaEmployee; compensation?: Exchange; gain: number; longGain: number; pairGain: number; recoversSunday: boolean };
 const MAX_TRANSFERS_PER_SUNDAY_SECTOR = 8;
@@ -64,8 +73,10 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
     // Offer a safe joint exchange before independent improvements consume every check.
     let next = validation.valid ? exchangeRestImprovement(proposal, validation, deadline - 120, state) : proposal;
     if (next === proposal) next = refinePass(proposal, deadline - 120, state, validation);
-    if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")) next = exchangeRestRepair(proposal, validation, deadline - 120);
-    if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")) next = repairUntimedRests(proposal, validation, deadline - 120);
+    if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT"))
+      next = exchangeRestRepair(proposal, validation, deadline - 120);
+    if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT"))
+      next = repairUntimedRests(proposal, validation, deadline - 120);
     if (next === proposal || introducesDecemberHolidayRest(proposal, next)) break;
     proposal = next;
     validation = validateEscalaProposal(proposal);
@@ -75,8 +86,8 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
         // A legacy pattern must become valid before attempting to improve Sunday service.
         if (state.checked < 32 && performance.now() < deadline - 160) {
           const sunday = refinePass(proposal, deadline - 120, state, validation, true);
-          if (sunday !== proposal && !introducesDecemberHolidayRest(proposal, sunday)
-            && validateEscalaProposal(sunday).valid && performance.now() < deadline) best = sunday;
+          if (sunday !== proposal && !introducesDecemberHolidayRest(proposal, sunday) && validateEscalaProposal(sunday).valid && performance.now() < deadline)
+            best = sunday;
         }
         break;
       }
@@ -114,18 +125,23 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
     if (cached) return cached;
     const references = demands.get(id) ?? [];
     const intervals = presence.get(id) ?? [];
-    const points = [...new Set([...references.flatMap(demand => [demand.start, demand.end]), ...intervals.flatMap(interval => [interval.start, interval.end])])].sort((a, b) => a - b);
+    const points = [
+      ...new Set([...references.flatMap(demand => [demand.start, demand.end]), ...intervals.flatMap(interval => [interval.start, interval.end])]),
+    ].sort((a, b) => a - b);
     const slices = points.slice(0, -1).map((start, index): Slice => {
       const end = points[index + 1];
-      const people = new Map(intervals.filter(interval => interval.start <= start && interval.end >= end).map(interval => [interval.employee.id, interval.employee]));
+      const people = new Map(
+        intervals.filter(interval => interval.start <= start && interval.end >= end).map(interval => [interval.employee.id, interval.employee]),
+      );
       const rolePresent = new Map<string, number>();
       for (const person of people.values()) rolePresent.set(person.role, (rolePresent.get(person.role) ?? 0) + 1);
       let general = 0;
       const roleMinimum = new Map<string, number>();
-      for (const demand of references) if (demand.start <= start && demand.end >= end) {
-        if (demand.role) roleMinimum.set(demand.role, Math.max(roleMinimum.get(demand.role) ?? 0, demand.minimum));
-        else general = Math.max(general, demand.minimum);
-      }
+      for (const demand of references)
+        if (demand.start <= start && demand.end >= end) {
+          if (demand.role) roleMinimum.set(demand.role, Math.max(roleMinimum.get(demand.role) ?? 0, demand.minimum));
+          else general = Math.max(general, demand.minimum);
+        }
       const roleMissing = [...roleMinimum].reduce((sum, [role, minimum]) => sum + Math.max(0, minimum - (rolePresent.get(role) ?? 0)), 0);
       return { start, end, present: people.size, general, roleMinimum, rolePresent, roleMissing, deficit: Math.max(0, general - people.size, roleMissing) };
     });
@@ -157,36 +173,49 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
     return timeline(record.date, person.sector).every(slice => {
       if (!shift.segments.some(segment => segment.kind === "WORK" && segment.start < slice.end && segment.end > slice.start)) return true;
       const roleTarget = slice.roleMinimum.get(person.role) ?? 0;
-      return (slice.general === 0 || slice.present > slice.general)
-        && (roleTarget === 0 || (slice.rolePresent.get(person.role) ?? 0) > roleTarget);
+      return (slice.general === 0 || slice.present > slice.general) && (roleTarget === 0 || (slice.rolePresent.get(person.role) ?? 0) > roleTarget);
     });
   };
   const replaceExchange = (record: EscalaAssignment, { work, off }: Exchange): EscalaAssignment =>
-    record === work ? { ...record, kind: "OFF", shiftId: undefined }
-      : record === off ? { ...record, kind: "WORK", shiftId: work.shiftId } : record;
+    record === work ? { ...record, kind: "OFF", shiftId: undefined } : record === off ? { ...record, kind: "WORK", shiftId: work.shiftId } : record;
   const candidates: Candidate[] = [];
   const transfers = new Map<string, number>();
   scanning: for (const person of input.employees) {
-    const needsSpacingRepair = repairs.has(person.id), needsPatternRepair = fixedPatterns.has(person.id);
+    const needsSpacingRepair = repairs.has(person.id),
+      needsPatternRepair = fixedPatterns.has(person.id);
     if ((repairs.size || fixedPatterns.size) && !needsSpacingRepair && !needsPatternRepair) continue;
     if (scanExpired()) break;
     if (!isEscalaPlanningParticipant(person) || person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED" || person.offMode === "FIXED") continue;
     const records = assignments.get(person.id) ?? [];
     const previousQuality = regularRestQuality(input, person, records);
     const repairDays = new Set(previousQuality.longWindows.flatMap(day => [day, importDate(day, 1), importDate(day, 2)]));
-    const available = records.filter(record => !record.locked && (needsSpacingRepair || visible.has(record.date))
-      && person.activeFrom <= record.date && (!person.activeUntil || person.activeUntil >= record.date));
+    const available = records.filter(
+      record =>
+        !record.locked &&
+        (needsSpacingRepair || visible.has(record.date)) &&
+        person.activeFrom <= record.date &&
+        (!person.activeUntil || person.activeUntil >= record.date),
+    );
     // A Sunday can receive work only when it is open, estimated or declared demand
     // exists, and the sector has no known hourly presence. Never use a Sunday as donor.
-    const offs = available.filter(record => record.kind === "OFF" && (!needsSpacingRepair || repairDays.has(record.date))
-      && !closed.has(record.date) && !person.fixedOffDays.includes(dayOfWeek(record.date))
-      && (dayOfWeek(record.date) !== 6 || !needsSpacingRepair && !presence.has(key(record.date, person.sector))
-        && demands.has(key(record.date, person.sector))));
+    const offs = available.filter(
+      record =>
+        record.kind === "OFF" &&
+        (!needsSpacingRepair || repairDays.has(record.date)) &&
+        !closed.has(record.date) &&
+        !person.fixedOffDays.includes(dayOfWeek(record.date)) &&
+        (dayOfWeek(record.date) !== 6 ||
+          (!needsSpacingRepair && !presence.has(key(record.date, person.sector)) && demands.has(key(record.date, person.sector)))),
+    );
     const sundayTargets = offs.filter(record => dayOfWeek(record.date) === 6);
     if (sundayOnly && !sundayTargets.length) continue;
-    const transferEditable = (record: EscalaAssignment) => visible.has(record.date)
-      && !closed.has(record.date) && !manualShiftAt(person, record.date) && !person.manualShiftByDate?.[record.date]
-      && !person.fixedOffDays.includes(dayOfWeek(record.date)) && dayOfWeek(record.date) !== 5;
+    const transferEditable = (record: EscalaAssignment) =>
+      visible.has(record.date) &&
+      !closed.has(record.date) &&
+      !manualShiftAt(person, record.date) &&
+      !person.manualShiftByDate?.[record.date] &&
+      !person.fixedOffDays.includes(dayOfWeek(record.date)) &&
+      dayOfWeek(record.date) !== 5;
     const sundayDonors = available.filter(record => record.kind === "WORK" && dayOfWeek(record.date) === 6 && transferEditable(record));
     const weekdayCompensations = offs.filter(record => dayOfWeek(record.date) < 5 && transferEditable(record));
     for (const work of available.filter(record => record.kind === "WORK" && dayOfWeek(record.date) !== 6)) {
@@ -210,8 +239,7 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
         // one Sunday to another keeps the person's monthly Sunday count.
         const sundayKey = key(off.date, person.sector);
         const targetFull = () => (transfers.get(sundayKey) ?? 0) >= MAX_TRANSFERS_PER_SUNDAY_SECTOR;
-        if (recoversSunday && gain > 0 && !targetFull()
-          && transferEditable(work) && transferEditable(off) && canDonateToSunday(person, work, shift)) {
+        if (recoversSunday && gain > 0 && !targetFull() && transferEditable(work) && transferEditable(off) && canDonateToSunday(person, work, shift)) {
           const exchange = { work, off };
           for (const donor of sundayDonors) {
             if (scanExpired()) break scanning;
@@ -228,30 +256,49 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
               const longGain = previousQuality.longWindows.length - quality.longWindows.length;
               const pairGain = previousQuality.adjacentPairs - quality.adjacentPairs;
               const fixesPattern = needsPatternRepair && !variableRestIssues({ ...input, employees: [person], assignments: current }).length;
-              if (longGain < 0 || pairGain < 0 || needsPatternRepair && !fixesPattern && longGain === 0) continue;
-              candidates.push({ person, ...exchange, compensation, gain: gain - change(person, replacement.date, shift, 1), longGain, pairGain, recoversSunday });
+              if (longGain < 0 || pairGain < 0 || (needsPatternRepair && !fixesPattern && longGain === 0)) continue;
+              candidates.push({
+                person,
+                ...exchange,
+                compensation,
+                gain: gain - change(person, replacement.date, shift, 1),
+                longGain,
+                pairGain,
+                recoversSunday,
+              });
               transfers.set(sundayKey, (transfers.get(sundayKey) ?? 0) + 1);
             }
           }
         }
-        if (gain < 0 || recoversSunday && gain === 0) continue;
-        const current = records.map(record => record === work ? { ...record, kind: "OFF" as const, shiftId: undefined }
-          : record === off ? { ...record, kind: "WORK" as const, shiftId: work.shiftId } : record);
+        if (gain < 0 || (recoversSunday && gain === 0)) continue;
+        const current = records.map(record =>
+          record === work
+            ? { ...record, kind: "OFF" as const, shiftId: undefined }
+            : record === off
+              ? { ...record, kind: "WORK" as const, shiftId: work.shiftId }
+              : record,
+        );
         const quality = regularRestQuality(input, person, current);
         const longGain = previousQuality.longWindows.length - quality.longWindows.length;
         const pairGain = previousQuality.adjacentPairs - quality.adjacentPairs;
         if (longGain < 0 || pairGain < 0) continue;
-        const fixesPattern = needsPatternRepair
-          && !variableRestIssues({ ...input, employees: [person], assignments: current }).length;
-        if (needsPatternRepair && !fixesPattern && longGain === 0 || gain === 0 && longGain === 0 && pairGain === 0 && !fixesPattern) continue;
+        const fixesPattern = needsPatternRepair && !variableRestIssues({ ...input, employees: [person], assignments: current }).length;
+        if ((needsPatternRepair && !fixesPattern && longGain === 0) || (gain === 0 && longGain === 0 && pairGain === 0 && !fixesPattern)) continue;
         candidates.push({ person, work, off, gain, longGain, pairGain, recoversSunday });
       }
     }
   }
-  candidates.sort((a, b) => b.longGain - a.longGain || Number(b.recoversSunday) - Number(a.recoversSunday)
-    || b.pairGain - a.pairGain || Number(Boolean(a.compensation)) - Number(Boolean(b.compensation))
-    || b.gain - a.gain || a.person.id.localeCompare(b.person.id)
-    || a.work.date.localeCompare(b.work.date) || a.off.date.localeCompare(b.off.date));
+  candidates.sort(
+    (a, b) =>
+      b.longGain - a.longGain ||
+      Number(b.recoversSunday) - Number(a.recoversSunday) ||
+      b.pairGain - a.pairGain ||
+      Number(Boolean(a.compensation)) - Number(Boolean(b.compensation)) ||
+      b.gain - a.gain ||
+      a.person.id.localeCompare(b.person.id) ||
+      a.work.date.localeCompare(b.work.date) ||
+      a.off.date.localeCompare(b.off.date),
+  );
   const civilMinutes = new Map<string, number>();
   const toAbsoluteMinute: typeof absoluteMinute = (date, minute) => {
     const id = `${date}:${minute}`;
@@ -262,7 +309,8 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
     return value;
   };
   const replacements = new Map<EscalaAssignment, EscalaAssignment>();
-  const improvedPeople = new Set<string>(), usedSectorDates = new Set<string>();
+  const improvedPeople = new Set<string>(),
+    usedSectorDates = new Set<string>();
   for (const { person, work, off, longGain, compensation } of candidates) {
     if (expired()) break;
     // Distinct sector/dates keep coverage deltas independent; one exchange per person keeps checks composable.
@@ -280,16 +328,27 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
     const replace = (record: EscalaAssignment) => edits.get(record) ?? record;
     const current = (assignments.get(person.id) ?? []).map(replace);
     const prior = new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])].map(record => [record.date, record]));
-    const journeys = [...prior.values(), ...current].filter(record => record.kind === "WORK")
+    const journeys = [...prior.values(), ...current]
+      .filter(record => record.kind === "WORK")
       .map(record => workJourney(record, shifts.get(record.shiftId ?? "") as EscalaShift, toAbsoluteMinute));
-    const check = validateEmployee(input, person, { current, journeys,
-      reservations: (baseline.boundaryReservations ?? []).filter(record => record.employeeId === person.id), days, visible, weekByDate });
+    const check = validateEmployee(input, person, {
+      current,
+      journeys,
+      reservations: (baseline.boundaryReservations ?? []).filter(record => record.employeeId === person.id),
+      days,
+      visible,
+      weekByDate,
+    });
     if (check.issues.some(issue => issue.severity === "ERROR" && !(longGain > 0 && issue.code === "CONSECUTIVE_REST_LIMIT"))) continue;
     if (regularRestQuality(input, person, current).adjacentPairs > regularRestQuality(input, person, assignments.get(person.id) ?? []).adjacentPairs) continue;
     // Earlier independent-sector exchanges may share an explicitly responsible leader.
-    if (input.movementPriorities?.length && !exchanges.every(move => keepsPriorityLeader({ ...input,
-      assignments: input.assignments.map(record => replace(replacements.get(record) ?? record)),
-    }, person, move.work.date))) continue;
+    if (
+      input.movementPriorities?.length &&
+      !exchanges.every(move =>
+        keepsPriorityLeader({ ...input, assignments: input.assignments.map(record => replace(replacements.get(record) ?? record)) }, person, move.work.date),
+      )
+    )
+      continue;
     for (const [old, next] of edits) replacements.set(old, next);
     const candidate = input.assignments.map(record => replacements.get(record) ?? record);
     if (!keepsSaturdayBalance(input, candidate)) {

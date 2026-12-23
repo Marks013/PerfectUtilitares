@@ -1,10 +1,6 @@
 import { checkRateLimit, getHashedRateLimitKey } from "@/lib/api/rate-limit";
 import { jsonError } from "@/lib/api/security";
-import {
-  presenceCoverNotFound,
-  presenceCoverResponse,
-  readPresenceCoverId,
-} from "@/lib/presence/cover-upload";
+import { presenceCoverNotFound, presenceCoverResponse, readPresenceCoverId } from "@/lib/presence/cover-upload";
 import { presencePublicRouteSchema } from "@/lib/presence/schema";
 import { resolvePresenceSession } from "@/lib/presence/session";
 import { prisma } from "@/lib/prisma";

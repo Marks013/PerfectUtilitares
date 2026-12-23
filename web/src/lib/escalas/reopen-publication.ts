@@ -15,10 +15,11 @@ export async function reopenEscalaPublication(actor: EscalaActor, id: string, ex
   if (current.revision !== expectedRevision) throw stale();
   if (current.status !== "PUBLISHED") throw new EscalaError(409, "ESCALA_NOT_PUBLISHED", "Somente a publicação atual pode ser reaberta.");
 
-  const revision = expectedRevision + 1, updatedAt = new Date();
+  const revision = expectedRevision + 1,
+    updatedAt = new Date();
   const validation = validateEscala(current.input);
   const provenance = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
-  const workforce = await prisma.$transaction(async (tx) => {
+  const workforce = await prisma.$transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, "workspace.reopen", branchCode, tx);
     const source = await tx.escalaRevision.findUnique({
@@ -27,7 +28,8 @@ export async function reopenEscalaPublication(actor: EscalaActor, id: string, ex
     });
     if (source?.status !== "PUBLISHED") throw stale();
     if (!actor.admin) {
-      if (!source.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "O planejamento precisa de aprovação administrativa antes do acesso operacional.");
+      if (!source.approvedPolicyVersionId)
+        throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "O planejamento precisa de aprovação administrativa antes do acesso operacional.");
       await loadEscalaApproval(actor, source.approvedPolicyVersionId, tx, current.input);
     }
     const updated = await tx.escalaWorkspace.updateMany({
@@ -35,14 +37,33 @@ export async function reopenEscalaPublication(actor: EscalaActor, id: string, ex
       data: { revision, status: "DRAFT", updatedAt },
     });
     if (updated.count !== 1) throw stale();
-    await tx.escalaRevision.create({ data: {
-      tenantId: actor.tenantId, workspaceId: id, revision, status: "DRAFT", input: source.input as Prisma.InputJsonValue,
-      createdById: actor.userId, approvedPolicyVersionId: source.approvedPolicyVersionId, ...provenance,
-    } });
-    await tx.auditLog.create({ data: {
-      userId: actor.userId, action: "REOPEN_PUBLICATION", entity: "EscalaWorkspace", entityId: id,
-      metadata: { ...provenance, tenantId: actor.tenantId, revision, previousRevision: expectedRevision, approvedPolicyVersionId: source.approvedPolicyVersionId },
-    } });
+    await tx.escalaRevision.create({
+      data: {
+        tenantId: actor.tenantId,
+        workspaceId: id,
+        revision,
+        status: "DRAFT",
+        input: source.input as Prisma.InputJsonValue,
+        createdById: actor.userId,
+        approvedPolicyVersionId: source.approvedPolicyVersionId,
+        ...provenance,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        userId: actor.userId,
+        action: "REOPEN_PUBLICATION",
+        entity: "EscalaWorkspace",
+        entityId: id,
+        metadata: {
+          ...provenance,
+          tenantId: actor.tenantId,
+          revision,
+          previousRevision: expectedRevision,
+          approvedPolicyVersionId: source.approvedPolicyVersionId,
+        },
+      },
+    });
     const saved = await tx.escalaWorkspace.findFirst({ where: { tenantId: actor.tenantId, id, revision }, select: { workforceState: true } });
     return workforceDraftInfo(tx, actor.tenantId, current.input, saved?.workforceState);
   });

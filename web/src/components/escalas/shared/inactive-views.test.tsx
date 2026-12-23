@@ -11,7 +11,9 @@ vi.mock("@/lib/escalas/diagnostics", async importActual => {
 });
 const validation: EscalaValidation = { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null };
 describe("inactive scheduling views", () => {
-  beforeEach(() => { vi.mocked(buildEscalaDiagnostics).mockClear(); });
+  beforeEach(() => {
+    vi.mocked(buildEscalaDiagnostics).mockClear();
+  });
   it("does not calculate review diagnostics while its area is inactive", () => {
     const input = newInput("08", "Teste", "2026-11", 42);
     renderToStaticMarkup(<ValidationResults active={false} input={input} validation={validation} />);

@@ -24,10 +24,8 @@ vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("@sentry/nextjs", () => ({ captureException: mocks.captureException }));
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: mocks.rateLimit,
-  jsonError: (status: number, code: string, message: string, details?: unknown) =>
-    Response.json({ error: { code, message, details } }, { status }),
-  methodNotAllowed: (allowed: string[]) =>
-    new Response(null, { status: 405, headers: { Allow: allowed.join(", ") } }),
+  jsonError: (status: number, code: string, message: string, details?: unknown) => Response.json({ error: { code, message, details } }, { status }),
+  methodNotAllowed: (allowed: string[]) => new Response(null, { status: 405, headers: { Allow: allowed.join(", ") } }),
   requireContentType: vi.fn(() => null),
   requireMaxContentLength: vi.fn(() => null),
   requireSameOrigin: mocks.requireSameOrigin,
@@ -35,11 +33,11 @@ vi.mock("@/lib/api/security", () => ({
 vi.mock("@/lib/api/resource-capacity", () => ({
   requireResourceCapacity: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("@/lib/spreadsheets/xlsx-security", async (importOriginal) => {
+vi.mock("@/lib/spreadsheets/xlsx-security", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/spreadsheets/xlsx-security")>();
   return { ...actual, prepareXlsxArchive: mocks.prepareArchive };
 });
-vi.mock("@/lib/reajuste-salarial/parser", async (importOriginal) => {
+vi.mock("@/lib/reajuste-salarial/parser", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/reajuste-salarial/parser")>();
   return { ...actual, parseSalaryAdvanceWorkbook: mocks.parseWorkbook };
 });
@@ -71,16 +69,41 @@ function request(files: File[], percentage = "4,42", fields: Record<string, stri
   });
 }
 
-function monthlyWorkbook(name = "06-2026.xlsx", sundayPaid = "170,00", company = "EMPRESA TESTE", status = "Trabalhando", role = "OPERADOR", registration = "1", base = "2.000,00") {
-  const rows = [["0001", company, "Pág.:", "1"], ["FOLHA DE PAGAMENTO"], ["Local:", "01 MATRIZ"],
-    ["Tipo:", "1", "Colaborador:", `${registration} - ANA TESTE`, "Sit:", status], ["Cargo:", `0001 - ${role}`],
+function monthlyWorkbook(
+  name = "06-2026.xlsx",
+  sundayPaid = "170,00",
+  company = "EMPRESA TESTE",
+  status = "Trabalhando",
+  role = "OPERADOR",
+  registration = "1",
+  base = "2.000,00",
+) {
+  const rows = [
+    ["0001", company, "Pág.:", "1"],
+    ["FOLHA DE PAGAMENTO"],
+    ["Local:", "01 MATRIZ"],
+    ["Tipo:", "1", "Colaborador:", `${registration} - ANA TESTE`, "Sit:", status],
+    ["Cargo:", `0001 - ${role}`],
     ["565", "01", "Bonus Convenc. SINDECOMU", "", "1,00", "80,00"],
-    ["901", "01", "Indenização Compensatória", "", "0,00", sundayPaid], ["INSS Proc:", base]];
-  const xml = rows.map((row, index) => `<row r="${index + 1}">${row.map((cell, column) => `<c r="${String.fromCharCode(65 + column)}${index + 1}" t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`).join("");
+    ["901", "01", "Indenização Compensatória", "", "0,00", sundayPaid],
+    ["INSS Proc:", base],
+  ];
+  const xml = rows
+    .map(
+      (row, index) =>
+        `<row r="${index + 1}">${row.map((cell, column) => `<c r="${String.fromCharCode(65 + column)}${index + 1}" t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`,
+    )
+    .join("");
   const bytes = zipSync({
-    "[Content_Types].xml": strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'),
-    "_rels/.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
-    "xl/workbook.xml": strToU8('<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
+    "[Content_Types].xml": strToU8(
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
+    ),
+    "_rels/.rels": strToU8(
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    ),
+    "xl/workbook.xml": strToU8(
+      '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>',
+    ),
     "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
     "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${xml}</sheetData></worksheet>`),
   });
@@ -124,16 +147,18 @@ beforeEach(() => {
     sourceFile,
     sourceSheet: "Plan1",
     company: "1 - EMPRESA TESTE",
-    rows: [{
-      competency,
-      sourceFile,
-      sourceSheet: "Plan1",
-      sourceRow: 7,
-      branchAlias: "MATRIZ",
-      registration: "0001",
-      employeeName: "ANA TESTE",
-      baseCents: 100_000n,
-    }],
+    rows: [
+      {
+        competency,
+        sourceFile,
+        sourceSheet: "Plan1",
+        sourceRow: 7,
+        branchAlias: "MATRIZ",
+        registration: "0001",
+        employeeName: "ANA TESTE",
+        baseCents: 100_000n,
+      },
+    ],
   }));
   mocks.generatePdf.mockResolvedValue(Buffer.from("%PDF-test"));
   mocks.prepareArchive.mockImplementation((bytes: Buffer) => bytes);
@@ -150,12 +175,16 @@ describe("salary adjustment PDF API", () => {
     expect((await POST(oversized)).status).toBe(413);
   });
 
-  it.each(["summary", "detailed"])("applies latest presence to real %s PDFs and both events, preserving a zero base", async (reportType) => {
+  it.each(["summary", "detailed"])("applies latest presence to real %s PDFs and both events, preserving a zero base", async reportType => {
     await useRealPipeline();
     const files = [monthlyWorkbook("01-2027.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", "OPERADOR", "2", "0,00"), monthlyWorkbook("12-2026.xlsx")];
     const response = await POST(request(files, "1,08", { ...eventFields, reportType, excludeAbsentLatest: "true" }));
     expect(response.status).toBe(200);
-    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(
+      Buffer.from(await response.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+    ).toBe("%PDF-");
     const [report, events] = mocks.generatePdf.mock.calls[0];
     expect(report).toMatchObject({ excludeAbsentLatest: true, employeeCount: 1, grandTotalCents: 0n });
     expect(report.groups[0].employees.map((employee: { registration: string }) => employee.registration)).toEqual(["2"]);
@@ -164,7 +193,9 @@ describe("salary adjustment PDF API", () => {
   });
   it("keeps historical employees when the presence option is omitted", async () => {
     await useRealPipeline();
-    const response = await POST(request([monthlyWorkbook("06-2026.xlsx"), monthlyWorkbook("07-2026.xlsx", "170,00", "EMPRESA TESTE", "Demitido", "OPERADOR", "2")], "1,08", eventFields));
+    const response = await POST(
+      request([monthlyWorkbook("06-2026.xlsx"), monthlyWorkbook("07-2026.xlsx", "170,00", "EMPRESA TESTE", "Demitido", "OPERADOR", "2")], "1,08", eventFields),
+    );
     expect(response.status).toBe(200);
     const [report, events] = mocks.generatePdf.mock.calls[0];
     expect(report).toMatchObject({ excludeAbsentLatest: false, employeeCount: 2, grandTotalCents: 2160n });
@@ -178,7 +209,16 @@ describe("salary adjustment PDF API", () => {
   });
   it("does not silently filter an employee whose imported base is invalid", async () => {
     await useRealPipeline();
-    const response = await POST(request([monthlyWorkbook("06-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", "OPERADOR", "1", ""), monthlyWorkbook("07-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", "OPERADOR", "2")], "1,08", { excludeAbsentLatest: "true" }));
+    const response = await POST(
+      request(
+        [
+          monthlyWorkbook("06-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", "OPERADOR", "1", ""),
+          monthlyWorkbook("07-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", "OPERADOR", "2"),
+        ],
+        "1,08",
+        { excludeAbsentLatest: "true" },
+      ),
+    );
     expect(response.status).toBe(400);
     expect((await response.json()).error.code).toBe("REAJUSTE_STRUCTURE_INVALID");
     expect(mocks.generatePdf).not.toHaveBeenCalled();
@@ -190,12 +230,22 @@ describe("salary adjustment PDF API", () => {
     ["standard", "Embalador a mão", "2,26555", 4531n],
   ] as const)("calculates real five-decimal %s rate for %s", async (scope, role, rate, expected) => {
     await useRealPipeline();
-    const response = await POST(request([monthlyWorkbook("06-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", role)], scope === "standard" ? rate : "", { salaryScope: scope, driverPercentage: rate, packerPercentage: rate }));
+    const response = await POST(
+      request([monthlyWorkbook("06-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", role)], scope === "standard" ? rate : "", {
+        salaryScope: scope,
+        driverPercentage: rate,
+        packerPercentage: rate,
+      }),
+    );
     expect(response.status).toBe(200);
-    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(
+      Buffer.from(await response.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+    ).toBe("%PDF-");
     expect(mocks.generatePdf.mock.calls[0][0].grandTotalCents).toBe(expected);
   });
-  it.each(["0", "0,00000", "1,234567", "100,00001", ""])("rejects invalid five-decimal API rate %j", async (rate) => {
+  it.each(["0", "0,00000", "1,234567", "100,00001", ""])("rejects invalid five-decimal API rate %j", async rate => {
     const response = await POST(request([xlsx()], rate));
     expect(response.status).toBe(400);
     expect((await response.json()).error.code).toBe("REAJUSTE_PERCENTAGE_INVALID");
@@ -203,15 +253,32 @@ describe("salary adjustment PDF API", () => {
   });
   it("requires explicit packer rate in standard mode", async () => {
     expect((await POST(request([xlsx()], "1,08", { packerPercentage: "" }))).status).toBe(400);
-    const form = new FormData(); form.append("files", xlsx()); form.set("percentage", "1,08");
-    expect((await POST(new Request("http://localhost/api/reajuste-salarial/gerar", { method: "POST", body: form, headers: { "content-length": "1024" } }))).status).toBe(400);
+    const form = new FormData();
+    form.append("files", xlsx());
+    form.set("percentage", "1,08");
+    expect(
+      (await POST(new Request("http://localhost/api/reajuste-salarial/gerar", { method: "POST", body: form, headers: { "content-length": "1024" } }))).status,
+    ).toBe(400);
     expect(mocks.parseWorkbook).not.toHaveBeenCalled();
   });
   it("applies precise packer percentage and monthly eligibility through real XLSX parsing and PDF generation", async () => {
     await useRealPipeline();
-    const response = await POST(request([monthlyWorkbook("06-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", "Embalador a mão"), monthlyWorkbook("07-2026.xlsx", "170,00", "EMPRESA TESTE", "Demitido", "Embalador a mão")], "1.08", { ...eventFields, packerPercentage: "2.2655" }));
+    const response = await POST(
+      request(
+        [
+          monthlyWorkbook("06-2026.xlsx", "170,00", "EMPRESA TESTE", "Trabalhando", "Embalador a mão"),
+          monthlyWorkbook("07-2026.xlsx", "170,00", "EMPRESA TESTE", "Demitido", "Embalador a mão"),
+        ],
+        "1.08",
+        { ...eventFields, packerPercentage: "2.2655" },
+      ),
+    );
     expect(response.status).toBe(200);
-    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(
+      Buffer.from(await response.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+    ).toBe("%PDF-");
     const report = mocks.generatePdf.mock.calls[0][0];
     expect(report.grandTotalCents).toBe(4531n);
     expect(report.groups[0].employees[0].adjustmentsByCompetency.get("07-2026")).toBe(0n);
@@ -233,19 +300,14 @@ describe("salary adjustment PDF API", () => {
   it("requires the module password session", async () => {
     mocks.requireReajusteAccess.mockResolvedValueOnce({
       ok: false,
-      response: Response.json(
-        { error: { code: "REAJUSTE_ACCESS_REQUIRED" } },
-        { status: 401 },
-      ),
+      response: Response.json({ error: { code: "REAJUSTE_ACCESS_REQUIRED" } }, { status: 401 }),
     });
     expect((await POST(request([xlsx()]))).status).toBe(401);
     expect(mocks.parseWorkbook).not.toHaveBeenCalled();
   });
 
   it("rejects formats other than xlsx", async () => {
-    const response = await POST(
-      request([new File(["x"], "06-2026.xls", { type: "application/vnd.ms-excel" })]),
-    );
+    const response = await POST(request([new File(["x"], "06-2026.xls", { type: "application/vnd.ms-excel" })]));
     expect(response.status).toBe(400);
     expect(mocks.prepareArchive).not.toHaveBeenCalled();
   });
@@ -281,48 +343,56 @@ describe("salary adjustment PDF API", () => {
     form.set("percentage", "5");
     form.append("includeEvents", "false");
     form.append("includeEvents", "false");
-    expect((await POST(new Request("http://localhost/api/reajuste-salarial/gerar", { method: "POST", body: form, headers: { "content-length": "1024" } }))).status).toBe(400);
+    expect(
+      (await POST(new Request("http://localhost/api/reajuste-salarial/gerar", { method: "POST", body: form, headers: { "content-length": "1024" } }))).status,
+    ).toBe(400);
     const missing = await POST(request([xlsx()], "5", { ...eventFields, bonusNewValue: "", sundayNewValue: "" }));
     expect(missing.status).toBe(400);
     expect(mocks.prepareArchive).not.toHaveBeenCalled();
   });
 
-  it.each(["summary", "detailed"] as const)("generates a separate real %s PDF from the same monthly XLSX bytes", async (reportType) => {
+  it.each(["summary", "detailed"] as const)("generates a separate real %s PDF from the same monthly XLSX bytes", async reportType => {
     await useRealPipeline();
     const { default: PDFDocument } = await import("pdfkit");
     const text = vi.spyOn(PDFDocument.prototype, "text");
     try {
-    const response = await POST(request([monthlyWorkbook(), monthlyWorkbook("07-2026.xlsx")], "5", { ...eventFields, reportType }));
-    expect(response.status).toBe(200);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(mocks.prepareArchive).toHaveBeenCalledTimes(2);
-    expect(mocks.parseWorkbook).toHaveBeenCalledTimes(2);
-    const [advance, events] = mocks.generatePdf.mock.calls[0];
-    expect(advance.grandTotalCents).toBe(20000n);
-    expect(events).toMatchObject({ bonusTotalCents: "2000", sundayTotalCents: "2000", grandTotalCents: "4000", issueCount: 0 });
-    expect(events.generatedAt).toBe(advance.generatedAt.toISOString());
-    const { PDFDocument: LoadedPdf } = await import("pdf-lib");
-    const loaded = await LoadedPdf.load(bytes);
-    expect(loaded.getPageCount()).toBeGreaterThanOrEqual(1);
-    expect(loaded.getTitle()).toContain(reportType === "summary" ? "Resumo Consolidado" : "Apuração Detalhada");
-    expect(mocks.generatePdf.mock.calls[0][2]).toBe(reportType);
-    expect(response.headers.get("content-disposition")).toContain(reportType === "summary" ? "resumo-consolidado" : "detalhado");
-    const values = text.mock.calls.map((call) => String(call[0])).join("\n");
-    for (const expected of ["240,00", "ANA TESTE", "565", "901"]) expect(values).toContain(expected);
-    expect(values).not.toContain(reportType === "summary" ? "Apuração Detalhada" : "Resumo Consolidado");
-    } finally { text.mockRestore(); }
+      const response = await POST(request([monthlyWorkbook(), monthlyWorkbook("07-2026.xlsx")], "5", { ...eventFields, reportType }));
+      expect(response.status).toBe(200);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(mocks.prepareArchive).toHaveBeenCalledTimes(2);
+      expect(mocks.parseWorkbook).toHaveBeenCalledTimes(2);
+      const [advance, events] = mocks.generatePdf.mock.calls[0];
+      expect(advance.grandTotalCents).toBe(20000n);
+      expect(events).toMatchObject({ bonusTotalCents: "2000", sundayTotalCents: "2000", grandTotalCents: "4000", issueCount: 0 });
+      expect(events.generatedAt).toBe(advance.generatedAt.toISOString());
+      const { PDFDocument: LoadedPdf } = await import("pdf-lib");
+      const loaded = await LoadedPdf.load(bytes);
+      expect(loaded.getPageCount()).toBeGreaterThanOrEqual(1);
+      expect(loaded.getTitle()).toContain(reportType === "summary" ? "Resumo Consolidado" : "Apuração Detalhada");
+      expect(mocks.generatePdf.mock.calls[0][2]).toBe(reportType);
+      expect(response.headers.get("content-disposition")).toContain(reportType === "summary" ? "resumo-consolidado" : "detalhado");
+      const values = text.mock.calls.map(call => String(call[0])).join("\n");
+      for (const expected of ["240,00", "ANA TESTE", "565", "901"]) expect(values).toContain(expected);
+      expect(values).not.toContain(reportType === "summary" ? "Apuração Detalhada" : "Resumo Consolidado");
+    } finally {
+      text.mockRestore();
+    }
   });
 
-  it.each(["summary", "detailed"] as const)("generates the real %s PDF when events are disabled", async (reportType) => {
+  it.each(["summary", "detailed"] as const)("generates the real %s PDF when events are disabled", async reportType => {
     await useRealPipeline();
     const response = await POST(request([monthlyWorkbook()], "5", { includeEvents: "false", reportType }));
     expect(response.status).toBe(200);
-    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(
+      Buffer.from(await response.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+    ).toBe("%PDF-");
     expect(mocks.generatePdf).toHaveBeenCalledWith(expect.objectContaining({ grandTotalCents: 10000n }), undefined, reportType);
   });
 
-  it.each(["", "integrated", "SUMMARY"])("rejects invalid report type %j before parsing", async (reportType) => {
+  it.each(["", "integrated", "SUMMARY"])("rejects invalid report type %j before parsing", async reportType => {
     const response = await POST(request([xlsx()], "5", { reportType }));
     expect(response.status).toBe(400);
     expect((await response.json()).error.code).toBe("REAJUSTE_REPORT_TYPE_INVALID");
@@ -331,9 +401,14 @@ describe("salary adjustment PDF API", () => {
 
   it("rejects duplicate and file-valued report types", async () => {
     for (const values of [["summary", "detailed"], [xlsx()]] as Array<Array<string | File>>) {
-      const form = new FormData(); form.append("files", xlsx()); form.set("percentage", "5"); form.set("packerPercentage", "2.2655");
+      const form = new FormData();
+      form.append("files", xlsx());
+      form.set("percentage", "5");
+      form.set("packerPercentage", "2.2655");
       for (const value of values) form.append("reportType", value);
-      const response = await POST(new Request("http://localhost/api/reajuste-salarial/gerar", { method: "POST", body: form, headers: { "content-length": "1024" } }));
+      const response = await POST(
+        new Request("http://localhost/api/reajuste-salarial/gerar", { method: "POST", body: form, headers: { "content-length": "1024" } }),
+      );
       expect(response.status).toBe(400);
       expect((await response.json()).error.code).toBe("REAJUSTE_REPORT_TYPE_INVALID");
     }
@@ -362,7 +437,11 @@ describe("salary adjustment PDF API", () => {
 
     const response = await POST(request([first, monthlyWorkbook("07-2026.xlsx")]));
     expect(response.status).toBe(200);
-    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(
+      Buffer.from(await response.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+    ).toBe("%PDF-");
     expect(mocks.generatePdf).toHaveBeenCalledTimes(1);
   });
 
@@ -371,7 +450,12 @@ describe("salary adjustment PDF API", () => {
     const response = await POST(request([monthlyWorkbook()], "5", { ...eventFields, bonusNewValue: "" }));
     expect(response.status).toBe(200);
     expect(mocks.generatePdf.mock.calls[0][1]).toMatchObject({ bonusTotalCents: "0", sundayTotalCents: "1000", grandTotalCents: "1000" });
-    const unknownMonth = await POST(request([monthlyWorkbook()], "5", { ...eventFields, historicOverrides: JSON.stringify([{ competencyKey: "08-2026", bonusOldValue: "80,00", sundayOldValue: "85,00" }]) }));
+    const unknownMonth = await POST(
+      request([monthlyWorkbook()], "5", {
+        ...eventFields,
+        historicOverrides: JSON.stringify([{ competencyKey: "08-2026", bonusOldValue: "80,00", sundayOldValue: "85,00" }]),
+      }),
+    );
     expect(unknownMonth.status).toBe(400);
     expect((await unknownMonth.json()).error.code).toBe("REAJUSTE_RULE_INVALID");
     expect(mocks.generatePdf).toHaveBeenCalledTimes(1);

@@ -11,10 +11,25 @@ describe("salary adjustment PDF", () => {
     const text = vi.spyOn(PDFDocumentKit.prototype, "text");
     const files = ["06", "07", "08"].map((month, index) => {
       const competency = parseCompetencyFileName(`${month}-2026.xlsx`);
-      return { competency, sourceFile: `${month}-2026.xlsx`, sourceSheet: "Plan1", rows: [{ competency,
-        sourceFile: `${month}-2026.xlsx`, sourceSheet: "Plan1", sourceRow: 5, branchAlias: "MATRIZ",
-        registration: "1", employeeName: "COLABORADOR TESTE", baseCents: 182286n,
-        employmentStatus: index === 1 ? "Demitido" : "Trabalhando", role: index === 2 ? "OPERADOR" : "Embalador a mão" }] };
+      return {
+        competency,
+        sourceFile: `${month}-2026.xlsx`,
+        sourceSheet: "Plan1",
+        rows: [
+          {
+            competency,
+            sourceFile: `${month}-2026.xlsx`,
+            sourceSheet: "Plan1",
+            sourceRow: 5,
+            branchAlias: "MATRIZ",
+            registration: "1",
+            employeeName: "COLABORADOR TESTE",
+            baseCents: 182286n,
+            employmentStatus: index === 1 ? "Demitido" : "Trabalhando",
+            role: index === 2 ? "OPERADOR" : "Embalador a mão",
+          },
+        ],
+      };
     });
     const report = consolidateSalaryAdvanceFiles(files, 108n);
     const pdf = await PDFDocument.load(await generateSalaryAdvancePdf(report));
@@ -29,21 +44,23 @@ describe("salary adjustment PDF", () => {
   it("generates A4 landscape pages with a valid PDF structure", async () => {
     const competency = parseCompetencyFileName("06-2026.xlsx");
     const report = consolidateSalaryAdvanceFiles(
-      [{
-        competency,
-        sourceFile: "06-2026.xlsx",
-        sourceSheet: "Plan1",
-        rows: Array.from({ length: 80 }, (_, index) => ({
+      [
+        {
           competency,
           sourceFile: "06-2026.xlsx",
           sourceSheet: "Plan1",
-          sourceRow: index + 1,
-          branchAlias: index < 40 ? "MATRIZ" : "LOJA B",
-          registration: String(index + 1).padStart(9, "0"),
-          employeeName: `COLABORADOR DE TESTE ${String(index + 1).padStart(3, "0")}`,
-          baseCents: 456_084n,
-        })),
-      }],
+          rows: Array.from({ length: 80 }, (_, index) => ({
+            competency,
+            sourceFile: "06-2026.xlsx",
+            sourceSheet: "Plan1",
+            sourceRow: index + 1,
+            branchAlias: index < 40 ? "MATRIZ" : "LOJA B",
+            registration: String(index + 1).padStart(9, "0"),
+            employeeName: `COLABORADOR DE TESTE ${String(index + 1).padStart(3, "0")}`,
+            baseCents: 456_084n,
+          })),
+        },
+      ],
       442n,
       new Date("2026-08-22T12:00:00.000Z"),
     );
@@ -76,9 +93,7 @@ describe("salary adjustment PDF", () => {
         })),
       };
     });
-    const bytes = await generateSalaryAdvancePdf(
-      consolidateSalaryAdvanceFiles(files, 442n, new Date("2026-08-24T12:00:00.000Z")),
-    );
+    const bytes = await generateSalaryAdvancePdf(consolidateSalaryAdvanceFiles(files, 442n, new Date("2026-08-24T12:00:00.000Z")));
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBeGreaterThan(0);
     for (const page of pdf.getPages()) {

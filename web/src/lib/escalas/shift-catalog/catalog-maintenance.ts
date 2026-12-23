@@ -59,7 +59,12 @@ function pinUsedShifts(pins: Pins, shifts: readonly EscalaShift[], ids: Readonly
   if ([...ids].some(id => !found.has(id) && !/^catalog-\d+(?:$|[-_.:])/.test(id))) return UNVERIFIED;
 }
 
-function pinPeopleAndAssignments(pins: Pins, shifts: readonly EscalaShift[], employees: readonly EscalaEmployee[], assignments: readonly EscalaAssignment[] = []) {
+function pinPeopleAndAssignments(
+  pins: Pins,
+  shifts: readonly EscalaShift[],
+  employees: readonly EscalaEmployee[],
+  assignments: readonly EscalaAssignment[] = [],
+) {
   const ids = new Set<string>();
   const localIds = new Set(shifts.map(shift => shift.id));
   for (const day of assignments) if (day.kind === "WORK" && day.shiftId) ids.add(day.shiftId);
@@ -75,9 +80,15 @@ function pinPeopleAndAssignments(pins: Pins, shifts: readonly EscalaShift[], emp
       const marks = readImportedClockMarks(source);
       if (marks) pins.markings.add(markingKey(marks));
     }
-    for (const id of [...employee.shiftIds, ...employee.originalShiftIds ?? [], ...employee.manualShiftBaseIds ?? [],
-      ...Object.values(employee.manualShiftByDate ?? {}), employee.fixedImportedShiftId]) if (id) ids.add(id);
-    for (const day of [...employee.history, ...employee.planningHistory ?? [], ...employee.planningFuture ?? []]) {
+    for (const id of [
+      ...employee.shiftIds,
+      ...(employee.originalShiftIds ?? []),
+      ...(employee.manualShiftBaseIds ?? []),
+      ...Object.values(employee.manualShiftByDate ?? {}),
+      employee.fixedImportedShiftId,
+    ])
+      if (id) ids.add(id);
+    for (const day of [...employee.history, ...(employee.planningHistory ?? []), ...(employee.planningFuture ?? [])]) {
       // History may predate the current local shift list; resolve its geometry when possible.
       if (day.kind === "WORK" && day.shiftId && localIds.has(day.shiftId)) ids.add(day.shiftId);
       pinId(pins, day.shiftId);
@@ -97,8 +108,7 @@ function maintenancePlan(rows: readonly CatalogRow[], pins: ReferencePins, opera
   const reserved = new Set<number>();
   for (const row of rows) {
     const geometry = markingKey(row.markings);
-    const used = pins.codes.has(row.code) || pins.publishedMarkings.has(geometry)
-      || operation === "DELETE_UNUSED" && pins.markings.has(geometry);
+    const used = pins.codes.has(row.code) || pins.publishedMarkings.has(geometry) || (operation === "DELETE_UNUSED" && pins.markings.has(geometry));
     if (used || (row.archivedAt && operation !== "DELETE_UNUSED")) reserved.add(row.code);
     else movable.push(row);
   }
@@ -117,8 +127,14 @@ function maintenancePlan(rows: readonly CatalogRow[], pins: ReferencePins, opera
 }
 
 type RevisionPageRow = {
-  id: string; workspaceId: string; revision: number; status: string; approvedPolicyVersionId: string | null;
-  fingerprint: string; bytes: number; input: unknown;
+  id: string;
+  workspaceId: string;
+  revision: number;
+  status: string;
+  approvedPolicyVersionId: string | null;
+  fingerprint: string;
+  bytes: number;
+  input: unknown;
 };
 
 async function scanRevisions(tx: Prisma.TransactionClient, digest: ReturnType<typeof createHash>, pins: ReferencePins, keys: Set<string>) {
@@ -172,17 +188,20 @@ async function scanRevisions(tx: Prisma.TransactionClient, digest: ReturnType<ty
 
 async function readReferences(tx: Prisma.TransactionClient) {
   const now = new Date();
-  if (await tx.escalaSolveOperation.findFirst({
-    where: { state: { in: [...ACTIVE_SOLVES] }, expiresAt: { gt: now } }, select: { id: true },
-  })) return { blockedReason: "Há uma geração de escala em andamento. Aguarde a conclusão e confira novamente." } as const;
+  if (
+    await tx.escalaSolveOperation.findFirst({
+      where: { state: { in: [...ACTIVE_SOLVES] }, expiresAt: { gt: now } },
+      select: { id: true },
+    })
+  )
+    return { blockedReason: "Há uma geração de escala em andamento. Aguarde a conclusão e confira novamente." } as const;
   // A preview manifest is not a permanent code; changing the catalog invalidates its stamp instead.
 
   const digest = createHash("sha256");
   let count = 0;
   const pins: ReferencePins = { codes: new Set(), markings: new Set(), publishedMarkings: new Set() };
   const revisionKeys = new Set<string>();
-  async function scan<Row>(source: string, load: (page: { take: number; skip: number }) => Promise<Row[]>,
-    visit: (row: Row) => string | undefined) {
+  async function scan<Row>(source: string, load: (page: { take: number; skip: number }) => Promise<Row[]>, visit: (row: Row) => string | undefined) {
     digest.update(`table:${source}\n`);
     for (let skip = 0; ; skip += REFERENCE_BATCH) {
       const rows = await load({ take: REFERENCE_BATCH, skip });
@@ -206,46 +225,75 @@ async function readReferences(tx: Prisma.TransactionClient) {
     }
   }
 
-  const blockedReason = await scanRevisions(tx, digest, pins, revisionKeys)
-    ?? await scan("workspaces", page => tx.escalaWorkspace.findMany({ orderBy: { id: "asc" }, ...page,
-    select: { id: true, revision: true, workforceState: true } }), row => {
-    if (!revisionKeys.has(referenceKey(row.id, row.revision))) return UNVERIFIED;
-    try { parseWorkforceDraftState(row.workforceState); }
-    catch { return UNVERIFIED; }
-  }) ?? await scan("policies", page => tx.escalaBranchPolicyVersion.findMany({ orderBy: { id: "asc" }, ...page,
-    select: { id: true, snapshot: true, snapshotHash: true, snapshotSchemaVersion: true, revokedAt: true } }), row => {
-    const parsed = readEscalaApprovedPolicy(row.snapshot, row.snapshotHash);
-    if (row.snapshotSchemaVersion !== 1 || !parsed.ok) return UNVERIFIED;
-    const ids = pinPeopleAndAssignments(pins, parsed.value.seed.shifts, parsed.value.seed.employees, parsed.value.seed.assignments);
-    for (const model of parsed.value.regimeModels) {
-      for (const id of [...model.protectedFields.shiftIds, ...model.protectedFields.originalShiftIds ?? []]) {
-        ids.add(id);
-        pinId(pins, id);
-      }
-    }
-    return pinUsedShifts(pins, parsed.value.seed.shifts, ids);
-  }) ?? await scan("teams", page => tx.escalaImportedTeam.findMany({ orderBy: [{ tenantId: "asc" }, { branchCode: "asc" }], ...page,
-    select: { branchCode: true, sourceWorkspaceId: true, sourceRevision: true, snapshot: true } }), row => {
-    const parsed = importedTeam.safeParse(row.snapshot);
-    if (!parsed.success) return UNVERIFIED;
-    return pinUsedShifts(pins, parsed.data.shifts, pinPeopleAndAssignments(pins, parsed.data.shifts, parsed.data.employees));
-  }) ?? await scan("workforce", page => tx.escalaWorkforce.findMany({ orderBy: { tenantId: "asc" }, ...page,
-    select: { revision: true, snapshot: true } }), row => {
-    const parsed = escalaWorkforceSnapshotSchema.safeParse(row.snapshot);
-    if (!parsed.success) return UNVERIFIED;
-    const byBranch = new Map(parsed.data.catalogs.map(catalog => [catalog.branchCode, catalog.shifts]));
-    const people = new Map<string, EscalaEmployee[]>();
-    for (const item of parsed.data.people) {
-      const branchPeople = people.get(item.branchCode) ?? [];
-      branchPeople.push(item.employee);
-      people.set(item.branchCode, branchPeople);
-    }
-    for (const branchCode of new Set([...byBranch.keys(), ...people.keys()])) {
-      const shifts = byBranch.get(branchCode) ?? [];
-      const blocked = pinUsedShifts(pins, shifts, pinPeopleAndAssignments(pins, shifts, people.get(branchCode) ?? []));
-      if (blocked) return blocked;
-    }
-  });
+  const blockedReason =
+    (await scanRevisions(tx, digest, pins, revisionKeys)) ??
+    (await scan(
+      "workspaces",
+      page => tx.escalaWorkspace.findMany({ orderBy: { id: "asc" }, ...page, select: { id: true, revision: true, workforceState: true } }),
+      row => {
+        if (!revisionKeys.has(referenceKey(row.id, row.revision))) return UNVERIFIED;
+        try {
+          parseWorkforceDraftState(row.workforceState);
+        } catch {
+          return UNVERIFIED;
+        }
+      },
+    )) ??
+    (await scan(
+      "policies",
+      page =>
+        tx.escalaBranchPolicyVersion.findMany({
+          orderBy: { id: "asc" },
+          ...page,
+          select: { id: true, snapshot: true, snapshotHash: true, snapshotSchemaVersion: true, revokedAt: true },
+        }),
+      row => {
+        const parsed = readEscalaApprovedPolicy(row.snapshot, row.snapshotHash);
+        if (row.snapshotSchemaVersion !== 1 || !parsed.ok) return UNVERIFIED;
+        const ids = pinPeopleAndAssignments(pins, parsed.value.seed.shifts, parsed.value.seed.employees, parsed.value.seed.assignments);
+        for (const model of parsed.value.regimeModels) {
+          for (const id of [...model.protectedFields.shiftIds, ...(model.protectedFields.originalShiftIds ?? [])]) {
+            ids.add(id);
+            pinId(pins, id);
+          }
+        }
+        return pinUsedShifts(pins, parsed.value.seed.shifts, ids);
+      },
+    )) ??
+    (await scan(
+      "teams",
+      page =>
+        tx.escalaImportedTeam.findMany({
+          orderBy: [{ tenantId: "asc" }, { branchCode: "asc" }],
+          ...page,
+          select: { branchCode: true, sourceWorkspaceId: true, sourceRevision: true, snapshot: true },
+        }),
+      row => {
+        const parsed = importedTeam.safeParse(row.snapshot);
+        if (!parsed.success) return UNVERIFIED;
+        return pinUsedShifts(pins, parsed.data.shifts, pinPeopleAndAssignments(pins, parsed.data.shifts, parsed.data.employees));
+      },
+    )) ??
+    (await scan(
+      "workforce",
+      page => tx.escalaWorkforce.findMany({ orderBy: { tenantId: "asc" }, ...page, select: { revision: true, snapshot: true } }),
+      row => {
+        const parsed = escalaWorkforceSnapshotSchema.safeParse(row.snapshot);
+        if (!parsed.success) return UNVERIFIED;
+        const byBranch = new Map(parsed.data.catalogs.map(catalog => [catalog.branchCode, catalog.shifts]));
+        const people = new Map<string, EscalaEmployee[]>();
+        for (const item of parsed.data.people) {
+          const branchPeople = people.get(item.branchCode) ?? [];
+          branchPeople.push(item.employee);
+          people.set(item.branchCode, branchPeople);
+        }
+        for (const branchCode of new Set([...byBranch.keys(), ...people.keys()])) {
+          const shifts = byBranch.get(branchCode) ?? [];
+          const blocked = pinUsedShifts(pins, shifts, pinPeopleAndAssignments(pins, shifts, people.get(branchCode) ?? []));
+          if (blocked) return blocked;
+        }
+      },
+    ));
   if (blockedReason) return { blockedReason } as const;
   // Explicit code references are retained even if no current catalog row carries that code.
   // This also prevents a previously orphaned reference from binding to a different geometry.
@@ -281,16 +329,34 @@ export async function readShiftCodeUsage(tx: Prisma.TransactionClient, payroll =
 async function requireProvisionalSequence(tx: Prisma.TransactionClient) {
   const sequence = await tx.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { nextCode: true, sealedAt: true } });
   if (!sequence) throw new EscalaError(409, "TURNO_CATALOG_STATE_UNAVAILABLE", UNVERIFIED);
-  if (sequence.sealedAt) throw new EscalaError(409, "TURNO_CATALOG_SEALED", "O catálogo global já foi fechado para exportação. Os códigos são permanentes; arquive o horário para retirá-lo das novas escolhas.");
+  if (sequence.sealedAt)
+    throw new EscalaError(
+      409,
+      "TURNO_CATALOG_SEALED",
+      "O catálogo global já foi fechado para exportação. Os códigos são permanentes; arquive o horário para retirá-lo das novas escolhas.",
+    );
   return sequence;
 }
 
-async function snapshot(tx: Prisma.TransactionClient, actor: EscalaActor, operation: CatalogMaintenanceOperation,
-  sequence: Awaited<ReturnType<typeof requireProvisionalSequence>>) {
-  const entries = await tx.globalShiftCatalogEntry.findMany({ orderBy: { code: "asc" }, take: MAX_CATALOG_ENTRIES + 1,
-    select: { id: true, code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true, archivedAt: true } });
+async function snapshot(
+  tx: Prisma.TransactionClient,
+  actor: EscalaActor,
+  operation: CatalogMaintenanceOperation,
+  sequence: Awaited<ReturnType<typeof requireProvisionalSequence>>,
+) {
+  const entries = await tx.globalShiftCatalogEntry.findMany({
+    orderBy: { code: "asc" },
+    take: MAX_CATALOG_ENTRIES + 1,
+    select: { id: true, code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true, archivedAt: true },
+  });
   const catalog: CatalogRow[] = [];
-  const blocked = (blockedReason: string, protectedCount = entries.length) => ({ blockedReason, protectedCount, previewId: "", changes: [] as Change[], nextCode: FIRST_CODE });
+  const blocked = (blockedReason: string, protectedCount = entries.length) => ({
+    blockedReason,
+    protectedCount,
+    previewId: "",
+    changes: [] as Change[],
+    nextCode: FIRST_CODE,
+  });
   if (entries.length > MAX_CATALOG_ENTRIES) {
     return blocked("O catálogo excede a quantidade de horários que esta operação pode conferir. Nenhum horário foi alterado.");
   }
@@ -312,17 +378,22 @@ async function snapshot(tx: Prisma.TransactionClient, actor: EscalaActor, operat
     return blocked("Não há códigos disponíveis para concluir a renumeração. Nenhum horário foi alterado.", protectedCount);
   }
   const identity = [actor.tenantId, actor.userId, actor.accountSessionId, actor.accountSecurityVersion];
-  const previewId = createHash("sha256").update(stableEscalaJson([identity, operation, catalog, sequence, references.digest, changes])).digest("hex");
+  const previewId = createHash("sha256")
+    .update(stableEscalaJson([identity, operation, catalog, sequence, references.digest, changes]))
+    .digest("hex");
   return { previewId, changes, protectedCount, blockedReason: null, nextCode: sequence.nextCode };
 }
 
 function withCatalogLock<T>(actor: EscalaActor, work: (tx: Prisma.TransactionClient) => Promise<T>) {
-  return prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    await requireAdministrator(actor, tx);
-    await lockGlobalTurnoCatalog(tx);
-    return work(tx);
-  }, { timeout: 35_000 });
+  return prisma.$transaction(
+    async tx => {
+      await lockEscalaAccess(tx, actor.tenantId);
+      await requireAdministrator(actor, tx);
+      await lockGlobalTurnoCatalog(tx);
+      return work(tx);
+    },
+    { timeout: 35_000 },
+  );
 }
 
 export async function getTurnoCatalogSeal() {
@@ -337,7 +408,11 @@ export async function previewCatalogMaintenance(actor: EscalaActor, operation: C
   });
 }
 
-export async function applyCatalogMaintenance(actor: EscalaActor, operation: CatalogMaintenanceOperation, previewId: string): Promise<CatalogMaintenanceResult> {
+export async function applyCatalogMaintenance(
+  actor: EscalaActor,
+  operation: CatalogMaintenanceOperation,
+  previewId: string,
+): Promise<CatalogMaintenanceResult> {
   return withCatalogLock(actor, async tx => {
     const sequence = await requireProvisionalSequence(tx);
     await freezeReferences(tx);
@@ -360,12 +435,24 @@ export async function applyCatalogMaintenance(actor: EscalaActor, operation: Cat
       const updatedNextCode = changes.reduce((max, change) => Math.max(max, (change.nextCode ?? 0) + 1), nextCode);
       if (updatedNextCode > nextCode) await tx.globalShiftCatalogSequence.update({ where: { id: "global" }, data: { nextCode: updatedNextCode } });
     }
-    await tx.auditLog.create({ data: {
-      userId: actor.userId, action: "UPDATE", entity: "EscalaShiftCatalog", entityId: "global",
-      metadata: { tenantId, operation, changes: changes.map(({ id, code, nextCode, markings }) => ({
-        id, code, nextCode, markings: [...markings],
-      })) },
-    } });
+    await tx.auditLog.create({
+      data: {
+        userId: actor.userId,
+        action: "UPDATE",
+        entity: "EscalaShiftCatalog",
+        entityId: "global",
+        metadata: {
+          tenantId,
+          operation,
+          changes: changes.map(({ id, code, nextCode, markings }) => ({
+            id,
+            code,
+            nextCode,
+            markings: [...markings],
+          })),
+        },
+      },
+    });
     return { changedCount: changes.length };
   });
 }

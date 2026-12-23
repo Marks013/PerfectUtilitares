@@ -101,11 +101,9 @@ export function GenerateArea(props: {
         </div>
         <p className={styles.muted}>
           Semana de{" "}
-          {planningWeekStartsOn(input) === "SUNDAY"
-            ? "domingo a sábado. O domingo inicia uma nova semana."
-            : "segunda a domingo (planejamento anterior)."}
+          {planningWeekStartsOn(input) === "SUNDAY" ? "domingo a sábado. O domingo inicia uma nova semana." : "segunda a domingo (planejamento anterior)."}
           {isDecember2026Cutover(input) &&
-            activeDates.some((day) => day <= "2026-12-05") &&
+            activeDates.some(day => day <= "2026-12-05") &&
             " Programe duas folgas entre 1º e 5 de dezembro. A semana seguinte começa no dia 6."}
         </p>
         <GenerationModeOption
@@ -120,16 +118,14 @@ export function GenerateArea(props: {
           {canConfigureGeneration && (
             <fieldset disabled={!model.canEdit} className={styles.journeyField}>
               <Field label="Jornada semanal">
-                {(id) => (
+                {id => (
                   <select
                     id={id}
                     value={input.defaultWeeklyHours}
                     className={controlClass}
-                    onChange={(event) =>
-                      model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))
-                    }
+                    onChange={event => model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))}
                   >
-                    {weeklyHoursOptions(input.defaultWeeklyHours).map((hours) => (
+                    {weeklyHoursOptions(input.defaultWeeklyHours).map(hours => (
                       <option key={hours} value={hours}>
                         {hours} horas
                       </option>
@@ -144,13 +140,11 @@ export function GenerateArea(props: {
               <>
                 Distribuição de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.
                 <br />
-                Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade,
-                são apenas referências para conferir.
+                Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade, são apenas referências para conferir.
               </>
             ) : (
               <>
-                <strong className="text-app-fg">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no
-                modelo uniforme, em 5 dias.
+                <strong className="text-app-fg">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no modelo uniforme, em 5 dias.
                 <br />O intervalo fica à parte.
               </>
             )}{" "}
@@ -158,12 +152,7 @@ export function GenerateArea(props: {
           </p>
           <div className={styles.mainActions}>
             {model.dirty && canSaveDraft && (
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={!model.canEdit || model.saveState === "saving"}
-                onClick={model.save}
-              >
+              <button type="button" className={buttonClass} disabled={!model.canEdit || model.saveState === "saving"} onClick={model.save}>
                 {["error", "conflict", "invalid"].includes(model.saveState) ? "Tentar salvar" : "Salvar agora"}
               </button>
             )}
@@ -198,8 +187,8 @@ export function GenerateArea(props: {
         {model.dirty && !canSaveDraft && (
           <div className={styles.stackSmall}>
             <p role="status" className={styles.muted}>
-              A prévia está bloqueada porque há alterações locais e seu acesso não permite salvá-las. Você pode
-              descartar essas alterações e conferir a última revisão salva.
+              A prévia está bloqueada porque há alterações locais e seu acesso não permite salvá-las. Você pode descartar essas alterações e conferir a última
+              revisão salva.
             </p>
             <div className={styles.actions}>
               <button
@@ -218,8 +207,8 @@ export function GenerateArea(props: {
               <fieldset id="escala-confirm-discard" className={`${styles.stackSmall} min-w-0 border-0 p-0`}>
                 <legend className="sr-only">Confirmar descarte das alterações locais</legend>
                 <p>
-                  Descartar as alterações locais deste planejamento e carregar a última revisão salva? O descarte não
-                  salva o rascunho nem altera a revisão no servidor.
+                  Descartar as alterações locais deste planejamento e carregar a última revisão salva? O descarte não salva o rascunho nem altera a revisão no
+                  servidor.
                 </p>
                 <div className={styles.actions}>
                   <button
@@ -232,12 +221,7 @@ export function GenerateArea(props: {
                   >
                     Manter alterações locais
                   </button>
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={Boolean(model.busy) || model.saveState === "saving"}
-                    onClick={confirmDiscard}
-                  >
+                  <button type="button" className={buttonClass} disabled={Boolean(model.busy) || model.saveState === "saving"} onClick={confirmDiscard}>
                     Confirmar descarte e carregar revisão salva
                   </button>
                 </div>
@@ -277,12 +261,7 @@ export function GenerateArea(props: {
           </details>
         )}
         {canDefineShifts && input.employees.length > 0 && generationMode !== "REST_ONLY" && !importedClocksActive && (
-          <HoursProposal
-            input={input}
-            officialFpre136EmployeeIds={officialFpre136EmployeeIds}
-            disabled={!model.canEdit}
-            onChange={model.update}
-          />
+          <HoursProposal input={input} officialFpre136EmployeeIds={officialFpre136EmployeeIds} disabled={!model.canEdit} onChange={model.update} />
         )}
         {!approvalRevoked && model.generationBlockedReason && (
           <p role="status" className={styles.muted}>
@@ -291,8 +270,7 @@ export function GenerateArea(props: {
         )}
         {approvalRevoked && (
           <p role="status" className={styles.muted}>
-            A configuração deste rascunho foi revogada. Solicite ao administrador que vincule uma versão vigente para
-            editar ou gerar.
+            A configuração deste rascunho foi revogada. Solicite ao administrador que vincule uma versão vigente para editar ou gerar.
           </p>
         )}
         {!readOnlyDraft && !approvalRevoked && !workspace.canEdit && !model.dirty && (

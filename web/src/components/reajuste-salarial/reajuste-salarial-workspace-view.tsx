@@ -109,7 +109,7 @@ export function ReajusteSalarialWorkspaceView({
               multiple
               className="peer sr-only"
               disabled={model.busy}
-              onChange={(event) => {
+              onChange={event => {
                 model.mergeIncoming(Array.from(event.target.files ?? []));
                 event.target.value = "";
               }}
@@ -125,7 +125,7 @@ export function ReajusteSalarialWorkspaceView({
 
             {model.files.length > 0 ? (
               <ul className="mt-4 space-y-2">
-                {model.files.map((file) => (
+                {model.files.map(file => (
                   <li key={fileKey(file)} className="flex items-center gap-3 rounded-xl border border-app-border bg-app-card px-3 py-3">
                     <CheckCircle2 className="size-4 shrink-0 text-app-lime" />
                     <div className="min-w-0 flex-1">
@@ -159,7 +159,7 @@ export function ReajusteSalarialWorkspaceView({
                 <input
                   type="checkbox"
                   checked={model.excludeAbsentLatest}
-                  onChange={(event) => model.setExcludeAbsentLatest(event.target.checked)}
+                  onChange={event => model.setExcludeAbsentLatest(event.target.checked)}
                   aria-describedby="salary-latest-presence-help"
                   className="mt-0.5 size-4 shrink-0 accent-app-teal"
                 />
@@ -177,7 +177,7 @@ export function ReajusteSalarialWorkspaceView({
                 <input
                   type="checkbox"
                   checked={model.salaryScope === "drivers-forklift"}
-                  onChange={(event) => model.setSalaryScope(event.target.checked ? "drivers-forklift" : "standard")}
+                  onChange={event => model.setSalaryScope(event.target.checked ? "drivers-forklift" : "standard")}
                   aria-controls="salary-scope-percentages"
                   className="mt-0.5 size-4 shrink-0 accent-app-teal"
                 />
@@ -205,7 +205,7 @@ export function ReajusteSalarialWorkspaceView({
                       placeholder="0,00000"
                       value={model.percentage}
                       disabled={model.busy}
-                      onChange={(event) => model.setPercentage(event.target.value.replaceAll(".", ","))}
+                      onChange={event => model.setPercentage(event.target.value.replaceAll(".", ","))}
                       onBlur={() => model.setPercentage(normalizePercentageInput(model.percentage))}
                       className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-surface)]"
                     />
@@ -227,7 +227,7 @@ export function ReajusteSalarialWorkspaceView({
                       placeholder="0,00000"
                       value={model.packerPercentage}
                       disabled={model.busy}
-                      onChange={(event) => model.setPackerPercentage(event.target.value.replaceAll(".", ","))}
+                      onChange={event => model.setPackerPercentage(event.target.value.replaceAll(".", ","))}
                       onBlur={() => model.setPackerPercentage(normalizePercentageInput(model.packerPercentage))}
                       className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-surface)]"
                     />
@@ -250,7 +250,7 @@ export function ReajusteSalarialWorkspaceView({
                     placeholder="0,00000"
                     value={model.driverPercentage}
                     disabled={model.busy}
-                    onChange={(event) => model.setDriverPercentage(event.target.value.replaceAll(".", ","))}
+                    onChange={event => model.setDriverPercentage(event.target.value.replaceAll(".", ","))}
                     onBlur={() => model.setDriverPercentage(normalizePercentageInput(model.driverPercentage))}
                     aria-describedby="salary-adjustment-driver-help"
                     className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 text-base font-bold text-app-fg outline-none transition focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-surface)]"
@@ -270,7 +270,7 @@ export function ReajusteSalarialWorkspaceView({
                 <input
                   type="checkbox"
                   checked={model.includeEvents}
-                  onChange={(event) => model.setIncludeEvents(event.target.checked)}
+                  onChange={event => model.setIncludeEvents(event.target.checked)}
                   aria-controls="advance-optional-events"
                   className="mt-0.5 size-4 shrink-0 accent-app-teal"
                 />
@@ -309,7 +309,7 @@ export function ReajusteSalarialWorkspaceView({
               <div className="mt-5 rounded-xl border app-border-danger app-bg-danger-soft p-4 text-sm app-text-danger" role="alert">
                 <p className="font-bold">Confira os dados antes de gerar o PDF</p>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
-                  {model.state.messages.map((message) => (
+                  {model.state.messages.map(message => (
                     <li key={message}>{message}</li>
                   ))}
                 </ul>

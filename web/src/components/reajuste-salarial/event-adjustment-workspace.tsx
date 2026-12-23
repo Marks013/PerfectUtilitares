@@ -26,9 +26,7 @@ export function useEventAdjustmentWorkspaceController({ files, salaryScope, excl
   const request = useAbortable();
   const analysis = useMutation({ mutationFn: analyzeSalaryEvents, gcTime: 0 });
   const busy = analysis.isPending;
-  const messages = problems.length > 0
-    ? problems
-    : analysis.isError ? failureMessages(analysis.error, "Falha de conexão. Tente novamente.") : [];
+  const messages = problems.length > 0 ? problems : analysis.isError ? failureMessages(analysis.error, "Falha de conexão. Tente novamente.") : [];
   const status = busy ? "analyzing" : messages.length > 0 ? "error" : "idle";
 
   /** Stops a pending analysis, leaving the preview as it is. */
@@ -47,13 +45,16 @@ export function useEventAdjustmentWorkspaceController({ files, salaryScope, excl
   /** Bases removed from the selection take their historical exceptions with them. */
   function datasetChanged(next: File[]) {
     invalidate();
-    setDatasetVersion((current) => current + 1);
-    setValue("overrides", getValues("overrides").filter((row) => next.some((file) => file.name.replace(/\.xlsx$/i, "") === row.competencyKey)));
+    setDatasetVersion(current => current + 1);
+    setValue(
+      "overrides",
+      getValues("overrides").filter(row => next.some(file => file.name.replace(/\.xlsx$/i, "") === row.competencyKey)),
+    );
   }
 
   function reset() {
     invalidate();
-    setDatasetVersion((current) => current + 1);
+    setDatasetVersion(current => current + 1);
     setValue("settings", { ...initialEventSettings });
     setValue("overrides", []);
   }
@@ -96,9 +97,9 @@ export function useEventAdjustmentWorkspaceController({ files, salaryScope, excl
     updateOverride: (competencyKey: string, key: "bonusOldValue" | "sundayOldValue", value: string) => {
       invalidate();
       const current = getValues("overrides");
-      const existing = current.find((row) => row.competencyKey === competencyKey);
+      const existing = current.find(row => row.competencyKey === competencyKey);
       setValue("overrides", [
-        ...current.filter((row) => row.competencyKey !== competencyKey),
+        ...current.filter(row => row.competencyKey !== competencyKey),
         { bonusOldValue: "", sundayOldValue: "", ...existing, competencyKey, [key]: value },
       ]);
     },

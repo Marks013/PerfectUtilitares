@@ -19,5 +19,7 @@ function nextThumbnail() {
 export function queuePdfThumbnail(render: () => Promise<void>) {
   waiting.add(render);
   nextThumbnail();
-  return () => { waiting.delete(render); };
+  return () => {
+    waiting.delete(render);
+  };
 }

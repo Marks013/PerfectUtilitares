@@ -18,14 +18,7 @@ function nonNegativeBigInt(value: number | bigint | undefined) {
   return BigInt(Math.trunc(value));
 }
 
-export async function recordUserUsage({
-  userId,
-  module,
-  operation,
-  inputBytes,
-  outputBytes,
-  count = 1,
-}: RecordUsageInput) {
+export async function recordUserUsage({ userId, module, operation, inputBytes, outputBytes, count = 1 }: RecordUsageInput) {
   if (!userId || count <= 0) return;
 
   const date = getUsageDate();

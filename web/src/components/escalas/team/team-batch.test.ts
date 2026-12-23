@@ -4,8 +4,17 @@ import { newEmployee, newInput } from "../workspace/workspace-model";
 
 function team(branch = "07") {
   const input = newInput(branch, "Filial sintética", "2026-12", 42);
-  const person = (id: string, registration: string, extra = {}) => ({ ...newEmployee(42), id, registration, name: `Pessoa ${id}`,
-    sector: "Caixa", role: "Operadora", activeFrom: "2026-01-01", scheduleMode: "UNTIMED" as const, ...extra });
+  const person = (id: string, registration: string, extra = {}) => ({
+    ...newEmployee(42),
+    id,
+    registration,
+    name: `Pessoa ${id}`,
+    sector: "Caixa",
+    role: "Operadora",
+    activeFrom: "2026-01-01",
+    scheduleMode: "UNTIMED" as const,
+    ...extra,
+  });
   input.employees = [person("a", "01"), person("b", "02"), person("c", "03", { sector: "Afastados" })];
   return input;
 }
@@ -36,8 +45,7 @@ describe("ações em lote da equipe", () => {
     const result = batchFixedRest(first, all, ["keep", 2]);
     expect(result.skipped).toEqual(["Pessoa a"]);
     expect(result.changed).toBe(1);
-    expect(batchSummary("Folgas fixas aplicadas", result))
-      .toBe("Folgas fixas aplicadas: 1 pessoa. Ficaram como estavam, confira em Configurar: Pessoa a.");
+    expect(batchSummary("Folgas fixas aplicadas", result)).toBe("Folgas fixas aplicadas: 1 pessoa. Ficaram como estavam, confira em Configurar: Pessoa a.");
   });
 
   it("recusa três descansos onde o domingo é fechado", () => {

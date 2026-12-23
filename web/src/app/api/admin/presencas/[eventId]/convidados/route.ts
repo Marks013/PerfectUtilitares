@@ -11,15 +11,8 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  presenceGuestCreateSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
-import {
-  generatePresenceInvitationToken,
-  generatePresenceShortCode,
-  hashPresenceSecret,
-} from "@/lib/presence/tokens";
+import { presenceGuestCreateSchema, zodPresenceIssues } from "@/lib/presence/schema";
+import { generatePresenceInvitationToken, generatePresenceShortCode, hashPresenceSecret } from "@/lib/presence/tokens";
 import { defaultPresenceAccessExpiry } from "@/lib/presence/access-expiry";
 import { prisma } from "@/lib/prisma";
 
@@ -39,11 +32,7 @@ export async function POST(request: Request, context: RouteContext) {
 
   const tenantId = guard.session.user.tenantId;
   if (!tenantId) {
-    return jsonError(
-      403,
-      "ADMIN_TENANT_REQUIRED",
-      "Vincule o administrador a uma empresa para convidar pessoas.",
-    );
+    return jsonError(403, "ADMIN_TENANT_REQUIRED", "Vincule o administrador a uma empresa para convidar pessoas.");
   }
 
   const originError = requireSameOrigin(request);
@@ -67,12 +56,7 @@ export async function POST(request: Request, context: RouteContext) {
 
   const parsed = presenceGuestCreateSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise os dados da pessoa convidada.",
-      zodPresenceIssues(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise os dados da pessoa convidada.", zodPresenceIssues(parsed.error));
   }
 
   const { eventId } = await context.params;
@@ -86,9 +70,7 @@ export async function POST(request: Request, context: RouteContext) {
 
   const invitationToken = generatePresenceInvitationToken();
   const shortCode = generatePresenceShortCode();
-  const accessExpiresAt = parsed.data.accessExpiresAt
-    ? new Date(parsed.data.accessExpiresAt)
-    : defaultPresenceAccessExpiry(event.startsAt);
+  const accessExpiresAt = parsed.data.accessExpiresAt ? new Date(parsed.data.accessExpiresAt) : defaultPresenceAccessExpiry(event.startsAt);
 
   try {
     const guest = await prisma.presenceGuest.create({
@@ -118,10 +100,7 @@ export async function POST(request: Request, context: RouteContext) {
       },
     });
 
-    const invitationUrl = new URL(
-      `/presenca/${event.eventSlug}/${guest.guestSlug}`,
-      invitationBaseUrl(request),
-    );
+    const invitationUrl = new URL(`/presenca/${event.eventSlug}/${guest.guestSlug}`, invitationBaseUrl(request));
     invitationUrl.hash = invitationToken;
     const shortUrl = new URL(`/p/${shortCode}`, invitationBaseUrl(request));
 
@@ -137,15 +116,8 @@ export async function POST(request: Request, context: RouteContext) {
       },
     );
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return jsonError(
-        409,
-        "GUEST_EXISTS",
-        "Já existe uma pessoa com este endereço ou e-mail neste evento.",
-      );
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return jsonError(409, "GUEST_EXISTS", "Já existe uma pessoa com este endereço ou e-mail neste evento.");
     }
     throw error;
   }

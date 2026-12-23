@@ -42,9 +42,7 @@ describe("loginAction", () => {
   it("passes normalized credentials to the shared authentication boundary", async () => {
     mocks.signIn.mockResolvedValue(undefined);
 
-    await expect(loginAction(loginForm())).rejects.toThrow(
-      "REDIRECT:/jornada",
-    );
+    await expect(loginAction(loginForm())).rejects.toThrow("REDIRECT:/jornada");
 
     expect(mocks.signIn).toHaveBeenCalledWith("credentials", {
       email: "user@example.com",
@@ -57,9 +55,7 @@ describe("loginAction", () => {
   it("redirects authentication failures without losing the callback URL", async () => {
     mocks.signIn.mockRejectedValueOnce(new mocks.AuthError());
 
-    await expect(loginAction(loginForm())).rejects.toThrow(
-      "REDIRECT:/login?error=credentials&callbackUrl=%2Fjornada",
-    );
+    await expect(loginAction(loginForm())).rejects.toThrow("REDIRECT:/login?error=credentials&callbackUrl=%2Fjornada");
     expect(mocks.redirect).not.toHaveBeenCalledWith("/jornada");
   });
 
@@ -68,35 +64,26 @@ describe("loginAction", () => {
     error.code = "rate-73";
     mocks.signIn.mockRejectedValueOnce(error);
 
-    await expect(loginAction(loginForm())).rejects.toThrow(
-      "REDIRECT:/login?error=CredentialsSignin&code=rate-73&callbackUrl=%2Fjornada",
-    );
+    await expect(loginAction(loginForm())).rejects.toThrow("REDIRECT:/login?error=CredentialsSignin&code=rate-73&callbackUrl=%2Fjornada");
   });
 
   it("reports a failure inside authentication as temporary unavailability, not as a wrong password", async () => {
     const error = Object.assign(new mocks.AuthError(), { type: "CallbackRouteError" });
     mocks.signIn.mockRejectedValueOnce(error);
 
-    await expect(loginAction(loginForm())).rejects.toThrow(
-      "REDIRECT:/login?error=unavailable&callbackUrl=%2Fjornada",
-    );
+    await expect(loginAction(loginForm())).rejects.toThrow("REDIRECT:/login?error=unavailable&callbackUrl=%2Fjornada");
   });
 
-  it.each([
-    "/\\attacker.example",
-    "/\t/attacker.example",
-    "/.//attacker.example",
-    "//attacker.example",
-    "https://attacker.example/x",
-    "attacker.example",
-    "",
-  ])("never leaves the site after login for callbackUrl %j", async (callbackUrl) => {
-    mocks.signIn.mockResolvedValue(undefined);
-    const form = loginForm();
-    form.set("callbackUrl", callbackUrl);
+  it.each(["/\\attacker.example", "/\t/attacker.example", "/.//attacker.example", "//attacker.example", "https://attacker.example/x", "attacker.example", ""])(
+    "never leaves the site after login for callbackUrl %j",
+    async callbackUrl => {
+      mocks.signIn.mockResolvedValue(undefined);
+      const form = loginForm();
+      form.set("callbackUrl", callbackUrl);
 
-    await expect(loginAction(form)).rejects.toThrow(/^REDIRECT:\/dashboard$/);
-  });
+      await expect(loginAction(form)).rejects.toThrow(/^REDIRECT:\/dashboard$/);
+    },
+  );
 
   it("keeps the path, query and fragment of a local callback", async () => {
     mocks.signIn.mockResolvedValue(undefined);

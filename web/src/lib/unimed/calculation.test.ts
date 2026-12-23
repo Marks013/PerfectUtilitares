@@ -6,9 +6,7 @@ import { unimedCalculationInputSchema } from "@/lib/unimed/schema";
 describe("Unimed calculation engine", () => {
   it("reproduces every audited calculation reference", () => {
     for (const reference of goldenMaster.cases) {
-      const result = calculateUnimed(
-        unimedCalculationInputSchema.parse(reference.calculationInput),
-      );
+      const result = calculateUnimed(unimedCalculationInputSchema.parse(reference.calculationInput));
 
       expect(result).toMatchObject(reference.expected);
       if ("display" in reference && reference.display) {
@@ -18,24 +16,18 @@ describe("Unimed calculation engine", () => {
   });
 
   it("locks the critical matrix covered by the reference set", () => {
-    const inputs = goldenMaster.cases.map((reference) =>
-      unimedCalculationInputSchema.parse(reference.calculationInput),
-    );
-    const reasons = new Set(inputs.map((input) => input.reasonCode));
-    const dependentCounts = new Set(
-      inputs.map((input) => input.dependents.length),
-    );
+    const inputs = goldenMaster.cases.map(reference => unimedCalculationInputSchema.parse(reference.calculationInput));
+    const reasons = new Set(inputs.map(input => input.reasonCode));
+    const dependentCounts = new Set(inputs.map(input => input.dependents.length));
     const monthLengths = new Set(
-      inputs.map((input) => {
+      inputs.map(input => {
         const [year, month] = input.exclusionDate.split("-").map(Number);
         return new Date(Date.UTC(year, month, 0)).getUTCDate();
       }),
     );
 
     expect(reasons).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8]));
-    expect([...dependentCounts]).toEqual(
-      expect.arrayContaining([0, 1, 4, 5, 6]),
-    );
+    expect([...dependentCounts]).toEqual(expect.arrayContaining([0, 1, 4, 5, 6]));
     expect([...monthLengths]).toEqual(expect.arrayContaining([28, 29, 30, 31]));
   });
 
@@ -251,28 +243,16 @@ describe("Unimed calculation engine", () => {
   });
 
   it("maps reasons 1, 2 and 8 to the documents used by the workbook", () => {
-    const base = unimedCalculationInputSchema.parse(
-      goldenMaster.cases[0].calculationInput,
-    );
+    const base = unimedCalculationInputSchema.parse(goldenMaster.cases[0].calculationInput);
 
-    expect(calculateUnimed({ ...base, reasonCode: 1 }).documentKind).toBe(
-      "RN561",
-    );
-    expect(calculateUnimed({ ...base, reasonCode: 2 }).documentKind).toBe(
-      "RN561",
-    );
-    expect(calculateUnimed({ ...base, reasonCode: 8 }).documentKind).toBe(
-      "INACTIVE_TERM",
-    );
-    expect(calculateUnimed({ ...base, reasonCode: 4 }).documentKind).toBe(
-      "NONE",
-    );
+    expect(calculateUnimed({ ...base, reasonCode: 1 }).documentKind).toBe("RN561");
+    expect(calculateUnimed({ ...base, reasonCode: 2 }).documentKind).toBe("RN561");
+    expect(calculateUnimed({ ...base, reasonCode: 8 }).documentKind).toBe("INACTIVE_TERM");
+    expect(calculateUnimed({ ...base, reasonCode: 4 }).documentKind).toBe("NONE");
   });
 
   it("rounds decimal half up without binary floating-point drift", () => {
-    const base = unimedCalculationInputSchema.parse(
-      goldenMaster.cases[0].calculationInput,
-    );
+    const base = unimedCalculationInputSchema.parse(goldenMaster.cases[0].calculationInput);
     const result = calculateUnimed({
       ...base,
       billingClosure: "OPEN",
@@ -322,29 +302,16 @@ describe("Unimed calculation engine", () => {
       const employeeFullRefund = Number(result.employeeFullRefund);
       const companyFullRefund = Number(result.companyFullRefund);
 
-      expect(
-        [
-          invoiceTotal,
-          usedProrata,
-          invoiceRefund,
-          payrollCharge,
-          employeeFullRefund,
-          companyFullRefund,
-        ].every(Number.isFinite),
-      ).toBe(true);
+      expect([invoiceTotal, usedProrata, invoiceRefund, payrollCharge, employeeFullRefund, companyFullRefund].every(Number.isFinite)).toBe(true);
       expect(invoiceTotal).toBeGreaterThanOrEqual(0);
       expect(usedProrata).toBeGreaterThanOrEqual(0);
       expect(usedProrata).toBeLessThanOrEqual(invoiceTotal);
       expect(invoiceRefund).toBeGreaterThanOrEqual(0);
       expect(invoiceRefund).toBeLessThanOrEqual(invoiceTotal * 2);
-      expect(Number((employeeFullRefund + companyFullRefund).toFixed(2))).toBe(
-        invoiceRefund,
-      );
+      expect(Number((employeeFullRefund + companyFullRefund).toFixed(2))).toBe(invoiceRefund);
       expect(result.refundDays).toBeGreaterThanOrEqual(0);
       expect(result.refundDays).toBeLessThanOrEqual(31);
-      expect(result.documentKind).toBe(
-        reasonCode <= 2 ? "RN561" : reasonCode === 8 ? "INACTIVE_TERM" : "NONE",
-      );
+      expect(result.documentKind).toBe(reasonCode <= 2 ? "RN561" : reasonCode === 8 ? "INACTIVE_TERM" : "NONE");
     }
   });
 });

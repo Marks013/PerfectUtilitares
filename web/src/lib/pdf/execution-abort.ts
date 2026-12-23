@@ -4,10 +4,7 @@ import { addAbortListener } from "node:events";
 
 const pdfExecution = new AsyncLocalStorage<AbortSignal | undefined>();
 
-export function runWithPdfAbortSignal<T>(
-  signal: AbortSignal | undefined,
-  task: () => T,
-): T {
+export function runWithPdfAbortSignal<T>(signal: AbortSignal | undefined, task: () => T): T {
   return pdfExecution.run(signal, task);
 }
 

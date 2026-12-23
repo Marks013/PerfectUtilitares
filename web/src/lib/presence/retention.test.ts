@@ -26,12 +26,7 @@ describe("presence retention", () => {
     mocks.deleteWebhooks.mockReturnValue("webhooks-query");
     mocks.deleteEvents.mockReturnValue("events-query");
     mocks.deletePhotos.mockReturnValue("photos-query");
-    mocks.transaction.mockResolvedValue([
-      { count: 3 },
-      { count: 4 },
-      { count: 1 },
-      { count: 2 },
-    ]);
+    mocks.transaction.mockResolvedValue([{ count: 3 }, { count: 4 }, { count: 1 }, { count: 2 }]);
   });
 
   it("deletes only expired sessions, old webhook events and archived events", async () => {
@@ -45,23 +40,21 @@ describe("presence retention", () => {
     expect(mocks.deletePhotos).toHaveBeenCalledWith({
       where: {
         createdAt: { lt: new Date("2026-08-12T12:00:00.000Z") },
-        events: { none: {} }, templates: { none: {} },
+        events: { none: {} },
+        templates: { none: {} },
       },
     });
     expect(mocks.deleteEvents).toHaveBeenCalledWith({
       where: { status: "ARCHIVED", retentionUntil: { lte: now } },
     });
     expect(mocks.deleteWebhooks).toHaveBeenCalledWith({
-      where: { OR: [
-        { createdAt: { lte: new Date(now.getTime() - 180 * 86_400_000) } },
-        { deliveryId: null, createdAt: { lte: new Date(now.getTime() - 86_400_000) } },
-      ] },
+      where: {
+        OR: [
+          { createdAt: { lte: new Date(now.getTime() - 180 * 86_400_000) } },
+          { deliveryId: null, createdAt: { lte: new Date(now.getTime() - 86_400_000) } },
+        ],
+      },
     });
-    expect(mocks.transaction).toHaveBeenCalledWith([
-      "sessions-query",
-      "webhooks-query",
-      "events-query",
-      "photos-query",
-    ]);
+    expect(mocks.transaction).toHaveBeenCalledWith(["sessions-query", "webhooks-query", "events-query", "photos-query"]);
   });
 });

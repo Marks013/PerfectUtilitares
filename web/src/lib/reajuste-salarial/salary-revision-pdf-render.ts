@@ -1,19 +1,7 @@
 import { formatCents, formatPercentage } from "./money";
-import type {
-  AppliedSalaryRevisionEmployee,
-  SalaryRevisionBranchGroup,
-  SalaryRevisionReport,
-} from "./salary-revision-types";
+import type { AppliedSalaryRevisionEmployee, SalaryRevisionBranchGroup, SalaryRevisionReport } from "./salary-revision-types";
 
-type ColumnKind =
-  | "registration"
-  | "name"
-  | "role"
-  | "current"
-  | "application"
-  | "percentage"
-  | "adjustment"
-  | "new";
+type ColumnKind = "registration" | "name" | "role" | "current" | "application" | "percentage" | "adjustment" | "new";
 
 type Column = {
   kind: ColumnKind;
@@ -37,15 +25,11 @@ const BRANCH_HEIGHT = 22;
 const FOOTER_RESERVE = 18;
 
 function percentageLabel(report: SalaryRevisionReport) {
-  return report.generalPercentageBasisPoints === null
-    ? "não aplicado"
-    : formatPercentage(report.generalPercentageBasisPoints);
+  return report.generalPercentageBasisPoints === null ? "não aplicado" : formatPercentage(report.generalPercentageBasisPoints);
 }
 
 function scopeLabel(report: SalaryRevisionReport) {
-  return report.adjustmentScope === "rules_only"
-    ? "Somente selecionados nas regras"
-    : "Todos os colaboradores";
+  return report.adjustmentScope === "rules_only" ? "Somente selecionados nas regras" : "Todos os colaboradores";
 }
 
 function columns(usableWidth: number, left: number) {
@@ -62,21 +46,14 @@ function columns(usableWidth: number, left: number) {
   const totalWeight = definitions.reduce((sum, item) => sum + item.weight, 0);
   let cursor = left;
   return definitions.map((definition, index): Column => {
-    const width =
-      index === definitions.length - 1
-        ? left + usableWidth - cursor
-        : (usableWidth * definition.weight) / totalWeight;
+    const width = index === definitions.length - 1 ? left + usableWidth - cursor : (usableWidth * definition.weight) / totalWeight;
     const column = { ...definition, x: cursor, width };
     cursor += width;
     return column;
   });
 }
 
-function cellValue(
-  employee: AppliedSalaryRevisionEmployee,
-  column: Column,
-  report: SalaryRevisionReport,
-) {
+function cellValue(employee: AppliedSalaryRevisionEmployee, column: Column, report: SalaryRevisionReport) {
   if (column.kind === "registration") return employee.registration;
   if (column.kind === "name") return employee.employeeName;
   if (column.kind === "role") return employee.role;
@@ -87,14 +64,11 @@ function cellValue(
     if (employee.application.kind === "special" && employee.application.percentageBasisPoints !== undefined) {
       return formatPercentage(employee.application.percentageBasisPoints);
     }
-    return employee.application.kind === "general" &&
-      report.generalPercentageBasisPoints !== null
+    return employee.application.kind === "general" && report.generalPercentageBasisPoints !== null
       ? formatPercentage(report.generalPercentageBasisPoints)
       : "—";
   }
-  return employee.application.kind === "general"
-    ? "Percentual geral"
-    : employee.application.ruleName;
+  return employee.application.kind === "general" ? "Percentual geral" : employee.application.ruleName;
 }
 
 function clippedText(
@@ -125,19 +99,11 @@ function clippedText(
   doc.restore();
 }
 
-function pageHeader(
-  doc: PDFKit.PDFDocument,
-  report: SalaryRevisionReport,
-  firstPage: boolean,
-) {
+function pageHeader(doc: PDFKit.PDFDocument, report: SalaryRevisionReport, firstPage: boolean) {
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
   if (!firstPage) {
-    doc
-      .fillColor(COLORS.brand)
-      .font("Helvetica-Bold")
-      .fontSize(12)
-      .text("Reajuste Salarial", left, doc.page.margins.top, { width: 260 });
+    doc.fillColor(COLORS.brand).font("Helvetica-Bold").fontSize(12).text("Reajuste Salarial", left, doc.page.margins.top, { width: 260 });
     doc
       .fillColor(COLORS.muted)
       .font("Helvetica")
@@ -204,9 +170,7 @@ function pageHeader(
 
 function tableHeader(doc: PDFKit.PDFDocument, reportColumns: Column[], y: number) {
   for (const column of reportColumns) {
-    doc
-      .rect(column.x, y, column.width, HEADER_HEIGHT)
-      .fillAndStroke(COLORS.brand, COLORS.white);
+    doc.rect(column.x, y, column.width, HEADER_HEIGHT).fillAndStroke(COLORS.brand, COLORS.white);
     clippedText(doc, column.label, column, y, HEADER_HEIGHT, {
       align: column.kind === "name" || column.kind === "role" ? "left" : "center",
       font: "Helvetica-Bold",
@@ -217,12 +181,7 @@ function tableHeader(doc: PDFKit.PDFDocument, reportColumns: Column[], y: number
   return y + HEADER_HEIGHT;
 }
 
-function branchBand(
-  doc: PDFKit.PDFDocument,
-  group: SalaryRevisionBranchGroup,
-  y: number,
-  continuation: boolean,
-) {
+function branchBand(doc: PDFKit.PDFDocument, group: SalaryRevisionBranchGroup, y: number, continuation: boolean) {
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
   doc.rect(left, y, width, BRANCH_HEIGHT).fillAndStroke(COLORS.branch, COLORS.border);
@@ -245,21 +204,12 @@ function branchBand(
   return y + BRANCH_HEIGHT;
 }
 
-function rowHeight(
-  doc: PDFKit.PDFDocument,
-  reportColumns: Column[],
-  employee: AppliedSalaryRevisionEmployee,
-  report: SalaryRevisionReport,
-) {
+function rowHeight(doc: PDFKit.PDFDocument, reportColumns: Column[], employee: AppliedSalaryRevisionEmployee, report: SalaryRevisionReport) {
   doc.font("Helvetica").fontSize(7.5);
   const height = Math.max(
     ...reportColumns
-      .filter((column) =>
-        column.kind === "name" ||
-        column.kind === "role" ||
-        column.kind === "application",
-      )
-      .map((column) =>
+      .filter(column => column.kind === "name" || column.kind === "role" || column.kind === "application")
+      .map(column =>
         doc.heightOfString(cellValue(employee, column, report), {
           width: column.width - 6,
           lineGap: 0,
@@ -269,30 +219,25 @@ function rowHeight(
   return Math.max(20, Math.ceil(height + 6));
 }
 
-function totalsRow(
-  doc: PDFKit.PDFDocument,
-  reportColumns: Column[],
-  label: string,
-  current: bigint,
-  adjustment: bigint,
-  updated: bigint,
-  y: number,
-) {
+function totalsRow(doc: PDFKit.PDFDocument, reportColumns: Column[], label: string, current: bigint, adjustment: bigint, updated: bigint, y: number) {
   const height = 26;
-  const labelColumns = reportColumns.filter((column) =>
-    column.kind === "registration" || column.kind === "name" || column.kind === "role",
-  );
+  const labelColumns = reportColumns.filter(column => column.kind === "registration" || column.kind === "name" || column.kind === "role");
   const labelColumn: Column = {
     ...labelColumns[0],
     width: labelColumns.reduce((total, column) => total + column.width, 0),
   };
   doc.rect(labelColumn.x, y, labelColumn.width, height).fillAndStroke(COLORS.branch, COLORS.border);
   clippedText(doc, label, labelColumn, y, height, { font: "Helvetica-Bold" });
-  for (const column of reportColumns.filter((item) => !labelColumns.includes(item))) {
+  for (const column of reportColumns.filter(item => !labelColumns.includes(item))) {
     doc.rect(column.x, y, column.width, height).fillAndStroke(COLORS.branch, COLORS.border);
-    const value = column.kind === "current" ? formatCents(current)
-      : column.kind === "adjustment" ? formatCents(adjustment)
-        : column.kind === "new" ? formatCents(updated) : "";
+    const value =
+      column.kind === "current"
+        ? formatCents(current)
+        : column.kind === "adjustment"
+          ? formatCents(adjustment)
+          : column.kind === "new"
+            ? formatCents(updated)
+            : "";
     clippedText(doc, value, column, y, height, { align: "right", font: "Helvetica-Bold" });
   }
   return y + height;
@@ -308,16 +253,9 @@ function employeeRow(
   striped: boolean,
 ) {
   for (const column of reportColumns) {
-    doc
-      .rect(column.x, y, column.width, height)
-      .fillAndStroke(striped ? COLORS.stripe : COLORS.white, COLORS.border);
+    doc.rect(column.x, y, column.width, height).fillAndStroke(striped ? COLORS.stripe : COLORS.white, COLORS.border);
     clippedText(doc, cellValue(employee, column, report), column, y, height, {
-      align:
-        column.kind === "current" ||
-        column.kind === "adjustment" ||
-        column.kind === "new"
-          ? "right"
-          : "left",
+      align: column.kind === "current" || column.kind === "adjustment" || column.kind === "new" ? "right" : "left",
       font: column.kind === "new" ? "Helvetica-Bold" : "Helvetica",
     });
   }
@@ -331,7 +269,11 @@ function footers(doc: PDFKit.PDFDocument, report: SalaryRevisionReport) {
     const left = doc.page.margins.left;
     const right = doc.page.width - doc.page.margins.right;
     const y = doc.page.height - doc.page.margins.bottom - 9;
-    doc.moveTo(left, y - 4).lineTo(right, y - 4).strokeColor(COLORS.border).stroke();
+    doc
+      .moveTo(left, y - 4)
+      .lineTo(right, y - 4)
+      .strokeColor(COLORS.border)
+      .stroke();
     doc.fillColor(COLORS.muted).font("Helvetica").fontSize(6.5);
     doc.text("PerfectUtilitares", left, y, { width: 160, lineBreak: false });
     if (pageIndex === range.start) {
@@ -341,19 +283,15 @@ function footers(doc: PDFKit.PDFDocument, report: SalaryRevisionReport) {
         lineBreak: false,
       });
     }
-    doc.text(
-      `Página ${pageIndex - range.start + 1} de ${range.count} | ${report.parserProfile}`,
-      right - 210,
-      y,
-      { width: 210, align: "right", lineBreak: false },
-    );
+    doc.text(`Página ${pageIndex - range.start + 1} de ${range.count} | ${report.parserProfile}`, right - 210, y, {
+      width: 210,
+      align: "right",
+      lineBreak: false,
+    });
   }
 }
 
-export function drawSalaryRevisionReport(
-  doc: PDFKit.PDFDocument,
-  report: SalaryRevisionReport,
-) {
+export function drawSalaryRevisionReport(doc: PDFKit.PDFDocument, report: SalaryRevisionReport) {
   const left = doc.page.margins.left;
   const usableWidth = doc.page.width - left - doc.page.margins.right;
   const reportColumns = columns(usableWidth, left);
@@ -378,12 +316,28 @@ export function drawSalaryRevisionReport(
       y = employeeRow(doc, reportColumns, employee, report, y, height, striped);
       striped = !striped;
     }
-    y = totalsRow(doc, reportColumns, `Total ${group.branchAlias} | ${group.employeeCount.toLocaleString("pt-BR")} colaboradores`, group.currentPayrollCents, group.adjustmentSubtotalCents, group.newPayrollCents, y);
+    y = totalsRow(
+      doc,
+      reportColumns,
+      `Total ${group.branchAlias} | ${group.employeeCount.toLocaleString("pt-BR")} colaboradores`,
+      group.currentPayrollCents,
+      group.adjustmentSubtotalCents,
+      group.newPayrollCents,
+      y,
+    );
   }
   if (y + 32 > contentBottom) {
     doc.addPage();
     y = tableHeader(doc, reportColumns, pageHeader(doc, report, false));
   }
-  totalsRow(doc, reportColumns, `Total geral | ${report.employeeCount.toLocaleString("pt-BR")} colaboradores`, report.currentPayrollCents, report.totalAdjustmentCents, report.newPayrollCents, y + 6);
+  totalsRow(
+    doc,
+    reportColumns,
+    `Total geral | ${report.employeeCount.toLocaleString("pt-BR")} colaboradores`,
+    report.currentPayrollCents,
+    report.totalAdjustmentCents,
+    report.newPayrollCents,
+    y + 6,
+  );
   footers(doc, report);
 }

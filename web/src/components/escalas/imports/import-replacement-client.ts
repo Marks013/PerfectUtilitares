@@ -79,7 +79,7 @@ const previewSchema = z.object({
           needsSex: z.boolean(),
           needsAdmission: z.boolean(),
         })
-        .refine((row) => row.needsSex || row.needsAdmission),
+        .refine(row => row.needsSex || row.needsAdmission),
     )
     .max(250)
     .optional(),
@@ -136,11 +136,11 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
   const missingDetails = p.missingEmployeeDetails ?? [];
   const missingJourneys = new Set(p.missingJourneyCodes ?? []);
   const creatableJourneys = p.creatableJourneyCodes ?? [];
-  const journeyBlockers = p.blockers.filter((item) => item.code === "SOURCE_JOURNEY_CODE").length;
-  const unresolved = missing.some((row) => !row.resolved);
-  const people = new Map((workspace.input.employees ?? []).map((person) => [person.id, person.registration]));
+  const journeyBlockers = p.blockers.filter(item => item.code === "SOURCE_JOURNEY_CODE").length;
+  const unresolved = missing.some(row => !row.resolved);
+  const people = new Map((workspace.input.employees ?? []).map(person => [person.id, person.registration]));
   const preservedAbsences = new Set(
-    (workspace.input.assignments ?? []).filter((day) => day.kind === "ABSENCE").map((day) => JSON.stringify([day.employeeId, day.date])),
+    (workspace.input.assignments ?? []).filter(day => day.kind === "ABSENCE").map(day => JSON.stringify([day.employeeId, day.date])),
   );
   if (
     n.addedPeople !== i.people.added.length ||
@@ -162,7 +162,7 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
         !["FPRE136", "ESCALA_TEMPLATE"].includes(p.layout) ||
         p.canApply ||
         p.effect.noChanges ||
-        new Set(missingDetails.map((row) => row.registration)).size !== missingDetails.length)) ||
+        new Set(missingDetails.map(row => row.registration)).size !== missingDetails.length)) ||
     (p.missingJourneyCodes &&
       (p.purpose !== "EMPLOYEES" ||
         p.layout !== "FPRE136" ||
@@ -171,9 +171,9 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
         missingJourneys.size !== p.missingJourneyCodes.length ||
         missingJourneys.size !== journeyBlockers)) ||
     new Set(creatableJourneys).size !== creatableJourneys.length ||
-    creatableJourneys.some((markings) => !missingJourneys.has(markings)) ||
+    creatableJourneys.some(markings => !missingJourneys.has(markings)) ||
     new Set(missing.map(({ line }) => line)).size !== missing.length ||
-    missing.some((row) => row.resolved && !corrections.has(row.line)) ||
+    missing.some(row => row.resolved && !corrections.has(row.line)) ||
     (unresolved && n.removedPeople > 0) ||
     ((p.canApply || p.effect.noChanges) && (unresolved || corrections.size !== missing.length)) ||
     (p.effect.noChanges &&
@@ -188,9 +188,9 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
     (p.canApply && (!p.coverage.completeScopeConfirmed || p.blockers.length > 0 || p.layout === "UNRECOGNIZED")) ||
     (p.canApply &&
       (p.purpose === "EMPLOYEES" ? n.addedPeople + n.updatedPeople + n.unchangedPeople === 0 : n.addedAbsenceDays + n.unchangedAbsenceDays === 0)) ||
-    [...i.absences.added, ...i.absences.removed, ...i.assignments].some((d) => d.date < command.startDate || d.date > command.endDate) ||
+    [...i.absences.added, ...i.absences.removed, ...i.assignments].some(d => d.date < command.startDate || d.date > command.endDate) ||
     i.absences.unchanged.some(
-      (d) =>
+      d =>
         d.date < workspace.input.startDate ||
         d.date > workspace.input.endDate ||
         people.get(d.employeeId) !== d.registration ||
@@ -223,7 +223,7 @@ export async function requestImportReplacement(
     combined.throwIfAborted();
     return await Promise.race([
       (async () => {
-        const fileHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), (byte) =>
+        const fileHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), byte =>
           byte.toString(16).padStart(2, "0"),
         ).join("");
         combined.throwIfAborted();

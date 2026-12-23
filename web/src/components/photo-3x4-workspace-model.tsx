@@ -1,15 +1,8 @@
 "use client";
 
 import { downloadBlob } from "./download-blob";
-import type {
-  Area,
-  MediaSize,
-  Size,
-} from "react-easy-crop";
-import {
-  PHOTO_DEFAULTS,
-  type PhotoSettings,
-} from "@/lib/photos/schema";
+import type { Area, MediaSize, Size } from "react-easy-crop";
+import { PHOTO_DEFAULTS, type PhotoSettings } from "@/lib/photos/schema";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 export type ResultFile = {
   blob: Blob;
@@ -96,13 +89,7 @@ export function describePhotoZipResult(headers: Headers, requestedCount: number)
   const failed = readCount("X-Error-Count");
   const total = readCount("X-Total-Count");
 
-  if (
-    total !== requestedCount ||
-    !Number.isSafeInteger(processed) ||
-    !Number.isSafeInteger(failed) ||
-    processed <= 0 ||
-    processed + failed !== total
-  ) {
+  if (total !== requestedCount || !Number.isSafeInteger(processed) || !Number.isSafeInteger(failed) || processed <= 0 || processed + failed !== total) {
     return { label: "Confira quantas fotos entraram no ZIP.", hasWarning: true };
   }
 
@@ -141,12 +128,8 @@ export function getManualCrop(state: EditorState) {
   return state.cropMode === "manual" ? state.croppedArea : null;
 }
 
-export function appendBatchPhotoEdits(
-  formData: FormData,
-  files: File[],
-  editorStates: Record<string, EditorState>,
-) {
-  const edits = files.map((file) => {
+export function appendBatchPhotoEdits(formData: FormData, files: File[], editorStates: Record<string, EditorState>) {
+  const edits = files.map(file => {
     const state = getEditorState(editorStates, getFileKey(file));
     return {
       brightness: state.brightness,
@@ -161,12 +144,7 @@ export function loadImage(url: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () =>
-      reject(
-        new Error(
-          "Não foi possível pré-visualizar a foto. Verifique se o arquivo é JPG, PNG ou WEBP.",
-        ),
-      );
+    image.onerror = () => reject(new Error("Não foi possível pré-visualizar a foto. Verifique se o arquivo é JPG, PNG ou WEBP."));
     image.src = url;
   });
 }
@@ -233,15 +211,11 @@ export function detectFaceInFrame(file: File, timeoutMs: number) {
         return;
       }
 
-      finishError(
-        new Error(event.data.error ?? "Falha ao detectar rosto automaticamente."),
-      );
+      finishError(new Error(event.data.error ?? "Falha ao detectar rosto automaticamente."));
     }
 
     timeout = window.setTimeout(() => {
-      finishError(
-        new Error("Detecção demorou demais. Tente novamente ou use o recorte manual."),
-      );
+      finishError(new Error("Detecção demorou demais. Tente novamente ou use o recorte manual."));
     }, timeoutMs);
 
     iframe.onload = () => {
@@ -268,11 +242,8 @@ export function detectFaceInFrame(file: File, timeoutMs: number) {
   });
 }
 
-export function getEditorState(
-  states: Record<string, EditorState>,
-  key: string | null,
-) {
-  return key ? states[key] ?? DEFAULT_EDITOR_STATE : DEFAULT_EDITOR_STATE;
+export function getEditorState(states: Record<string, EditorState>, key: string | null) {
+  return key ? (states[key] ?? DEFAULT_EDITOR_STATE) : DEFAULT_EDITOR_STATE;
 }
 
 export function isSameFileName(a: string, b: string) {
@@ -283,18 +254,18 @@ export function isSameFileName(a: string, b: string) {
 export function mergePhotoFiles(current: File[], incoming: File[], selectedIndex: number) {
   const files = [...current];
   for (const file of incoming) {
-    const existing = files.findIndex((item) => isSameFileName(item.name, file.name));
+    const existing = files.findIndex(item => isSameFileName(item.name, file.name));
     if (existing >= 0) files[existing] = file;
     else files.push(file);
   }
   const selectedName = current[selectedIndex]?.name;
-  const index = selectedName ? files.findIndex((file) => isSameFileName(file.name, selectedName)) : 0;
+  const index = selectedName ? files.findIndex(file => isSameFileName(file.name, selectedName)) : 0;
   return { files, selectedIndex: index >= 0 ? index : Math.max(0, files.length - 1) };
 }
 
 export function getPhotoFormErrorMessages(errors: Record<string, unknown>) {
   const messages = Object.values(errors)
-    .map((error) => {
+    .map(error => {
       if (!error || typeof error !== "object" || !("message" in error)) {
         return null;
       }
@@ -304,7 +275,5 @@ export function getPhotoFormErrorMessages(errors: Record<string, unknown>) {
     })
     .filter((message): message is string => Boolean(message));
 
-  return messages.length
-    ? messages
-    : ["Revise formato, qualidade e borda antes de processar."];
+  return messages.length ? messages : ["Revise formato, qualidade e borda antes de processar."];
 }

@@ -19,7 +19,10 @@ function applyToSelected(input: EscalaInput, ids: ReadonlySet<string>, change: (
   const employees = input.employees.map(person => {
     if (!ids.has(person.id) || isAdministrativeEscalaSector(person.sector)) return person;
     const next = change(person);
-    if (!next) { skipped.push(person.name); return person; }
+    if (!next) {
+      skipped.push(person.name);
+      return person;
+    }
     if (same(next, person)) return person;
     const before = validateEmployeeForm(person, input.employees).errors;
     if (Object.keys(validateEmployeeForm(next, input.employees).errors).some(field => !(field in before))) {
@@ -33,8 +36,9 @@ function applyToSelected(input: EscalaInput, ids: ReadonlySet<string>, change: (
 }
 
 export function batchWeeklyHours(input: EscalaInput, ids: ReadonlySet<string>, hours: WeeklyHours) {
-  return applyToSelected(input, ids, person => person.weeklyHours === hours && person.weeklyHoursMode === "INDIVIDUAL"
-    ? person : { ...person, weeklyHours: hours, weeklyHoursMode: "INDIVIDUAL" });
+  return applyToSelected(input, ids, person =>
+    person.weeklyHours === hours && person.weeklyHoursMode === "INDIVIDUAL" ? person : { ...person, weeklyHours: hours, weeklyHoursMode: "INDIVIDUAL" },
+  );
 }
 
 export function batchFixedRest(input: EscalaInput, ids: ReadonlySet<string>, choices: [BatchRestChoice, BatchRestChoice]) {
@@ -48,17 +52,22 @@ export function batchFixedRest(input: EscalaInput, ids: ReadonlySet<string>, cho
     }
     const [first, second] = slots;
     // As mesmas duas recusas do cadastro individual: dia repetido e, com domingo fechado, três descansos.
-    if (first.enabled && second.enabled && (first.weekday === second.weekday
-      || sundayClosed && first.weekday !== SUNDAY && second.weekday !== SUNDAY)) return null;
+    if (first.enabled && second.enabled && (first.weekday === second.weekday || (sundayClosed && first.weekday !== SUNDAY && second.weekday !== SUNDAY)))
+      return null;
     return withFixedRestSlots(person, slots);
   });
 }
 
 export function batchPlanning(input: EscalaInput, ids: ReadonlySet<string>, included: boolean) {
-  return applyToSelected(input, ids, person => (person.planningEnabled !== false) === included ? person : {
-    ...person, planningEnabled: included,
-    planningExclusionReason: included ? undefined : "Não incluído manualmente nesta proposta.",
-  });
+  return applyToSelected(input, ids, person =>
+    (person.planningEnabled !== false) === included
+      ? person
+      : {
+          ...person,
+          planningEnabled: included,
+          planningExclusionReason: included ? undefined : "Não incluído manualmente nesta proposta.",
+        },
+  );
 }
 
 export function batchSummary(label: string, { changed, skipped }: BatchResult) {

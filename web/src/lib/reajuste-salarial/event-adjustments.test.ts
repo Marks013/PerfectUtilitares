@@ -4,18 +4,32 @@ import { buildEventAdjustmentReport } from "./event-adjustments";
 import { MAX_UNIQUE_EMPLOYEES, MAX_EVENT_IDENTITY_LENGTH } from "./limits";
 import type { EventAdjustmentSettings, ParsedSalaryEventFile, ParsedSalaryEvent } from "./event-adjustment-types";
 
-const settings: EventAdjustmentSettings = { bonusOldValueCents: "8000", bonusNewValueCents: "9000", sundayOldValueCents: "8500", sundayNewValueCents: "9000", historicOverrides: [] };
+const settings: EventAdjustmentSettings = {
+  bonusOldValueCents: "8000",
+  bonusNewValueCents: "9000",
+  sundayOldValueCents: "8500",
+  sundayNewValueCents: "9000",
+  historicOverrides: [],
+};
 const event = (paidCents: string, reference = ""): ParsedSalaryEvent => ({ paidCents, reference, sourceRow: 5 });
 function file(month: string, bonus: ParsedSalaryEvent[] = [], sunday: ParsedSalaryEvent[] = [], registration = "1"): ParsedSalaryEventFile {
-  return { competency: parseCompetencyFileName(`${month}-2026.xlsx`), sourceFile: `${month}-2026.xlsx`, sourceSheet: "Plan1", company: "1 - TESTE", rows: [{ registration, employeeName: "ANA TESTE", branchAlias: "MATRIZ", events: { "565": bonus, "901": sunday } }] };
+  return {
+    competency: parseCompetencyFileName(`${month}-2026.xlsx`),
+    sourceFile: `${month}-2026.xlsx`,
+    sourceSheet: "Plan1",
+    company: "1 - TESTE",
+    rows: [{ registration, employeeName: "ANA TESTE", branchAlias: "MATRIZ", events: { "565": bonus, "901": sunday } }],
+  };
 }
 
 describe("event adjustment calculations", () => {
-  it.each([null, "", "   "])("rejects missing company identity instead of merging an unknown company", (company) => {
+  it.each([null, "", "   "])("rejects missing company identity instead of merging an unknown company", company => {
     const unknownCompany = { ...file("07", [event("8000", "1")]), company };
-    expect(() => buildEventAdjustmentReport([file("06", [event("8000", "1")]), unknownCompany], settings)).toThrow(expect.objectContaining({ code: "REAJUSTE_STRUCTURE_INVALID" }));
+    expect(() => buildEventAdjustmentReport([file("06", [event("8000", "1")]), unknownCompany], settings)).toThrow(
+      expect.objectContaining({ code: "REAJUSTE_STRUCTURE_INVALID" }),
+    );
   });
-  it.each(["registration", "employeeName", "branchAlias"] as const)("bounds the %s identity for predictable report layout", (field) => {
+  it.each(["registration", "employeeName", "branchAlias"] as const)("bounds the %s identity for predictable report layout", field => {
     const inputs = file("06");
     inputs.rows[0][field] = "1".repeat(MAX_EVENT_IDENTITY_LENGTH + 1);
     expect(() => buildEventAdjustmentReport([inputs], settings)).toThrow(expect.objectContaining({ code: "REAJUSTE_STRUCTURE_INVALID" }));
@@ -41,14 +55,26 @@ describe("event adjustment calculations", () => {
     expect(() => buildEventAdjustmentReport([malformed], settings)).toThrow();
   });
   it("pays 30 reais for three 80-to-90 bonus months and keeps sorted evidence", () => {
-    const report = buildEventAdjustmentReport([file("08", [event("8000", "1")]), file("06", [event("8000", "1,00")]), file("07", [event("8000", "1")])], settings);
+    const report = buildEventAdjustmentReport(
+      [file("08", [event("8000", "1")]), file("06", [event("8000", "1,00")]), file("07", [event("8000", "1")])],
+      settings,
+    );
     expect(report.grandTotalCents).toBe("3000");
-    expect(report.employees[0].months.map(({ competency, bonus565 }) => [competency.key, bonus565.quantity, bonus565.differenceCents, bonus565.quantitySource])).toEqual([
-      ["06-2026", 1, "1000", "reference"], ["07-2026", 1, "1000", "reference"], ["08-2026", 1, "1000", "reference"],
+    expect(
+      report.employees[0].months.map(({ competency, bonus565 }) => [competency.key, bonus565.quantity, bonus565.differenceCents, bonus565.quantitySource]),
+    ).toEqual([
+      ["06-2026", 1, "1000", "reference"],
+      ["07-2026", 1, "1000", "reference"],
+      ["08-2026", 1, "1000", "reference"],
     ]);
     expect(report.suggestions.bonusOldValueCents).toBe("8000");
   });
-  it.each([["17000", 2, "1000"], ["25500", 3, "1500"], ["34000", 4, "2000"], ["0", 0, "0"]])("infers Sundays for %s cents", (paid, quantity, difference) => {
+  it.each([
+    ["17000", 2, "1000"],
+    ["25500", 3, "1500"],
+    ["34000", 4, "2000"],
+    ["0", 0, "0"],
+  ])("infers Sundays for %s cents", (paid, quantity, difference) => {
     const report = buildEventAdjustmentReport([file("06", [], [event(paid)])], settings);
     expect(report.employees[0].months[0].indemnity901).toMatchObject({ quantity, differenceCents: difference, quantitySource: "amount", issue: null });
   });
@@ -66,9 +92,11 @@ describe("event adjustment calculations", () => {
     expect(report.employees[0].months[0]).toMatchObject({ inPayroll: true, bonus565: { received: false, quantity: 0, differenceCents: "0" } });
     expect(report.employees[0].months[1]).toMatchObject({ inPayroll: false, bonus565: { received: false, quantity: 0 } });
   });
-  it.each([
-    [event("17001")], [event("17000", "1")], [event("17000", "2,5")], [event("8500"), event("8500")], [event("0", "1")], [event("17000", "0,5")],
-  ].map((events) => [events]))("flags ambiguous evidence without paying", (events) => {
+  it.each(
+    [[event("17001")], [event("17000", "1")], [event("17000", "2,5")], [event("8500"), event("8500")], [event("0", "1")], [event("17000", "0,5")]].map(
+      events => [events],
+    ),
+  )("flags ambiguous evidence without paying", events => {
     const report = buildEventAdjustmentReport([file("06", [], events)], settings);
     expect(report.issueCount).toBe(1);
     expect(report.employees[0].months[0].indemnity901).toMatchObject({ quantity: null, targetCents: null, differenceCents: "0" });
@@ -86,7 +114,10 @@ describe("event adjustment calculations", () => {
     expect(reduction.issueCount).toBe(0);
   });
   it("uses explicit historical overrides", () => {
-    const report = buildEventAdjustmentReport([file("06", [event("7500", "1")], [event("16000")])], { ...settings, historicOverrides: [{ competencyKey: "06-2026", bonusOldValueCents: "7500", sundayOldValueCents: "8000" }] });
+    const report = buildEventAdjustmentReport([file("06", [event("7500", "1")], [event("16000")])], {
+      ...settings,
+      historicOverrides: [{ competencyKey: "06-2026", bonusOldValueCents: "7500", sundayOldValueCents: "8000" }],
+    });
     expect(report.grandTotalCents).toBe("3500");
   });
   it("groups transferred employees by their latest payroll while preserving monthly amounts", () => {
@@ -100,18 +131,24 @@ describe("event adjustment calculations", () => {
     expect(report.employees[0].months.map(({ bonus565 }) => bonus565.differenceCents)).toEqual(["1000", "1000"]);
   });
   it.each([
-    { bonusOldValueCents: "0" }, { sundayOldValueCents: "-1" }, { bonusNewValueCents: "90.00" },
+    { bonusOldValueCents: "0" },
+    { sundayOldValueCents: "-1" },
+    { bonusNewValueCents: "90.00" },
     { historicOverrides: [{ competencyKey: "07-2026", bonusOldValueCents: "8000", sundayOldValueCents: "8500" }] },
     { historicOverrides: Array(2).fill({ competencyKey: "06-2026", bonusOldValueCents: "8000", sundayOldValueCents: "8500" }) },
-  ])("rejects invalid settings", (override) => {
+  ])("rejects invalid settings", override => {
     expect(() => buildEventAdjustmentReport([file("06")], { ...settings, ...override })).toThrow();
   });
   it("rejects company mixtures and conflicting registrations without merging by name", () => {
-    const a = file("06"); const b = file("07"); b.company = "2 - OUTRA";
+    const a = file("06");
+    const b = file("07");
+    b.company = "2 - OUTRA";
     expect(() => buildEventAdjustmentReport([a, b], settings)).toThrow(/empresas diferentes/);
-    b.company = a.company; b.rows[0].employeeName = "OUTRO TESTE";
+    b.company = a.company;
+    b.rows[0].employeeName = "OUTRO TESTE";
     expect(() => buildEventAdjustmentReport([a, b], settings)).toThrow(/nomes conflitantes/);
-    b.rows[0].registration = "2"; b.rows[0].employeeName = a.rows[0].employeeName;
+    b.rows[0].registration = "2";
+    b.rows[0].employeeName = a.rows[0].employeeName;
     expect(buildEventAdjustmentReport([a, b], settings).employeeCount).toBe(2);
     a.rows.push({ ...a.rows[0], registration: "0001" });
     expect(() => buildEventAdjustmentReport([a], settings)).toThrow(/mais de uma vez/);

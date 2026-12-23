@@ -16,10 +16,8 @@ vi.mock("@/lib/api/security", () => ({
       status: "ACTIVE",
     },
   }),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
-  methodNotAllowed: (allowed: string[]) =>
-    Response.json({}, { status: 405, headers: { Allow: allowed.join(", ") } }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
+  methodNotAllowed: (allowed: string[]) => Response.json({}, { status: 405, headers: { Allow: allowed.join(", ") } }),
   readJsonBody: async (request: Request) => ({
     ok: true as const,
     data: await request.json(),
@@ -114,12 +112,7 @@ vi.mock("@/lib/pdf/capacity", () => {
   };
 });
 vi.mock("@/lib/pdf/serialization", () => ({
-  serializePdfJob: (job: Record<string, unknown>) =>
-    JSON.parse(
-      JSON.stringify(job, (_key, value) =>
-        typeof value === "bigint" ? value.toString() : value,
-      ),
-    ),
+  serializePdfJob: (job: Record<string, unknown>) => JSON.parse(JSON.stringify(job, (_key, value) => (typeof value === "bigint" ? value.toString() : value))),
 }));
 vi.mock("@/lib/pdf/storage", async () => {
   const { Readable } = await import("node:stream");
@@ -140,8 +133,7 @@ vi.mock("@/lib/pdf/storage", async () => {
       stats: { size: 8 },
     }),
     OFFICE_FORMATS: {
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-        { extension: ".docx" },
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { extension: ".docx" },
     },
     PdfStorageError,
     removePdfStorageKey: vi.fn(async () => undefined),
@@ -162,7 +154,7 @@ vi.mock("@/lib/pdf/storage", async () => {
     })),
   };
 });
-vi.mock("node:fs/promises", async (importOriginal) => {
+vi.mock("node:fs/promises", async importOriginal => {
   const original = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...original,
@@ -212,8 +204,7 @@ vi.mock("@/lib/prisma", () => {
     artifacts: [],
     _count: { artifacts: 0 },
     kind: "INPUT",
-    mimeType:
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     originalName: "document.docx",
     sizeBytes: 5n,
     storageKey: "jobs/pdf-job-id/input/document.docx",
@@ -226,19 +217,19 @@ vi.mock("@/lib/prisma", () => {
     new Proxy(
       {},
       {
-        get: (_target, method) => async (...args: unknown[]) => {
-          const key = `${name}.${String(method)}`;
-          mocks.calls.push(key);
-          if (mocks.overrides.has(key)) {
-            const value = mocks.overrides.get(key);
-            return typeof value === "function"
-              ? (value as (...input: unknown[]) => unknown)(...args)
-              : value;
-          }
-          if (method === "findMany" || method === "groupBy") return [];
-          if (method === "count") return 0;
-          return { ...base };
-        },
+        get:
+          (_target, method) =>
+          async (...args: unknown[]) => {
+            const key = `${name}.${String(method)}`;
+            mocks.calls.push(key);
+            if (mocks.overrides.has(key)) {
+              const value = mocks.overrides.get(key);
+              return typeof value === "function" ? (value as (...input: unknown[]) => unknown)(...args) : value;
+            }
+            if (method === "findMany" || method === "groupBy") return [];
+            if (method === "count") return 0;
+            return { ...base };
+          },
       },
     );
   prisma = new Proxy(
@@ -247,9 +238,7 @@ vi.mock("@/lib/prisma", () => {
       get: (_target, property) => {
         if (property === "$transaction") {
           return async (work: unknown) =>
-            typeof work === "function"
-              ? (work as (client: unknown) => unknown)(prisma)
-              : Promise.all(work as Promise<unknown>[]);
+            typeof work === "function" ? (work as (client: unknown) => unknown)(prisma) : Promise.all(work as Promise<unknown>[]);
         }
         return model(String(property));
       },
@@ -274,10 +263,7 @@ const artifactContext = {
 };
 function photoForm(field: "file" | "files") {
   const form = new FormData();
-  form.append(
-    field,
-    new File([Buffer.from("image")], "photo.jpg", { type: "image/jpeg" }),
-  );
+  form.append(field, new File([Buffer.from("image")], "photo.jpg", { type: "image/jpeg" }));
   return form;
 }
 type FunctionalRouteCase = {
@@ -340,8 +326,7 @@ const cases: FunctionalRouteCase[] = [
         new Request(`${origin}/api/pdf/jobs/pdf-job-id/documents`, {
           method: "POST",
           headers: {
-            "content-type":
-              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "x-file-name": "document.docx",
             origin,
           },
@@ -389,12 +374,7 @@ const cases: FunctionalRouteCase[] = [
         storageKey: "jobs/pdf-job-id/input/input.pdf",
         sizeBytes: 8n,
       });
-      return getInput(
-        new Request(
-          `${origin}/api/pdf/jobs/pdf-job-id/inputs/pdf-artifact-id`,
-        ),
-        artifactContext,
-      );
+      return getInput(new Request(`${origin}/api/pdf/jobs/pdf-job-id/inputs/pdf-artifact-id`), artifactContext);
     },
   },
   {
@@ -409,12 +389,7 @@ const cases: FunctionalRouteCase[] = [
         storageKey: "jobs/pdf-job-id/output/output.pdf",
         sizeBytes: 8n,
       });
-      return getOutput(
-        new Request(
-          `${origin}/api/pdf/jobs/pdf-job-id/outputs/pdf-artifact-id`,
-        ),
-        artifactContext,
-      );
+      return getOutput(new Request(`${origin}/api/pdf/jobs/pdf-job-id/outputs/pdf-artifact-id`), artifactContext);
     },
   },
   {
@@ -433,10 +408,7 @@ const cases: FunctionalRouteCase[] = [
           },
         ],
       });
-      return getOutputZip(
-        new Request(`${origin}/api/pdf/jobs/pdf-job-id/outputs/zip`),
-        routeContext,
-      );
+      return getOutputZip(new Request(`${origin}/api/pdf/jobs/pdf-job-id/outputs/zip`), routeContext);
     },
   },
 ];
@@ -453,9 +425,7 @@ describe("functional success paths for photo and PDF routes", () => {
       expect(response.status).toBe(routeCase.expectedStatus);
       if (routeCase.persistence) {
         const persistence = routeCase.persistence;
-        expect(
-          mocks.calls.some((call) => call.startsWith(persistence)),
-        ).toBe(true);
+        expect(mocks.calls.some(call => call.startsWith(persistence))).toBe(true);
       }
     });
   }

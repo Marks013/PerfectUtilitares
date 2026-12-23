@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  invitationAcceptSchema,
-  invitationCreateSchema,
-  userPatchSchema,
-} from "@/lib/users/schema";
+import { invitationAcceptSchema, invitationCreateSchema, userPatchSchema } from "@/lib/users/schema";
 
 describe("user schemas", () => {
   it("normalizes invitation email", () => {

@@ -1,13 +1,7 @@
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth, type AppSession } from "@/auth";
-import {
-  getPdfOwnerContext,
-  getPdfPrincipal,
-  pdfJobAccessWhere,
-  refreshPdfGuestAccess,
-  type PdfOwnerContext,
-} from "@/lib/pdf/access";
+import { getPdfOwnerContext, getPdfPrincipal, pdfJobAccessWhere, refreshPdfGuestAccess, type PdfOwnerContext } from "@/lib/pdf/access";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
@@ -19,14 +13,8 @@ beforeEach(() => {
 describe("getPdfPrincipal", () => {
   it("uses a stable IP HMAC for public admission regardless of the cookie", () => {
     const headers = new Headers({ "x-real-ip": "203.0.113.15" });
-    const first = getPdfPrincipal(
-      { ownerSessionHash: "a".repeat(64), session: null },
-      headers,
-    );
-    const second = getPdfPrincipal(
-      { ownerSessionHash: "b".repeat(64), session: null },
-      headers,
-    );
+    const first = getPdfPrincipal({ ownerSessionHash: "a".repeat(64), session: null }, headers);
+    const second = getPdfPrincipal({ ownerSessionHash: "b".repeat(64), session: null }, headers);
 
     expect(first).toEqual(second);
     expect(first.tier).toBe("public");
@@ -35,10 +23,7 @@ describe("getPdfPrincipal", () => {
   });
 
   it("uses a hashed user principal after authentication", () => {
-    const principal = getPdfPrincipal(
-      { ownerSessionHash: null, session: session() },
-      new Headers(),
-    );
+    const principal = getPdfPrincipal({ ownerSessionHash: null, session: session() }, new Headers());
 
     expect(principal.tier).toBe("authenticated");
     expect(principal.key).toMatch(/^user:[a-f0-9]{64}$/);
@@ -61,10 +46,7 @@ describe("pdfJobAccessWhere", () => {
   const now = new Date("2026-11-05T16:00:00.000Z");
   const validity = {
     status: { not: "EXPIRED" },
-    OR: [
-      { expiresAt: { gt: now } },
-      { status: { in: ["QUEUED", "RUNNING"] } },
-    ],
+    OR: [{ expiresAt: { gt: now } }, { status: { in: ["QUEUED", "RUNNING"] } }],
   };
 
   beforeEach(() => {
@@ -80,7 +62,7 @@ describe("pdfJobAccessWhere", () => {
     { session: session(), ownerSessionHash: "b".repeat(64) },
     { session: session("ADMIN"), ownerSessionHash: null },
     { session: null, ownerSessionHash: null },
-  ])("enforces expiration for every principal without blocking ongoing work: %o", (owner) => {
+  ])("enforces expiration for every principal without blocking ongoing work: %o", owner => {
     expect(pdfJobAccessWhere(owner).AND).toContainEqual(validity);
   });
 
@@ -112,20 +94,12 @@ describe("pdfJobAccessWhere", () => {
     };
 
     expect(pdfJobAccessWhere(owner)).toEqual({
-      AND: [
-        { OR: [
-          { userId: "user-12345678" },
-          { ownerSessionHash: "b".repeat(64) },
-        ] },
-        validity,
-      ],
+      AND: [{ OR: [{ userId: "user-12345678" }, { ownerSessionHash: "b".repeat(64) }] }, validity],
     });
   });
 
   it("does not match any owner without a session or cookie", () => {
-    expect(
-      pdfJobAccessWhere({ ownerSessionHash: null, session: null }),
-    ).toEqual({ AND: [{ ownerSessionHash: "__missing_owner__" }, validity] });
+    expect(pdfJobAccessWhere({ ownerSessionHash: null, session: null })).toEqual({ AND: [{ ownerSessionHash: "__missing_owner__" }, validity] });
   });
 
   it("preserves administrator ownership access but enforces document expiration", () => {
@@ -170,7 +144,7 @@ describe("getPdfOwnerContext", () => {
     const set = vi.fn((_name: string, value: string, options: { maxAge: number }) => {
       browserOwner = { value, expires: Date.now() + options.maxAge * 1_000 };
     });
-    const get = vi.fn(() => browserOwner.expires > Date.now() ? { value: browserOwner.value } : undefined);
+    const get = vi.fn(() => (browserOwner.expires > Date.now() ? { value: browserOwner.value } : undefined));
     vi.mocked(auth).mockResolvedValue(null as never);
     vi.mocked(cookies).mockResolvedValue({ get, set } as never);
 
@@ -181,13 +155,11 @@ describe("getPdfOwnerContext", () => {
       expect(set).not.toHaveBeenCalled();
 
       await refreshPdfGuestAccess(owner, "DRAFT");
-      expect(set).toHaveBeenLastCalledWith("perfectutilitares.pdf-owner", token,
-        expect.objectContaining({ httpOnly: true, maxAge: 120 * 60 }));
+      expect(set).toHaveBeenLastCalledWith("perfectutilitares.pdf-owner", token, expect.objectContaining({ httpOnly: true, maxAge: 120 * 60 }));
 
       vi.setSystemTime(Date.now() + 119 * 60_000);
       await refreshPdfGuestAccess(owner, "QUEUED");
-      expect(set).toHaveBeenLastCalledWith("perfectutilitares.pdf-owner", token,
-        expect.objectContaining({ httpOnly: true, maxAge: (24 * 60 + 272) * 60 }));
+      expect(set).toHaveBeenLastCalledWith("perfectutilitares.pdf-owner", token, expect.objectContaining({ httpOnly: true, maxAge: (24 * 60 + 272) * 60 }));
       vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
       expect(await getPdfOwnerContext()).toEqual(owner);
 

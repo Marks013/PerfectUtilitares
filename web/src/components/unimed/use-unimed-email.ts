@@ -13,7 +13,7 @@ export function useUnimedEmail() {
   const lastRequest = useRef<{ beneficiaryId: string; idempotencyKey: string } | null>(null);
   const mutation = useMutation({
     mutationFn: sendUnimedCoparticipationEmail,
-    onSuccess: (sent) => {
+    onSuccess: sent => {
       setError(
         sent.rejectedRecipients > 0
           ? {
@@ -24,7 +24,7 @@ export function useUnimedEmail() {
       setConfirmed(true);
       setDialogOpen(false);
     },
-    onError: (failure) => {
+    onError: failure => {
       setConfirmed(false);
       setError((failure as UnimedEmailFailure).feedback);
     },

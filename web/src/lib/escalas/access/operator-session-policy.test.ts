@@ -1,17 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { decideEscalaPermission, } from "./permissions";
+import { decideEscalaPermission } from "./permissions";
 import { resolveEscalaOperatorSession } from "./operator-session-policy";
 import { resolveEscalaPermissionScope } from "./permission-scope";
 
 function fixture() {
   return {
-    tenantId: "tenant-a", now: new Date("2026-11-13T12:00:00Z"),
+    tenantId: "tenant-a",
+    now: new Date("2026-11-13T12:00:00Z"),
     policy: { tenantId: "tenant-a", mode: "SCOPED", version: 3 },
-    session: { id: "session-a", tenantId: "tenant-a", operatorId: "person-a", permissionVersion: 7, accessPolicyVersion: 3,
-      createdAt: new Date("2026-11-13T11:00:00Z"), expiresAt: new Date("2026-11-13T13:00:00Z"), revokedAt: null as Date | null },
-    operator: { id: "person-a", tenantId: "tenant-a", active: true, permissionVersion: 7,
-      branchGrants: [{ tenantId: "tenant-a", operatorId: "person-a", branchCode: "01", active: true,
-        capabilities: ["workspace.read", "workspace.save", "export.schedule.pdf"] }] },
+    session: {
+      id: "session-a",
+      tenantId: "tenant-a",
+      operatorId: "person-a",
+      permissionVersion: 7,
+      accessPolicyVersion: 3,
+      createdAt: new Date("2026-11-13T11:00:00Z"),
+      expiresAt: new Date("2026-11-13T13:00:00Z"),
+      revokedAt: null as Date | null,
+    },
+    operator: {
+      id: "person-a",
+      tenantId: "tenant-a",
+      active: true,
+      permissionVersion: 7,
+      branchGrants: [
+        {
+          tenantId: "tenant-a",
+          operatorId: "person-a",
+          branchCode: "01",
+          active: true,
+          capabilities: ["workspace.read", "workspace.save", "export.schedule.pdf"],
+        },
+      ],
+    },
   };
 }
 function denied(input: Parameters<typeof resolveEscalaOperatorSession>[0], reason: string) {
@@ -23,8 +44,13 @@ describe("canonical operator session state, independent of cookie and database a
     const result = resolveEscalaOperatorSession(fixture());
     expect(result.kind).toBe("resolved");
     if (result.kind !== "resolved") throw new Error("Expected current session");
-    expect(result).toMatchObject({ sessionId: "session-a", permissionVersion: 7, accessPolicyVersion: 3,
-      expiresAtMs: Date.parse("2026-11-13T13:00:00Z"), principal: { kind: "operator", id: "person-a", tenantId: "tenant-a" } });
+    expect(result).toMatchObject({
+      sessionId: "session-a",
+      permissionVersion: 7,
+      accessPolicyVersion: 3,
+      expiresAtMs: Date.parse("2026-11-13T13:00:00Z"),
+      principal: { kind: "operator", id: "person-a", tenantId: "tenant-a" },
+    });
     const context = { principal: result.principal, tenantId: "tenant-a", mode: "SCOPED" };
     expect(resolveEscalaPermissionScope(context, "workspace.save")).toEqual({ kind: "branches", tenantId: "tenant-a", branchCodes: ["01"] });
     expect(resolveEscalaPermissionScope(context, "import.manage")).toEqual({ kind: "none" });
@@ -80,10 +106,12 @@ describe("canonical operator session state, independent of cookie and database a
   it("rejects invalid, inverted and future-created session timestamps", () => {
     const input = fixture();
     for (const session of [
-      { ...input.session, createdAt: new Date(Number.NaN) }, { ...input.session, expiresAt: new Date(Number.NaN) },
+      { ...input.session, createdAt: new Date(Number.NaN) },
+      { ...input.session, expiresAt: new Date(Number.NaN) },
       { ...input.session, createdAt: new Date(input.now.getTime() + 1) },
       { ...input.session, expiresAt: input.session.createdAt },
-    ]) denied({ ...input, session }, "INVALID_SESSION");
+    ])
+      denied({ ...input, session }, "INVALID_SESSION");
   });
 
   it("requires the exact active operator referenced by the session", () => {
@@ -132,6 +160,8 @@ describe("canonical operator session state, independent of cookie and database a
     const result = resolveEscalaOperatorSession({ ...input, operator });
     if (result.kind !== "resolved") throw new Error("Expected operator identity");
     expect(result.principal).not.toHaveProperty("role");
-    expect(decideEscalaPermission({ principal: result.principal, tenantId: "tenant-a", branchCode: "01", mode: "SCOPED" }, "access.manage").allowed).toBe(false);
+    expect(decideEscalaPermission({ principal: result.principal, tenantId: "tenant-a", branchCode: "01", mode: "SCOPED" }, "access.manage").allowed).toBe(
+      false,
+    );
   });
 });

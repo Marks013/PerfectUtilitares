@@ -35,7 +35,7 @@ export function planPeriod(plan: WorkspaceSummary) {
 type PlanFilters = { branch?: string; year?: string; month?: string; planId?: string };
 
 export function planSelection(plans: readonly WorkspaceSummary[], selectedId?: string, fixedBranch?: string, filters: PlanFilters = {}) {
-  const active = plans.find((plan) => plan.id === selectedId),
+  const active = plans.find(plan => plan.id === selectedId),
     period = active && planPeriod(active);
   const branches = new Map<string, { branchCode: string; branchName: string }>();
   for (const plan of [...plans].sort((a, b) => compareBranches(a.input, b.input))) {
@@ -46,23 +46,23 @@ export function planSelection(plans: readonly WorkspaceSummary[], selectedId?: s
   const branch = fixedBranch ?? (requestedBranch && branches.has(requestedBranch) ? requestedBranch : undefined);
   const branchPlans = branch
     ? plans
-        .filter((plan) => canonicalBranchCode(plan.input.branchCode) === branch)
-        .map((plan) => ({ plan, period: plan === active && period ? period : planPeriod(plan) }))
+        .filter(plan => canonicalBranchCode(plan.input.branchCode) === branch)
+        .map(plan => ({ plan, period: plan === active && period ? period : planPeriod(plan) }))
     : [];
-  const years = [...new Set(branchPlans.map((entry) => entry.period.year))].sort().reverse();
+  const years = [...new Set(branchPlans.map(entry => entry.period.year))].sort().reverse();
   const requestedYear = filters.year ?? (branch === period?.branch ? period?.year : undefined);
-  const year = years.find((value) => value === requestedYear);
-  const yearPlans = branchPlans.filter((entry) => entry.period.year === year);
-  const months = [...new Set(yearPlans.map((entry) => entry.period.month))].sort();
+  const year = years.find(value => value === requestedYear);
+  const yearPlans = branchPlans.filter(entry => entry.period.year === year);
+  const months = [...new Set(yearPlans.map(entry => entry.period.month))].sort();
   const requestedMonth = filters.month ?? (branch === period?.branch && year === period?.year ? period?.month : undefined);
-  const month = months.find((value) => value === requestedMonth);
+  const month = months.find(value => value === requestedMonth);
   const matching = month
     ? yearPlans
-        .filter((entry) => entry.period.month === month)
-        .map((entry) => entry.plan)
+        .filter(entry => entry.period.month === month)
+        .map(entry => entry.plan)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.revision - a.revision || a.id.localeCompare(b.id))
     : [];
-  const chosen = matching.length === 1 ? matching[0] : matching.find((plan) => plan.id === (filters.planId ?? selectedId));
+  const chosen = matching.length === 1 ? matching[0] : matching.find(plan => plan.id === (filters.planId ?? selectedId));
   return { active, period, branches: [...branches.values()].sort(compareBranches), branch, years, year, months, month, matching, chosen };
 }
 
@@ -82,14 +82,14 @@ export function PlanSelector({
   const access = useEscalaClientAccess();
   const [selection, setSelection] = useState<{ filters: PlanFilters; workspaceId?: string; fixedBranch?: string }>();
   const unrestricted = access?.channel === "ACCOUNT" && access.administrator && access.allBranches;
-  const readableGrants = unrestricted ? [] : (access?.branches.filter((grant) => canDisplayEscalaAction(access, "workspace.read", grant.code)) ?? []);
+  const readableGrants = unrestricted ? [] : (access?.branches.filter(grant => canDisplayEscalaAction(access, "workspace.read", grant.code)) ?? []);
   const fixedGrant = readableGrants.length === 1 ? readableGrants[0] : undefined;
   const fixedBranch = fixedGrant && canonicalBranchCode(fixedGrant.code);
-  const allowedPlans = plans.filter((plan) => canDisplayEscalaAction(access, "workspace.read", plan.input.branchCode));
+  const allowedPlans = plans.filter(plan => canDisplayEscalaAction(access, "workspace.read", plan.input.branchCode));
   const filters = selection && selection.workspaceId === selectedId && selection.fixedBranch === fixedBranch ? selection.filters : {};
   const { active, period, branches, branch, years, year, month, months, matching, chosen } = planSelection(allowedPlans, selectedId, fixedBranch, filters);
   const canOpen = !disabled && Boolean(chosen && chosen.id !== selectedId);
-  const includesPayroll = matching.some((plan) => plan.input.periodMode === "PAYROLL_21_20");
+  const includesPayroll = matching.some(plan => plan.input.periodMode === "PAYROLL_21_20");
   const changeFilters = (next: PlanFilters) => {
     setSelection({ filters: next, workspaceId: selectedId, fixedBranch });
   };
@@ -124,7 +124,7 @@ export function PlanSelector({
   return (
     <div className={filtersStyles.planSelector}>
       <form
-        onSubmit={(event) => {
+        onSubmit={event => {
           event.preventDefault();
           if (canOpen && chosen) onSelect(chosen.id);
         }}
@@ -134,17 +134,17 @@ export function PlanSelector({
           <div className={filtersStyles.periodBranch}>
             {branchIdentity ?? (
               <Field label="Filial">
-                {(id) => (
+                {id => (
                   <select
                     id={id}
                     className={controlClass}
                     value={branch ?? ""}
-                    onChange={(event) => changeFilters({ branch: event.target.value, year: "", month: "", planId: "" })}
+                    onChange={event => changeFilters({ branch: event.target.value, year: "", month: "", planId: "" })}
                   >
                     <option value="" disabled>
                       Selecione a filial
                     </option>
-                    {branches.map((option) => (
+                    {branches.map(option => (
                       <option key={option.branchCode} value={option.branchCode}>
                         Filial {option.branchCode} · {option.branchName}
                       </option>
@@ -155,20 +155,20 @@ export function PlanSelector({
             )}
           </div>
           <Field label="Ano">
-            {(id) => (
+            {id => (
               <select
                 id={id}
                 className={controlClass}
                 disabled={!years.length}
                 value={year ?? ""}
-                onChange={(event) => changeFilters({ ...filters, year: event.target.value, month: "", planId: "" })}
+                onChange={event => changeFilters({ ...filters, year: event.target.value, month: "", planId: "" })}
               >
                 {!year && (
                   <option value="" disabled>
                     {branch ? "Selecione o ano" : "Selecione a filial primeiro"}
                   </option>
                 )}
-                {years.map((option) => (
+                {years.map(option => (
                   <option key={option} value={option}>
                     {option}
                   </option>
@@ -177,20 +177,20 @@ export function PlanSelector({
             )}
           </Field>
           <Field label="Mês">
-            {(id) => (
+            {id => (
               <select
                 id={id}
                 className={controlClass}
                 disabled={!months.length}
                 value={month ?? ""}
-                onChange={(event) => changeFilters({ ...filters, month: event.target.value, planId: "" })}
+                onChange={event => changeFilters({ ...filters, month: event.target.value, planId: "" })}
               >
                 {!month && (
                   <option value="" disabled>
                     {year ? "Selecione o mês" : branch ? "Selecione o ano primeiro" : "Selecione a filial primeiro"}
                   </option>
                 )}
-                {months.map((option) => (
+                {months.map(option => (
                   <option key={option} value={option}>
                     {MONTHS[Number(option) - 1]}
                   </option>
@@ -201,17 +201,17 @@ export function PlanSelector({
           {matching.length > 1 && (
             <div className={filtersStyles.planVersion}>
               <Field label="Planejamento">
-                {(id) => (
+                {id => (
                   <select
                     id={id}
                     className={controlClass}
                     value={chosen?.id ?? ""}
-                    onChange={(event) => changeFilters({ ...filters, planId: event.target.value })}
+                    onChange={event => changeFilters({ ...filters, planId: event.target.value })}
                   >
                     <option value="" disabled>
                       Selecione a versão
                     </option>
-                    {matching.map((plan) => (
+                    {matching.map(plan => (
                       <option key={plan.id} value={plan.id}>
                         {includesPayroll && `${periodKind(plan)} · `}
                         {displayDate(plan.input.startDate)} a {displayDate(plan.input.endDate)} · {weekLabel(plan)} ·{" "}

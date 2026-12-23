@@ -24,33 +24,18 @@ const SALARY_BRANCHES = [
 ] as const;
 
 const BRANCH_BY_NORMALIZED_NAME = new Map(
-  SALARY_BRANCHES.flatMap(({ branchAlias, aliases }, index) =>
-    aliases.map(
-      (alias) =>
-        [normalizeComparableText(alias), { branchAlias, index }] as const,
-    ),
-  ),
+  SALARY_BRANCHES.flatMap(({ branchAlias, aliases }, index) => aliases.map(alias => [normalizeComparableText(alias), { branchAlias, index }] as const)),
 );
 
 export function canonicalBranchAlias(value: string) {
-  return (
-    BRANCH_BY_NORMALIZED_NAME.get(normalizeComparableText(value))?.branchAlias ??
-    value.replace(/\s+/g, " ").trim()
-  );
+  return BRANCH_BY_NORMALIZED_NAME.get(normalizeComparableText(value))?.branchAlias ?? value.replace(/\s+/g, " ").trim();
 }
 
 export function compareBranchAliases(left: string, right: string) {
-  const leftOrder = BRANCH_BY_NORMALIZED_NAME.get(
-    normalizeComparableText(left),
-  )?.index;
-  const rightOrder = BRANCH_BY_NORMALIZED_NAME.get(
-    normalizeComparableText(right),
-  )?.index;
+  const leftOrder = BRANCH_BY_NORMALIZED_NAME.get(normalizeComparableText(left))?.index;
+  const rightOrder = BRANCH_BY_NORMALIZED_NAME.get(normalizeComparableText(right))?.index;
   if (leftOrder !== undefined || rightOrder !== undefined) {
-    return (
-      (leftOrder ?? Number.MAX_SAFE_INTEGER) -
-      (rightOrder ?? Number.MAX_SAFE_INTEGER)
-    );
+    return (leftOrder ?? Number.MAX_SAFE_INTEGER) - (rightOrder ?? Number.MAX_SAFE_INTEGER);
   }
   return comparePtBr(left, right);
 }

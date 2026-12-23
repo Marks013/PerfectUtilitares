@@ -43,16 +43,13 @@ type GenerationDependencies = Pick<typeof import("../service"), "getEscala" | "p
 
 function requireSolverSetup(input: EscalaInput) {
   const included = input.employees.filter(
-    (person) => isEscalaPlanningParticipant(person) && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate),
+    person => isEscalaPlanningParticipant(person) && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate),
   );
-  const timed = included.filter((person) => person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING");
+  const timed = included.filter(person => person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING");
   const history = workbookHistoryDates(input);
-  const dates = dateRange(input.startDate, input.endDate).filter((date) => !history.has(date));
+  const dates = dateRange(input.startDate, input.endDate).filter(date => !history.has(date));
   const activeOn = (person: (typeof timed)[number], date: string) => person.activeFrom <= date && (!person.activeUntil || person.activeUntil >= date);
-  if (
-    !included.length ||
-    timed.some((person) => !person.shiftIds.length && dates.some((date) => activeOn(person, date) && !person.manualShiftByDate?.[date]))
-  ) {
+  if (!included.length || timed.some(person => !person.shiftIds.length && dates.some(date => activeOn(person, date) && !person.manualShiftByDate?.[date]))) {
     throw new EscalaError(
       422,
       "ESCALA_SETUP_REQUIRED",
@@ -62,17 +59,17 @@ function requireSolverSetup(input: EscalaInput) {
   if (input.policy.normativeProfile === SUPERMARKET_CCT && input.policy.holidayRestAllowed)
     throw new EscalaError(422, "ESCALA_CCT_HOLIDAY_REST", "A CCT de supermercados veda compensar o DSR em feriado. Corrija a configuração antes de gerar.");
   const minutes = new Map(
-    input.shifts.map((shift) => [shift.id, shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)]),
+    input.shifts.map(shift => [shift.id, shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)]),
   );
-  const longMixed = new Set(input.shifts.filter(isMixed42LongShift).map((shift) => shift.id));
+  const longMixed = new Set(input.shifts.filter(isMixed42LongShift).map(shift => shift.id));
   if (
-    dates.some((date) => {
+    dates.some(date => {
       const ceiling = Math.min(input.policy.dailyLimitMinutes, dailyMinuteCeiling(date));
-      return timed.some((person) => {
+      return timed.some(person => {
         if (!activeOn(person, date)) return false;
         const manual = person.manualShiftByDate?.[date];
         const clocks = manual ? [manual] : person.shiftIds;
-        return clocks.every((shiftId) => !(longMixed.has(shiftId) && usesMixed42Week(input, person, date)) && (minutes.get(shiftId) ?? Infinity) > ceiling);
+        return clocks.every(shiftId => !(longMixed.has(shiftId) && usesMixed42Week(input, person, date)) && (minutes.get(shiftId) ?? Infinity) > ceiling);
       });
     })
   ) {
@@ -121,8 +118,8 @@ export async function generateEscalaWith(
     workspaceId: id,
     revision: expectedRevision,
   };
-  const prepared = await prepareWithWorkforceClockRecovery(prisma, scope, calendarInput, officialFpre136EmployeeIds, (currentInput) =>
-    prepareWithMonthlyCarry(currentInput, (input) => prepareGeneration(input, { officialFpre136EmployeeIds, preserveImplicitLocks: !actor.admin })),
+  const prepared = await prepareWithWorkforceClockRecovery(prisma, scope, calendarInput, officialFpre136EmployeeIds, currentInput =>
+    prepareWithMonthlyCarry(currentInput, input => prepareGeneration(input, { officialFpre136EmployeeIds, preserveImplicitLocks: !actor.admin })),
   );
   if (isHoursReferenceOnly(prepared.input)) {
     const proposalInput = parseEscalaInput({ ...prepared.input, needsRegeneration: false, generationBasis: generationScenarioBasis(prepared.input) });
@@ -182,7 +179,7 @@ export async function generateEscalaWith(
     usesFixedWeekendProfile(context) === usesFixedWeekendProfile(qualityReference)
       ? await prepareDecemberCoverage(actor, id, qualityReference, context, true)
       : { contextual: context, origin: undefined };
-  const closingConflict = workAfterStoreClosing(contextual).find((day) => day.locked);
+  const closingConflict = workAfterStoreClosing(contextual).find(day => day.locked);
   if (closingConflict)
     throw new EscalaError(
       409,
@@ -279,7 +276,7 @@ export async function generateEscalaWith(
       conflicts: [
         ...weeklyContinuityConflicts(contextual, validation.issues),
         ...local,
-        ...(calculation.solverDiagnostics ?? []).map((diagnostic) => ({
+        ...(calculation.solverDiagnostics ?? []).map(diagnostic => ({
           code: `SOLVER_${diagnostic.family}`,
           message: diagnostic.message,
           target: diagnostic.family === "COVERAGE" ? ("coverage" as const) : ("team" as const),
@@ -296,7 +293,7 @@ export async function generateEscalaWith(
     };
   }
   if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
-    const incomplete = validation.issues.some((issue) => issue.code === "DAY_PENDING");
+    const incomplete = validation.issues.some(issue => issue.code === "DAY_PENDING");
     const referencesChanged = !matchesRestOnlyReferences(contextual, result.assignments, restProtection.lockedDays, officialFpre136EmployeeIds);
     if (referencesChanged || incomplete || !validation.valid) {
       logSolverRejection("service-validation", referencesChanged ? "REST_ONLY_CHANGED" : incomplete ? "MISSING_ACTIVE_DATE" : "RULES_INVALID", {
@@ -340,7 +337,7 @@ export async function generateEscalaWith(
   await requireCurrentMunicipalHolidays(actor.tenantId, proposalInput);
   const feasible = result.status === "FEASIBLE" || result.status === "OPTIMAL";
   const output = feasible
-    ? restoreCheckedSaturdayClocks(saved.input, proposalInput, (input) => validateEscalaProposal(input, restProtection))
+    ? restoreCheckedSaturdayClocks(saved.input, proposalInput, input => validateEscalaProposal(input, restProtection))
     : { input: proposalInput, validation };
   if (feasible) {
     await assertTrainingBoundary(prisma, actor.tenantId, id, output.input);

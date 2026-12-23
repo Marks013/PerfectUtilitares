@@ -13,24 +13,34 @@ export class GenerationOperation {
   private confirmed = false;
   private last: GenerationStatus | null = null;
 
-  constructor(private readonly post: GenerationPost, private readonly wait = pause) {}
+  constructor(
+    private readonly post: GenerationPost,
+    private readonly wait = pause,
+  ) {}
 
-  get cancelRequested() { return this.requested; }
-  get cancellationPending() { return this.requested && !this.confirmed && this.creation !== null; }
+  get cancelRequested() {
+    return this.requested;
+  }
+  get cancellationPending() {
+    return this.requested && !this.confirmed && this.creation !== null;
+  }
 
   async start(id: string, expectedRevision: number): Promise<StartedGeneration | null> {
     if (this.requested) return null;
     if (!this.creation) {
-      this.creation = this.post<StartedGeneration>({ action: "START_GENERATION", id, expectedRevision }, AbortSignal.timeout(10_000))
-        .then(value => {
-          if (!value || typeof value.operationId !== "string" || !value.operationId || value.state !== "CREATED") throw new Error("O servidor não confirmou o início do cálculo. Sua escala foi preservada.");
-          this.last = value;
-          return value;
-        });
+      this.creation = this.post<StartedGeneration>({ action: "START_GENERATION", id, expectedRevision }, AbortSignal.timeout(10_000)).then(value => {
+        if (!value || typeof value.operationId !== "string" || !value.operationId || value.state !== "CREATED")
+          throw new Error("O servidor não confirmou o início do cálculo. Sua escala foi preservada.");
+        this.last = value;
+        return value;
+      });
     }
     try {
       const created = await this.creation;
-      if (this.requested) { await this.cancel(); return null; }
+      if (this.requested) {
+        await this.cancel();
+        return null;
+      }
       return created;
     } catch (error) {
       if (!this.last) this.creation = null;
@@ -48,16 +58,22 @@ export class GenerationOperation {
   cancel(): Promise<GenerationStatus | null> {
     this.requested = true;
     if (this.confirmed) return Promise.resolve(this.last);
-    if (!this.creation) { this.confirmed = true; return Promise.resolve(null); }
+    if (!this.creation) {
+      this.confirmed = true;
+      return Promise.resolve(null);
+    }
     if (this.cancellation) return this.cancellation;
-    this.cancellation = this.confirmCancellation().finally(() => { this.cancellation = null; });
+    this.cancellation = this.confirmCancellation().finally(() => {
+      this.cancellation = null;
+    });
     return this.cancellation;
   }
 
   private async confirmCancellation(): Promise<GenerationStatus | null> {
     let created: StartedGeneration;
-    try { created = await this.creation as StartedGeneration; }
-    catch {
+    try {
+      created = (await this.creation) as StartedGeneration;
+    } catch {
       // GENERATE is never sent without a confirmed ID. A lost START response cannot run the solver.
       this.confirmed = true;
       return null;
@@ -66,10 +82,17 @@ export class GenerationOperation {
     let received = false;
     while (Date.now() < deadline) {
       try {
-        const status: GenerationStatus = await this.post<GenerationStatus>({ action: received ? "GENERATION_STATUS" : "CANCEL_GENERATION", operationId: created.operationId }, AbortSignal.timeout(Math.max(1, Math.min(3_000, deadline - Date.now()))));
-        if (status.operationId !== created.operationId || !["CREATED", "RUNNING", "CANCEL_REQUESTED", ...terminal].includes(status.state)) throw new Error("Resposta de cancelamento inválida.");
+        const status: GenerationStatus = await this.post<GenerationStatus>(
+          { action: received ? "GENERATION_STATUS" : "CANCEL_GENERATION", operationId: created.operationId },
+          AbortSignal.timeout(Math.max(1, Math.min(3_000, deadline - Date.now()))),
+        );
+        if (status.operationId !== created.operationId || !["CREATED", "RUNNING", "CANCEL_REQUESTED", ...terminal].includes(status.state))
+          throw new Error("Resposta de cancelamento inválida.");
         this.last = status;
-        if (terminal.has(status.state)) { this.confirmed = true; return status; }
+        if (terminal.has(status.state)) {
+          this.confirmed = true;
+          return status;
+        }
         received = status.state === "CANCEL_REQUESTED";
       } catch {
         // The first request may have reached the server. Retry the idempotent action, never claim success.
@@ -83,6 +106,7 @@ export class GenerationOperation {
 
 export function generationCancellationNotice(status: GenerationStatus | null) {
   if (status?.state === "COMPLETED") return "O cálculo já havia terminado; a proposta não foi aplicada. Sua escala salva foi mantida.";
-  if (status?.state === "FAILED" || status?.state === "TIMED_OUT") return "O cálculo foi encerrado no servidor. Nenhuma proposta foi aplicada; você pode tentar novamente.";
+  if (status?.state === "FAILED" || status?.state === "TIMED_OUT")
+    return "O cálculo foi encerrado no servidor. Nenhuma proposta foi aplicada; você pode tentar novamente.";
   return "Cálculo cancelado. Sua escala salva foi mantida; você pode tentar novamente.";
 }

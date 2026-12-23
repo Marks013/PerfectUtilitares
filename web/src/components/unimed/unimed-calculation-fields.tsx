@@ -2,20 +2,9 @@ import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { normalizeMoney } from "./unimed-calculation-utils";
 
-export function FieldLabel({
-  htmlFor,
-  children,
-  required = false,
-}: {
-  htmlFor: string;
-  children: ReactNode;
-  required?: boolean;
-}) {
+export function FieldLabel({ htmlFor, children, required = false }: { htmlFor: string; children: ReactNode; required?: boolean }) {
   return (
-    <label
-      htmlFor={htmlFor}
-      className="mb-2 block text-sm font-bold text-app-fg"
-    >
+    <label htmlFor={htmlFor} className="mb-2 block text-sm font-bold text-app-fg">
       {children}
       {required ? (
         <span className="ml-1 text-app-danger-text" aria-hidden="true">
@@ -29,10 +18,7 @@ export function FieldLabel({
 export function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
   return (
-    <p
-      id={id}
-      className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-app-danger-text"
-    >
+    <p id={id} className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-app-danger-text">
       <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
       {message}
     </p>
@@ -65,9 +51,7 @@ export function MoneyInput({
         {label}
       </FieldLabel>
       <div className="relative">
-        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-bold text-app-subtle">
-          R$
-        </span>
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-bold text-app-subtle">R$</span>
         <input
           id={id}
           type="text"
@@ -75,7 +59,7 @@ export function MoneyInput({
           autoComplete="off"
           placeholder="0,00"
           value={value}
-          onChange={(event) => onChange(normalizeMoney(event.target.value))}
+          onChange={event => onChange(normalizeMoney(event.target.value))}
           onBlur={onBlur}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? errorId : hint ? hintId : undefined}
@@ -92,29 +76,15 @@ export function MoneyInput({
   );
 }
 
-export function ResultMetric({
-  label,
-  value,
-  emphasis = false,
-}: {
-  label: string;
-  value: string;
-  emphasis?: boolean;
-}) {
+export function ResultMetric({ label, value, emphasis = false }: { label: string; value: string; emphasis?: boolean }) {
   return (
     <div
       className={
-        emphasis
-          ? "app-radius-lg border border-app-success-border bg-app-success-soft p-3"
-          : "app-radius-lg border border-app-border bg-app-surface p-3"
+        emphasis ? "app-radius-lg border border-app-success-border bg-app-success-soft p-3" : "app-radius-lg border border-app-border bg-app-surface p-3"
       }
     >
-      <dt className="text-xs font-bold tracking-wide text-app-muted uppercase">
-        {label}
-      </dt>
-      <dd className="mt-1.5 text-lg font-black tracking-tight text-app-fg tabular-nums">
-        {value}
-      </dd>
+      <dt className="text-xs font-bold tracking-wide text-app-muted uppercase">{label}</dt>
+      <dd className="mt-1.5 text-lg font-black tracking-tight text-app-fg tabular-nums">{value}</dd>
     </div>
   );
 }

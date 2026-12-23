@@ -1,16 +1,4 @@
-import {
-  PDFArray,
-  PDFDict,
-  type PDFDocument,
-  PDFHexString,
-  PDFName,
-  PDFNull,
-  PDFNumber,
-  type PDFObject,
-  type PDFPage,
-  PDFRef,
-  PDFString,
-} from "pdf-lib";
+import { PDFArray, PDFDict, type PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, type PDFObject, type PDFPage, PDFRef, PDFString } from "pdf-lib";
 
 const annotationsKey = PDFName.of("Annots");
 const subtypeKey = PDFName.of("Subtype");
@@ -43,15 +31,11 @@ function pageAnnotation(page: PDFPage, index: number) {
 
 function localAction(annotation: PDFDict) {
   const action = annotation.lookup(actionKey);
-  return action instanceof PDFDict && action.lookup(actionTypeKey) === goToAction
-    ? action
-    : undefined;
+  return action instanceof PDFDict && action.lookup(actionTypeKey) === goToAction ? action : undefined;
 }
 
 function destinationName(value: PDFObject | undefined) {
-  return value instanceof PDFName || value instanceof PDFString || value instanceof PDFHexString
-    ? value.decodeText()
-    : undefined;
+  return value instanceof PDFName || value instanceof PDFString || value instanceof PDFHexString ? value.decodeText() : undefined;
 }
 
 function namedDestinations(source: PDFDocument) {
@@ -89,24 +73,17 @@ function resolveLocalDestination(source: PDFDocument) {
     const name = destinationName(value);
     if (name === undefined) return value;
     const legacy = source.catalog.lookup(destinationsKey);
-    const legacyDestination = () => legacy instanceof PDFDict ? legacy.lookup(PDFName.of(name)) : undefined;
+    const legacyDestination = () => (legacy instanceof PDFDict ? legacy.lookup(PDFName.of(name)) : undefined);
     const treeDestination = () => {
       nameTree ??= namedDestinations(source);
       return nameTree.get(name);
     };
-    const resolved = value instanceof PDFName
-      ? legacyDestination() ?? treeDestination()
-      : treeDestination() ?? legacyDestination();
+    const resolved = value instanceof PDFName ? (legacyDestination() ?? treeDestination()) : (treeDestination() ?? legacyDestination());
     return resolved instanceof PDFDict ? resolved.lookup(actionDestinationKey) : resolved;
   };
 }
 
-function localDestination(
-  owner: PDFDict,
-  key: PDFName,
-  index: number,
-  resolve: ReturnType<typeof resolveLocalDestination>,
-): LinkEntry | undefined {
+function localDestination(owner: PDFDict, key: PDFName, index: number, resolve: ReturnType<typeof resolveLocalDestination>): LinkEntry | undefined {
   const value = owner.get(key);
   const referenced = owner.context.lookup(value);
   const destination = resolve(referenced);
@@ -139,9 +116,15 @@ function linkEntries(page: PDFPage, resolve: ReturnType<typeof resolveLocalDesti
     // Notes, widgets and other annotations can also point back to the page.
     // Remap the backlink after copying instead of following it recursively.
     const backlink = annotation.get(annotationPageKey);
-    if (backlink) entries.push({
-      index: i, key: annotationPageKey, owner: annotation, value: backlink, target: undefined, view: [],
-    });
+    if (backlink)
+      entries.push({
+        index: i,
+        key: annotationPageKey,
+        owner: annotation,
+        value: backlink,
+        target: undefined,
+        view: [],
+      });
     if (annotation.lookup(subtypeKey) !== linkSubtype) continue;
 
     const direct = localDestination(annotation, directKey, i, resolve);
@@ -153,16 +136,10 @@ function linkEntries(page: PDFPage, resolve: ReturnType<typeof resolveLocalDesti
   return entries;
 }
 
-export async function copyPagesWithLocalLinks(
-  output: PDFDocument,
-  source: PDFDocument,
-  indexes: number[],
-) {
+export async function copyPagesWithLocalLinks(output: PDFDocument, source: PDFDocument, indexes: number[]) {
   const sourcePages = source.getPages();
   const resolve = resolveLocalDestination(source);
-  const entriesByIndex = new Map(
-    [...new Set(indexes)].map((index) => [index, linkEntries(sourcePages[index], resolve)]),
-  );
+  const entriesByIndex = new Map([...new Set(indexes)].map(index => [index, linkEntries(sourcePages[index], resolve)]));
   const entries = [...entriesByIndex.values()].flat();
   // pdf-lib recursively copies referenced objects. Never let it follow these
   // destinations: an unselected page would otherwise persist in the output.

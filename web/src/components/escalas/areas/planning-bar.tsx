@@ -22,28 +22,12 @@ export function PlanningBar(props: {
   confirmingSwitch: boolean;
   onTogglePeriodPanel: () => void;
 }) {
-  const {
-    model,
-    input,
-    workspace,
-    can,
-    unrestricted,
-    scenarioTitle,
-    periodTrigger,
-    showPeriodPanel,
-    confirmingSwitch,
-    onTogglePeriodPanel,
-  } = props;
+  const { model, input, workspace, can, unrestricted, scenarioTitle, periodTrigger, showPeriodPanel, confirmingSwitch, onTogglePeriodPanel } = props;
   const activeDates = operationalDates(input);
   return (
     <section className={styles.planningBar} aria-labelledby="escala-scenario-title">
       <div className={styles.planningContext}>
-        <h2
-          ref={scenarioTitle}
-          id="escala-scenario-title"
-          tabIndex={-1}
-          className={`${styles.scenarioTitle} ${styles.feedbackFocus}`}
-        >
+        <h2 ref={scenarioTitle} id="escala-scenario-title" tabIndex={-1} className={`${styles.scenarioTitle} ${styles.feedbackFocus}`}>
           Filial {input.branchCode} · {input.branchName}
         </h2>
         <p className={styles.muted}>
@@ -53,8 +37,7 @@ export function PlanningBar(props: {
         </p>
       </div>
       <span role="status" className={styles.saveStatus} data-state={model.saveState}>
-        {workspace.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {workspace.revision} ·{" "}
-        {SAVE_LABEL[model.saveState]}
+        {workspace.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {workspace.revision} · {SAVE_LABEL[model.saveState]}
       </span>
       <button
         type="button"

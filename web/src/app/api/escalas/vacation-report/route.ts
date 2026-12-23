@@ -16,9 +16,18 @@ export const runtime = "nodejs";
 
 const vacationReportQuery = z.strictObject({
   id: z.string().trim().min(1).max(100),
-  revision: z.string().regex(/^\d{1,10}$/).transform(Number).pipe(z.number().int().min(1).max(2_000_000_000)),
+  revision: z
+    .string()
+    .regex(/^\d{1,10}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(2_000_000_000)),
   // A série anterior de clientes ainda envia a duração ao baixar o relatório.
-  days: z.string().regex(/^\d{1,3}$/).transform(Number).pipe(z.number().int().min(1).max(365)).optional(),
+  days: z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(365))
+    .optional(),
 });
 
 export async function GET(request: Request) {
@@ -36,7 +45,10 @@ export async function GET(request: Request) {
   const { id, revision } = parsed.data;
   const actor = guard.actor;
   try {
-    const owner = createHash("sha256").update(JSON.stringify([actor.tenantId, actor.userId, actor.moduleSessionId, actor.accountSessionId])).digest("hex").slice(0, 24);
+    const owner = createHash("sha256")
+      .update(JSON.stringify([actor.tenantId, actor.userId, actor.moduleSessionId, actor.accountSessionId]))
+      .digest("hex")
+      .slice(0, 24);
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: `escalas-vacation-report:${owner}`, limit: 10, windowMs: 60_000 });
     if (limited) return limited;
     const workspace = await getEscala(actor, id);
@@ -45,17 +57,22 @@ export async function GET(request: Request) {
       await requireEscalaCapability(actor, "export.schedule.pdf", workspace.input.branchCode);
     };
     await authorize();
-    if (workspace.revision !== revision) return jsonError(409, "ESCALA_STALE_REVISION", "A escala foi atualizada. Abra a revisão atual para gerar a consulta de férias.");
+    if (workspace.revision !== revision)
+      return jsonError(409, "ESCALA_STALE_REVISION", "A escala foi atualizada. Abra a revisão atual para gerar a consulta de férias.");
     if (workspace.status === "DRAFT") checkWorkforceReady(workspace);
     await assertResourceCapacity({ inputBytes: Buffer.byteLength(JSON.stringify(workspace.input)), multiplier: 6 });
     const bytes = await exportVacationReportPdf(workspace);
     await authorize();
     const branch = workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-");
-    return new Response(Buffer.from(bytes), { headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="ferias-equipe-filial-${branch}-r${revision}.pdf"`,
-      "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie",
-    } });
+    return new Response(Buffer.from(bytes), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="ferias-equipe-filial-${branch}-r${revision}.pdf"`,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        Vary: "Cookie",
+      },
+    });
   } catch (error) {
     const capacity = resourceCapacityErrorResponse(error);
     if (capacity) return capacity;
@@ -65,7 +82,9 @@ export async function GET(request: Request) {
   }
 }
 
-export function POST() { return methodNotAllowed(["GET"]); }
+export function POST() {
+  return methodNotAllowed(["GET"]);
+}
 export const HEAD = POST;
 export const PUT = POST;
 export const PATCH = POST;

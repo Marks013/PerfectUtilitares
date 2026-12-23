@@ -3,12 +3,13 @@ import { encode } from "next-auth/jwt";
 vi.mock("@/lib/auth/site-session-secret", () => ({ siteSessionSecret: "synthetic-f08-site-cookie-test-key-795" }));
 const mocks = vi.hoisted(() => ({ session: vi.fn(), account: vi.fn(), cookie: "" }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ cookie: mocks.cookie }) }));
-vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), requireSession: mocks.account }));
+vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), requireSession: mocks.account }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("./operator-session-store", () => ({ getEscalaScopedModuleSession: mocks.session }));
 import { requireEscalaAccess } from "./access.server";
 beforeEach(() => {
-  vi.resetAllMocks(); mocks.cookie = "";
+  vi.resetAllMocks();
+  mocks.cookie = "";
   mocks.account.mockResolvedValue({ ok: false, response: Response.json({}, { status: 401 }) });
   mocks.session.mockResolvedValue(null);
 });
@@ -23,7 +24,9 @@ describe("account precedence and scoped module admission", () => {
     vi.stubEnv("AUTH_URL", "https://synthetic.example.test");
     const siteCookie = "__Secure-authjs.session-token";
     const jwt = await encode({
-      salt: siteCookie, secret: "synthetic-f08-site-cookie-test-key-795", token: { id: "synthetic-revoked-site-account" },
+      salt: siteCookie,
+      secret: "synthetic-f08-site-cookie-test-key-795",
+      token: { id: "synthetic-revoked-site-account" },
     });
     mocks.cookie = `${siteCookie}=${jwt}`;
     mocks.session.mockResolvedValue({ kind: "resolved", sessionId: "prior", principal: { tenantId: "t" } });

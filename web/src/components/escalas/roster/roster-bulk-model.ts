@@ -7,7 +7,15 @@ import { applyRosterChanges, inspectRosterChanges, isFixedRosterRest, rosterWork
 export type RosterBulkMode = "WORK" | "ABSENCE";
 
 export function canSelectRosterBulkDay({
-  input, person, date, assignment, mode, visible, protectedDates, managed = false, administrative = false,
+  input,
+  person,
+  date,
+  assignment,
+  mode,
+  visible,
+  protectedDates,
+  managed = false,
+  administrative = false,
 }: {
   input: EscalaInput;
   person: EscalaEmployee;
@@ -21,25 +29,34 @@ export function canSelectRosterBulkDay({
   /** Um dia sem marca de fixação não aparece fixado: o administrador pode lançar afastamento sobre ele. */
   administrative?: boolean;
 }): boolean {
-  if (input.generationMode === "HOURS_ONLY" || !isEscalaPlanningParticipant(person)
-    || !visible.has(date) || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)) return false;
+  if (
+    input.generationMode === "HOURS_ONLY" ||
+    !isEscalaPlanningParticipant(person) ||
+    !visible.has(date) ||
+    date < person.activeFrom ||
+    (person.activeUntil && date > person.activeUntil)
+  )
+    return false;
   if (mode === "WORK") {
     if (protectedDates.has(date) || isFixedRosterRest(input, person, date)) return false;
     // Imported grids come filled with folgas: an unlocked folga may be turned into a workday on request.
-    return !assignment || assignment.kind === "OFF" && assignment.locked === false;
+    return !assignment || (assignment.kind === "OFF" && assignment.locked === false);
   }
   const open = assignment && (administrative ? assignment.locked !== true : assignment.locked === false);
   if (managed) {
     // The base keeps official holidays as they are and lets the absence win over folgas, locked or not.
-    return !assignment || assignment.kind === "OFF" || assignment.kind === "HOLIDAY"
-      || Boolean(open && (assignment.kind === "WORK" || assignment.kind === "DUTY"));
+    return (
+      !assignment || assignment.kind === "OFF" || assignment.kind === "HOLIDAY" || Boolean(open && (assignment.kind === "WORK" || assignment.kind === "DUTY"))
+    );
   }
   if (protectedDates.has(date)) return false;
   return !assignment || Boolean(open && (assignment.kind === "WORK" || assignment.kind === "DUTY" || assignment.kind === "OFF"));
 }
 
 export function prepareRosterBulkWork(
-  input: EscalaInput, employeeId: string, dates: readonly string[],
+  input: EscalaInput,
+  employeeId: string,
+  dates: readonly string[],
 ): { input: EscalaInput; impact: ReturnType<typeof inspectRosterChanges> } {
   const chosen = [...new Set(dates)].sort();
   if (chosen.length < 2) throw new Error("Selecione pelo menos dois dias diferentes para marcar trabalho.");

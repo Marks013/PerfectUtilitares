@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { escalaInputSchema } from "@/lib/escalas/schema";
-import type { EscalaEmployee, } from "@/lib/escalas/types";
+import type { EscalaEmployee } from "@/lib/escalas/types";
 import {
   addDate,
   changeBranchWeeklyHours,
@@ -76,7 +76,12 @@ describe("Escalas workspace model", () => {
   it("uses one scenario journey and discards stale estimates without changing original references or explicit constraints", () => {
     const input = newInput("02", "Centro", "2026-11", 44);
     input.employees = [
-      { ...employee("one"), weeklyHours: 44, weeklyHoursMode: "BRANCH", sourceSchedule: { report: "FPRE136", code: "old", description: "Original", weekday: "08:00-12:00 / 13:00-17:48", saturday: "08:00-12:00" } },
+      {
+        ...employee("one"),
+        weeklyHours: 44,
+        weeklyHoursMode: "BRANCH",
+        sourceSchedule: { report: "FPRE136", code: "old", description: "Original", weekday: "08:00-12:00 / 13:00-17:48", saturday: "08:00-12:00" },
+      },
       { ...employee("two"), weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" },
     ];
     input.demands = [
@@ -116,8 +121,19 @@ describe("Escalas workspace model", () => {
     expect(coverageDefinitionChanged(input, { ...input, defaultWeeklyHours: 42 })).toBe(true);
     expect(scenarioDefinitionChanged(input, { ...input, policy: { ...input.policy, closedDates: ["2026-11-03"] } })).toBe(true);
     expect(scenarioDefinitionChanged(input, { ...input, assignments: [{ employeeId: "one", date: "2026-11-02", kind: "OFF" }] })).toBe(false);
-    const previous = { ...input, defaultWeeklyHours: 42 as const, employees: [{ ...employee("one"), id: "one", weeklyHours: 42 as const }], assignments: [{ employeeId: "one", date: "2026-11-02", kind: "WORK" as const, shiftId: input.shifts[0].id }] };
-    const validation = { valid: false, readyToPublish: false, summaries: [], minimumCoverageMargin: null, issues: [{ code: "WEEKLY_MINUTES", severity: "ERROR" as const, message: "Old target" }] };
+    const previous = {
+      ...input,
+      defaultWeeklyHours: 42 as const,
+      employees: [{ ...employee("one"), id: "one", weeklyHours: 42 as const }],
+      assignments: [{ employeeId: "one", date: "2026-11-02", kind: "WORK" as const, shiftId: input.shifts[0].id }],
+    };
+    const validation = {
+      valid: false,
+      readyToPublish: false,
+      summaries: [],
+      minimumCoverageMargin: null,
+      issues: [{ code: "WEEKLY_MINUTES", severity: "ERROR" as const, message: "Old target" }],
+    };
     expect(hasOutdatedResults(previous, validation)).toBe(true);
     expect(hasOutdatedResults({ ...previous, defaultWeeklyHours: 44, employees: [{ ...previous.employees[0], weeklyHours: 44 }] }, validation)).toBe(false);
     expect(hasOutdatedResults(input, null)).toBe(false);
@@ -141,8 +157,12 @@ describe("Escalas workspace model", () => {
       expect(next.policy.coverageReview).toBe("CONFIRMED");
     }
 
-    for (const demands of [[{ ...minimum, minimum: 2 }, estimate], [estimate],
-      [minimum, { ...estimate, estimated: false }], [{ ...minimum, estimated: true }, estimate]]) {
+    for (const demands of [
+      [{ ...minimum, minimum: 2 }, estimate],
+      [estimate],
+      [minimum, { ...estimate, estimated: false }],
+      [{ ...minimum, estimated: true }, estimate],
+    ]) {
       const next = { ...input, demands };
       expect(scenarioDefinitionChanged(input, next)).toBe(true);
       expect(coverageDefinitionChanged(input, next)).toBe(true);
@@ -161,11 +181,7 @@ describe("Escalas workspace model", () => {
     expect(input.policy.reviewed).toBe(false);
     expect(input.policy.compensationAuthorized).toBe(false);
     expect(input.policy.nightWorkReviewed).toBe(false);
-    expect(
-      input.shifts[0].segments
-        .filter((segment) => segment.kind !== "BREAK")
-        .reduce((sum, segment) => sum + segment.end - segment.start, 0),
-    ).toBe(expected);
+    expect(input.shifts[0].segments.filter(segment => segment.kind !== "BREAK").reduce((sum, segment) => sum + segment.end - segment.start, 0)).toBe(expected);
     expect(input.employees).toEqual([]);
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
   });
@@ -193,12 +209,9 @@ describe("Escalas workspace model", () => {
     expect(addDate("2024-03-01", -1)).toBe("2024-02-29");
   });
 
-  it.each(["", "2026-13", "2026-00", "26-10", "1999-12", "2100-01"])(
-    "rejects an invalid month: %s",
-    (month) => {
-      expect(() => monthPeriod(month)).toThrow();
-    },
-  );
+  it.each(["", "2026-13", "2026-00", "26-10", "1999-12", "2100-01"])("rejects an invalid month: %s", month => {
+    expect(() => monthPeriod(month)).toThrow();
+  });
   it.each(["2000-01", "2099-12"])("allows an edge month of the supported period: %s", month => {
     expect(monthPeriod(month)).toEqual({ startDate: `${month}-01`, endDate: `${month}-31` });
   });
@@ -210,12 +223,9 @@ describe("Escalas workspace model", () => {
     expect(clock(parseClock("25:15"))).toBe("25:15");
   });
 
-  it.each(["8:24", "08:60", "49:00", "48:01", "8.24", "-1:00"])(
-    "rejects malformed or out-of-bound clock input: %s",
-    (value) => {
-      expect(() => parseClock(value)).toThrow();
-    },
-  );
+  it.each(["8:24", "08:60", "49:00", "48:01", "8.24", "-1:00"])("rejects malformed or out-of-bound clock input: %s", value => {
+    expect(() => parseClock(value)).toThrow();
+  });
 
   it("leaves optional admission and history empty and uses protective Sundays for a new person", () => {
     const result = newEmployee(40, "horario-40");
@@ -233,22 +243,17 @@ describe("Escalas workspace model", () => {
     ["2027-12", 42, [504, 480]],
     ["2028-01", 44, [480]],
     ["2026-12", 40, [480]],
-  ] as const)(
-    "prepares exact shift alternatives for %s without increasing a %ih contract",
-    (month, hours, expected) => {
-      const input = newInput("2", "Centro", month, hours);
-      const minutes = input.shifts.map((shift) =>
-        shift.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0),
-      );
-      expect(minutes).toEqual(expected);
-      expect(input.shifts[0].id).toBe("turno-inicial");
-      expect(input.defaultWeeklyHours).toBe(hours);
-      expect(input.policy.transitionWeekAccepted).toBe(false);
-      expect(input.policy.collectiveAgreement).toBeUndefined();
-      expect(input.policy.normativeProfile).toBe("CUSTOM");
-      expect(escalaInputSchema.safeParse(input).success).toBe(true);
-    },
-  );
+  ] as const)("prepares exact shift alternatives for %s without increasing a %ih contract", (month, hours, expected) => {
+    const input = newInput("2", "Centro", month, hours);
+    const minutes = input.shifts.map(shift => shift.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0));
+    expect(minutes).toEqual(expected);
+    expect(input.shifts[0].id).toBe("turno-inicial");
+    expect(input.defaultWeeklyHours).toBe(hours);
+    expect(input.policy.transitionWeekAccepted).toBe(false);
+    expect(input.policy.collectiveAgreement).toBeUndefined();
+    expect(input.policy.normativeProfile).toBe("CUSTOM");
+    expect(escalaInputSchema.safeParse(input).success).toBe(true);
+  });
 
   it("keeps every selected initial shift for the transition without sharing mutable arrays", () => {
     const shifts = ["turno-inicial", "turno-inicial-40h"];
@@ -302,11 +307,11 @@ describe("Escalas workspace model", () => {
     let currentVersion = 1;
     const responseVersion = currentVersion;
     let resolve: (value: string) => void = () => undefined;
-    const response = new Promise<string>((done) => {
+    const response = new Promise<string>(done => {
       resolve = done;
     });
     const applied: string[] = [];
-    const operation = response.then((value) => {
+    const operation = response.then(value => {
       if (isCurrentResponse(controller.signal, responseVersion, currentVersion)) applied.push(value);
     });
     currentVersion += 1;
@@ -326,7 +331,7 @@ describe("Escalas workspace model", () => {
     expect(scenarioDefinitionChanged(manual, absent)).toBe(true);
     expect(coverageDefinitionChanged(manual, absent)).toBe(true);
     expect(scenarioDefinitionChanged(absent, { ...absent, assignments: [...absent.assignments].reverse() })).toBe(false);
-    expect(coverageDefinitionChanged(absent, { ...absent, assignments: absent.assignments.map((item) => ({ ...item, locked: true })) })).toBe(false);
+    expect(coverageDefinitionChanged(absent, { ...absent, assignments: absent.assignments.map(item => ({ ...item, locked: true })) })).toBe(false);
   });
 
   it("retains an explicit regeneration requirement after JSON save and reload without weekly errors", () => {

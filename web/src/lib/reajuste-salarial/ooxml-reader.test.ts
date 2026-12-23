@@ -3,21 +3,14 @@ import { describe, expect, it } from "vitest";
 import { readPayrollWorkbookSheets } from "./ooxml-reader";
 
 function workbook(
-  sheetXml =
-    '<worksheet><sheetData><row r="2"><c r="A2" t="inlineStr"><is><t>Cadastro</t></is></c><c r="B2"><v>42</v></c><c r="C2"><v>00042</v></c></row></sheetData></worksheet>',
+  sheetXml = '<worksheet><sheetData><row r="2"><c r="A2" t="inlineStr"><is><t>Cadastro</t></is></c><c r="B2"><v>42</v></c><c r="C2"><v>00042</v></c></row></sheetData></worksheet>',
   separator = "/",
 ) {
   return Buffer.from(
     zipSync({
-      [`xl${separator}workbook.xml`]: strToU8(
-        '<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>',
-      ),
-      [`xl${separator}_rels${separator}workbook.xml.rels`]: strToU8(
-        '<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>',
-      ),
-      [`xl${separator}sheet1.xml`]: strToU8(
-        sheetXml,
-      ),
+      [`xl${separator}workbook.xml`]: strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
+      [`xl${separator}_rels${separator}workbook.xml.rels`]: strToU8('<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>'),
+      [`xl${separator}sheet1.xml`]: strToU8(sheetXml),
     }),
   );
 }
@@ -29,10 +22,12 @@ describe("payroll OOXML reader", () => {
   });
 
   it("rejects entries that collide after normalizing Windows ZIP paths", () => {
-    const bytes = Buffer.from(zipSync({
-      "xl/workbook.xml": strToU8("first"),
-      "xl\\workbook.xml": strToU8("second"),
-    }));
+    const bytes = Buffer.from(
+      zipSync({
+        "xl/workbook.xml": strToU8("first"),
+        "xl\\workbook.xml": strToU8("second"),
+      }),
+    );
     expect(() => readPayrollWorkbookSheets(bytes)).toThrow("duplicados após normalização");
   });
 
@@ -44,26 +39,19 @@ describe("payroll OOXML reader", () => {
   });
 
   it("keeps the row number after an empty formatted row", () => {
-    const sheets = readPayrollWorkbookSheets(workbook(
-      '<worksheet><sheetData><row r="1" s="1"/><row r="2"><c r="A2"><v>7</v></c></row></sheetData></worksheet>'));
+    const sheets = readPayrollWorkbookSheets(
+      workbook('<worksheet><sheetData><row r="1" s="1"/><row r="2"><c r="A2"><v>7</v></c></row></sheetData></worksheet>'),
+    );
     expect(sheets[0].data).toEqual([[], [7]]);
   });
 
   it("rejects extreme worksheet coordinates before creating sparse arrays", () => {
-    expect(() =>
-      readPayrollWorkbookSheets(
-        workbook(
-          '<worksheet><sheetData><row r="25001"><c r="A25001"><v>1</v></c></row></sheetData></worksheet>',
-        ),
-      ),
-    ).toThrow("25.000 linhas");
-    expect(() =>
-      readPayrollWorkbookSheets(
-        workbook(
-          '<worksheet><sheetData><row r="1"><c r="SS1"><v>1</v></c></row></sheetData></worksheet>',
-        ),
-      ),
-    ).toThrow("512 colunas");
+    expect(() => readPayrollWorkbookSheets(workbook('<worksheet><sheetData><row r="25001"><c r="A25001"><v>1</v></c></row></sheetData></worksheet>'))).toThrow(
+      "25.000 linhas",
+    );
+    expect(() => readPayrollWorkbookSheets(workbook('<worksheet><sheetData><row r="1"><c r="SS1"><v>1</v></c></row></sheetData></worksheet>'))).toThrow(
+      "512 colunas",
+    );
   });
 
   it.each([
@@ -83,9 +71,11 @@ describe("payroll OOXML reader", () => {
   });
 
   it("recusa célula com texto longo demais", () => {
-    expect(() => readPayrollWorkbookSheets(workbook(
-      `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${"A".repeat(1_001)}</t></is></c></row></sheetData></worksheet>`,
-    ))).toThrow("1.000 caracteres");
+    expect(() =>
+      readPayrollWorkbookSheets(
+        workbook(`<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${"A".repeat(1_001)}</t></is></c></row></sheetData></worksheet>`),
+      ),
+    ).toThrow("1.000 caracteres");
   });
 
   it("lê o mesmo arquivo uma vez só quando dois leitores usam os mesmos bytes", () => {

@@ -21,11 +21,7 @@ export async function requireReajusteAccess(): Promise<ReajusteAccessGuard> {
   if (!session) {
     return {
       ok: false,
-      response: jsonError(
-        401,
-        "REAJUSTE_ACCESS_REQUIRED",
-        "Digite a senha padrão do módulo para continuar.",
-      ),
+      response: jsonError(401, "REAJUSTE_ACCESS_REQUIRED", "Digite a senha padrão do módulo para continuar."),
     };
   }
 

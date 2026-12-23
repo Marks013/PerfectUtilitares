@@ -40,7 +40,7 @@ export function useUnimedDocument() {
   const previewUrl = useRef<string | null>(null);
   const mutation = useMutation({
     mutationFn: ({ request, signal }: { request: UnimedDocumentRequest; signal: AbortSignal }) =>
-      generateUnimedPdf(request, signal, (value) => setProgress((current) => Math.max(current, value))),
+      generateUnimedPdf(request, signal, value => setProgress(current => Math.max(current, value))),
   });
 
   function releasePreviewUrl() {

@@ -13,8 +13,9 @@ const stillActive = (person: EscalaInput["employees"][number], input: EscalaInpu
  */
 export function inheritStandingHolidayRest(target: EscalaInput, source: EscalaInput, sourceStatus: "DRAFT" | "PUBLISHED" | undefined): EscalaInput {
   if (sourceStatus !== "PUBLISHED" || target.branchCode !== source.branchCode || target.generationMode === "HOURS_ONLY") return target;
-  const granted = new Set(source.employees.filter(person => person.holidayRestStanding === true && stillActive(person, source))
-    .map(person => person.registration.trim()));
+  const granted = new Set(
+    source.employees.filter(person => person.holidayRestStanding === true && stillActive(person, source)).map(person => person.registration.trim()),
+  );
   if (!granted.size) return target;
   const inherited = new Set<string>();
   const employees = target.employees.map(person => {
@@ -24,8 +25,10 @@ export function inheritStandingHolidayRest(target: EscalaInput, source: EscalaIn
   });
   if (!inherited.size) return target;
   const withFlag = { ...target, employees };
-  const training = (id: string, date: string) => (target.trainingTransfers ?? []).some(item => item.employeeId === id && item.startDate <= date && date <= item.endDate);
-  const approved = missingClosedHolidayAssignments(withFlag, inherited).filter(day => !training(day.employeeId, day.date))
+  const training = (id: string, date: string) =>
+    (target.trainingTransfers ?? []).some(item => item.employeeId === id && item.startDate <= date && date <= item.endDate);
+  const approved = missingClosedHolidayAssignments(withFlag, inherited)
+    .filter(day => !training(day.employeeId, day.date))
     .map(day => ({ ...day, holidayRestApproved: true as const }));
   return { ...withFlag, assignments: [...withFlag.assignments, ...approved] };
 }

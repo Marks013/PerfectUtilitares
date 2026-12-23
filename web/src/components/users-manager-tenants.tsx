@@ -7,14 +7,7 @@ import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 
-export function ManagedTenantsForm({
-  model,
-}: {
-  model: Pick<
-    UsersManagerState,
-    "submitTenant" | "tenantForm" | "tenantMutation" | "tenants"
-  >;
-}) {
+export function ManagedTenantsForm({ model }: { model: Pick<UsersManagerState, "submitTenant" | "tenantForm" | "tenantMutation" | "tenants"> }) {
   const { submitTenant, tenantForm, tenantMutation, tenants } = model;
   return (
     <section className={`${styles.panel} p-5`}>
@@ -27,7 +20,7 @@ export function ManagedTenantsForm({
           Nome
           <input
             {...tenantForm.register("name", {
-              onBlur: (event) => {
+              onBlur: event => {
                 if (!tenantForm.getValues("slug")) {
                   tenantForm.setValue("slug", makeSlug(event.target.value), {
                     shouldValidate: true,
@@ -40,20 +33,15 @@ export function ManagedTenantsForm({
         </label>
         <label className="block text-sm font-medium app-text">
           Apelido curto
-          <input
-            {...tenantForm.register("slug")}
-            className={styles.control}
-          />
+          <input {...tenantForm.register("slug")} className={styles.control} />
         </label>
         {getFormErrorMessages(tenantForm.formState.errors).length ? (
           <div role="alert" className={dangerNotice}>
             <p className="font-medium">Revise os dados da empresa:</p>
             <ul className="mt-1 list-disc space-y-1 pl-5">
-              {getFormErrorMessages(tenantForm.formState.errors).map(
-                (message) => (
-                  <li key={message}>{message}</li>
-                ),
-              )}
+              {getFormErrorMessages(tenantForm.formState.errors).map(message => (
+                <li key={message}>{message}</li>
+              ))}
             </ul>
           </div>
         ) : null}
@@ -72,11 +60,8 @@ export function ManagedTenantsForm({
         </button>
       </form>
       <div className="mt-4 divide-y divide-app-border app-radius-md border app-border">
-        {tenants.map((tenant) => (
-          <div
-            key={tenant.id}
-            className="flex items-center justify-between px-3 py-2 text-sm"
-          >
+        {tenants.map(tenant => (
+          <div key={tenant.id} className="flex items-center justify-between px-3 py-2 text-sm">
             <span className="font-medium app-text">{tenant.name}</span>
             <span className="app-text-muted">{tenant.slug}</span>
           </div>

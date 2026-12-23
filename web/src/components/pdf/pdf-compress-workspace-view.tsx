@@ -48,7 +48,7 @@ function unchangedResultHint(output: PdfOutput, settings: Model["settings"]): st
   const profileUsed = compression.requested?.quality ?? settings.preset;
   if (method === "LOSSLESS" || (profileUsed === "AUTOMATIC" && !settings.userOverrides.dpi)) return null;
   const currentLimit = Math.min(profile.sourceDpi, compression.requested?.dpi ?? settings.dpi);
-  const smaller = DPI_OPTIONS.filter((dpi) => dpi < currentLimit).at(-1);
+  const smaller = DPI_OPTIONS.filter(dpi => dpi < currentLimit).at(-1);
   if (!smaller) return null;
   if ((profileUsed === "BALANCED" || profileUsed === "PRINT") && currentLimit > PDF_COMPRESSION_PRESETS.SCREEN.dpi) {
     return "Se precisar reduzir mais, experimente o perfil Compacto e confira a legibilidade.";
@@ -89,12 +89,12 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
     : settings?.preset === "AUTOMATIC"
       ? "Automático"
       : settings?.preset
-        ? QUALITY_OPTIONS.find((option) => option.value === settings.preset)?.label
+        ? QUALITY_OPTIONS.find(option => option.value === settings.preset)?.label
         : settings
           ? "Personalizado"
           : "Análise indisponível";
   const PresetStatusIcon = settings?.preset === null ? SlidersHorizontal : Sparkles;
-  const analysesByFile = new Map(analyses.map((analysis) => [analysis.fileKey, analysis]));
+  const analysesByFile = new Map(analyses.map(analysis => [analysis.fileKey, analysis]));
   const resultCounts = outputs.reduce(
     (counts, output) => {
       const compression = output.metadata?.compression;
@@ -223,7 +223,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 </span>
                 <small>Escolhe conforme cada documento</small>
               </label>
-              {QUALITY_OPTIONS.map((option) => {
+              {QUALITY_OPTIONS.map(option => {
                 const OptionIcon = option.value === "SCREEN" ? Minimize2 : option.value === "PRINT" ? Printer : Gauge;
                 return (
                   <label key={option.value} data-active={settings.preset === option.value} data-disabled={busy}>
@@ -279,7 +279,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                       Tipo de compactação
                     </legend>
                     <div className="pdf-compression-methods">
-                      {METHOD_OPTIONS.map((option) => {
+                      {METHOD_OPTIONS.map(option => {
                         const MethodIcon = option.value === "AUTO" ? Sparkles : option.value === "LOSSLESS" ? ShieldCheck : ScanLine;
                         return (
                           <label key={option.value} data-active={settings.method === option.value}>
@@ -309,7 +309,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                       Tratamento de cor
                     </legend>
                     <div className="pdf-color-mode-control">
-                      {COLOR_OPTIONS.map((option) => (
+                      {COLOR_OPTIONS.map(option => (
                         <label key={option.value} data-active={settings.colorMode === option.value}>
                           <input
                             className="sr-only"
@@ -341,9 +341,9 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     <select
                       value={settings.dpi}
                       disabled={busy || settings.method === "LOSSLESS"}
-                      onChange={(event) => updateSettings({ dpi: Number(event.target.value) })}
+                      onChange={event => updateSettings({ dpi: Number(event.target.value) })}
                     >
-                      {DPI_OPTIONS.map((dpi) => (
+                      {DPI_OPTIONS.map(dpi => (
                         <option key={dpi} value={dpi}>
                           {dpi} DPI
                         </option>
@@ -372,7 +372,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                         step={4}
                         value={settings.monochromeThreshold}
                         disabled={busy || settings.method === "LOSSLESS"}
-                        onChange={(event) =>
+                        onChange={event =>
                           updateSettings({
                             monochromeThreshold: Number(event.target.value),
                           })
@@ -394,7 +394,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                         step={1}
                         value={settings.imageQuality}
                         disabled={busy || settings.method === "LOSSLESS"}
-                        onChange={(event) =>
+                        onChange={event =>
                           updateSettings({
                             imageQuality: Number(event.target.value),
                           })
@@ -422,8 +422,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                         ? "O servidor analisa cada PDF do lote. Só os ajustes avançados que você alterar são comuns a todos."
                         : settings.colorMode === "KEEP_DETECTED"
                           ? `Imagens: alvo de ${settings.dpi} DPI e qualidade JPEG de ${settings.imageQuality}%. Mantém texto pesquisável e não força conversão de cor.`
-                          : `Imagens: alvo de ${settings.dpi} DPI. Tratamento solicitado: ${COLOR_OPTIONS.find((option) => option.value === settings.colorMode)?.label}. Mantém texto pesquisável.`
-                      : `Alvo: ${settings.dpi} DPI · ${COLOR_OPTIONS.find((option) => option.value === settings.colorMode)?.label} · ${
+                          : `Imagens: alvo de ${settings.dpi} DPI. Tratamento solicitado: ${COLOR_OPTIONS.find(option => option.value === settings.colorMode)?.label}. Mantém texto pesquisável.`
+                      : `Alvo: ${settings.dpi} DPI · ${COLOR_OPTIONS.find(option => option.value === settings.colorMode)?.label} · ${
                           settings.colorMode === "MONOCHROME" ? `corte do preto ${settings.monochromeThreshold}` : `qualidade ${settings.imageQuality}%`
                         }. Texto pesquisável e estrutura serão preservados quando possível.`}
                 </small>
@@ -466,7 +466,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
           </header>
 
           <div className="pdf-compress-file-list">
-            {files.map((file) => {
+            {files.map(file => {
               const key = getFileKey(file);
               const analysis = analysesByFile.get(key);
               return (
@@ -545,7 +545,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             </p>
           ) : null}
           <div className="pdf-output-list">
-            {outputs.map((output) => {
+            {outputs.map(output => {
               const originalSize = Number(output.metadata?.compression?.sourceSizeBytes ?? 0);
               const outputSize = Number(output.sizeBytes);
               const reduction = originalSize > 0 ? Math.round((1 - outputSize / originalSize) * 100) : 0;

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  beforeSendScrubber,
-  sentryDataCollection,
-  sentrySampleRate,
-  validatedSentryDsn,
-} from "./sentry.shared";
+import { beforeSendScrubber, sentryDataCollection, sentrySampleRate, validatedSentryDsn } from "./sentry.shared";
 
 describe("telemetry privacy across Sentry runtimes", () => {
   it("disables sensitive data collection, including the new Sentry 11 defaults", () => {
@@ -49,15 +44,12 @@ describe("telemetry privacy across Sentry runtimes", () => {
     });
   });
 
-  it.each([undefined, "", "http://example.invalid/1", "not-a-dsn"])(
-    "does not enable telemetry with an absent or insecure DSN (%s)",
-    (value) => expect(validatedSentryDsn(value)).toBeUndefined(),
+  it.each([undefined, "", "http://example.invalid/1", "not-a-dsn"])("does not enable telemetry with an absent or insecure DSN (%s)", value =>
+    expect(validatedSentryDsn(value)).toBeUndefined(),
   );
 
   it("accepts HTTPS configuration without altering it", () => {
-    expect(validatedSentryDsn(" https://key@example.invalid/1 ")).toBe(
-      "https://key@example.invalid/1",
-    );
+    expect(validatedSentryDsn(" https://key@example.invalid/1 ")).toBe("https://key@example.invalid/1");
   });
 
   it("keeps sampling finite and bounded", () => {

@@ -32,7 +32,7 @@ function paidMinutes(shift: EscalaShift): number {
 }
 
 export function workJourney(assignment: EscalaAssignment, shift: EscalaShift, toAbsoluteMinute = absoluteMinute): WorkJourney {
-  const paid = shift.segments.filter((segment) => segment.kind !== "BREAK");
+  const paid = shift.segments.filter(segment => segment.kind !== "BREAK");
   const occupied = new Set<string>();
   for (const segment of paid) {
     for (let day = Math.floor(segment.start / 1440); day <= Math.floor((segment.end - 1) / 1440); day++) occupied.add(addDays(assignment.date, day));
@@ -44,8 +44,8 @@ export function workJourney(assignment: EscalaAssignment, shift: EscalaShift, to
     end: toAbsoluteMinute(assignment.date, paid.at(-1)?.end ?? paid[0].end),
     minutes: paidMinutes(shift),
     coverage: shift.segments
-      .filter((segment) => segment.kind === "WORK")
-      .map((segment) => ({
+      .filter(segment => segment.kind === "WORK")
+      .map(segment => ({
         start: toAbsoluteMinute(assignment.date, segment.start),
         end: toAbsoluteMinute(assignment.date, segment.end),
       })),
@@ -54,7 +54,7 @@ export function workJourney(assignment: EscalaAssignment, shift: EscalaShift, to
 }
 
 function isNightShift(shift: EscalaShift): boolean {
-  return shift.segments.some((segment) => segment.kind !== "BREAK" && (segment.start < 300 || segment.end > 1320));
+  return shift.segments.some(segment => segment.kind !== "BREAK" && (segment.start < 300 || segment.end > 1320));
 }
 
 function journeyLabel(shift: EscalaShift, date: string, person?: EscalaEmployee): string {
@@ -62,11 +62,11 @@ function journeyLabel(shift: EscalaShift, date: string, person?: EscalaEmployee)
   if (!clock.ok) return `Turno ${shift.name}`;
   const key = markingKey(clock.markings);
   const manual = person?.manualShiftOverrides?.find(
-    (choice) => choice.shiftId === shift.id && date >= choice.effectiveFrom && date <= choice.effectiveUntil && markingKey(choice.markings) === key,
+    choice => choice.shiftId === shift.id && date >= choice.effectiveFrom && date <= choice.effectiveUntil && markingKey(choice.markings) === key,
   );
   if (manual?.catalogCode != null) return `Turno ${String(manual.catalogCode).padStart(4, "0")}`;
   const source = person && importedPayrollComparison(person, [date]);
-  if (source?.clocks.some((markings) => markingKey(markings) === key)) return `Turno ${source.code}`;
+  if (source?.clocks.some(markings => markingKey(markings) === key)) return `Turno ${source.code}`;
   if (!/^Horário [a-f\d]{8}$/.test(shift.name)) return `Turno ${shift.name}`;
   const [firstIn, firstOut, secondIn, secondOut] = clock.markings;
   return `Horário ${firstIn}–${firstOut}${secondOut === "00:00" ? "" : ` / ${secondIn}–${secondOut}`}`;
@@ -87,7 +87,7 @@ function matrizContinuousPhoneCode(input: EscalaInput, { assignment, shift }: Wo
   const expected =
     key === markingKey(["07:00", "13:00", "00:00", "00:00"]) ? "0993" : key === markingKey(["13:00", "19:00", "00:00", "00:00"]) ? "0003" : undefined;
   const recorded = importedPayrollComparison(person, [assignment.date]);
-  return expected && recorded?.code === expected && recorded.clocks.some((marks) => markingKey(marks) === key) ? expected : undefined;
+  return expected && recorded?.code === expected && recorded.clocks.some(marks => markingKey(marks) === key) ? expected : undefined;
 }
 
 export function validateJourney(
@@ -142,9 +142,9 @@ export function validateJourney(
     );
   const first = shift.segments[0].start;
   const last = shift.segments.at(-1)?.end ?? first;
-  const breaks = shift.segments.filter((segment) => segment.kind === "BREAK" && segment.start > first && segment.end < last);
+  const breaks = shift.segments.filter(segment => segment.kind === "BREAK" && segment.start > first && segment.end < last);
   // Only an uninterrupted, unpaid interval is a meal; several short pauses are not summed.
-  const meal = Math.max(0, ...breaks.map((segment) => segment.end - segment.start));
+  const meal = Math.max(0, ...breaks.map(segment => segment.end - segment.start));
   const minimum = minimumMealMinutes(input.policy, minutes, input.simulation);
   if (meal < minimum && !phoneCode)
     issue("MEAL_INTERVAL", `O intervalo informado é de ${escalaDuration(meal)}. Para esta jornada, o mínimo é ${escalaDuration(minimum)}.`);
@@ -181,7 +181,7 @@ export function validateJourney(
     if (!certificateAuthorizes(input.policy, day, "holidays") && input.policy.holidayDates.includes(day))
       issue("CCT_HOLIDAY_CERTIFICATE", "Feriado sem certidão sindical prévia conferida e válida para a filial (cláusula 46).", "ERROR", day);
     const offset = Math.round((toAbsoluteMinute(day, 0) - toAbsoluteMinute(assignment.date, 0)) / 1440) * 1440;
-    const after20 = shift.segments.some((segment) => segment.kind !== "BREAK" && segment.start < offset + 1440 && segment.end > offset + 1200);
+    const after20 = shift.segments.some(segment => segment.kind !== "BREAK" && segment.start < offset + 1440 && segment.end > offset + 1200);
     if (after20 && (minutes > 480 || nightShift) && !certificateAuthorizes(input.policy, day, "after20"))
       issue(
         "CCT_NIGHT_CERTIFICATE",
@@ -222,7 +222,7 @@ export function interveningOffs(previous: WorkJourney, next: WorkJourney, assign
   const last = addDays(next.assignment.date, -1);
   return (
     first <= last &&
-    dateRange(first, last).some((day) => {
+    dateRange(first, last).some(day => {
       const kind = assignments.get(day)?.kind;
       return kind === "OFF" || kind === "HOLIDAY";
     })

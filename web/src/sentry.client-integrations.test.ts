@@ -10,7 +10,7 @@ vi.mock("@sentry/nextjs", () => sentry);
 import { addSentryBrowserIntegrations } from "./sentry.client-integrations";
 
 function fakeClient(installed: string[] = []) {
-  return { getIntegrationByName: vi.fn((name: string) => installed.includes(name) ? {} : undefined), addIntegration: vi.fn() };
+  return { getIntegrationByName: vi.fn((name: string) => (installed.includes(name) ? {} : undefined)), addIntegration: vi.fn() };
 }
 
 describe("addSentryBrowserIntegrations", () => {

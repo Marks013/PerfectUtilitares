@@ -46,47 +46,38 @@ describe("Resend email adapter", () => {
     process.env.AUTH_URL = "https://fallback.example.test";
     const { getAppUrl } = await loadModule();
 
-    expect(getAppUrl(new Request("https://request.example.test/login"))).toBe(
-      "https://app.example.test",
-    );
+    expect(getAppUrl(new Request("https://request.example.test/login"))).toBe("https://app.example.test");
   });
 
   it("falls back from AUTH_URL to the request origin", async () => {
     process.env.AUTH_URL = "https://auth.example.test/callback";
     const { getAppUrl } = await loadModule();
 
-    expect(getAppUrl(new Request("https://request.example.test/login"))).toBe(
-      "https://auth.example.test",
-    );
+    expect(getAppUrl(new Request("https://request.example.test/login"))).toBe("https://auth.example.test");
 
     delete process.env.AUTH_URL;
-    expect(getAppUrl(new Request("https://request.example.test/login"))).toBe(
-      "https://request.example.test",
-    );
+    expect(getAppUrl(new Request("https://request.example.test/login"))).toBe("https://request.example.test");
   });
 
-  it.each(["invitation", "password reset"] as const)(
-    "rejects %s delivery when credentials are incomplete",
-    async (kind) => {
-      const email = await loadModule();
-      const delivery =
-        kind === "invitation"
-          ? email.sendInvitationEmail({
-              to: "user@example.test",
-              name: "User",
-              tenantName: "Tenant",
-              inviteUrl: "https://example.test/invite",
-            })
-          : email.sendPasswordResetEmail({
-              to: "user@example.test",
-              name: "User",
-              resetUrl: "https://example.test/reset",
-            });
+  it.each(["invitation", "password reset"] as const)("rejects %s delivery when credentials are incomplete", async kind => {
+    const email = await loadModule();
+    const delivery =
+      kind === "invitation"
+        ? email.sendInvitationEmail({
+            to: "user@example.test",
+            name: "User",
+            tenantName: "Tenant",
+            inviteUrl: "https://example.test/invite",
+          })
+        : email.sendPasswordResetEmail({
+            to: "user@example.test",
+            name: "User",
+            resetUrl: "https://example.test/reset",
+          });
 
-      await expect(delivery).rejects.toThrow("RESEND_NOT_CONFIGURED");
-      expect(mocks.send).not.toHaveBeenCalled();
-    },
-  );
+    await expect(delivery).rejects.toThrow("RESEND_NOT_CONFIGURED");
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
 
   it("sends escaped invitation and reset HTML through bounded deliveries", async () => {
     process.env.RESEND_API_KEY = "re_test_key";
@@ -96,8 +87,8 @@ describe("Resend email adapter", () => {
     await email.sendInvitationEmail({
       to: "invitee@example.test",
       name: "<Admin & Co>",
-      tenantName: "\"Tenant\" <script>",
-      inviteUrl: "https://example.test/invite?a=1&b=\"x\"",
+      tenantName: '"Tenant" <script>',
+      inviteUrl: 'https://example.test/invite?a=1&b="x"',
     });
     await email.sendPasswordResetEmail({
       to: "invitee@example.test",
@@ -126,21 +117,19 @@ describe("Resend email adapter", () => {
     expect(reset.html).toContain("a=1&amp;b=2");
   });
 
-  it.each(["invitation", "password reset"] as const)(
-    "does not report %s success when the provider refuses or omits the receipt",
-    async (kind) => {
-      process.env.RESEND_API_KEY = "re_test_key";
-      process.env.RESEND_FROM_EMAIL = "no-reply@example.test";
-      const email = await loadModule();
-      const deliver = () => kind === "invitation"
+  it.each(["invitation", "password reset"] as const)("does not report %s success when the provider refuses or omits the receipt", async kind => {
+    process.env.RESEND_API_KEY = "re_test_key";
+    process.env.RESEND_FROM_EMAIL = "no-reply@example.test";
+    const email = await loadModule();
+    const deliver = () =>
+      kind === "invitation"
         ? email.sendInvitationEmail({ to: "user@example.test", name: "User", tenantName: "Tenant", inviteUrl: "https://example.test/invite" })
         : email.sendPasswordResetEmail({ to: "user@example.test", name: "User", resetUrl: "https://example.test/reset" });
-      mocks.fetch.mockResolvedValueOnce(Response.json({ message: "private recipient details" }, { status: 422 }));
-      await expect(deliver()).rejects.toThrow(/^RESEND_DELIVERY_REJECTED$/);
-      mocks.fetch.mockResolvedValueOnce(Response.json({}));
-      await expect(deliver()).rejects.toThrow(/^RESEND_DELIVERY_TRANSIENT$/);
-    },
-  );
+    mocks.fetch.mockResolvedValueOnce(Response.json({ message: "private recipient details" }, { status: 422 }));
+    await expect(deliver()).rejects.toThrow(/^RESEND_DELIVERY_REJECTED$/);
+    mocks.fetch.mockResolvedValueOnce(Response.json({}));
+    await expect(deliver()).rejects.toThrow(/^RESEND_DELIVERY_TRANSIENT$/);
+  });
 
   it("retries the same invitation body with a stable provider key and refuses changed configuration", async () => {
     process.env.RESEND_API_KEY = "re_test_key";
@@ -187,15 +176,16 @@ describe("Resend email adapter", () => {
       }),
       { idempotencyKey: "presence/delivery-1" },
     );
-    expect(mocks.send.mock.calls[0]?.[0].html).toContain(
-      "Ana &lt;Souza&gt;",
-    );
+    expect(mocks.send.mock.calls[0]?.[0].html).toContain("Ana &lt;Souza&gt;");
     expect(mocks.send.mock.calls[0]?.[0].html).not.toContain("<Principal>");
   });
 });
 
 describe("bounded password recovery REST adapter", () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
   it("preserves the capture endpoint, idempotency and abort deadline", async () => {
     vi.stubEnv("RESEND_API_KEY", "test-only");
     vi.stubEnv("RESEND_FROM_EMAIL", "sender@example.test");
@@ -203,23 +193,41 @@ describe("bounded password recovery REST adapter", () => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({ id: "receipt" }));
     vi.stubGlobal("fetch", fetcher);
     const { sendPasswordResetEmail } = await loadModule();
-    await sendPasswordResetEmail({ to: "user@example.test", name: "User", resetUrl: "https://app.example.test/reset", idempotencyKey: "password-recovery/test" });
+    await sendPasswordResetEmail({
+      to: "user@example.test",
+      name: "User",
+      resetUrl: "https://app.example.test/reset",
+      idempotencyKey: "password-recovery/test",
+    });
     expect(fetcher.mock.calls[0]?.[0].toString()).toBe("http://capture.example.test/emails");
     const options = fetcher.mock.calls[0]?.[1] as RequestInit;
     expect(new Headers(options.headers).get("Idempotency-Key")).toBe("password-recovery/test");
     expect(options.signal).toBeInstanceOf(AbortSignal);
   });
-  it.each([429, 500, 503])("keeps HTTP %s retryable", async (status) => {
-    vi.stubEnv("RESEND_API_KEY", "test-only"); vi.stubEnv("RESEND_FROM_EMAIL", "sender@example.test");
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ private: "ignored" }, { status })));
+  it.each([429, 500, 503])("keeps HTTP %s retryable", async status => {
+    vi.stubEnv("RESEND_API_KEY", "test-only");
+    vi.stubEnv("RESEND_FROM_EMAIL", "sender@example.test");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ private: "ignored" }, { status })),
+    );
     const { sendPasswordResetEmail } = await loadModule();
-    await expect(sendPasswordResetEmail({ to: "user@example.test", name: "User", resetUrl: "https://app.example.test/reset" })).rejects.toThrow("RESEND_DELIVERY_TRANSIENT");
+    await expect(sendPasswordResetEmail({ to: "user@example.test", name: "User", resetUrl: "https://app.example.test/reset" })).rejects.toThrow(
+      "RESEND_DELIVERY_TRANSIENT",
+    );
   });
   it("bounds provider bodies and sanitizes network failures", async () => {
-    vi.stubEnv("RESEND_API_KEY", "test-only"); vi.stubEnv("RESEND_FROM_EMAIL", "sender@example.test");
-    const fetcher = vi.fn().mockResolvedValueOnce(new Response("x".repeat(65_537))).mockRejectedValueOnce(new Error("private token"));
+    vi.stubEnv("RESEND_API_KEY", "test-only");
+    vi.stubEnv("RESEND_FROM_EMAIL", "sender@example.test");
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("x".repeat(65_537)))
+      .mockRejectedValueOnce(new Error("private token"));
     vi.stubGlobal("fetch", fetcher);
     const { sendPasswordResetEmail } = await loadModule();
-    for (let i = 0; i < 2; i++) await expect(sendPasswordResetEmail({ to: "user@example.test", name: "User", resetUrl: "https://app.example.test/reset" })).rejects.toThrow(/^RESEND_DELIVERY_TRANSIENT$/);
+    for (let i = 0; i < 2; i++)
+      await expect(sendPasswordResetEmail({ to: "user@example.test", name: "User", resetUrl: "https://app.example.test/reset" })).rejects.toThrow(
+        /^RESEND_DELIVERY_TRANSIENT$/,
+      );
   });
 });

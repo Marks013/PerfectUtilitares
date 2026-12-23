@@ -1,15 +1,31 @@
-import { isDecember2026Cutover, isMonthlyPlanningPeriod, isPayrollPeriod, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
+import {
+  isDecember2026Cutover,
+  isMonthlyPlanningPeriod,
+  isPayrollPeriod,
+  planningWeeks,
+  planningWeekStart,
+  planningWeekEnd,
+  type PlanningCalendar,
+  type PlanningPeriod,
+} from "./planning-calendar";
 
 const DAY_MS = 86_400_000;
 const branchFormatter = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
-  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
 });
 
 export function isDate(value: string): boolean {
   if (!/^(?:19|20)\d{2}-\d{2}-\d{2}$/.test(value)) return false;
   // Aritmética em vez de montar e reler a data: a função roda milhões de vezes ao gerar planilhas.
-  const year = Number(value.slice(0, 4)), month = Number(value.slice(5, 7)), day = Number(value.slice(8));
+  const year = Number(value.slice(0, 4)),
+    month = Number(value.slice(5, 7)),
+    day = Number(value.slice(8));
   if (month < 1 || month > 12 || day < 1) return false;
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   return day <= (month === 2 ? (leap ? 29 : 28) : month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31);
@@ -49,7 +65,7 @@ export function absoluteMinute(date: string, minute: number): number {
   const civil = Date.parse(`${date}T00:00:00Z`) + minute * 60_000;
   let instant = civil + 3 * 3_600_000;
   for (let iteration = 0; iteration < 3; iteration++) {
-    const parts = Object.fromEntries(branchFormatter.formatToParts(instant).map((part) => [part.type, part.value]));
+    const parts = Object.fromEntries(branchFormatter.formatToParts(instant).map(part => [part.type, part.value]));
     const rendered = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
     const delta = civil - rendered;
     if (delta === 0) return instant / 60_000;
@@ -68,7 +84,9 @@ export function monthBounds(month: string): { startDate: string; endDate: string
 type PresentationPeriod = { startDate: string; endDate: string; visibleMonth?: string } & PlanningCalendar;
 
 export function escalaDuration(minutes: number): string {
-  return `${Math.floor(minutes / 60).toString().padStart(2, "0")}:${(minutes % 60).toString().padStart(2, "0")}`;
+  return `${Math.floor(minutes / 60)
+    .toString()
+    .padStart(2, "0")}:${(minutes % 60).toString().padStart(2, "0")}`;
 }
 
 export function visibleDates(input: PresentationPeriod): string[] {
@@ -106,6 +124,5 @@ export function workbookHistoryDates(input: PresentationPeriod & { scheduleWorkb
 
 /** The transition workbook may intentionally leave its 6×1 prefix unrecorded. */
 export function workbookOptionalHistoryDates(input: PresentationPeriod & { scheduleWorkbookLegacyPrefixOmitted?: true }): Set<string> {
-  return new Set(input.scheduleWorkbookLegacyPrefixOmitted && isDecember2026Cutover(input)
-    ? dateRange("2026-12-01", "2026-12-12") : []);
+  return new Set(input.scheduleWorkbookLegacyPrefixOmitted && isDecember2026Cutover(input) ? dateRange("2026-12-01", "2026-12-12") : []);
 }

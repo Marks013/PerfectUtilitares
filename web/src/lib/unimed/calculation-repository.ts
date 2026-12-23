@@ -7,11 +7,7 @@ function normalizeCpf(value: string | null) {
   return value?.replace(/\D/g, "") ?? "";
 }
 
-export async function loadUnimedCalculationContext(
-  tenantId: string,
-  input: UnimedCalculationRequest,
-  referenceDate: Date,
-) {
+export async function loadUnimedCalculationContext(tenantId: string, input: UnimedCalculationRequest, referenceDate: Date) {
   const [reason, configuration, beneficiary] = await Promise.all([
     prisma.unimedExclusionReason.findFirst({
       where: {
@@ -54,11 +50,7 @@ export async function loadUnimedCalculationContext(
   return { reason, configuration, beneficiary };
 }
 
-export async function loadUnimedPayrollLoans(
-  tenantId: string,
-  cpf: string | null,
-  exclusionDate: string,
-) {
+export async function loadUnimedPayrollLoans(tenantId: string, cpf: string | null, exclusionDate: string) {
   let payrollLoans: {
     competence: string;
     totalAmount: string;
@@ -103,14 +95,11 @@ export async function loadUnimedPayrollLoans(
         },
         orderBy: [{ bankCode: "asc" }, { contractNumber: "asc" }],
       });
-      const totalAmount = contracts.reduce(
-        (total, contract) => total.plus(contract.installmentAmount),
-        new Prisma.Decimal(0),
-      );
+      const totalAmount = contracts.reduce((total, contract) => total.plus(contract.installmentAmount), new Prisma.Decimal(0));
       payrollLoans = {
         competence: availableCompetence.competence,
         totalAmount: totalAmount.toFixed(2),
-        contracts: contracts.map((contract) => ({
+        contracts: contracts.map(contract => ({
           ...contract,
           installmentAmount: contract.installmentAmount.toFixed(2),
         })),

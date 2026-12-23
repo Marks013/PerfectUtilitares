@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  createPdfDraftWithCapacity,
-  PdfPublicCapacityError,
-  reservePdfJobForQueue,
-} from "@/lib/pdf/capacity";
+import { createPdfDraftWithCapacity, PdfPublicCapacityError, reservePdfJobForQueue } from "@/lib/pdf/capacity";
 import { ResourceCapacityError } from "@/lib/system/resource-capacity";
 
 const mocks = vi.hoisted(() => {
@@ -20,9 +16,7 @@ const mocks = vi.hoisted(() => {
   return {
     assertResourceCapacity: vi.fn(),
     prisma: {
-      $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) =>
-        callback(tx),
-      ),
+      $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx)),
       pdfJob: { findUnique: vi.fn() },
     },
     tx,
@@ -30,10 +24,8 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
-vi.mock("@/lib/system/resource-capacity", async (importOriginal) => {
-  const original = await importOriginal<
-    typeof import("@/lib/system/resource-capacity")
-  >();
+vi.mock("@/lib/system/resource-capacity", async importOriginal => {
+  const original = await importOriginal<typeof import("@/lib/system/resource-capacity")>();
   return { ...original, assertResourceCapacity: mocks.assertResourceCapacity };
 });
 
@@ -56,22 +48,15 @@ describe("createPdfDraftWithCapacity", () => {
   it("serializes and rejects a third open public job", async () => {
     mocks.tx.pdfJob.count.mockResolvedValue(2);
 
-    await expect(createPdfDraftWithCapacity(draftRequest)).rejects.toBeInstanceOf(
-      PdfPublicCapacityError,
-    );
+    await expect(createPdfDraftWithCapacity(draftRequest)).rejects.toBeInstanceOf(PdfPublicCapacityError);
     expect(mocks.tx.pdfJob.create).not.toHaveBeenCalled();
     expect(mocks.tx.pdfJob.count).toHaveBeenCalledWith({
       where: {
         principalKey: draftRequest.principalKey,
-        OR: [
-          { status: "DRAFT", expiresAt: { gt: expect.any(Date) } },
-          { status: { in: ["QUEUED", "RUNNING"] } },
-        ],
+        OR: [{ status: "DRAFT", expiresAt: { gt: expect.any(Date) } }, { status: { in: ["QUEUED", "RUNNING"] } }],
       },
     });
-    expect(mocks.tx.$queryRaw.mock.calls[0]?.[1]).toBe(
-      `pdf:principal:${draftRequest.principalKey}`,
-    );
+    expect(mocks.tx.$queryRaw.mock.calls[0]?.[1]).toBe(`pdf:principal:${draftRequest.principalKey}`);
   });
 
   it("does not apply the public quota to an authenticated principal", async () => {
@@ -108,28 +93,29 @@ describe("reservePdfJobForQueue", () => {
     mocks.tx.pdfJob.updateMany.mockResolvedValue({ count: 1 });
 
     await expect(
-      reservePdfJobForQueue({
-        isAuthenticated: false,
-        jobId: "job-1",
-        principalKey: draftRequest.principalKey,
-      }, publish),
+      reservePdfJobForQueue(
+        {
+          isAuthenticated: false,
+          jobId: "job-1",
+          principalKey: draftRequest.principalKey,
+        },
+        publish,
+      ),
     ).resolves.toBe(true);
 
-    expect(mocks.tx.$queryRaw.mock.calls.map((call) => call[1])).toEqual([
-      "pdf:admission:global",
-      `pdf:principal:${draftRequest.principalKey}`,
-      "pdf:job:job-1",
-    ]);
+    expect(mocks.tx.$queryRaw.mock.calls.map(call => call[1])).toEqual(["pdf:admission:global", `pdf:principal:${draftRequest.principalKey}`, "pdf:job:job-1"]);
     expect(mocks.tx.pdfJob.updateMany).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenLastCalledWith(mocks.tx, "COMPRESS");
-    expect(publish.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
-      mocks.tx.pdfJob.updateMany.mock.invocationCallOrder[0] ?? 0,
+    expect(publish.mock.invocationCallOrder.at(-1)).toBeGreaterThan(mocks.tx.pdfJob.updateMany.mock.invocationCallOrder[0] ?? 0);
+    expect(mocks.tx.pdfJob.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "job-1",
+          status: "DRAFT",
+          expiresAt: { gt: expect.any(Date) },
+        },
+      }),
     );
-    expect(mocks.tx.pdfJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: {
-        id: "job-1", status: "DRAFT", expiresAt: { gt: expect.any(Date) },
-      },
-    }));
     const claim = mocks.tx.pdfJob.updateMany.mock.calls[0]?.[0];
     expect(claim.data.expiresAt.getTime() - claim.where.expiresAt.gt.getTime()).toBe(24 * 60 * 60_000);
   });
@@ -148,11 +134,14 @@ describe("reservePdfJobForQueue", () => {
     mocks.tx.pdfJob.aggregate.mockResolvedValue({ _sum: { inputBytes: 0n } });
 
     await expect(
-      reservePdfJobForQueue({
-        isAuthenticated: false,
-        jobId: "job-1",
-        principalKey: draftRequest.principalKey,
-      }, publish),
+      reservePdfJobForQueue(
+        {
+          isAuthenticated: false,
+          jobId: "job-1",
+          principalKey: draftRequest.principalKey,
+        },
+        publish,
+      ),
     ).rejects.toBeInstanceOf(ResourceCapacityError);
     expect(mocks.tx.pdfJob.updateMany).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
@@ -166,9 +155,16 @@ describe("reservePdfJobForQueue", () => {
     mocks.tx.pdfJob.updateMany.mockResolvedValue({ count: 1 });
     const failure = new Error("delivery unavailable");
     publish.mockRejectedValueOnce(failure);
-    await expect(reservePdfJobForQueue({
-      isAuthenticated: false, jobId: "job-1", principalKey: draftRequest.principalKey,
-    }, publish)).rejects.toBe(failure);
+    await expect(
+      reservePdfJobForQueue(
+        {
+          isAuthenticated: false,
+          jobId: "job-1",
+          principalKey: draftRequest.principalKey,
+        },
+        publish,
+      ),
+    ).rejects.toBe(failure);
     expect(publish).toHaveBeenCalledWith(mocks.tx, "WORD_TO_PDF");
   });
 });

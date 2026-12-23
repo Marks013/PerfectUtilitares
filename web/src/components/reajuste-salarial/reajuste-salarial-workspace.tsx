@@ -4,11 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { downloadBlob } from "./download";
-import {
-  fileKey,
-  type GenerationState,
-  validateGeneration,
-} from "./reajuste-salarial-workspace-model";
+import { fileKey, type GenerationState, validateGeneration } from "./reajuste-salarial-workspace-model";
 import { ReajusteSalarialWorkspaceView } from "./reajuste-salarial-workspace-view";
 import { useSalaryRevisionWorkspaceController } from "./salary-revision-workspace";
 import { useEventAdjustmentWorkspaceController } from "./event-adjustment-workspace";
@@ -63,7 +59,7 @@ export function useSalaryAdvanceWorkspaceController() {
         signal,
         fallbackName: `antecipacao-salarial-${kind === "summary" ? "resumo-consolidado" : "detalhado"}.pdf`,
         messages: { missing: PDF_FAILED, unreadable: PDF_FAILED, offline: "Falha de conexão. Tente novamente." },
-        onProgress: (progress) => setUpload({ progress, sent: false }),
+        onProgress: progress => setUpload({ progress, sent: false }),
         onSent: () => setUpload({ progress: 100, sent: true }),
       };
       return uploadForPdf(options);
@@ -73,15 +69,21 @@ export function useSalaryAdvanceWorkspaceController() {
 
   const pdfKind = report.variables?.kind ?? "detailed";
   const state: GenerationState =
-    problems.length > 0 ? { status: "error", progress: 0, messages: problems }
-    : report.isPending && upload.sent ? { status: "processing", progress: 100, pdfKind }
-    : report.isPending ? { status: "uploading", progress: upload.progress, pdfKind }
-    : report.isError ? { status: "error", progress: 0, messages: failureMessages(report.error, PDF_FAILED) }
-    : report.isSuccess ? { status: "success", progress: 100, fileName: report.data.fileName, pdfKind }
-    : { status: "idle", progress: 0 };
+    problems.length > 0
+      ? { status: "error", progress: 0, messages: problems }
+      : report.isPending && upload.sent
+        ? { status: "processing", progress: 100, pdfKind }
+        : report.isPending
+          ? { status: "uploading", progress: upload.progress, pdfKind }
+          : report.isError
+            ? { status: "error", progress: 0, messages: failureMessages(report.error, PDF_FAILED) }
+            : report.isSuccess
+              ? { status: "success", progress: 100, fileName: report.data.fileName, pdfKind }
+              : { status: "idle", progress: 0 };
   const totalBytes = useMemo(() => files.reduce((sum, file) => sum + file.size, 0), [files]);
   const busy = report.isPending || eventModel.busy;
-  const canGenerate = validateGeneration(files, percentage, packerPercentage, salaryScope, driverPercentage).length === 0 && (!includeEvents || eventModel.canGenerate);
+  const canGenerate =
+    validateGeneration(files, percentage, packerPercentage, salaryScope, driverPercentage).length === 0 && (!includeEvents || eventModel.canGenerate);
 
   /** Takes the last report message off the screen and stops a report being built. */
   function clearOutcome() {
@@ -117,14 +119,16 @@ export function useSalaryAdvanceWorkspaceController() {
   function removeFile(key: string) {
     clearOutcome();
     setFileSelectionError(null);
-    changeDataset({ files: getValues("files").filter((file) => fileKey(file) !== key) });
+    changeDataset({ files: getValues("files").filter(file => fileKey(file) !== key) });
   }
 
   function mergeIncoming(incoming: File[]) {
     const merged = new Map(getValues("files").map(file => [fileKey(file), file]));
     for (const file of incoming) merged.set(fileKey(file), file);
     if (merged.size > MAX_FILES) {
-      setFileSelectionError(`Seleção não adicionada: o limite é de ${MAX_FILES} bases. Remova uma base antes de incluir outra; os arquivos e a apuração anteriores foram preservados.`);
+      setFileSelectionError(
+        `Seleção não adicionada: o limite é de ${MAX_FILES} bases. Remova uma base antes de incluir outra; os arquivos e a apuração anteriores foram preservados.`,
+      );
       return;
     }
     clearOutcome();
@@ -160,11 +164,14 @@ export function useSalaryAdvanceWorkspaceController() {
     }
     setUpload({ progress: 0, sent: false });
     const signal = request.start();
-    report.mutate({ kind, data, signal }, {
-      onSuccess: ({ blob, fileName }) => {
-        if (!signal.aborted) downloadBlob(blob, fileName);
+    report.mutate(
+      { kind, data, signal },
+      {
+        onSuccess: ({ blob, fileName }) => {
+          if (!signal.aborted) downloadBlob(blob, fileName);
+        },
       },
-    });
+    );
   }
 
   return {
@@ -211,7 +218,7 @@ export function ReajusteSalarialWorkspace() {
     <ReajusteSalarialWorkspaceView
       advanceModel={advanceModel}
       mode={mode}
-      onModeChange={(next) => {
+      onModeChange={next => {
         if (next !== "advance") advanceModel.suspend();
         setMode(next);
       }}

@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 import { DELETE, GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -16,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/auth", () => ({
   auth: mocks.auth,
 }));
-vi.mock("next/server", async (importOriginal) => ({
+vi.mock("next/server", async importOriginal => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: mocks.after,
 }));
@@ -28,7 +24,7 @@ vi.mock("@/lib/prisma", () => ({
     },
   },
 }));
-vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
+vi.mock("@/lib/api/rate-limit", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkSharedRateLimit: vi.fn().mockResolvedValue({ limited: false }),
 }));
@@ -40,22 +36,11 @@ describe("/api/jornada/historico route", () => {
     { method: "GET", handler: GET },
     { method: "DELETE", handler: DELETE },
   ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
-  it.each([
-    { method: "POST", handler: POST, allow: "GET, DELETE" },
-  ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+  it.each([{ method: "POST", handler: POST, allow: "GET, DELETE" }])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 
   it("serves retained history without waiting for one shared cleanup", async () => {
@@ -105,9 +90,7 @@ describe("/api/jornada/historico route", () => {
       mocks.deleteMany.mockRejectedValueOnce(new Error("private test payload"));
       await mocks.after.mock.calls[1]?.[0]();
       expect(mocks.deleteMany).toHaveBeenCalledTimes(2);
-      expect(warning).toHaveBeenCalledExactlyOnceWith(
-        "[jornada] history retention cleanup failed",
-      );
+      expect(warning).toHaveBeenCalledExactlyOnceWith("[jornada] history retention cleanup failed");
     } finally {
       warning.mockRestore();
       clock.mockRestore();

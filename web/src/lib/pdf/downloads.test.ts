@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  createAttachmentHeader,
-  uniqueDownloadName,
-} from "@/lib/pdf/downloads";
+import { createAttachmentHeader, uniqueDownloadName } from "@/lib/pdf/downloads";
 
 describe("pdf downloads", () => {
   it("keeps accents and detects Windows or Unicode-equivalent ZIP collisions", () => {
@@ -25,8 +22,6 @@ describe("pdf downloads", () => {
 
     expect(uniqueDownloadName("resultado.pdf", names)).toBe("resultado.pdf");
     expect(uniqueDownloadName("resultado.pdf", names)).toBe("resultado-2.pdf");
-    expect(uniqueDownloadName("../resultado.pdf", names)).toBe(
-      "resultado-3.pdf",
-    );
+    expect(uniqueDownloadName("../resultado.pdf", names)).toBe("resultado-3.pdf");
   });
 });

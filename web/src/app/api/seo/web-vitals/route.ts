@@ -1,13 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  enforceLocalRateLimit,
-  methodNotAllowed,
-  readJsonBody,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforceLocalRateLimit, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { prisma } from "@/lib/prisma";
 
 const bodySchema = z.object({
@@ -50,10 +43,7 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(parsedBody.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: { code: "INVALID_METRIC", message: "Métrica de desempenho inválida." } },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: { code: "INVALID_METRIC", message: "Métrica de desempenho inválida." } }, { status: 400 });
   }
 
   const { id: metricId, ...metric } = parsed.data;

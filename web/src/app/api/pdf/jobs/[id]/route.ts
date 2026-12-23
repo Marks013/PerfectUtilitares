@@ -9,11 +9,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  getPdfOwnerContext,
-  pdfJobAccessWhere,
-  refreshPdfGuestAccess,
-} from "@/lib/pdf/access";
+import { getPdfOwnerContext, pdfJobAccessWhere, refreshPdfGuestAccess } from "@/lib/pdf/access";
 import { acquirePdfJobLock } from "@/lib/pdf/capacity";
 import { getPdfJobExpiry } from "@/lib/pdf/constants";
 import { pdfJobUpdateSchema } from "@/lib/pdf/schema";
@@ -81,7 +77,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   const cleanupAccess = pdfJobAccessWhere(owner, { allowExpiredCleanup: true });
 
   const claim = await prisma.$transaction(
-    async (tx) => {
+    async tx => {
       await acquirePdfJobLock(tx, id);
       const job = await tx.pdfJob.findFirst({
         where: { id, ...cleanupAccess },
@@ -91,21 +87,13 @@ export async function DELETE(request: Request, context: RouteContext) {
       if (!job) {
         return {
           ok: false as const,
-          response: jsonError(
-            404,
-            "PDF_JOB_NOT_FOUND",
-            "Trabalho PDF não encontrado.",
-          ),
+          response: jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado."),
         };
       }
       if (job.status === "RUNNING") {
         return {
           ok: false as const,
-          response: jsonError(
-            409,
-            "PDF_JOB_RUNNING",
-            "Aguarde o processamento terminar antes de excluir este trabalho.",
-          ),
+          response: jsonError(409, "PDF_JOB_RUNNING", "Aguarde o processamento terminar antes de excluir este trabalho."),
         };
       }
 
@@ -122,11 +110,7 @@ export async function DELETE(request: Request, context: RouteContext) {
         ? { jobId: job.id, ok: true as const }
         : {
             ok: false as const,
-            response: jsonError(
-              409,
-              "PDF_JOB_RUNNING",
-              "Aguarde o processamento terminar antes de excluir este trabalho.",
-            ),
+            response: jsonError(409, "PDF_JOB_RUNNING", "Aguarde o processamento terminar antes de excluir este trabalho."),
           };
     },
     { maxWait: 5_000, timeout: 15_000 },
@@ -139,11 +123,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     Sentry.captureException(error, {
       tags: { pdfJobDeleteCleanup: true, pdfJobId: claim.jobId },
     });
-    return jsonError(
-      503,
-      "PDF_STORAGE_CLEANUP_FAILED",
-      "Não foi possível remover os arquivos agora. Tente novamente em instantes.",
-    );
+    return jsonError(503, "PDF_STORAGE_CLEANUP_FAILED", "Não foi possível remover os arquivos agora. Tente novamente em instantes.");
   }
 
   await prisma.pdfJob.deleteMany({
@@ -182,16 +162,11 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   const parsed = pdfJobUpdateSchema.safeParse(body.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "INVALID_PDF_MANIFEST",
-      "Não foi possível salvar a organização das páginas.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "INVALID_PDF_MANIFEST", "Não foi possível salvar a organização das páginas.", zodIssueDetails(parsed.error));
   }
 
   const response = await prisma.$transaction(
-    async (tx) => {
+    async tx => {
       await acquirePdfJobLock(tx, id);
       const currentJob = await tx.pdfJob.findFirst({
         where: { id, ...pdfJobAccessWhere(owner) },
@@ -206,46 +181,22 @@ export async function PATCH(request: Request, context: RouteContext) {
       });
 
       if (!currentJob) {
-        return jsonError(
-          404,
-          "PDF_JOB_NOT_FOUND",
-          "Trabalho PDF não encontrado.",
-        );
+        return jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
       }
       if (currentJob.status !== "DRAFT") {
-        return jsonError(
-          409,
-          "PDF_JOB_LOCKED",
-          "Este trabalho já foi enviado para processamento.",
-        );
+        return jsonError(409, "PDF_JOB_LOCKED", "Este trabalho já foi enviado para processamento.");
       }
 
-      const artifactIds = new Set(
-        currentJob.artifacts.map((artifact) => artifact.id),
-      );
-      const referencesUnknownArtifact = parsed.data.manifest.pages.some(
-        (page) => !artifactIds.has(page.artifactId),
-      );
+      const artifactIds = new Set(currentJob.artifacts.map(artifact => artifact.id));
+      const referencesUnknownArtifact = parsed.data.manifest.pages.some(page => !artifactIds.has(page.artifactId));
       if (referencesUnknownArtifact) {
-        return jsonError(
-          400,
-          "INVALID_PDF_PAGE_SOURCE",
-          "Uma das páginas não pertence aos arquivos deste trabalho.",
-        );
+        return jsonError(400, "INVALID_PDF_PAGE_SOURCE", "Uma das páginas não pertence aos arquivos deste trabalho.");
       }
 
-      const pageIds = new Set(
-        parsed.data.manifest.pages.map((page) => page.id),
-      );
-      const referencesUnknownPage = parsed.data.annotations.some(
-        (annotation) => !pageIds.has(annotation.pageId),
-      );
+      const pageIds = new Set(parsed.data.manifest.pages.map(page => page.id));
+      const referencesUnknownPage = parsed.data.annotations.some(annotation => !pageIds.has(annotation.pageId));
       if (referencesUnknownPage) {
-        return jsonError(
-          400,
-          "INVALID_PDF_ANNOTATION_PAGE",
-          "Uma das marcações pertence a uma página que não está mais no documento.",
-        );
+        return jsonError(400, "INVALID_PDF_ANNOTATION_PAGE", "Uma das marcações pertence a uma página que não está mais no documento.");
       }
 
       const job = await tx.pdfJob.update({

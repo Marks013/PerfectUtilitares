@@ -28,8 +28,7 @@ function officeExportMetadata(operation: string, metadata: Record<string, unknow
   if (operation !== "PDF_TO_WORD" && operation !== "PDF_TO_EXCEL") return undefined;
   const pages = (metadata?.officeExport as { imagePages?: unknown } | undefined)?.imagePages;
   if (pages === undefined) return undefined;
-  if (!Array.isArray(pages) || pages.length > 100
-    || !pages.every((page) => Number.isInteger(page) && page >= 1 && page <= 100)) invalid();
+  if (!Array.isArray(pages) || pages.length > 100 || !pages.every(page => Number.isInteger(page) && page >= 1 && page <= 100)) invalid();
   return { officeExport: { imagePages: pages as number[] } };
 }
 
@@ -49,9 +48,7 @@ async function assertStoredFile(storageKey: string, sizeBytes: bigint, sha256: s
 export function ownOutputKeys(jobId: string, result: PdfOperationResult) {
   const pattern = /^[0-9a-f-]{36}\.(?:pdf|jpg|docx|xlsx)$/;
   const prefix = `${jobId}/output/`;
-  return result.outputs
-    .map((output) => output.storageKey)
-    .filter((key) => key.startsWith(prefix) && pattern.test(key.slice(prefix.length)));
+  return result.outputs.map(output => output.storageKey).filter(key => key.startsWith(prefix) && pattern.test(key.slice(prefix.length)));
 }
 
 export async function checkPdfProcessorResult(
@@ -60,17 +57,20 @@ export async function checkPdfProcessorResult(
   result: PdfOperationResult,
 ): Promise<PdfOperationResult> {
   const extension = expectedExtension(job.operation);
-  const inputsById = new Map(inputs.map((input) => [input.id, input]));
+  const inputsById = new Map(inputs.map(input => [input.id, input]));
   const seen = new Set<string>();
   if (!result.outputs.length) invalid();
   if (result.failedInputs && (job.operation !== "COMPRESS" || result.failedInputs >= inputs.length)) invalid();
 
   const outputs = [];
   for (const output of result.outputs) {
-    if (seen.has(output.artifactId)
-      || output.storageKey !== `${job.id}/output/${output.artifactId}.${extension}`
-      || output.mimeType !== OUTPUT_TYPES[extension]
-      || output.sizeBytes <= 0n) invalid();
+    if (
+      seen.has(output.artifactId) ||
+      output.storageKey !== `${job.id}/output/${output.artifactId}.${extension}` ||
+      output.mimeType !== OUTPUT_TYPES[extension] ||
+      output.sizeBytes <= 0n
+    )
+      invalid();
     seen.add(output.artifactId);
     await assertStoredFile(output.storageKey, output.sizeBytes, output.sha256);
 

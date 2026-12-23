@@ -30,9 +30,12 @@ export function maximumMealMinutes(policy: Pick<EscalaPolicy, "mealIntervalAgree
   // The configured operational maximum is independent of documentary completeness.
   // Preserve the date argument for callers and the separate evidence checks.
   void day;
-  return agreement && Number.isInteger(agreement.maximumMinutes)
-    && agreement.maximumMinutes > reference.mealMinutes.standardMaximum && agreement.maximumMinutes <= reference.mealMinutes.extendedMaximum
-    ? agreement.maximumMinutes : reference.mealMinutes.standardMaximum;
+  return agreement &&
+    Number.isInteger(agreement.maximumMinutes) &&
+    agreement.maximumMinutes > reference.mealMinutes.standardMaximum &&
+    agreement.maximumMinutes <= reference.mealMinutes.extendedMaximum
+    ? agreement.maximumMinutes
+    : reference.mealMinutes.standardMaximum;
 }
 
 // EC 141/2026, arts. 6 and 7. Saved policies cannot raise these ceilings.
@@ -43,7 +46,9 @@ export const CCT_FROM = reference.cctFrom;
 export const CCT_UNTIL = reference.cctUntil;
 
 export function legalWeeklyHours(day: string): WeeklyHours {
-  return (day < TRANSITION_42_DATE ? reference.weeklyHours.before : day < TRANSITION_40_DATE ? reference.weeklyHours.first : reference.weeklyHours.second) as WeeklyHours;
+  return (
+    day < TRANSITION_42_DATE ? reference.weeklyHours.before : day < TRANSITION_40_DATE ? reference.weeklyHours.first : reference.weeklyHours.second
+  ) as WeeklyHours;
 }
 
 /** Conservative whole-week proposal; transition weeks require explicit acceptance. */
@@ -53,10 +58,15 @@ export function effectiveWeeklyHours(person: Pick<EscalaEmployee, "weeklyHours">
 
 /** The optional distribution is scoped to timed 42h references; no saved authorization is inferred. */
 export function usesMixed42(input: EscalaInput, person: EscalaEmployee): boolean {
-  return input.defaultWeeklyHours === 42
-    && person.weeklyHours === 42 && person.simulationDailyMinutes === undefined
-    && isEscalaPlanningParticipant(person) && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING"
-    && input.mixed42Sectors?.includes(person.sector) === true;
+  return (
+    input.defaultWeeklyHours === 42 &&
+    person.weeklyHours === 42 &&
+    person.simulationDailyMinutes === undefined &&
+    isEscalaPlanningParticipant(person) &&
+    person.scheduleMode !== "UNTIMED" &&
+    person.scheduleMode !== "MISSING" &&
+    input.mixed42Sectors?.includes(person.sector) === true
+  );
 }
 
 export function usesMixed42Week(input: EscalaInput, person: EscalaEmployee, day: string): boolean {
@@ -67,20 +77,33 @@ export function usesMixed42Week(input: EscalaInput, person: EscalaEmployee, day:
 export function isMixed42LongShift(shift: EscalaShift): boolean {
   if (shift.segments.length !== 3) return false;
   const [first, interval, last] = shift.segments;
-  return first.kind === "WORK" && first.end - first.start === 270
-    && interval.kind === "BREAK" && interval.end - interval.start === 180
-    && last.kind === "WORK" && last.end - last.start === 270
-    && first.end === interval.start && interval.end === last.start;
+  return (
+    first.kind === "WORK" &&
+    first.end - first.start === 270 &&
+    interval.kind === "BREAK" &&
+    interval.end - interval.start === 180 &&
+    last.kind === "WORK" &&
+    last.end - last.start === 270 &&
+    first.end === interval.start &&
+    interval.end === last.start
+  );
 }
 
 /** Civil-minute target for a support scenario; a short reference is not a verified contract. */
-export function effectiveWeeklyMinutes(person: Pick<EscalaEmployee, "weeklyHours" | "simulationDailyMinutes">, start: string, calendar: PlanningCalendar = {}): number {
-  return Math.min(effectiveWeeklyHours(person, start, calendar) * 60, person.simulationDailyMinutes === undefined ? Infinity : person.simulationDailyMinutes * 5);
+export function effectiveWeeklyMinutes(
+  person: Pick<EscalaEmployee, "weeklyHours" | "simulationDailyMinutes">,
+  start: string,
+  calendar: PlanningCalendar = {},
+): number {
+  return Math.min(
+    effectiveWeeklyHours(person, start, calendar) * 60,
+    person.simulationDailyMinutes === undefined ? Infinity : person.simulationDailyMinutes * 5,
+  );
 }
 
 export function transitionWeeks(input: Pick<EscalaInput, "startDate" | "endDate"> & PlanningCalendar): string[] {
   return [TRANSITION_42_DATE, TRANSITION_40_DATE]
-    .filter((day) => day >= input.startDate && day <= input.endDate && weekStart(day, input) !== day)
+    .filter(day => day >= input.startDate && day <= input.endDate && weekStart(day, input) !== day)
     .map(day => weekStart(day, input));
 }
 
@@ -88,28 +111,51 @@ export const SUNDAY_RULE_START = "2026-12-13";
 export const isLegacyWorkbookDate = (date: string) => date >= "2026-12-01" && date < SUNDAY_RULE_START;
 
 /** A transition workbook does not use the old 6×1 days to count 5×2 sequences. */
-export function decemberWorkbookRotationStart(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "scheduleWorkbookDates">) {
+export function decemberWorkbookRotationStart(
+  input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "scheduleWorkbookDates">,
+) {
   const days = input.scheduleWorkbookDates;
   return isDecember2026Cutover(input) && days?.length && days.every(day => day >= SUNDAY_RULE_START) ? SUNDAY_RULE_START : undefined;
 }
 
 /** One opt-in week of the December rollout, not a new recurring planning regime. */
-export function allowsSingleRestDecemberTransition(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "policy" | "branchCode" | "branchName">, date: string): boolean {
-  return input.policy.allowSingleRestDec2026Transition === true && isDecember2026Cutover(input)
-    && !usesFixedWeekendProfile(input)
-    && date >= SUNDAY_RULE_START && date < "2026-12-20";
+export function allowsSingleRestDecemberTransition(
+  input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "policy" | "branchCode" | "branchName">,
+  date: string,
+): boolean {
+  return (
+    input.policy.allowSingleRestDec2026Transition === true &&
+    isDecember2026Cutover(input) &&
+    !usesFixedWeekendProfile(input) &&
+    date >= SUNDAY_RULE_START &&
+    date < "2026-12-20"
+  );
 }
 
 /** Only complete available weeks; an explicit ENC counts as work without assigning hours. */
-export function canUseSingleRestDecemberWeek(input: EscalaInput, person: EscalaEmployee, days: readonly string[],
-  unavailable: (day: string) => boolean): boolean {
-  const first = days[0], last = days.at(-1);
-  return days.length === 7 && Boolean(first && last && first === planningWeekStart(first, input)
-    && allowsSingleRestDecemberTransition(input, first)
-    && (person.offMode !== "FIXED" || days.every(day => input.scheduleWorkbookDates?.includes(day)))
-    && person.scheduleMode !== "MISSING"
-    && !usesMixed42Week(input, person, first) && person.activeFrom <= first
-    && (!person.activeUntil || person.activeUntil >= last) && !days.some(unavailable));
+export function canUseSingleRestDecemberWeek(
+  input: EscalaInput,
+  person: EscalaEmployee,
+  days: readonly string[],
+  unavailable: (day: string) => boolean,
+): boolean {
+  const first = days[0],
+    last = days.at(-1);
+  return (
+    days.length === 7 &&
+    Boolean(
+      first &&
+        last &&
+        first === planningWeekStart(first, input) &&
+        allowsSingleRestDecemberTransition(input, first) &&
+        (person.offMode !== "FIXED" || days.every(day => input.scheduleWorkbookDates?.includes(day))) &&
+        person.scheduleMode !== "MISSING" &&
+        !usesMixed42Week(input, person, first) &&
+        person.activeFrom <= first &&
+        (!person.activeUntil || person.activeUntil >= last) &&
+        !days.some(unavailable),
+    )
+  );
 }
 
 export function effectiveSundayLimit(person: EscalaEmployee, date = SUNDAY_RULE_START, useIndividualException = true): 1 | 2 {
@@ -131,14 +177,30 @@ export function collectiveExtensionAuthorized(policy: EscalaPolicy, day: string)
   if (day < TRANSITION_42_DATE) return true;
   if (day >= TRANSITION_40_DATE) return false;
   const agreement = policy.collectiveAgreement;
-  return Boolean(agreement?.reviewed && agreement.source.trim() && agreement.reviewedBy.trim()
-    && isDate(agreement.validFrom) && isDate(agreement.validUntil) && agreement.validFrom <= day && agreement.validUntil >= day);
+  return Boolean(
+    agreement?.reviewed &&
+      agreement.source.trim() &&
+      agreement.reviewedBy.trim() &&
+      isDate(agreement.validFrom) &&
+      isDate(agreement.validUntil) &&
+      agreement.validFrom <= day &&
+      agreement.validUntil >= day,
+  );
 }
 
 export function certificateAuthorizes(policy: EscalaPolicy, day: string, scope: "sundays" | "holidays" | "after20"): boolean {
   if (policy.normativeProfile !== SUPERMARKET_CCT) return true;
   const certificate = policy.operationalCertificate;
-  return Boolean(day >= CCT_FROM && day <= CCT_UNTIL && certificate?.reviewed
-    && certificate.identifier.trim() && certificate.reviewedBy.trim() && certificate[scope]
-    && isDate(certificate.validFrom) && isDate(certificate.validUntil) && certificate.validFrom <= day && certificate.validUntil >= day);
+  return Boolean(
+    day >= CCT_FROM &&
+      day <= CCT_UNTIL &&
+      certificate?.reviewed &&
+      certificate.identifier.trim() &&
+      certificate.reviewedBy.trim() &&
+      certificate[scope] &&
+      isDate(certificate.validFrom) &&
+      isDate(certificate.validUntil) &&
+      certificate.validFrom <= day &&
+      certificate.validUntil >= day,
+  );
 }

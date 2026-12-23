@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatUnimedCompetency,
-  nextUnimedCompetency,
-} from "@/lib/unimed/print-format";
+import { formatUnimedCompetency, nextUnimedCompetency } from "@/lib/unimed/print-format";
 
 describe("Unimed print format", () => {
   it("formats and advances a competency", () => {

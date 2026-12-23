@@ -15,11 +15,13 @@ export function mergeAbsenceAssignments(existing: EscalaAssignment[], incoming: 
     const key = `${item.employeeId}:${item.date}`;
     if (accepted.has(key) || conflictKeys.has(key)) continue;
     const previous = byDay.get(key) ?? [];
-    if (previous.some((value) => value.kind === "ABSENCE")) continue;
-    if (previous.some((value) => value.locked)) {
-      conflicts.push({ employeeId: item.employeeId, date: item.date }); conflictKeys.add(key); continue;
+    if (previous.some(value => value.kind === "ABSENCE")) continue;
+    if (previous.some(value => value.locked)) {
+      conflicts.push({ employeeId: item.employeeId, date: item.date });
+      conflictKeys.add(key);
+      continue;
     }
     accepted.set(key, { employeeId: item.employeeId, date: item.date, kind: "ABSENCE" });
   }
-  return { assignments: [...existing.filter((item) => !accepted.has(`${item.employeeId}:${item.date}`)), ...accepted.values()], conflicts };
+  return { assignments: [...existing.filter(item => !accepted.has(`${item.employeeId}:${item.date}`)), ...accepted.values()], conflicts };
 }

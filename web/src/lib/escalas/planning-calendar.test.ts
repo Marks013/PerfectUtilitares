@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { planningCompetence, planningMonthPeriod, planningPeriodForMonth, planningWeekEnd, planningWeeks, planningWeekStart, planningWeekStartsOn,
-  type PlanningCalendar, type PlanningPeriod, type PlanningWeek, type PlanningWeekStartsOn } from "./planning-calendar";
+import {
+  planningCompetence,
+  planningMonthPeriod,
+  planningPeriodForMonth,
+  planningWeekEnd,
+  planningWeeks,
+  planningWeekStart,
+  planningWeekStartsOn,
+  type PlanningCalendar,
+  type PlanningPeriod,
+  type PlanningWeek,
+  type PlanningWeekStartsOn,
+} from "./planning-calendar";
 import { visibleDates } from "./dates";
 
 const sunday: PlanningCalendar = { planningWeekStartsOn: "SUNDAY" };
@@ -19,8 +30,18 @@ describe("planning calendar in the standard quality gate", () => {
   });
 
   it("rejects malformed metadata instead of selecting a different convention", () => {
-    for (const value of [null, false, 0, "", "SUNDAY", [], new Date(), new Map(),
-      Object.create({ planningWeekStartsOn: "SUNDAY" }), { planningWeekStartsOn: "SATURDAY" }]) {
+    for (const value of [
+      null,
+      false,
+      0,
+      "",
+      "SUNDAY",
+      [],
+      new Date(),
+      new Map(),
+      Object.create({ planningWeekStartsOn: "SUNDAY" }),
+      { planningWeekStartsOn: "SATURDAY" },
+    ]) {
       const invalid = value as unknown as PlanningCalendar;
       expect(() => planningWeekStartsOn(invalid)).toThrow();
       expect(() => planningMonthPeriod("2026-12", invalid)).toThrow();
@@ -46,14 +67,20 @@ describe("planning calendar in the standard quality gate", () => {
     expect(planningWeekStart("1900-01-01", sunday)).toBe("1899-12-31");
     expect(planningWeekEnd("1900-01-01", sunday)).toBe("1900-01-06");
     expect(planningWeekEnd("2099-12-31", sunday)).toBe("2100-01-02");
-    for (const [startDate, endDate] of [["1999-12-26", "2000-01-01"], ["2026-12-07", "2026-12-13"],
-      ["2026-12-06", "2026-12-11"], ["2026-12-06", "2027-01-23"], ["2026-12-13", "2026-12-06"]]) {
+    for (const [startDate, endDate] of [
+      ["1999-12-26", "2000-01-01"],
+      ["2026-12-07", "2026-12-13"],
+      ["2026-12-06", "2026-12-11"],
+      ["2026-12-06", "2027-01-23"],
+      ["2026-12-13", "2026-12-06"],
+    ]) {
       expect(() => planningWeeks({ startDate, endDate, ...sunday })).toThrow();
     }
     const conventions: PlanningWeekStartsOn[] = ["MONDAY", "SUNDAY"];
-    for (const planningWeekStartsOn of conventions) for (const month of ["2000-01", "2099-12"]) {
-      expect(() => planningMonthPeriod(month, { planningWeekStartsOn })).toThrow();
-    }
+    for (const planningWeekStartsOn of conventions)
+      for (const month of ["2000-01", "2099-12"]) {
+        expect(() => planningMonthPeriod(month, { planningWeekStartsOn })).toThrow();
+      }
   });
 
   it("rejects impossible dates and noncanonical input strings", () => {
@@ -68,7 +95,10 @@ describe("planning calendar in the standard quality gate", () => {
 
 it("clips both edge weeks without importing neighbouring days, including leap years", () => {
   const sunday = { planningWeekStartsOn: "SUNDAY" as const };
-  for (const [month, end, opening, closing] of [["2027-01", 31, 2, 1], ["2028-02", 29, 5, 3]] as const) {
+  for (const [month, end, opening, closing] of [
+    ["2027-01", 31, 2, 1],
+    ["2028-02", 29, 5, 3],
+  ] as const) {
     const period = { ...sunday, startDate: `${month}-01`, endDate: `${month}-${end}` };
     const weeks = planningWeeks(period);
     expect(weeks[0].dates).toHaveLength(opening);

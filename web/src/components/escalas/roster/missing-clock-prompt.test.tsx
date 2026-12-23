@@ -13,16 +13,32 @@ const access: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrad
 function fixture(status: EscalaWorkspace["status"] = "DRAFT") {
   const input = newInput("07", "Filial 07", "2026-12", 42);
   const employee = { ...newEmployee(42, input.shifts[0].id), id: "ana", registration: "10", name: "Ana Souza", activeFrom: "2026-12-01" };
-  const workspace = { id: "plan", revision: 3, status, canEdit: true, canPublish: true, updatedAt: "2026-12-01T10:00:00Z",
-    input: { ...input, employees: [employee] } } as unknown as EscalaWorkspace;
-  const clock: RestOnlyClockContext = { employeeId: "ana", registration: "10", name: "Ana Souza", requiredMinutes: [504], availableMinutes: [440], fixedWeekend: false };
+  const workspace = {
+    id: "plan",
+    revision: 3,
+    status,
+    canEdit: true,
+    canPublish: true,
+    updatedAt: "2026-12-01T10:00:00Z",
+    input: { ...input, employees: [employee] },
+  } as unknown as EscalaWorkspace;
+  const clock: RestOnlyClockContext = {
+    employeeId: "ana",
+    registration: "10",
+    name: "Ana Souza",
+    requiredMinutes: [504],
+    availableMinutes: [440],
+    fixedWeekend: false,
+  };
   return { workspace, clock };
 }
 const render = (props: Partial<Parameters<typeof MissingClockPrompt>[0]> = {}) => {
   const { workspace, clock } = fixture();
-  return renderToStaticMarkup(<EscalaAccessProvider value={access}>
-    <MissingClockPrompt workspace={workspace} clock={clock} allowed disabled={false} onApplied={vi.fn()} onContinue={vi.fn()} {...props} />
-  </EscalaAccessProvider>);
+  return renderToStaticMarkup(
+    <EscalaAccessProvider value={access}>
+      <MissingClockPrompt workspace={workspace} clock={clock} allowed disabled={false} onApplied={vi.fn()} onContinue={vi.fn()} {...props} />
+    </EscalaAccessProvider>,
+  );
 };
 
 describe("missing clock prompt", () => {
@@ -50,9 +66,12 @@ describe("missing clock prompt", () => {
     expect(visibleMissingClock(undefined, clock, false)).toBe(clock);
     expect(visibleMissingClock(undefined, clock, true)).toBeNull();
     expect(visibleMissingClock(other, clock, false)).toBe(other);
-    const panel = (value: RestOnlyClockContext | undefined) => renderToStaticMarkup(<EscalaAccessProvider value={access}>
-      <MissingClockPanel workspace={workspace} clock={value} superseded={false} allowed disabled={false} onApplied={vi.fn()} onContinue={vi.fn()} />
-    </EscalaAccessProvider>);
+    const panel = (value: RestOnlyClockContext | undefined) =>
+      renderToStaticMarkup(
+        <EscalaAccessProvider value={access}>
+          <MissingClockPanel workspace={workspace} clock={value} superseded={false} allowed disabled={false} onApplied={vi.fn()} onContinue={vi.fn()} />
+        </EscalaAccessProvider>,
+      );
     expect(panel(undefined)).toBe("");
     expect(panel(clock)).toContain("Informe um horário válido");
   });

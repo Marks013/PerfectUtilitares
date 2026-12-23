@@ -1,13 +1,7 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { type JornadaResult, splitMessage } from "./jornada-validation-form-model";
 
-function ResultDetails({
-  result,
-  intervalLabel = "Intervalo",
-}: {
-  result: JornadaResult;
-  intervalLabel?: string;
-}) {
+function ResultDetails({ result, intervalLabel = "Intervalo" }: { result: JornadaResult; intervalLabel?: string }) {
   const details = [
     ["Total trabalhado", result.duracaoCalculada],
     [intervalLabel, result.intervalo],
@@ -29,15 +23,7 @@ function ResultDetails({
   );
 }
 
-export function ResultCard({
-  title,
-  result,
-  intervalLabel,
-}: {
-  title: string;
-  result: JornadaResult;
-  intervalLabel?: string;
-}) {
+export function ResultCard({ title, result, intervalLabel }: { title: string; result: JornadaResult; intervalLabel?: string }) {
   const Icon = result.valido ? CheckCircle2 : AlertTriangle;
   const messages = splitMessage(result.mensagem);
   const primary = messages[0] ?? result.mensagem;
@@ -53,7 +39,7 @@ export function ResultCard({
         </p>
         {secondary.length > 0 ? (
           <ul>
-            {secondary.map((line) => (
+            {secondary.map(line => (
               <li key={line}>{line}</li>
             ))}
           </ul>
@@ -63,4 +49,3 @@ export function ResultCard({
     </div>
   );
 }
-

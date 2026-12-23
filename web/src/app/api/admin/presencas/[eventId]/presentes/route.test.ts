@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
@@ -61,37 +61,23 @@ describe("admin presence gifts route", () => {
       reservedAt: null,
     });
     mocks.prisma.$transaction.mockImplementation(async (callback: unknown) =>
-      typeof callback === "function"
-        ? callback(mocks.transaction)
-        : Promise.resolve([]),
+      typeof callback === "function" ? callback(mocks.transaction) : Promise.resolve([]),
     );
   });
 
   it("creates the gift, activity and revision in one transaction", async () => {
-    const response = await POST(
-      request("POST", { emoji: "🍷", title: "Jogo de taças", active: true }),
-      context,
-    );
+    const response = await POST(request("POST", { emoji: "🍷", title: "Jogo de taças", active: true }), context);
 
     expect(response.status).toBe(201);
     expect(mocks.prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(mocks.transaction.presenceActivity.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ action: "CREATE" }) }),
-    );
-    expect(mocks.transaction.presenceEvent.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { publicRevision: { increment: 1 } } }),
-    );
+    expect(mocks.transaction.presenceActivity.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "CREATE" }) }));
+    expect(mocks.transaction.presenceEvent.update).toHaveBeenCalledWith(expect.objectContaining({ data: { publicRevision: { increment: 1 } } }));
   });
 
   it("rejects partial ordering lists", async () => {
-    mocks.prisma.presenceGift.count
-      .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce(2);
+    mocks.prisma.presenceGift.count.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
 
-    const response = await PATCH(
-      request("PATCH", { orderedIds: ["cm00000000000000000000002"] }),
-      context,
-    );
+    const response = await PATCH(request("PATCH", { orderedIds: ["cm00000000000000000000002"] }), context);
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({

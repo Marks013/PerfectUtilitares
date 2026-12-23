@@ -1,9 +1,6 @@
 // PERFECT_PDF_FULL32_V2_2
 import { describe, expect, it } from "vitest";
-import {
-  COMPRESSION_PRESETS,
-  type PdfOutput,
-} from "@/components/pdf/pdf-compress-workspace-model";
+import { COMPRESSION_PRESETS, type PdfOutput } from "@/components/pdf/pdf-compress-workspace-model";
 
 describe("PDF compression full32 contract", () => {
   it("presets herdam a tonalidade do arquivo", () => {
@@ -41,8 +38,7 @@ describe("PDF compression full32 contract", () => {
 
     expect(output.metadata?.compression?.sourceArtifactId).toBe("input-b");
     expect(output.metadata?.compression?.outcome).toBe("COMPRESSED");
-    expect(output.metadata?.compression?.preservation?.semanticValidated)
-      .toBe(true);
+    expect(output.metadata?.compression?.preservation?.semanticValidated).toBe(true);
   });
 
   it("UNCHANGED mantém motivo e vínculo com o original", () => {

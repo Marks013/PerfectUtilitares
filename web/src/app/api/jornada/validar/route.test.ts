@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as security from "@/lib/api/security";
-import {
-  expectMethodNotAllowed,
-  expectOriginRequired,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectOriginRequired, type TestRouteHandler } from "@/test/api-route-contract";
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -41,10 +37,13 @@ describe("/api/jornada/validar route", () => {
     mocks.transaction.mockClear();
     mocks.saveValidation.mockClear();
     const origin = "https://app.example.test";
-    const response = await POST(new Request(`${origin}${routePath}`, {
-      method: "POST", headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({ modo: "interjornada", horarios: "08:00 12:00", horarios2: "09:00 13:00" }),
-    }));
+    const response = await POST(
+      new Request(`${origin}${routePath}`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ modo: "interjornada", horarios: "08:00 12:00", horarios2: "09:00 13:00" }),
+      }),
+    );
     quota.mockRestore();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ids: [], savedToHistory: false });
@@ -53,18 +52,29 @@ describe("/api/jornada/validar route", () => {
   });
   it("returns the exact catalog code using only the normalized input", async () => {
     mocks.auth.mockResolvedValueOnce({ user: { id: "operator-1", role: "OPERATOR", status: "ACTIVE" } });
-    mocks.findRules.mockResolvedValueOnce([{
-      nome: "4h", duracaoMinutos: 240, horasSemanais: 24, horasMensais: 120,
-      intervaloMin: 0, intervaloMax: 0, limitePeriodoMinutos: 240, diasValidos: ["util"], active: true,
-    }]);
+    mocks.findRules.mockResolvedValueOnce([
+      {
+        nome: "4h",
+        duracaoMinutos: 240,
+        horasSemanais: 24,
+        horasMensais: 120,
+        intervaloMin: 0,
+        intervaloMax: 0,
+        limitePeriodoMinutos: 240,
+        diasValidos: ["util"],
+        active: true,
+      },
+    ]);
     mocks.findExceptions.mockResolvedValueOnce([]);
     mocks.findCodes.mockResolvedValueOnce([{ horariosNormalizado: "00:00 04:00", codigo: "7" }]);
     const origin = "https://app.example.test";
-    const response = await POST(new Request(`${origin}${routePath}`, {
-      method: "POST",
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({ horarios: "00:00   04:00" }),
-    }));
+    const response = await POST(
+      new Request(`${origin}${routePath}`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ horarios: "00:00   04:00" }),
+      }),
+    );
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ valido: true, codigo: "0007" });
@@ -99,11 +109,13 @@ describe("/api/jornada/validar route", () => {
     mocks.findExceptions.mockResolvedValueOnce([]);
     mocks.saveValidation.mockClear();
     const origin = "https://app.example.test";
-    const response = await POST(new Request(`${origin}${routePath}`, {
-      method: "POST",
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({ horarios, ...body }),
-    }));
+    const response = await POST(
+      new Request(`${origin}${routePath}`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ horarios, ...body }),
+      }),
+    );
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -130,11 +142,7 @@ describe("/api/jornada/validar route", () => {
     { horarios: "08:00 11:59 12:59 17:24", periodoExcedido: "Segundo" },
     { horarios: "08:00 13:00 14:00 17:24", periodoExcedido: "Primeiro" },
     { horarios: "08:00 11:24 12:24 17:24", periodoExcedido: "Segundo" },
-  ])("aplica limites e intervalo mínimo da jornada 5x2 mesmo com exceção em $horarios", async ({
-    horarios,
-    periodoExcedido,
-    intervaloInsuficiente,
-  }) => {
+  ])("aplica limites e intervalo mínimo da jornada 5x2 mesmo com exceção em $horarios", async ({ horarios, periodoExcedido, intervaloInsuficiente }) => {
     const userId = "operator-1";
     const excecaoId = "exception-1";
     mocks.auth.mockResolvedValueOnce({
@@ -153,16 +161,16 @@ describe("/api/jornada/validar route", () => {
         active: true,
       },
     ]);
-    mocks.findExceptions.mockResolvedValueOnce([
-      { id: excecaoId, horariosNormalizado: horarios, active: true },
-    ]);
+    mocks.findExceptions.mockResolvedValueOnce([{ id: excecaoId, horariosNormalizado: horarios, active: true }]);
     mocks.saveValidation.mockClear();
     const origin = "https://app.example.test";
-    const response = await POST(new Request(`${origin}${routePath}`, {
-      method: "POST",
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({ horarios }),
-    }));
+    const response = await POST(
+      new Request(`${origin}${routePath}`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ horarios }),
+      }),
+    );
 
     expect(response.status).toBe(200);
     const result = await response.json();
@@ -184,21 +192,10 @@ describe("/api/jornada/validar route", () => {
   });
 
   it("rejects POST requests without a trusted origin", async () => {
-    await expectOriginRequired(
-      POST as unknown as TestRouteHandler,
-      "POST",
-      routePath,
-    );
+    await expectOriginRequired(POST as unknown as TestRouteHandler, "POST", routePath);
   });
 
-  it.each([
-    { method: "GET", handler: GET, allow: "POST" },
-  ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+  it.each([{ method: "GET", handler: GET, allow: "POST" }])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

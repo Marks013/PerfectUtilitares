@@ -126,7 +126,7 @@ export function buildEventAdjustmentReport(
     throw new SalaryAdjustmentError("REAJUSTE_SCOPE_INVALID", "Apuração sindical inválida.");
   if (!files.length) invalid("Envie pelo menos uma folha mensal.");
   if (!settings || typeof settings !== "object") invalid("A configuração dos eventos é inválida.");
-  const competencies = sortAndValidateCompetencies(files.map((file) => file.competency));
+  const competencies = sortAndValidateCompetencies(files.map(file => file.competency));
   for (const competency of competencies) {
     const expected = parseCompetencyFileName(`${competency.key}.xlsx`);
     if (expected.month !== competency.month || expected.year !== competency.year || expected.order !== competency.order)
@@ -164,7 +164,7 @@ export function buildEventAdjustmentReport(
   for (const file of [...files].sort((a, b) => a.competency.order - b.competency.order))
     for (const row of file.rows) {
       if (!/^\d+$/.test(row.registration) || !row.employeeName.trim() || !row.branchAlias.trim()) invalid("Identificação de colaborador inválida.");
-      if ([row.registration, row.employeeName, row.branchAlias].some((value) => value.length > MAX_EVENT_IDENTITY_LENGTH)) {
+      if ([row.registration, row.employeeName, row.branchAlias].some(value => value.length > MAX_EVENT_IDENTITY_LENGTH)) {
         throw new SalaryAdjustmentError(
           "REAJUSTE_STRUCTURE_INVALID",
           `A identificação do colaborador ou da filial ultrapassa ${MAX_EVENT_IDENTITY_LENGTH} caracteres. Confira o conteúdo da folha antes de reenviar.`,
@@ -197,8 +197,8 @@ export function buildEventAdjustmentReport(
   const latestCompetencyKey = competencies.at(-1)?.key;
   // Event rows come from the validated INSS Proc records, including zero bases.
   const scopedEmployees = [...employees.values()].filter(
-    (employee) =>
-      [...employee.entries.values()].some((entry) => payrollScopeEligible(entry.role, salaryScope)) &&
+    employee =>
+      [...employee.entries.values()].some(entry => payrollScopeEligible(entry.role, salaryScope)) &&
       (!excludeAbsentLatest || employee.entries.has(latestCompetencyKey ?? "")),
   );
   if (!scopedEmployees.length) {
@@ -213,8 +213,8 @@ export function buildEventAdjustmentReport(
     );
   }
   const reportEmployees = scopedEmployees
-    .map((employee) => {
-      const months = competencies.map((competency) => {
+    .map(employee => {
+      const months = competencies.map(competency => {
         const entry = employee.entries.get(competency.key);
         const old = overrides.get(competency.key);
         const exclusionReason = entry ? (payrollExclusionReason(entry.employmentStatus) ?? payrollScopeExclusionReason(entry.role, salaryScope)) : null;
@@ -246,13 +246,13 @@ export function buildEventAdjustmentReport(
   const bonus = reportEmployees.reduce((sum, employee) => sum + BigInt(employee.bonusDifferenceCents), 0n);
   const sunday = reportEmployees.reduce((sum, employee) => sum + BigInt(employee.sundayDifferenceCents), 0n);
   const includedRegistrations = new Set(reportEmployees.map(({ registration }) => registration));
-  const scopedFiles = files.map((file) => ({
+  const scopedFiles = files.map(file => ({
     ...file,
-    rows: file.rows.filter((row) => payrollScopeEligible(row.role, salaryScope) && includedRegistrations.has(row.registration.replace(/^0+(?=\d)/, ""))),
+    rows: file.rows.filter(row => payrollScopeEligible(row.role, salaryScope) && includedRegistrations.has(row.registration.replace(/^0+(?=\d)/, ""))),
   }));
   return {
     excludeAbsentLatest,
-    settings: { ...settings, historicOverrides: settings.historicOverrides.map((override) => ({ ...override })) },
+    settings: { ...settings, historicOverrides: settings.historicOverrides.map(override => ({ ...override })) },
     competencies,
     employees: reportEmployees,
     employeeCount: reportEmployees.length,

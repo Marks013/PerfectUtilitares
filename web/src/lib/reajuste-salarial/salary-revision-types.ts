@@ -24,18 +24,17 @@ type SalaryRevisionRuleSelection = {
   roleFilter?: string;
 };
 
-export type SalaryRevisionRule = SalaryRevisionRuleSelection & (
-  | { calculation?: "fixed"; newSalaryCents: bigint; percentageBasisPoints?: never }
-  | { calculation: "general_percentage"; newSalaryCents?: never; percentageBasisPoints?: never }
-  | { calculation: "percentage"; newSalaryCents?: never; percentageBasisPoints: bigint }
-);
+export type SalaryRevisionRule = SalaryRevisionRuleSelection &
+  (
+    | { calculation?: "fixed"; newSalaryCents: bigint; percentageBasisPoints?: never }
+    | { calculation: "general_percentage"; newSalaryCents?: never; percentageBasisPoints?: never }
+    | { calculation: "percentage"; newSalaryCents?: never; percentageBasisPoints: bigint }
+  );
 
 export type SalaryRevisionScope = "all" | "rules_only";
 
 export type AppliedSalaryRevisionEmployee = ParsedSalaryRevisionEmployee & {
-  application:
-    | { kind: "general" }
-    | { kind: "special"; ruleId: string; ruleName: string; percentageBasisPoints?: bigint };
+  application: { kind: "general" } | { kind: "special"; ruleId: string; ruleName: string; percentageBasisPoints?: bigint };
   adjustmentCents: bigint;
   newSalaryCents: bigint;
 };

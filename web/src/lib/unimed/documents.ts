@@ -1,21 +1,9 @@
 import { prisma } from "@/lib/prisma";
-import {
-  DOCX_CONTENT_TYPE,
-  TEMPLATE_DEFINITIONS,
-  UnimedDocumentError,
-  type GeneratedDocumentKind,
-} from "./document-core";
-import {
-  loadVerifiedTemplate,
-  renderUnimedDocumentTemplate,
-} from "./document-template";
+import { DOCX_CONTENT_TYPE, TEMPLATE_DEFINITIONS, UnimedDocumentError, type GeneratedDocumentKind } from "./document-core";
+import { loadVerifiedTemplate, renderUnimedDocumentTemplate } from "./document-template";
 import { buildUnimedDocumentValues } from "./document-values";
 
-export {
-  UnimedDocumentError,
-  buildUnimedDocumentValues,
-  renderUnimedDocumentTemplate,
-};
+export { UnimedDocumentError, buildUnimedDocumentValues, renderUnimedDocumentTemplate };
 
 export async function generateUnimedDocument(
   tenantId: string,
@@ -41,9 +29,7 @@ export async function generateUnimedDocument(
       category: true,
       holder: { select: { fullName: true, cpf: true } },
       dependents: {
-        ...(selectedDependentIds
-          ? { where: { id: { in: selectedDependentIds } } }
-          : {}),
+        ...(selectedDependentIds ? { where: { id: { in: selectedDependentIds } } } : {}),
         orderBy: { sourceKey: "asc" },
         select: { id: true, fullName: true, cpf: true },
       },
@@ -76,41 +62,29 @@ export async function generateUnimedDocument(
   if (!beneficiary) {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND", 404);
   }
-  if (
-    selectedDependentIds &&
-    beneficiary.dependents.length !== selectedDependentIds.length
-  ) {
+  if (selectedDependentIds && beneficiary.dependents.length !== selectedDependentIds.length) {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND", 404);
   }
 
   const templateReasonCode: 1 | 2 | 8 =
-    options?.reasonCode === 1 ||
-    options?.reasonCode === 2 ||
-    options?.reasonCode === 8
+    options?.reasonCode === 1 || options?.reasonCode === 2 || options?.reasonCode === 8
       ? options.reasonCode
       : typeof documentKindOrLegacyReason === "number"
-      ? documentKindOrLegacyReason
-      : documentKindOrLegacyReason === "INACTIVE_TERM"
-        ? 8
-        : beneficiary.category === "DEPENDENT"
-          ? 1
-          : 2;
+        ? documentKindOrLegacyReason
+        : documentKindOrLegacyReason === "INACTIVE_TERM"
+          ? 8
+          : beneficiary.category === "DEPENDENT"
+            ? 1
+            : 2;
   const document = buildUnimedDocumentValues(
     {
       ...beneficiary,
-      dependents: [
-        ...beneficiary.dependents,
-        ...(options?.manualDependents ?? []),
-      ],
+      dependents: [...beneficiary.dependents, ...(options?.manualDependents ?? [])],
     },
     templateReasonCode,
   );
   const template = await loadVerifiedTemplate(document.kind);
-  const bytes = await renderUnimedDocumentTemplate(
-    template,
-    document.kind,
-    document.values,
-  );
+  const bytes = await renderUnimedDocumentTemplate(template, document.kind, document.values);
 
   return {
     bytes,

@@ -19,28 +19,39 @@ const db = vi.hoisted(() => ({
   guard: 0,
 }));
 vi.mock("@/lib/prisma", () => {
-  const match = (where: Record<string, unknown>) => (row: Record<string, unknown>) => Object.entries(where.firstIn_firstOut_secondIn_secondOut
-    ?? where).every(([field, value]) => row[field] === value);
+  const match = (where: Record<string, unknown>) => (row: Record<string, unknown>) =>
+    Object.entries(where.firstIn_firstOut_secondIn_secondOut ?? where).every(([field, value]) => row[field] === value);
   const tx = {
-    $executeRaw: async (strings: TemplateStringsArray) => { if (strings.join("").includes("escalas.catalog_admin_edit")) db.guard++; },
+    $executeRaw: async (strings: TemplateStringsArray) => {
+      if (strings.join("").includes("escalas.catalog_admin_edit")) db.guard++;
+    },
     globalShiftCatalogEntry: {
       findMany: async () => db.catalog,
-      delete: async ({ where }: { where: { id: string } }) => { db.catalog = db.catalog.filter(row => row.id !== where.id); },
+      delete: async ({ where }: { where: { id: string } }) => {
+        db.catalog = db.catalog.filter(row => row.id !== where.id);
+      },
       findUnique: async ({ where }: { where: Record<string, unknown> }) => db.catalog.find(match(where)) ?? null,
       update: async ({ where, data }: { where: { id: string }; data: object }) => Object.assign(db.catalog.find(row => row.id === where.id) as object, data),
     },
-    globalShiftCatalogSequence: { updateMany: async ({ where, data }: { where: { nextCode: { lte: number } }; data: { nextCode: number } }) => {
-      if (db.nextCode <= where.nextCode.lte) db.nextCode = data.nextCode;
-    } },
+    globalShiftCatalogSequence: {
+      updateMany: async ({ where, data }: { where: { nextCode: { lte: number } }; data: { nextCode: number } }) => {
+        if (db.nextCode <= where.nextCode.lte) db.nextCode = data.nextCode;
+      },
+    },
     escalaPayrollShiftReference: {
       findMany: async () => db.payroll,
-      delete: async ({ where }: { where: { code: number } }) => { db.payroll = db.payroll.filter(row => row.code !== where.code); },
+      delete: async ({ where }: { where: { code: number } }) => {
+        db.payroll = db.payroll.filter(row => row.code !== where.code);
+      },
       findUnique: async ({ where }: { where: Record<string, unknown> }) => db.payroll.find(match(where)) ?? null,
       findFirst: async ({ where }: { where: Record<string, unknown> }) => db.payroll.find(match(where)) ?? null,
-      update: async ({ where, data }: { where: { code: number }; data: object }) => Object.assign(db.payroll.find(row => row.code === where.code) as object, data),
+      update: async ({ where, data }: { where: { code: number }; data: object }) =>
+        Object.assign(db.payroll.find(row => row.code === where.code) as object, data),
     },
     auditLog: {
-      create: async ({ data }: { data: { entity: string; metadata: Record<string, unknown> } }) => { db.audit.push(data); },
+      create: async ({ data }: { data: { entity: string; metadata: Record<string, unknown> } }) => {
+        db.audit.push(data);
+      },
       findMany: async ({ where }: { where: { entity: string } }) => db.audit.filter(row => row.entity === where.entity),
     },
   };
@@ -53,9 +64,14 @@ const later: TurnoClockMarks = ["09:00", "13:00", "14:00", "18:00"];
 const short: TurnoClockMarks = ["07:00", "11:00", "00:00", "00:00"];
 
 beforeEach(() => {
-  db.catalog = [{ id: "a", code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020, archivedAt: null },
-    { id: "b", code: 1501, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 960, archivedAt: null }];
-  db.payroll = [{ code: 341, markings: short.join(" ") }, { code: 342, markings: "06:00 10:00 00:00 00:00" }];
+  db.catalog = [
+    { id: "a", code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020, archivedAt: null },
+    { id: "b", code: 1501, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 960, archivedAt: null },
+  ];
+  db.payroll = [
+    { code: 341, markings: short.join(" ") },
+    { code: 342, markings: "06:00 10:00 00:00 00:00" },
+  ];
   db.audit = [];
   db.nextCode = 1502;
   db.guard = 0;
@@ -109,8 +125,9 @@ describe("administrator correction of codes and clocks", () => {
 
   it("refuses anyone who is not an administrator", async () => {
     const operator = { ...admin, admin: false };
-    await expect(updateTurnoCatalogEntry(operator, { code: 1500, nextCode: 1600, expectedMarkings: morning, markings: morning }))
-      .rejects.toMatchObject({ status: 403 });
+    await expect(updateTurnoCatalogEntry(operator, { code: 1500, nextCode: 1600, expectedMarkings: morning, markings: morning })).rejects.toMatchObject({
+      status: 403,
+    });
     await expect(listShiftRegistry(operator, "", "ALL", 0)).rejects.toMatchObject({ status: 403 });
     await expect(deleteTurnoCatalogEntry(operator, { code: 1500, expectedMarkings: morning })).rejects.toMatchObject({ status: 403 });
     expect(db.catalog[0].code).toBe(1500);
@@ -156,8 +173,20 @@ describe("deleting a code", () => {
   });
 
   it.each([
-    ["TURNO_IN_USE", () => { db.used = [1500]; return remove(1500, morning); }],
-    ["TURNO_IN_USE", () => { db.used = [341]; return remove(341, short); }],
+    [
+      "TURNO_IN_USE",
+      () => {
+        db.used = [1500];
+        return remove(1500, morning);
+      },
+    ],
+    [
+      "TURNO_IN_USE",
+      () => {
+        db.used = [341];
+        return remove(341, short);
+      },
+    ],
     ["TURNO_CATALOG_STALE", () => remove(1500, later)],
     ["TURNO_NOT_FOUND", () => remove(1999, morning)],
   ])("keeps the code on %s", async (code, run) => {
@@ -169,7 +198,13 @@ describe("deleting a code", () => {
 });
 
 describe("saved plans after a correction", () => {
-  const saved = manualCatalogShift({ catalogCode: 1500, shiftId: "catalog-1500", markings: morning, effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-01" });
+  const saved = manualCatalogShift({
+    catalogCode: 1500,
+    shiftId: "catalog-1500",
+    markings: morning,
+    effectiveFrom: "2026-12-01",
+    effectiveUntil: "2026-12-01",
+  });
 
   it("gives the corrected clock its own local shift and leaves the saved one alone", () => {
     expect(catalogShiftId("catalog", 1500, later, [saved])).toBe("catalog-1500.0900130014001800");
@@ -184,7 +219,8 @@ describe("saved plans after a correction", () => {
 
 describe("saving a draft written before a correction", () => {
   const choice = { catalogCode: 1500, shiftId: "catalog-1500", markings: morning, effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-10" };
-  const input = (until: string, markings = morning) => ({ employees: [{ id: "e1", manualShiftOverrides: [{ ...choice, markings, effectiveUntil: until }] }] }) as unknown as EscalaInput;
+  const input = (until: string, markings = morning) =>
+    ({ employees: [{ id: "e1", manualShiftOverrides: [{ ...choice, markings, effectiveUntil: until }] }] }) as unknown as EscalaInput;
   const tx = {} as Parameters<typeof assertManualCatalogSelections>[3];
 
   it("keeps the saved choice without consulting the corrected catalog", async () => {

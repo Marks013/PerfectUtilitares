@@ -7,8 +7,7 @@ describe("explicit supermarket movement indications", () => {
   const selection = { startDate: "2026-11-01", endDate: "2026-11-30", sector: "Frente de Caixa", level: "HIGH" as const };
   it("expands selected weekly days without presuming weekends and keeps the production schema", () => {
     const input = newInput("11", "Teste", "2026-11", 42);
-    input.employees = [{ ...newEmployee(42), id: "person", registration: "1", name: "Pessoa",
-      sector: "Frente de Caixa", role: "Caixa" }];
+    input.employees = [{ ...newEmployee(42), id: "person", registration: "1", name: "Pessoa", sector: "Frente de Caixa", role: "Caixa" }];
     const result = addMovementSelection(input, { ...selection, weekdays: [4] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;

@@ -13,11 +13,10 @@ class ReajusteFailure extends Error {
   }
 }
 
-export const failureMessages = (error: unknown, fallback: string) =>
-  error instanceof ReajusteFailure ? error.messages : [fallback];
+export const failureMessages = (error: unknown, fallback: string) => (error instanceof ReajusteFailure ? error.messages : [fallback]);
 
 function serverMessages(body: ErrorBody, missing: string) {
-  const details = body.error?.details?.map((item) => item.message).filter((item): item is string => Boolean(item)) ?? [];
+  const details = body.error?.details?.map(item => item.message).filter((item): item is string => Boolean(item)) ?? [];
   return [body.error?.message ?? missing, ...details];
 }
 
@@ -97,7 +96,7 @@ export function uploadForPdf({ url, data, signal, fallbackName, messages, onProg
     const abort = () => request.abort();
     request.open("POST", url);
     request.responseType = "blob";
-    request.upload.addEventListener("progress", (event) => {
+    request.upload.addEventListener("progress", event => {
       if (!signal.aborted && event.lengthComputable) onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
     });
     request.upload.addEventListener("load", () => {

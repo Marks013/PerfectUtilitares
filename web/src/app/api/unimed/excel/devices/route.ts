@@ -83,18 +83,10 @@ export async function POST(request: Request) {
   if (!json.ok) return json.response;
   const parsed = createDeviceSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "UNIMED_EXCEL_DEVICE_INVALID",
-      "Informe um nome, um escopo e uma validade entre 7 e 365 dias.",
-    );
+    return jsonError(400, "UNIMED_EXCEL_DEVICE_INVALID", "Informe um nome, um escopo e uma validade entre 7 e 365 dias.");
   }
   if (parsed.data.snapshotScope === "FULL" && access.accessLevel !== "ADMIN") {
-    return jsonError(
-      403,
-      "UNIMED_EXCEL_SCOPE_FORBIDDEN",
-      "Somente administradores podem autorizar uma planilha com dados completos.",
-    );
+    return jsonError(403, "UNIMED_EXCEL_SCOPE_FORBIDDEN", "Somente administradores podem autorizar uma planilha com dados completos.");
   }
 
   const now = new Date();
@@ -106,18 +98,12 @@ export async function POST(request: Request) {
     },
   });
   if (activeCount >= 10) {
-    return jsonError(
-      409,
-      "UNIMED_EXCEL_DEVICE_LIMIT",
-      "O limite de 10 planilhas autorizadas foi atingido. Revogue uma autorização antiga para continuar.",
-    );
+    return jsonError(409, "UNIMED_EXCEL_DEVICE_LIMIT", "O limite de 10 planilhas autorizadas foi atingido. Revogue uma autorização antiga para continuar.");
   }
 
   const generated = createUnimedExcelToken(parsed.data.snapshotScope);
-  const expiresAt = new Date(
-    now.getTime() + parsed.data.expiresInDays * 24 * 60 * 60_000,
-  );
-  const device = await prisma.$transaction(async (tx) => {
+  const expiresAt = new Date(now.getTime() + parsed.data.expiresInDays * 24 * 60 * 60_000);
+  const device = await prisma.$transaction(async tx => {
     const created = await tx.unimedExcelDevice.create({
       data: {
         tenantId: access.tenantId,
@@ -146,10 +132,7 @@ export async function POST(request: Request) {
     return created;
   });
 
-  return NextResponse.json(
-    { device: serializeDevice(device), token: generated.token },
-    { status: 201, headers: { "Cache-Control": "no-store" } },
-  );
+  return NextResponse.json({ device: serializeDevice(device), token: generated.token }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
 export function PUT() {

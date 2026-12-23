@@ -41,18 +41,15 @@ describe("beneficiary search", () => {
   it("asks for the trimmed text on the reference date and returns holders with their pricing", async () => {
     fetchMock.mockResolvedValue(Response.json({ beneficiaries: [beneficiary], pricingContext }));
     const found = await new QueryClient().fetchQuery(beneficiarySearchOptions(" 5 ", pricingContext.referenceDate));
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/unimed/beneficiaries?q=5&referenceDate=2026-08-04",
-      { cache: "no-store", signal: expect.any(AbortSignal) },
-    );
+    expect(fetchMock).toHaveBeenCalledWith("/api/unimed/beneficiaries?q=5&referenceDate=2026-08-04", { cache: "no-store", signal: expect.any(AbortSignal) });
     expect(found).toEqual({ beneficiaries: [beneficiary], pricingContext });
   });
 
-  it.each(["", " ", "a", " a ", "."])("does not search for %j", (query) => {
+  it.each(["", " ", "a", " a ", "."])("does not search for %j", query => {
     expect(beneficiarySearchOptions(query).enabled).toBe(false);
   });
 
-  it.each(["0", "Al", "529.982.247-25"])("searches for %j", (query) => {
+  it.each(["0", "Al", "529.982.247-25"])("searches for %j", query => {
     expect(beneficiarySearchOptions(query).enabled).toBe(true);
   });
 

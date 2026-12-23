@@ -55,8 +55,10 @@ describe("single inherited ordinary clock for the solver", () => {
     const person = input.employees[0];
     expect(inheritedMonthlyClocks(input, original).forWorker(person)).toBe(person);
     expect(inheritedMonthlyClocks(input).forWorker(person)).toBe(person);
-    input.assignments = [{ ...work("2027-01-11"), monthlyCarry: true },
-      { ...work("2027-01-12", alternate.id), monthlyCarry: true }];
+    input.assignments = [
+      { ...work("2027-01-11"), monthlyCarry: true },
+      { ...work("2027-01-12", alternate.id), monthlyCarry: true },
+    ];
     expect(inheritedMonthlyClocks(input).forWorker(person)).toBe(person);
   });
 });

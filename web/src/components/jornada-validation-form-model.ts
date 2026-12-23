@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  calcularDuracaoEntrada,
-  formatarHorariosEntrada,
-} from "@/lib/jornada/input-format";
+import { calcularDuracaoEntrada, formatarHorariosEntrada } from "@/lib/jornada/input-format";
 import { validarJornadaManual } from "@/lib/jornada/validator";
 export const AUTO_FORMAT_KEY = "jornada:auto-formatar:v2";
 export const HISTORY_PAGE_SIZE = 10;
@@ -151,30 +148,22 @@ function parseDurationMinutes(value?: string) {
 }
 
 function formatDurationMinutes(minutes: number) {
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(
-    minutes % 60,
-  ).padStart(2, "0")}`;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
 export function sumDurations(...values: Array<string | undefined>) {
   const minutes = values.map(parseDurationMinutes);
-  if (minutes.some((value) => value == null)) return undefined;
+  if (minutes.some(value => value == null)) return undefined;
 
-  return formatDurationMinutes(
-    minutes.reduce<number>((total, value) => total + (value ?? 0), 0),
-  );
+  return formatDurationMinutes(minutes.reduce<number>((total, value) => total + (value ?? 0), 0));
 }
 
 export function getCombinedWeeklyHours(result: CombinedResponse) {
-  return result.modo === "sabado-combinado"
-    ? result.jornada2.horasSemanais
-    : undefined;
+  return result.modo === "sabado-combinado" ? result.jornada2.horasSemanais : undefined;
 }
 
 export function getCombinedMonthlyHours(result: CombinedResponse) {
-  return result.modo === "sabado-combinado"
-    ? result.jornada2.horasMensais
-    : undefined;
+  return result.modo === "sabado-combinado" ? result.jornada2.horasMensais : undefined;
 }
 
 export function formatDate(value: string) {
@@ -187,7 +176,7 @@ export function formatDate(value: string) {
 export function splitMessage(value: string) {
   return value
     .split("\n")
-    .map((line) => line.trim())
+    .map(line => line.trim())
     .filter(Boolean);
 }
 
@@ -210,9 +199,7 @@ export function isValidPrincipalEightHours(value: string) {
 
 function isEightHourWeekday(record: HistoryRecord) {
   if (record.tipoDia !== "util") return false;
-  return (
-    calcularDuracaoEntrada(record.horariosNormalizado)?.duracaoMinutos === 480
-  );
+  return calcularDuracaoEntrada(record.horariosNormalizado)?.duracaoMinutos === 480;
 }
 
 function canGroupWithSaturday(record: HistoryRecord, candidate: HistoryRecord) {
@@ -227,17 +214,13 @@ export function groupHistory(records: HistoryRecord[]): HistoryItem[] {
   records.forEach((record, index) => {
     if (used.has(record.id)) return;
 
-    const pair = records.slice(index + 1, index + 4).find((candidate) => {
+    const pair = records.slice(index + 1, index + 4).find(candidate => {
       if (used.has(candidate.id)) return false;
-      const diff = Math.abs(
-        new Date(record.createdAt).getTime() -
-          new Date(candidate.createdAt).getTime(),
-      );
+      const diff = Math.abs(new Date(record.createdAt).getTime() - new Date(candidate.createdAt).getTime());
       return (
         diff <= 3_000 &&
         canGroupWithSaturday(record, candidate) &&
-        ((record.tipoDia === "sabado" && candidate.tipoDia === "util") ||
-          (record.tipoDia === "util" && candidate.tipoDia === "sabado"))
+        ((record.tipoDia === "sabado" && candidate.tipoDia === "util") || (record.tipoDia === "util" && candidate.tipoDia === "sabado"))
       );
     });
 
@@ -290,7 +273,7 @@ function createLocalId() {
   if (typeof randomValues === "function") {
     const bytes = new Uint8Array(16);
     randomValues.call(globalThis.crypto, bytes);
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   }
 
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -304,4 +287,3 @@ export function createPdfPerson(): PdfPerson {
     dataAlteracao: todayInputValue(),
   };
 }
-

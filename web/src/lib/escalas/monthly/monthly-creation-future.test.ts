@@ -21,28 +21,48 @@ const actor = { userId: "admin", tenantId: "tenant", admin: true };
 const tx = { $executeRaw: vi.fn(), auditLog: { findMany: vi.fn(async () => []) } };
 const db = tx as unknown as Prisma.TransactionClient;
 const baseClock = {
-  id: "short-base", name: "6h da origem", segments: [
-    { start: 420, end: 600, kind: "WORK" as const }, { start: 600, end: 615, kind: "BREAK" as const },
+  id: "short-base",
+  name: "6h da origem",
+  segments: [
+    { start: 420, end: 600, kind: "WORK" as const },
+    { start: 600, end: 615, kind: "BREAK" as const },
     { start: 615, end: 795, kind: "WORK" as const },
   ],
 };
-const alternate = { code: 1160, fromValidator: true, name: "08:00 11:00 11:15 14:15",
-  markings: ["08:00", "11:00", "11:15", "14:15"] as const };
+const alternate = { code: 1160, fromValidator: true, name: "08:00 11:00 11:15 14:15", markings: ["08:00", "11:00", "11:15", "14:15"] as const };
 
 function draft(month: string): EscalaInput {
   const input = scopedMonthDraft("06", month);
   input.shifts = [baseClock];
-  input.employees = [{ ...newEmployee(42, baseClock.id), id: "short", registration: "0006", name: "Pessoa sintética",
-    sector: "Loja", role: "Atendente", activeFrom: "2026-12-01",
-    scheduleMode: "TIMED", sourceSchedule: { report: "FPRE136", code: "16", description: "Parcial",
-      weekday: "07:00-10:00 / 10:15-13:15", saturday: "00:00-00:00" } }];
+  input.employees = [
+    {
+      ...newEmployee(42, baseClock.id),
+      id: "short",
+      registration: "0006",
+      name: "Pessoa sintética",
+      sector: "Loja",
+      role: "Atendente",
+      activeFrom: "2026-12-01",
+      scheduleMode: "TIMED",
+      sourceSchedule: { report: "FPRE136", code: "16", description: "Parcial", weekday: "07:00-10:00 / 10:15-13:15", saturday: "00:00-00:00" },
+    },
+  ];
   return input;
 }
 
 function previousWithValidatorClock(month: string): EscalaInput {
-  const source = draft(month), person = source.employees[0];
-  person.manualShiftOverrides = [{ catalogCode: alternate.code, shiftId: "validator-1160", markings: alternate.markings,
-    effectiveFrom: source.startDate, effectiveUntil: source.endDate, continues: true }];
+  const source = draft(month),
+    person = source.employees[0];
+  person.manualShiftOverrides = [
+    {
+      catalogCode: alternate.code,
+      shiftId: "validator-1160",
+      markings: alternate.markings,
+      effectiveFrom: source.startDate,
+      effectiveUntil: source.endDate,
+      continues: true,
+    },
+  ];
   return materializeManualShiftOverrides(source);
 }
 
@@ -57,7 +77,8 @@ describe("criação e preparo das próximas competências civis", () => {
     ["2028-02", 29, []],
     ["2034-09", 30, ["2034-09-07"]],
   ] as const)("abre %s, confere calendário e mantém jornada parcial no preparo", (month, days, holidays) => {
-    const target = draft(month), prior = draft(precedingMonth(month));
+    const target = draft(month),
+      prior = draft(precedingMonth(month));
     prior.policy.reviewed = true;
     prior.policy.reviewedBy = "Pessoa autorizada";
     prior.policy.holidayDates = [prior.startDate];
@@ -72,10 +93,20 @@ describe("criação e preparo das próximas competências civis", () => {
     expect(precedesMonthlyPeriod(prior, target)).toBe(true);
     const carried = carryMonthlyConfiguration(target, prior);
     expect(escalaInputSchema.safeParse(carried).success).toBe(true);
-    expect(carried).toMatchObject({ startDate: `${month}-01`, endDate: `${month}-${days}`,
-      planningWeekStartsOn: "SUNDAY", generationMode: "REST_ONLY", storeClosingMinutes: 1200, assignments: [] });
+    expect(carried).toMatchObject({
+      startDate: `${month}-01`,
+      endDate: `${month}-${days}`,
+      planningWeekStartsOn: "SUNDAY",
+      generationMode: "REST_ONLY",
+      storeClosingMinutes: 1200,
+      assignments: [],
+    });
     expect(planningWeeks(carried).flatMap(week => week.dates)).toEqual(visibleDates(carried));
-    expect(planningWeeks(carried).slice(1).every(week => dayOfWeek(week.startDate) === 6)).toBe(true);
+    expect(
+      planningWeeks(carried)
+        .slice(1)
+        .every(week => dayOfWeek(week.startDate) === 6),
+    ).toBe(true);
     expect(carried.policy.holidayDates).toEqual(holidays);
     expect(carried.policy.closedDates).toEqual(holidays.filter(date => /-(01-01|05-01)$/.test(date)));
     expect(carried.policy.authorizedHolidayDates).toEqual([]);
@@ -102,8 +133,16 @@ describe("herança mensal de um código do Validador", () => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", flag);
     const input = draft("2027-01");
     const result = await inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-12"));
-    expect(result.employees[0].manualShiftOverrides).toEqual([{ catalogCode: 1160, shiftId: "validator-1160",
-      markings: alternate.markings, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31", continues: true }]);
+    expect(result.employees[0].manualShiftOverrides).toEqual([
+      {
+        catalogCode: 1160,
+        shiftId: "validator-1160",
+        markings: alternate.markings,
+        effectiveFrom: "2027-01-01",
+        effectiveUntil: "2027-01-31",
+        continues: true,
+      },
+    ]);
     expect(result.assignments).toEqual([]);
     expect(escalaInputSchema.safeParse(result).success).toBe(true);
     expect(mocks.validator).toHaveBeenCalledWith(1160, db);
@@ -111,8 +150,9 @@ describe("herança mensal de um código do Validador", () => {
     expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(mocks.validator.mock.invocationCallOrder[0]);
     expect(mocks.global).not.toHaveBeenCalled();
     const february = await inheritMonthlyCatalogClocks(db, actor, draft("2027-02"), escalaInputSchema.parse(result));
-    expect(february.employees[0].manualShiftOverrides).toMatchObject([{ catalogCode: 1160,
-      effectiveFrom: "2027-02-01", effectiveUntil: "2027-02-28", continues: true }]);
+    expect(february.employees[0].manualShiftOverrides).toMatchObject([
+      { catalogCode: 1160, effectiveFrom: "2027-02-01", effectiveUntil: "2027-02-28", continues: true },
+    ]);
   });
 
   it.each([
@@ -124,7 +164,8 @@ describe("herança mensal de um código do Validador", () => {
     ["removed-code", "VALIDATOR_CHANGED"],
   ] as const)("não aborta o mês por vínculo incompatível e lista a pessoa: %s", async (scenario, reason) => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
-    const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
+    const input = draft("2027-01"),
+      previous = previousWithValidatorClock("2026-12");
     if (scenario === "modified-registration") {
       const record = input.employees[0].sourceSchedule;
       if (!record) throw new Error("fixture");
@@ -152,7 +193,8 @@ describe("herança mensal de um código do Validador", () => {
 
   it("uma pessoa incompatível não impede a herança das demais", async () => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
-    const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
+    const input = draft("2027-01"),
+      previous = previousWithValidatorClock("2026-12");
     const second = { ...structuredClone(previous.employees[0]), id: "short-2", registration: "0007", name: "Segunda pessoa" };
     previous.employees.push(second);
     input.employees.push({ ...structuredClone(input.employees[0]), id: "short-2", registration: "0007", name: "Segunda pessoa" });
@@ -163,14 +205,16 @@ describe("herança mensal de um código do Validador", () => {
     const result = await inheritMonthlyCatalogClocks(db, actor, input, previous, undefined, false, notInherited);
     expect(notInherited).toEqual([{ registration: "0006", name: "Pessoa sintética", reason: "VALIDATOR_CONTINUITY" }]);
     expect(result.employees.find(person => person.id === "short")?.manualShiftOverrides).toBeUndefined();
-    expect(result.employees.find(person => person.id === "short-2")?.manualShiftOverrides)
-      .toMatchObject([{ catalogCode: 1160, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31", continues: true }]);
+    expect(result.employees.find(person => person.id === "short-2")?.manualShiftOverrides).toMatchObject([
+      { catalogCode: 1160, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31", continues: true },
+    ]);
     expect(escalaInputSchema.safeParse(result).success).toBe(true);
   });
 
   it("não herda de outra filial, de competência não adjacente nem sem aprovação nominal", async () => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
-    const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
+    const input = draft("2027-01"),
+      previous = previousWithValidatorClock("2026-12");
     await expect(inheritMonthlyCatalogClocks(db, actor, input, { ...previous, branchCode: "07" })).resolves.toBe(input);
     await expect(inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-11"))).resolves.toBe(input);
     await expect(inheritMonthlyCatalogClocks(db, { ...actor, admin: false }, input, previous)).resolves.toBe(input);
@@ -179,7 +223,8 @@ describe("herança mensal de um código do Validador", () => {
 
   it.each(["explicit-default", "updated-fpre136"] as const)("preserva a nova base confirmada sem herdar o código anterior: %s", async scenario => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
-    const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
+    const input = draft("2027-01"),
+      previous = previousWithValidatorClock("2026-12");
     for (const person of [input.employees[0], previous.employees[0]]) {
       person.originalShiftIds = [baseClock.id];
       person.fixedImportedShiftId = baseClock.id;
@@ -187,9 +232,12 @@ describe("herança mensal de um código do Validador", () => {
     if (scenario === "explicit-default") {
       input.employees[0].sourceSchedule = undefined;
       previous.employees[0].sourceSchedule = undefined;
-      input.shifts = [{
-        ...baseClock, segments: baseClock.segments.map(segment => ({ ...segment, start: segment.start + 30, end: segment.end + 30 })),
-      }];
+      input.shifts = [
+        {
+          ...baseClock,
+          segments: baseClock.segments.map(segment => ({ ...segment, start: segment.start + 30, end: segment.end + 30 })),
+        },
+      ];
     }
     if (scenario === "updated-fpre136" && input.employees[0].sourceSchedule) input.employees[0].sourceSchedule.code = "17";
     await expect(inheritMonthlyCatalogClocks(db, actor, input, previous)).resolves.toBe(input);
@@ -207,28 +255,43 @@ describe("precedência da versão publicada ao abrir outra competência", () => 
   };
 
   it("usa a publicação preservada para turnos e sugestões, mesmo quando o rascunho está mais atualizado", async () => {
-    const published = completed("2026-12-17"), current = completed("2026-12-18");
-    const findMany = vi.fn().mockResolvedValue([{ id: "month", revision: 4, status: "DRAFT", revisions: [{ revision: 3,
-      approvedPolicyVersionId: "published-policy", input: published, createdAt: new Date("2026-12-19") }] }]);
+    const published = completed("2026-12-17"),
+      current = completed("2026-12-18");
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([
+        {
+          id: "month",
+          revision: 4,
+          status: "DRAFT",
+          revisions: [{ revision: 3, approvedPolicyVersionId: "published-policy", input: published, createdAt: new Date("2026-12-19") }],
+        },
+      ]);
     const findUnique = vi.fn().mockResolvedValue({ input: current, approvedPolicyVersionId: "draft-policy" });
     const db = { escalaWorkspace: { findMany }, escalaRevision: { findUnique } } as unknown as Prisma.TransactionClient;
     const inherited = await precedingSchedules(db, actor, january());
     expect(inherited).toMatchObject({
-      configuration: { revision: 4 }, clockSource: { revision: 3 },
+      configuration: { revision: 4 },
+      clockSource: { revision: 3 },
       patternSource: { revision: 3, status: "PUBLISHED", input: { assignments: published.assignments } },
     });
-    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ tenantId: actor.tenantId, branchCode: "06" }),
-      select: expect.objectContaining({ revisions: expect.objectContaining({ where: { tenantId: actor.tenantId, status: "PUBLISHED" }, take: 1 }) }),
-    }));
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ tenantId: actor.tenantId, branchCode: "06" }),
+        select: expect.objectContaining({ revisions: expect.objectContaining({ where: { tenantId: actor.tenantId, status: "PUBLISHED" }, take: 1 }) }),
+      }),
+    );
   });
 
   it("ainda aceita o rascunho anterior quando nunca houve publicação", async () => {
     const previous = completed("2026-12-18");
-    const db = { escalaWorkspace: { findMany: vi.fn().mockResolvedValue([{ id: "month", revision: 2, status: "DRAFT", revisions: [] }]) },
-      escalaRevision: { findUnique: vi.fn().mockResolvedValue({ input: previous, approvedPolicyVersionId: null }) } } as unknown as Prisma.TransactionClient;
+    const db = {
+      escalaWorkspace: { findMany: vi.fn().mockResolvedValue([{ id: "month", revision: 2, status: "DRAFT", revisions: [] }]) },
+      escalaRevision: { findUnique: vi.fn().mockResolvedValue({ input: previous, approvedPolicyVersionId: null }) },
+    } as unknown as Prisma.TransactionClient;
     expect(await precedingSchedules(db, actor, january())).toMatchObject({
-      clockSource: { revision: 2 }, patternSource: { revision: 2, status: "DRAFT", input: { assignments: previous.assignments } },
+      clockSource: { revision: 2 },
+      patternSource: { revision: 2, status: "DRAFT", input: { assignments: previous.assignments } },
     });
   });
 });

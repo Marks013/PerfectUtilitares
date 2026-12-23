@@ -8,15 +8,12 @@ const globalForPrisma = globalThis as unknown as {
 function createPrismaEnvironment() {
   const databaseUrl =
     process.env.DATABASE_URL?.trim() ||
-    (process.env.NODE_ENV === "test"
-      ? "postgresql://test:test@127.0.0.1:5432/perfectutilitares_test?schema=public"
-      : undefined);
+    (process.env.NODE_ENV === "test" ? "postgresql://test:test@127.0.0.1:5432/perfectutilitares_test?schema=public" : undefined);
 
   return {
     DATABASE_URL: databaseUrl,
     DATABASE_POOL_MAX: process.env.DATABASE_POOL_MAX,
-    DATABASE_CONNECTION_TIMEOUT_MS:
-      process.env.DATABASE_CONNECTION_TIMEOUT_MS,
+    DATABASE_CONNECTION_TIMEOUT_MS: process.env.DATABASE_CONNECTION_TIMEOUT_MS,
     DATABASE_IDLE_TIMEOUT_MS: process.env.DATABASE_IDLE_TIMEOUT_MS,
   };
 }

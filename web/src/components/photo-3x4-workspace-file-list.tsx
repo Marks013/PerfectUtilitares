@@ -8,15 +8,7 @@ import { getEditorState, getFileKey } from "./photo-3x4-workspace-model";
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
   Model,
-  | "clearFiles"
-  | "editorStates"
-  | "files"
-  | "isBusy"
-  | "processPhotoFile"
-  | "processingFileKey"
-  | "selectedIndex"
-  | "setSelectedIndex"
-  | "singlePhotoMutation"
+  "clearFiles" | "editorStates" | "files" | "isBusy" | "processPhotoFile" | "processingFileKey" | "selectedIndex" | "setSelectedIndex" | "singlePhotoMutation"
 >;
 
 function PhotoLotThumbnail({ file }: { file: File }) {
@@ -89,11 +81,7 @@ export function PhotoFileList({
                 title={`Baixar ${file.name}`}
                 aria-label={`Baixar ${file.name}`}
               >
-                {isProcessingThisFile ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="size-4" aria-hidden="true" />
-                )}
+                {isProcessingThisFile ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
               </button>
             </div>
           );

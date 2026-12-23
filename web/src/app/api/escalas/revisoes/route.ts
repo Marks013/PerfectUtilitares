@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
+import {
+  enforcePersistentRateLimit,
+  jsonError,
+  methodNotAllowed,
+  readJsonBody,
+  requireContentType,
+  requireMaxContentLength,
+  requireSameOrigin,
+} from "@/lib/api/security";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { listEscalaRevisions, restoreEscalaRevision } from "@/lib/escalas/revision-restore.server";
 import { escalaFailure, escalaJson } from "../http";
@@ -15,8 +23,11 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const requested = id.safeParse(new URL(request.url).searchParams.get("id"));
   if (!requested.success) return jsonError(400, "ESCALA_INVALID_ID", "Identificador de escala inválido.");
-  try { return escalaJson(await listEscalaRevisions(guard.actor, requested.data)); }
-  catch (error) { return escalaFailure(error); }
+  try {
+    return escalaJson(await listEscalaRevisions(guard.actor, requested.data));
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
 /** Administrator-only: an earlier revision becomes the new current draft; the replaced one stays in the history. */
@@ -33,9 +44,13 @@ export async function POST(request: Request) {
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-write", limit: 30, windowMs: 60_000 });
     if (limited) return limited;
     return escalaJson(await restoreEscalaRevision(guard.actor, command.data.id, command.data.expectedRevision, command.data.revision));
-  } catch (error) { return escalaFailure(error); }
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
-export function PUT() { return methodNotAllowed(["GET", "POST"]); }
+export function PUT() {
+  return methodNotAllowed(["GET", "POST"]);
+}
 export const PATCH = PUT;
 export const DELETE = PUT;

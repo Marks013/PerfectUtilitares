@@ -6,9 +6,7 @@ import { unimedAgeBracketSnapshotSchema, unimedConfigurationSchema } from "@/lib
 import { getUsageDate } from "@/lib/usage/period";
 import type { z } from "zod";
 
-export type UnimedConfigurationInput = z.infer<
-  typeof unimedConfigurationSchema
->;
+export type UnimedConfigurationInput = z.infer<typeof unimedConfigurationSchema>;
 
 function dateOnly(value: string) {
   return new Date(`${value}T00:00:00.000Z`);
@@ -26,9 +24,7 @@ const CONFIGURATION_VERSION_LIMIT = 2;
 
 export class UnimedConfigurationRetentionError extends Error {
   constructor() {
-    super(
-      "A vigência informada é anterior às duas competências mais recentes e não pode ser mantida.",
-    );
+    super("A vigência informada é anterior às duas competências mais recentes e não pode ser mantida.");
     this.name = "UnimedConfigurationRetentionError";
   }
 }
@@ -48,28 +44,24 @@ async function configurationRetentionPlan(tx: Prisma.TransactionClient, tenantId
     distinct: ["validFrom", "validTo"],
     orderBy: { validFrom: "desc" },
   });
-  const dates = [...new Set([savedValidFrom.getTime(), ...periods.map(row => row.validFrom.getTime())])]
-    .sort((left, right) => right - left);
+  const dates = [...new Set([savedValidFrom.getTime(), ...periods.map(row => row.validFrom.getTime())])].sort((left, right) => right - left);
   const retainedDates = dates.slice(0, CONFIGURATION_VERSION_LIMIT);
   if (!retainedDates.includes(savedValidFrom.getTime())) throw new UnimedConfigurationRetentionError();
-  const current = periods.find(({ validFrom, validTo }) =>
-    validFrom <= currentDate && (!validTo || currentDate <= validTo));
-  if (current && (savedValidFrom > currentDate || savedValidFrom < current.validFrom)
-    && !retainedDates.includes(current.validFrom.getTime())) {
+  const current = periods.find(({ validFrom, validTo }) => validFrom <= currentDate && (!validTo || currentDate <= validTo));
+  if (current && (savedValidFrom > currentDate || savedValidFrom < current.validFrom) && !retainedDates.includes(current.validFrom.getTime())) {
     throw new UnimedCurrentConfigurationRequiredError();
   }
   return {
     retained: retainedDates.map(value => new Date(value)),
     obsolete: dates.slice(CONFIGURATION_VERSION_LIMIT).map(value => new Date(value)),
-    nextPricePeriod: dates.map(value => new Date(value)).filter(date => date > savedValidFrom).at(-1),
+    nextPricePeriod: dates
+      .map(value => new Date(value))
+      .filter(date => date > savedValidFrom)
+      .at(-1),
   };
 }
 
-async function pruneOldConfigurationVersions(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  retainedDates: Date[],
-) {
+async function pruneOldConfigurationVersions(tx: Prisma.TransactionClient, tenantId: string, retainedDates: Date[]) {
   await Promise.all([
     tx.unimedPlanPriceVersion.deleteMany({
       where: { tenantId, validFrom: { notIn: retainedDates } },
@@ -84,26 +76,18 @@ async function pruneOldConfigurationVersions(
       where: { tenantId, validFrom: { notIn: retainedDates } },
     }),
   ]);
-
 }
 
-export async function saveUnimedConfiguration(
-  tenantId: string,
-  actorIdentity: string | { moduleSessionId: string },
-  rawInput: UnimedConfigurationInput,
-) {
+export async function saveUnimedConfiguration(tenantId: string, actorIdentity: string | { moduleSessionId: string }, rawInput: UnimedConfigurationInput) {
   const input = unimedConfigurationSchema.parse(rawInput);
   const validFrom = dateOnly(input.validFrom);
   const validTo = previousDay(validFrom);
 
   return prisma.$transaction(
-    async (tx) => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unimed-config:${tenantId}`}, 0))::text AS "lock"`,
-      );
+    async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unimed-config:${tenantId}`}, 0))::text AS "lock"`);
 
-      const userId =
-        typeof actorIdentity === "string" ? actorIdentity : undefined;
+      const userId = typeof actorIdentity === "string" ? actorIdentity : undefined;
       const actor = userId
         ? await tx.user.findFirst({
             where: { id: userId, tenantId, status: "ACTIVE" },
@@ -136,11 +120,7 @@ export async function saveUnimedConfiguration(
           !canUseUnimed(
             {
               role: actor.role,
-              accessLevel:
-                actor.unimedAccess?.active &&
-                actor.unimedAccess.tenantId === tenantId
-                  ? actor.unimedAccess.level
-                  : null,
+              accessLevel: actor.unimedAccess?.active && actor.unimedAccess.tenantId === tenantId ? actor.unimedAccess.level : null,
             },
             "MANAGE_CONFIG",
           ))
@@ -151,9 +131,13 @@ export async function saveUnimedConfiguration(
       const retention = await configurationRetentionPlan(tx, tenantId, validFrom);
       const ageBracketSnapshot = [...input.ageBrackets].sort((left, right) => left.sortOrder - right.sortOrder);
       const bracketIds = new Map<string, string>();
-      let identityOrder = (await tx.unimedAgeBracket.aggregate({
-        where: { tenantId }, _max: { sortOrder: true },
-      }))._max.sortOrder ?? -1;
+      let identityOrder =
+        (
+          await tx.unimedAgeBracket.aggregate({
+            where: { tenantId },
+            _max: { sortOrder: true },
+          })
+        )._max.sortOrder ?? -1;
       for (const bracket of input.ageBrackets) {
         const saved = await tx.unimedAgeBracket.upsert({
           where: {
@@ -172,25 +156,24 @@ export async function saveUnimedConfiguration(
         });
         bracketIds.set(bracket.code, saved.id);
       }
-      const [futureAddonPrices, nextBilling, nextRules] =
-        await Promise.all([
-          tx.unimedAddonPriceVersion.findMany({
-            where: { tenantId, validFrom: { gt: validFrom } },
-            select: { validFrom: true },
-            orderBy: { validFrom: "asc" },
-            take: 1,
-          }),
-          tx.unimedBillingSetting.findFirst({
-            where: { tenantId, validFrom: { gt: validFrom } },
-            select: { validFrom: true },
-            orderBy: { validFrom: "asc" },
-          }),
-          tx.unimedCalculationRuleVersion.findFirst({
-            where: { tenantId, validFrom: { gt: validFrom } },
-            select: { validFrom: true },
-            orderBy: { validFrom: "asc" },
-          }),
-        ]);
+      const [futureAddonPrices, nextBilling, nextRules] = await Promise.all([
+        tx.unimedAddonPriceVersion.findMany({
+          where: { tenantId, validFrom: { gt: validFrom } },
+          select: { validFrom: true },
+          orderBy: { validFrom: "asc" },
+          take: 1,
+        }),
+        tx.unimedBillingSetting.findFirst({
+          where: { tenantId, validFrom: { gt: validFrom } },
+          select: { validFrom: true },
+          orderBy: { validFrom: "asc" },
+        }),
+        tx.unimedCalculationRuleVersion.findFirst({
+          where: { tenantId, validFrom: { gt: validFrom } },
+          select: { validFrom: true },
+          orderBy: { validFrom: "asc" },
+        }),
+      ]);
       const futureAddonStart = futureAddonPrices[0]?.validFrom;
       const futureConfigurationStart = nextBilling?.validFrom;
       const nextPlanPeriod = [futureConfigurationStart, retention.nextPricePeriod]
@@ -198,11 +181,7 @@ export async function saveUnimedConfiguration(
         .sort((left, right) => left.getTime() - right.getTime())[0];
       // The next complete configuration also supersedes a renamed add-on.
       const nextAddonPeriod =
-        futureAddonStart &&
-        (!futureConfigurationStart ||
-          futureAddonStart < futureConfigurationStart)
-          ? futureAddonStart
-          : futureConfigurationStart;
+        futureAddonStart && (!futureConfigurationStart || futureAddonStart < futureConfigurationStart) ? futureAddonStart : futureConfigurationStart;
 
       await tx.unimedPlanPriceVersion.updateMany({
         where: {
@@ -212,13 +191,11 @@ export async function saveUnimedConfiguration(
         },
         data: { validTo },
       });
-      const submittedPrices = input.planPrices.map((price) => {
+      const submittedPrices = input.planPrices.map(price => {
         const ageBracketId = bracketIds.get(price.ageBracketCode);
 
         if (!ageBracketId) {
-          throw new Error(
-            `A faixa etária ${price.ageBracketCode} não foi persistida.`,
-          );
+          throw new Error(`A faixa etária ${price.ageBracketCode} não foi persistida.`);
         }
         return { ...price, ageBracketId };
       });
@@ -377,7 +354,7 @@ export async function saveUnimedConfiguration(
         await tx.unimedExclusionReason.updateMany({
           where: {
             tenantId,
-            code: { notIn: input.reasons.map((reason) => reason.code) },
+            code: { notIn: input.reasons.map(reason => reason.code) },
           },
           data: { active: false },
         });
@@ -403,9 +380,7 @@ export async function saveUnimedConfiguration(
             planPrices: input.planPrices.length,
             addonPrices: input.addonPrices.length,
             reasons: input.reasons?.length ?? null,
-            removedConfigurationPeriods: removedConfigurationPeriods.map(
-              (date) => date.toISOString().slice(0, 10),
-            ),
+            removedConfigurationPeriods: removedConfigurationPeriods.map(date => date.toISOString().slice(0, 10)),
           },
         },
       });
@@ -416,9 +391,7 @@ export async function saveUnimedConfiguration(
         planPrices: input.planPrices.length,
         addonPrices: input.addonPrices.length,
         reasons: input.reasons?.length ?? null,
-        removedConfigurationPeriods: removedConfigurationPeriods.map((date) =>
-          date.toISOString().slice(0, 10),
-        ),
+        removedConfigurationPeriods: removedConfigurationPeriods.map(date => date.toISOString().slice(0, 10)),
       };
     },
     {
@@ -443,10 +416,7 @@ function ageBracketSnapshot(value: Prisma.JsonValue | undefined): AgeBracket[] |
   return unimedAgeBracketSnapshotSchema.parse(value);
 }
 
-export function unimedPricesWithAgeBracketSnapshot<T extends { ageBracket: Pick<AgeBracket, "code"> }>(
-  prices: T[],
-  value: Prisma.JsonValue | undefined,
-) {
+export function unimedPricesWithAgeBracketSnapshot<T extends { ageBracket: Pick<AgeBracket, "code"> }>(prices: T[], value: Prisma.JsonValue | undefined) {
   const snapshot = ageBracketSnapshot(value);
   if (!snapshot) return prices;
   const byCode = new Map(snapshot.map(bracket => [bracket.code, bracket]));
@@ -457,17 +427,16 @@ export function unimedPricesWithAgeBracketSnapshot<T extends { ageBracket: Pick<
 }
 
 async function readAgeBrackets(db: Prisma.TransactionClient, tenantId: string, value: Prisma.JsonValue | undefined) {
-  return ageBracketSnapshot(value) ?? db.unimedAgeBracket.findMany({
-    where: { tenantId, active: true },
-    orderBy: { sortOrder: "asc" },
-  });
+  return (
+    ageBracketSnapshot(value) ??
+    db.unimedAgeBracket.findMany({
+      where: { tenantId, active: true },
+      orderBy: { sortOrder: "asc" },
+    })
+  );
 }
 
-export async function getUnimedCalculationConfiguration(
-  tenantId: string,
-  referenceDate = new Date(),
-  db?: Prisma.TransactionClient,
-) {
+export async function getUnimedCalculationConfiguration(tenantId: string, referenceDate = new Date(), db?: Prisma.TransactionClient) {
   const activeAt = activeConfigurationAt(referenceDate);
   const read = async (tx: Prisma.TransactionClient) => {
     const [planPrices, addonPrices, billing] = await Promise.all([
@@ -500,33 +469,29 @@ function withEffectiveDocument<T extends { code: number; documentKind: UnimedDoc
   return { ...reason, documentKind: effectiveDocumentKind(reason.code, reason.documentKind) };
 }
 
-export async function getUnimedConfiguration(
-  tenantId: string,
-  referenceDate = new Date(),
-) {
+export async function getUnimedConfiguration(tenantId: string, referenceDate = new Date()) {
   const activeAt = activeConfigurationAt(referenceDate);
-  return prisma.$transaction(async tx => {
-    const [calculation, rules, email, reasons] = await Promise.all([
-      getUnimedCalculationConfiguration(tenantId, referenceDate, tx),
-      tx.unimedCalculationRuleVersion.findFirst({
-        where: { tenantId, ...activeAt },
-        orderBy: { validFrom: "desc" },
-      }),
-      tx.unimedEmailSetting.findUnique({ where: { tenantId } }),
-      tx.unimedExclusionReason.findMany({
-        where: { tenantId, active: true },
-        orderBy: { code: "asc" },
-      }),
-    ]);
-    return { ...calculation, rules, email, reasons: reasons.map(withEffectiveDocument) };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  return prisma.$transaction(
+    async tx => {
+      const [calculation, rules, email, reasons] = await Promise.all([
+        getUnimedCalculationConfiguration(tenantId, referenceDate, tx),
+        tx.unimedCalculationRuleVersion.findFirst({
+          where: { tenantId, ...activeAt },
+          orderBy: { validFrom: "desc" },
+        }),
+        tx.unimedEmailSetting.findUnique({ where: { tenantId } }),
+        tx.unimedExclusionReason.findMany({
+          where: { tenantId, active: true },
+          orderBy: { code: "asc" },
+        }),
+      ]);
+      return { ...calculation, rules, email, reasons: reasons.map(withEffectiveDocument) };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
 }
 
-export async function getUnimedSnapshotConfiguration(
-  tenantId: string,
-  referenceDate: Date,
-  db: Prisma.TransactionClient,
-) {
+export async function getUnimedSnapshotConfiguration(tenantId: string, referenceDate: Date, db: Prisma.TransactionClient) {
   const activeAt = activeConfigurationAt(referenceDate);
   const billing = await db.unimedBillingSetting.findFirst({
     where: { tenantId, ...activeAt },
@@ -544,20 +509,13 @@ export async function getUnimedSnapshotConfiguration(
   return { ageBrackets, billing, rules, reasons: reasons.map(withEffectiveDocument) };
 }
 
-export async function getUnimedPriceHistory(
-  tenantId: string,
-  db?: Prisma.TransactionClient,
-) {
-  return db ? readUnimedPriceHistory(tenantId, db) : prisma.$transaction(
-    tx => readUnimedPriceHistory(tenantId, tx),
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-  );
+export async function getUnimedPriceHistory(tenantId: string, db?: Prisma.TransactionClient) {
+  return db
+    ? readUnimedPriceHistory(tenantId, db)
+    : prisma.$transaction(tx => readUnimedPriceHistory(tenantId, tx), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function readUnimedPriceHistory(
-  tenantId: string,
-  db: Prisma.TransactionClient,
-) {
+async function readUnimedPriceHistory(tenantId: string, db: Prisma.TransactionClient) {
   const periods = await db.unimedPlanPriceVersion.findMany({
     where: { tenantId },
     select: { validFrom: true },
@@ -572,11 +530,7 @@ async function readUnimedPriceHistory(
   const planPrices = await db.unimedPlanPriceVersion.findMany({
     where: { tenantId, validFrom: { in: validFromDates } },
     include: { ageBracket: true },
-    orderBy: [
-      { validFrom: "desc" },
-      { planCode: "asc" },
-      { ageBracket: { sortOrder: "asc" } },
-    ],
+    orderBy: [{ validFrom: "desc" }, { planCode: "asc" }, { ageBracket: { sortOrder: "asc" } }],
   });
   const addonPrices = await db.unimedAddonPriceVersion.findMany({
     where: { tenantId, validFrom: { in: validFromDates } },
@@ -590,19 +544,15 @@ async function readUnimedPriceHistory(
 
   return periods.map((period, index) => {
     const periodPlanPrices = unimedPricesWithAgeBracketSnapshot(
-      planPrices.filter((price) => price.validFrom.getTime() === period.validFrom.getTime()),
+      planPrices.filter(price => price.validFrom.getTime() === period.validFrom.getTime()),
       bracketsByDate.get(period.validFrom.getTime()),
-    ).sort((left, right) =>
-      left.planCode.localeCompare(right.planCode) || left.ageBracket.sortOrder - right.ageBracket.sortOrder);
-    const periodAddonPrices = addonPrices.filter(
-      (price) => price.validFrom.getTime() === period.validFrom.getTime(),
-    );
+    ).sort((left, right) => left.planCode.localeCompare(right.planCode) || left.ageBracket.sortOrder - right.ageBracket.sortOrder);
+    const periodAddonPrices = addonPrices.filter(price => price.validFrom.getTime() === period.validFrom.getTime());
 
     return {
       status: index === 0 ? ("ACTIVE" as const) : ("PREVIOUS" as const),
       validFrom: period.validFrom,
-      validTo:
-        periodPlanPrices[0]?.validTo ?? periodAddonPrices[0]?.validTo ?? null,
+      validTo: periodPlanPrices[0]?.validTo ?? periodAddonPrices[0]?.validTo ?? null,
       planPrices: periodPlanPrices,
       addonPrices: periodAddonPrices,
     };

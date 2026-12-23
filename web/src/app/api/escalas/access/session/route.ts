@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getRateLimitKey } from "@/lib/api/rate-limit";
-import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
+import {
+  enforcePersistentRateLimit,
+  jsonError,
+  methodNotAllowed,
+  readJsonBody,
+  requireContentType,
+  requireMaxContentLength,
+  requireSameOrigin,
+} from "@/lib/api/security";
 import { requireEscalaAccountSession } from "@/lib/escalas/access/account-precedence.server";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/access/account-access-view.server";
 import { ESCALA_ACCESS_COOKIE, escalaSessionCookieOptions, revokeEscalaModuleSessionCookie } from "@/lib/escalas/access/module-session";
@@ -11,8 +19,12 @@ import { logEscalaFailure } from "../../failure-log";
 
 export const runtime = "nodejs";
 const unlock = z.object({ username: z.string().min(1).max(256) }).strict();
-function access(expiresAt: Date) { return { role: "OPERATIONAL", expiresAt }; }
-function privateJson(value: unknown) { return NextResponse.json(value, { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }); }
+function access(expiresAt: Date) {
+  return { role: "OPERATIONAL", expiresAt };
+}
+function privateJson(value: unknown) {
+  return NextResponse.json(value, { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } });
+}
 function unavailable(error: unknown, message: string) {
   logEscalaFailure("escalas_access_session_failure", error);
   return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", message);
@@ -23,12 +35,18 @@ export async function GET() {
     const account = await requireEscalaAccountSession();
     if (account.ok) {
       const context = await getEscalaAccountClientAccess(account.session);
-      return context ? privateJson({ access: { role: "ACCOUNT" }, context }) : jsonError(403, "ESCALA_TENANT_REQUIRED", "É necessário um usuário ativo vinculado a uma empresa para acessar Escalas.");
+      return context
+        ? privateJson({ access: { role: "ACCOUNT" }, context })
+        : jsonError(403, "ESCALA_TENANT_REQUIRED", "É necessário um usuário ativo vinculado a uma empresa para acessar Escalas.");
     }
     if (account.response.status !== 401) return account.response;
     const session = await getEscalaScopedModuleSession();
-    return session ? privateJson({ access: access(new Date(session.expiresAtMs)), context: escalaScopedClientAccess(session) }) : jsonError(401, "ESCALA_ACCESS_REQUIRED", "Informe seu nome cadastrado para entrar em Escalas.");
-  } catch (error) { return unavailable(error, "Não foi possível conferir o acesso. Tente novamente sem fechar o planejamento."); }
+    return session
+      ? privateJson({ access: access(new Date(session.expiresAtMs)), context: escalaScopedClientAccess(session) })
+      : jsonError(401, "ESCALA_ACCESS_REQUIRED", "Informe seu nome cadastrado para entrar em Escalas.");
+  } catch (error) {
+    return unavailable(error, "Não foi possível conferir o acesso. Tente novamente sem fechar o planejamento.");
+  }
 }
 export async function POST(request: Request) {
   const origin = requireSameOrigin(request);
@@ -43,7 +61,9 @@ export async function POST(request: Request) {
     const account = await requireEscalaAccountSession();
     if (account.ok) {
       const context = await getEscalaAccountClientAccess(account.session);
-      return context ? privateJson({ access: { role: "ACCOUNT" }, context }) : jsonError(403, "ESCALA_TENANT_REQUIRED", "É necessário um usuário ativo vinculado a uma empresa.");
+      return context
+        ? privateJson({ access: { role: "ACCOUNT" }, context })
+        : jsonError(403, "ESCALA_TENANT_REQUIRED", "É necessário um usuário ativo vinculado a uma empresa.");
     }
     if (account.response.status !== 401) return account.response;
     const parsed = unlock.safeParse(body.data);
@@ -57,7 +77,11 @@ export async function POST(request: Request) {
     return response;
   } catch (error) {
     if (error instanceof EscalaLoginRejectionLimitError) {
-      const response = jsonError(429, "ESCALA_ACCESS_REJECTED_LIMIT", "Houve várias entradas recusadas nesta rede. Confira o nome cadastrado antes de tentar novamente.");
+      const response = jsonError(
+        429,
+        "ESCALA_ACCESS_REJECTED_LIMIT",
+        "Houve várias entradas recusadas nesta rede. Confira o nome cadastrado antes de tentar novamente.",
+      );
       response.headers.set("Retry-After", String(Math.max(1, Math.ceil((error.resetAt.getTime() - Date.now()) / 1_000))));
       return response;
     }
@@ -67,12 +91,21 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const origin = requireSameOrigin(request);
   if (origin) return origin;
-  const value = request.headers.get("cookie")?.split(";").map(part => part.trim()).find(part => part.startsWith(`${ESCALA_ACCESS_COOKIE}=`))?.slice(ESCALA_ACCESS_COOKIE.length + 1);
+  const value = request.headers
+    .get("cookie")
+    ?.split(";")
+    .map(part => part.trim())
+    .find(part => part.startsWith(`${ESCALA_ACCESS_COOKIE}=`))
+    ?.slice(ESCALA_ACCESS_COOKIE.length + 1);
   try {
     await revokeEscalaModuleSessionCookie(value);
     const response = privateJson({ revoked: true });
     response.cookies.set(ESCALA_ACCESS_COOKIE, "", escalaSessionCookieOptions(0));
     return response;
-  } catch (error) { return unavailable(error, "Não foi possível confirmar o bloqueio. Tente novamente antes de sair deste dispositivo."); }
+  } catch (error) {
+    return unavailable(error, "Não foi possível confirmar o bloqueio. Tente novamente antes de sair deste dispositivo.");
+  }
 }
-export function PATCH() { return methodNotAllowed(["GET", "POST", "DELETE"]); }
+export function PATCH() {
+  return methodNotAllowed(["GET", "POST", "DELETE"]);
+}

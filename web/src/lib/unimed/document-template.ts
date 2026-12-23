@@ -3,14 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Zippable, zipSync } from "fflate";
 import { openZip } from "@/lib/zip-archive";
-import {
-  MAX_TEMPLATE_BYTES,
-  MAX_XML_BYTES,
-  TEMPLATE_DEFINITIONS,
-  UnimedDocumentError,
-  type GeneratedDocumentKind,
-  type MergeValues,
-} from "./document-core";
+import { MAX_TEMPLATE_BYTES, MAX_XML_BYTES, TEMPLATE_DEFINITIONS, UnimedDocumentError, type GeneratedDocumentKind, type MergeValues } from "./document-core";
 
 const PRODUCTION_TEMPLATE_PATHS: Record<GeneratedDocumentKind, string> = {
   RN561: "/data/unimed-templates/MODELO_RN561_FORMULARIO _EXCLUSAO.docx",
@@ -30,21 +23,11 @@ function normalizeFieldName(value: string) {
 }
 
 function decodeXmlText(value: string) {
-  return value
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&");
+  return value.replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
 
 function escapeXmlText(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 }
 
 function mergeFieldName(instruction: string) {
@@ -53,83 +36,59 @@ function mergeFieldName(instruction: string) {
   return match?.[1] ?? match?.[2] ?? null;
 }
 
-function replaceMergeFieldResults(
-  xml: string,
-  expectedFields: readonly string[],
-  values: MergeValues,
-) {
-  const expected = new Map(
-    expectedFields.map((field) => [normalizeFieldName(field), field]),
-  );
-  const normalizedValues = new Map(
-    Object.entries(values).map(([field, value]) => [
-      normalizeFieldName(field),
-      value,
-    ]),
-  );
+function replaceMergeFieldResults(xml: string, expectedFields: readonly string[], values: MergeValues) {
+  const expected = new Map(expectedFields.map(field => [normalizeFieldName(field), field]));
+  const normalizedValues = new Map(Object.entries(values).map(([field, value]) => [normalizeFieldName(field), value]));
   const seen = new Set<string>();
   const stack: FieldState[] = [];
   const tokenPattern =
     /<w:fldChar\b[^>]*w:fldCharType="(begin|separate|end)"[^>]*\/?\s*>|<w:instrText\b[^>]*>([\s\S]*?)<\/w:instrText>|<w:t\b([^>]*)>([\s\S]*?)<\/w:t>/g;
 
-  const rendered = xml.replace(
-    tokenPattern,
-    (
-      token,
-      fieldMarker: string | undefined,
-      instruction: string | undefined,
-      textAttributes: string | undefined,
-    ) => {
-      if (fieldMarker === "begin") {
-        stack.push({
-          instruction: "",
-          fieldName: null,
-          value: "",
-          inResult: false,
-          wroteResult: false,
-        });
-        return token;
-      }
-
-      const current = stack.at(-1);
-      if (!current) return token;
-
-      if (instruction !== undefined && !current.inResult) {
-        current.instruction += decodeXmlText(instruction);
-        return token;
-      }
-
-      if (fieldMarker === "separate") {
-        const fieldName = mergeFieldName(current.instruction);
-        if (fieldName) {
-          const normalized = normalizeFieldName(fieldName);
-          current.fieldName = normalized;
-          current.value = normalizedValues.get(normalized) ?? "";
-          seen.add(normalized);
-        }
-        current.inResult = true;
-        return token;
-      }
-
-      if (fieldMarker === "end") {
-        stack.pop();
-        return token;
-      }
-
-      if (
-        textAttributes !== undefined &&
-        current.inResult &&
-        current.fieldName &&
-        expected.has(current.fieldName)
-      ) {
-        const value = current.wroteResult ? "" : current.value;
-        current.wroteResult = true;
-        return `<w:t${textAttributes}>${escapeXmlText(value)}</w:t>`;
-      }
-
+  const rendered = xml.replace(tokenPattern, (token, fieldMarker: string | undefined, instruction: string | undefined, textAttributes: string | undefined) => {
+    if (fieldMarker === "begin") {
+      stack.push({
+        instruction: "",
+        fieldName: null,
+        value: "",
+        inResult: false,
+        wroteResult: false,
+      });
       return token;
-    },
-  );
+    }
+
+    const current = stack.at(-1);
+    if (!current) return token;
+
+    if (instruction !== undefined && !current.inResult) {
+      current.instruction += decodeXmlText(instruction);
+      return token;
+    }
+
+    if (fieldMarker === "separate") {
+      const fieldName = mergeFieldName(current.instruction);
+      if (fieldName) {
+        const normalized = normalizeFieldName(fieldName);
+        current.fieldName = normalized;
+        current.value = normalizedValues.get(normalized) ?? "";
+        seen.add(normalized);
+      }
+      current.inResult = true;
+      return token;
+    }
+
+    if (fieldMarker === "end") {
+      stack.pop();
+      return token;
+    }
+
+    if (textAttributes !== undefined && current.inResult && current.fieldName && expected.has(current.fieldName)) {
+      const value = current.wroteResult ? "" : current.value;
+      current.wroteResult = true;
+      return `<w:t${textAttributes}>${escapeXmlText(value)}</w:t>`;
+    }
+
+    return token;
+  });
 
   return { rendered, seen };
 }
@@ -139,17 +98,10 @@ function removeMailMergeConfiguration(xml: string) {
 }
 
 function removeMailMergeRelationships(xml: string) {
-  return xml.replace(
-    /<Relationship\b(?=[^>]*Type="[^"]*\/mailMergeSource")[^>]*\/>/g,
-    "",
-  );
+  return xml.replace(/<Relationship\b(?=[^>]*Type="[^"]*\/mailMergeSource")[^>]*\/>/g, "");
 }
 
-export async function renderUnimedDocumentTemplate(
-  template: Uint8Array,
-  kind: GeneratedDocumentKind,
-  values: MergeValues,
-) {
+export async function renderUnimedDocumentTemplate(template: Uint8Array, kind: GeneratedDocumentKind, values: MergeValues) {
   const definition = TEMPLATE_DEFINITIONS[kind];
   // Todas as partes são lidas já na abertura: CRC divergente recusa o modelo, mesmo em parte só copiada.
   const parts = new Map<string, { content: Buffer; modified: Date }>();
@@ -171,16 +123,14 @@ export async function renderUnimedDocumentTemplate(
   };
 
   const seen = new Set<string>();
-  const xmlParts = [...parts.keys()].filter((name) =>
-    /^word\/(?:document|header\d+|footer\d+)\.xml$/.test(name),
-  );
+  const xmlParts = [...parts.keys()].filter(name => /^word\/(?:document|header\d+|footer\d+)\.xml$/.test(name));
   for (const partName of xmlParts) {
-    rewrite(partName, (xml) => {
+    rewrite(partName, xml => {
       if (Buffer.byteLength(xml, "utf8") > MAX_XML_BYTES) {
         throw new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_INVALID", 503);
       }
       const result = replaceMergeFieldResults(xml, definition.fields, values);
-      result.seen.forEach((field) => {
+      result.seen.forEach(field => {
         seen.add(field);
       });
       return result.rendered;
@@ -188,10 +138,7 @@ export async function renderUnimedDocumentTemplate(
   }
 
   const expected = new Set(definition.fields.map(normalizeFieldName));
-  if (
-    seen.size !== expected.size ||
-    [...seen].some((field) => !expected.has(field))
-  ) {
+  if (seen.size !== expected.size || [...seen].some(field => !expected.has(field))) {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_INVALID", 503);
   }
 
@@ -243,4 +190,3 @@ export async function loadVerifiedTemplate(kind: GeneratedDocumentKind) {
   }
   return template;
 }
-

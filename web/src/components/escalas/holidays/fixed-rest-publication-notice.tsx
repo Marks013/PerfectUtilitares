@@ -26,11 +26,16 @@ export function FixedRestPublicationNotice({ workspace }: { workspace: Pick<Esca
     refetchOnWindowFocus: false,
   });
   if (comparison?.previous && comparison.changes) {
-    return <>
-      <FixedRestNotice summary={comparison.changes} changes
-        heading={`Mudanças de folgas fixas desde ${display(comparison.previous.startDate)} a ${display(comparison.previous.endDate)} (informativo)`} />
-      {!comparison.changes.people && <p className="text-sm">Sem mudanças de folga fixa em relação ao mês publicado anterior.</p>}
-    </>;
+    return (
+      <>
+        <FixedRestNotice
+          summary={comparison.changes}
+          changes
+          heading={`Mudanças de folgas fixas desde ${display(comparison.previous.startDate)} a ${display(comparison.previous.endDate)} (informativo)`}
+        />
+        {!comparison.changes.people && <p className="text-sm">Sem mudanças de folga fixa em relação ao mês publicado anterior.</p>}
+      </>
+    );
   }
   return <FixedRestNotice summary={summarizeFixedRest(workspace.input)} heading="Folgas fixas desta escala (informativo)" />;
 }

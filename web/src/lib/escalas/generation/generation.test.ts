@@ -13,25 +13,85 @@ import { adaptCompatibleSchedules } from "../schedule-adaptation";
 
 function input(): EscalaInput {
   return {
-    schemaVersion: 1, branchCode: "08", branchName: "Filial de teste", startDate: "2026-10-26", endDate: "2026-11-01", defaultWeeklyHours: 42, timeZone: "America/Sao_Paulo",
-    policy: { source: "", validFrom: "2026-01-01", validUntil: "2028-12-31", reviewed: false, reviewedBy: "", weeklyLimit: 44,
-      dailyLimitMinutes: 600, compensationAuthorized: false, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100, minMealMinutes: 60,
-      maxConsecutiveWorkDays: 5, closedDates: [], holidayDates: [], authorizedHolidayDates: [], holidayRestAllowed: false, nightWorkReviewed: false },
-    employees: [{ id: "p1", registration: "0001", name: "Pessoa de teste", sector: "Setor", role: "Cargo", weeklyHours: 42, shiftIds: ["source"], activeFrom: "",
-      planningEnabled: true, scheduleMode: "TIMED", sourceSchedule: { report: "FPRE136", code: "0026", description: "Referência", weekday: "07:00-11:00 / 13:00-16:20", saturday: "07:00-11:00" },
-      offMode: "MIXED", fixedOffDays: [2], offPattern: "PREFER_CONSECUTIVE", maxConsecutiveSundays: 2, sundayRestRule: "COMMERCE", preferredOffDays: [3], historyKnown: false, history: [] }],
-    shifts: [{ id: "source", name: "Referência original", segments: [{ start: 420, end: 660, kind: "WORK" }, { start: 660, end: 780, kind: "BREAK" }, { start: 780, end: 980, kind: "WORK" }] }],
-    demands: [], assignments: [],
+    schemaVersion: 1,
+    branchCode: "08",
+    branchName: "Filial de teste",
+    startDate: "2026-10-26",
+    endDate: "2026-11-01",
+    defaultWeeklyHours: 42,
+    timeZone: "America/Sao_Paulo",
+    policy: {
+      source: "",
+      validFrom: "2026-01-01",
+      validUntil: "2028-12-31",
+      reviewed: false,
+      reviewedBy: "",
+      weeklyLimit: 44,
+      dailyLimitMinutes: 600,
+      compensationAuthorized: false,
+      minInterShiftMinutes: 660,
+      minWeeklyRestMinutes: 2100,
+      minMealMinutes: 60,
+      maxConsecutiveWorkDays: 5,
+      closedDates: [],
+      holidayDates: [],
+      authorizedHolidayDates: [],
+      holidayRestAllowed: false,
+      nightWorkReviewed: false,
+    },
+    employees: [
+      {
+        id: "p1",
+        registration: "0001",
+        name: "Pessoa de teste",
+        sector: "Setor",
+        role: "Cargo",
+        weeklyHours: 42,
+        shiftIds: ["source"],
+        activeFrom: "",
+        planningEnabled: true,
+        scheduleMode: "TIMED",
+        sourceSchedule: { report: "FPRE136", code: "0026", description: "Referência", weekday: "07:00-11:00 / 13:00-16:20", saturday: "07:00-11:00" },
+        offMode: "MIXED",
+        fixedOffDays: [2],
+        offPattern: "PREFER_CONSECUTIVE",
+        maxConsecutiveSundays: 2,
+        sundayRestRule: "COMMERCE",
+        preferredOffDays: [3],
+        historyKnown: false,
+        history: [],
+      },
+    ],
+    shifts: [
+      {
+        id: "source",
+        name: "Referência original",
+        segments: [
+          { start: 420, end: 660, kind: "WORK" },
+          { start: 660, end: 780, kind: "BREAK" },
+          { start: 780, end: 980, kind: "WORK" },
+        ],
+      },
+    ],
+    demands: [],
+    assignments: [],
   };
 }
 
-const minutes = (value: EscalaInput, id: string) => value.shifts.find((shift) => shift.id === id)?.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
+const minutes = (value: EscalaInput, id: string) =>
+  value.shifts.find(shift => shift.id === id)?.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
 
 function official42(): EscalaInput {
-  const raw = input(), person = raw.employees[0];
+  const raw = input(),
+    person = raw.employees[0];
   raw.policy.compensationAuthorized = true;
-  person.sourceSchedule = { report: "FPRE136", code: "0042", description: "Horário de 42 horas",
-    weekday: "08:00-12:00 / 14:00-18:24", saturday: "00:00-00:00 / 00:00-00:00" };
+  person.sourceSchedule = {
+    report: "FPRE136",
+    code: "0042",
+    description: "Horário de 42 horas",
+    weekday: "08:00-12:00 / 14:00-18:24",
+    saturday: "00:00-00:00 / 00:00-00:00",
+  };
   person.weeklyHoursMode = "BRANCH";
   return raw;
 }
@@ -44,7 +104,8 @@ vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
 
 describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
   it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("mantém geometria, proteção e modo %s", mode => {
-    const raw = official42(), person = raw.employees[0];
+    const raw = official42(),
+      person = raw.employees[0];
     raw.generationMode = mode;
     const saved = { employeeId: person.id, date: "2026-10-27", kind: "WORK" as const, shiftId: "source", locked: true };
     raw.assignments = [saved];
@@ -53,27 +114,35 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
     const fixed = prepared.employees[0].fixedImportedShiftId;
     expect(prepared.generationMode).toBe(mode);
     expect(prepared.shifts.find(shift => shift.id === fixed)?.segments).toEqual([
-      { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" },
+      { start: 480, end: 720, kind: "WORK" },
+      { start: 720, end: 840, kind: "BREAK" },
+      { start: 840, end: 1104, kind: "WORK" },
     ]);
     expect(prepared.assignments).toEqual([saved]);
     expect(matchesRestOnlyReferences(prepared, [saved, { ...saved, date: "2026-10-29", locked: false }], undefined, officialFpre136EmployeeIds)).toBe(false);
-    expect(matchesRestOnlyReferences(prepared, [saved, { ...saved, date: "2026-10-29", shiftId: fixed, locked: false }], undefined, officialFpre136EmployeeIds)).toBe(true);
+    expect(
+      matchesRestOnlyReferences(prepared, [saved, { ...saved, date: "2026-10-29", shiftId: fixed, locked: false }], undefined, officialFpre136EmployeeIds),
+    ).toBe(true);
     expect(raw).toEqual(before);
   });
 
-  it.each([["01", "Matriz"], ["10", "Atacado"]])(
-    "preserva as marcações oficiais e a folga individual sem impor fim de semana na filial %s", (branchCode, branchName) => {
-      const raw = { ...official42(), branchCode, branchName };
-      raw.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
-      const before = structuredClone(raw);
-      const prepared = prepareGeneration(raw, officialWorkforce).input;
-      const fixed = prepared.employees[0].fixedImportedShiftId;
-      expect(prepared.shifts.find(shift => shift.id === fixed)?.segments).toEqual([
-        { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" },
-      ]);
-      expect(prepared.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [2] });
-      expect(raw).toEqual(before);
-    });
+  it.each([
+    ["01", "Matriz"],
+    ["10", "Atacado"],
+  ])("preserva as marcações oficiais e a folga individual sem impor fim de semana na filial %s", (branchCode, branchName) => {
+    const raw = { ...official42(), branchCode, branchName };
+    raw.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    const before = structuredClone(raw);
+    const prepared = prepareGeneration(raw, officialWorkforce).input;
+    const fixed = prepared.employees[0].fixedImportedShiftId;
+    expect(prepared.shifts.find(shift => shift.id === fixed)?.segments).toEqual([
+      { start: 480, end: 720, kind: "WORK" },
+      { start: 720, end: 840, kind: "BREAK" },
+      { start: 840, end: 1104, kind: "WORK" },
+    ]);
+    expect(prepared.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [2] });
+    expect(raw).toEqual(before);
+  });
 
   it("bloqueia Só horários na reserva e na preparação quando a base inteira coincide", () => {
     const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
@@ -87,37 +156,57 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
     raw.employees.push({ ...raw.employees[0], id: "p2", registration: "0002" });
     expect(() => assertGenerationRosterReady(raw, officialFpre136EmployeeIds)).not.toThrow();
     expect(() => prepareGeneration(raw, officialWorkforce)).not.toThrow();
-    expect(() => assertGenerationRosterReady(raw, ["p1", "p2"]))
-      .toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCKS_ACTIVE" }));
+    expect(() => assertGenerationRosterReady(raw, ["p1", "p2"])).toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCKS_ACTIVE" }));
   });
 
   it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("prioriza o horário padrão escolhido na base global em %s", mode => {
-    const raw = official42(), person = raw.employees[0];
+    const raw = official42(),
+      person = raw.employees[0];
     raw.generationMode = mode;
-    const selected = manualCatalogShift({ shiftId: "global-clock-9h", markings: ["09:00", "13:00", "14:00", "18:24"],
-      catalogCode: 1500, effectiveFrom: raw.startDate, effectiveUntil: raw.endDate });
+    const selected = manualCatalogShift({
+      shiftId: "global-clock-9h",
+      markings: ["09:00", "13:00", "14:00", "18:24"],
+      catalogCode: 1500,
+      effectiveFrom: raw.startDate,
+      effectiveUntil: raw.endDate,
+    });
     raw.shifts.push(selected);
     person.shiftIds = person.originalShiftIds = [selected.id];
     person.fixedImportedShiftId = selected.id;
     const date = "2026-10-29";
-    const manual = { shiftId: "catalog-1501", markings: ["08:15", "12:15", "14:15", "18:39"] as const,
-      catalogCode: 1501, effectiveFrom: date, effectiveUntil: date };
+    const manual = {
+      shiftId: "catalog-1501",
+      markings: ["08:15", "12:15", "14:15", "18:39"] as const,
+      catalogCode: 1501,
+      effectiveFrom: date,
+      effectiveUntil: date,
+    };
     raw.employees[0] = withManualShiftOverride(person, manual);
     const saved = { employeeId: person.id, date, kind: "WORK" as const, shiftId: manual.shiftId, locked: false };
     raw.assignments = [saved];
 
     const prepared = prepareGeneration(raw, officialWorkforce).input;
-    expect(prepared.employees[0]).toMatchObject({ fixedImportedShiftId: selected.id, sourceSchedule: person.sourceSchedule,
-      shiftIds: [selected.id, manual.shiftId], manualShiftByDate: { [date]: manual.shiftId } });
+    expect(prepared.employees[0]).toMatchObject({
+      fixedImportedShiftId: selected.id,
+      sourceSchedule: person.sourceSchedule,
+      shiftIds: [selected.id, manual.shiftId],
+      manualShiftByDate: { [date]: manual.shiftId },
+    });
     expect(prepared.shifts.find(shift => shift.id === selected.id)).toEqual(selected);
     expect(prepared.assignments).toEqual([saved]);
   });
 
   it("respeita a escolha manual só na data definida", () => {
-    const raw = official42(), person = raw.employees[0];
+    const raw = official42(),
+      person = raw.employees[0];
     const date = "2026-10-29";
-    const choice = { shiftId: "catalog-1501", markings: ["08:15", "12:15", "14:15", "18:39"] as const,
-      catalogCode: 1501, effectiveFrom: date, effectiveUntil: date };
+    const choice = {
+      shiftId: "catalog-1501",
+      markings: ["08:15", "12:15", "14:15", "18:39"] as const,
+      catalogCode: 1501,
+      effectiveFrom: date,
+      effectiveUntil: date,
+    };
     raw.employees[0] = withManualShiftOverride(person, choice);
     raw.shifts.push(manualCatalogShift(choice));
     const existing = { employeeId: person.id, date, kind: "WORK" as const, shiftId: choice.shiftId, locked: false };
@@ -125,7 +214,9 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
     const prepared = prepareGeneration(raw, officialWorkforce).input;
     const fixed = prepared.employees[0].fixedImportedShiftId;
     expect(prepared.assignments).toContainEqual(existing);
-    expect(matchesRestOnlyReferences(prepared, [existing, { ...existing, date: "2026-10-30", shiftId: fixed }], undefined, officialFpre136EmployeeIds)).toBe(true);
+    expect(matchesRestOnlyReferences(prepared, [existing, { ...existing, date: "2026-10-30", shiftId: fixed }], undefined, officialFpre136EmployeeIds)).toBe(
+      true,
+    );
     expect(matchesRestOnlyReferences(prepared, [existing, { ...existing, date: "2026-10-30" }], undefined, officialFpre136EmployeeIds)).toBe(false);
   });
 
@@ -146,8 +237,13 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
   it("aceita nomes e IDs diferentes para as mesmas marcações na base mista", () => {
     const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
     raw.employees.push({ ...input().employees[0], id: "p2", registration: "0002", weeklyHoursMode: "BRANCH" });
-    const clock = manualCatalogShift({ shiftId: "official", markings: ["08:00", "12:00", "14:00", "18:24"], catalogCode: 1500,
-      effectiveFrom: raw.startDate, effectiveUntil: raw.endDate });
+    const clock = manualCatalogShift({
+      shiftId: "official",
+      markings: ["08:00", "12:00", "14:00", "18:24"],
+      catalogCode: 1500,
+      effectiveFrom: raw.startDate,
+      effectiveUntil: raw.endDate,
+    });
     raw.shifts.push(clock, { ...clock, id: "alias", name: "Código alternativo" });
     raw.employees[0].shiftIds = ["official", "alias", "source"];
     raw.assignments = [{ employeeId: "p1", date: "2026-10-29", kind: "WORK", shiftId: "alias", locked: false }];
@@ -176,7 +272,8 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
   });
 
   it("abre lugar para o horário oficial entre doze opções e preserva os horários usados em dias protegidos", () => {
-    const raw = { ...official42(), generationMode: "DAYS_AND_HOURS" as const }, person = raw.employees[0];
+    const raw = { ...official42(), generationMode: "DAYS_AND_HOURS" as const },
+      person = raw.employees[0];
     const old = raw.shifts[0];
     const alternatives = Array.from({ length: 12 }, (_, index) => ({ ...old, id: `old-${index}` }));
     raw.shifts.push(...alternatives);
@@ -185,7 +282,8 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
     person.history = [{ employeeId: person.id, date: "2026-10-24", kind: "WORK", shiftId: old.id }];
     const protectedDay = { employeeId: person.id, date: "2026-10-29", kind: "WORK" as const, shiftId: "old-11", locked: true };
     raw.assignments = [protectedDay];
-    const prepared = prepareGeneration(raw, officialWorkforce).input, next = prepared.employees[0];
+    const prepared = prepareGeneration(raw, officialWorkforce).input,
+      next = prepared.employees[0];
     expect(next.fixedImportedShiftId).toBeTruthy();
     expect(next.shiftIds).toHaveLength(12);
     expect(next.shiftIds).toContain(next.fixedImportedShiftId);
@@ -200,8 +298,11 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
   it("adapta as 42h oficiais com sábado pago apenas no modo que permite mudar horários", () => {
     const raw = official42();
     const source = {
-      report: "FPRE136" as const, code: "0042", description: "Horário de 42 horas com sábado",
-      weekday: "07:00-11:00 / 13:00-16:30", saturday: "07:00-11:30 / 00:00-00:00",
+      report: "FPRE136" as const,
+      code: "0042",
+      description: "Horário de 42 horas com sábado",
+      weekday: "07:00-11:00 / 13:00-16:30",
+      saturday: "07:00-11:30 / 00:00-00:00",
     };
     raw.employees[0].sourceSchedule = { ...source };
     const { input: proposed } = prepareGeneration({ ...raw, generationMode: "DAYS_AND_HOURS" }, officialWorkforce);
@@ -224,11 +325,14 @@ function automaticClockId(segments: EscalaInput["shifts"][number]["segments"], p
 
 function legacyContinuousReference(hours: 40 | 42, blocks: boolean): EscalaInput {
   const value = input();
-  value.generationMode = "HOURS_ONLY"; value.defaultWeeklyHours = hours;
+  value.generationMode = "HOURS_ONLY";
+  value.defaultWeeklyHours = hours;
   value.storeClosingMinutes = 1080;
   value.policy.normativeProfile = "CUSTOM";
-  value.policy.limitContinuousWorkBlocks = blocks; value.policy.allowShortMealSimulation = false;
-  value.employees[0].weeklyHours = hours; value.employees[0].weeklyHoursMode = "BRANCH";
+  value.policy.limitContinuousWorkBlocks = blocks;
+  value.policy.allowShortMealSimulation = false;
+  value.employees[0].weeklyHours = hours;
+  value.employees[0].weeklyHoursMode = "BRANCH";
   const segments: EscalaInput["shifts"][number]["segments"] = [{ start: 420, end: 420 + hours * 12, kind: "WORK" }];
   value.shifts.push({ id: automaticClockId(segments), name: "Legacy automatic", segments });
   value.employees[0].shiftIds = [value.shifts[1].id];
@@ -241,9 +345,15 @@ it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("uses the branch's new default
   raw.generationMode = mode;
   const person = raw.employees[0];
   const evidence = structuredClone(person.sourceSchedule);
-  const shift = { id: "base-global-dia", name: "Horário padrão da filial", segments: [
-    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" },
-  ] } as const;
+  const shift = {
+    id: "base-global-dia",
+    name: "Horário padrão da filial",
+    segments: [
+      { start: 480, end: 720, kind: "WORK" },
+      { start: 720, end: 840, kind: "BREAK" },
+      { start: 840, end: 1104, kind: "WORK" },
+    ],
+  } as const;
   raw.shifts.push({ ...shift, segments: [...shift.segments] });
   person.shiftIds = person.originalShiftIds = [shift.id];
   person.fixedImportedShiftId = shift.id;
@@ -253,12 +363,19 @@ it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("uses the branch's new default
 });
 
 it.each(["2027-01", "2027-02"])("never exchanges the confirmed clock for another registered option in REST_ONLY for %s", month => {
-  const raw = input(), bounds = monthBounds(month), person = raw.employees[0];
+  const raw = input(),
+    bounds = monthBounds(month),
+    person = raw.employees[0];
   Object.assign(raw, bounds, { visibleMonth: month, planningWeekStartsOn: "SUNDAY", generationMode: "REST_ONLY", storeClosingMinutes: 1140 });
-  const final = { id: "global-clock-definitivo", name: "Horário definitivo", segments: [
-    { start: 510, end: 750, kind: "WORK" as const }, { start: 750, end: 870, kind: "BREAK" as const },
-    { start: 870, end: 1134, kind: "WORK" as const },
-  ] };
+  const final = {
+    id: "global-clock-definitivo",
+    name: "Horário definitivo",
+    segments: [
+      { start: 510, end: 750, kind: "WORK" as const },
+      { start: 750, end: 870, kind: "BREAK" as const },
+      { start: 870, end: 1134, kind: "WORK" as const },
+    ],
+  };
   const earlier = { ...final, id: "historico", segments: final.segments.map(part => ({ ...part, start: part.start - 60, end: part.end - 60 })) };
   raw.shifts = [earlier, final];
   person.shiftIds = [earlier.id, final.id];
@@ -267,7 +384,9 @@ it.each(["2027-01", "2027-02"])("never exchanges the confirmed clock for another
   const before = structuredClone(raw);
   const prepared = prepareGeneration(raw).input;
   expect(prepared.employees[0].fixedImportedShiftId).toBe(final.id);
-  expect(() => prepareGeneration({ ...raw, storeClosingMinutes: 1080 })).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CONFIRMED_CLOCK_CONFLICT" }));
+  expect(() => prepareGeneration({ ...raw, storeClosingMinutes: 1080 })).toThrow(
+    expect.objectContaining({ code: "ESCALA_REST_ONLY_CONFIRMED_CLOCK_CONFLICT" }),
+  );
   expect(raw).toEqual(before);
 });
 
@@ -278,10 +397,15 @@ it("preserves the explicit base clock through adaptation, saved work, and a new 
   raw.storeClosingMinutes = 1200;
   const person = raw.employees[0];
   const evidence = structuredClone(person.sourceSchedule);
-  const configured = { id: "base-global-dia", name: "Padrão 08:00", segments: [
-    { start: 480, end: 720, kind: "WORK" as const }, { start: 720, end: 840, kind: "BREAK" as const },
-    { start: 840, end: 1080, kind: "WORK" as const },
-  ] };
+  const configured = {
+    id: "base-global-dia",
+    name: "Padrão 08:00",
+    segments: [
+      { start: 480, end: 720, kind: "WORK" as const },
+      { start: 720, end: 840, kind: "BREAK" as const },
+      { start: 840, end: 1080, kind: "WORK" as const },
+    ],
+  };
   raw.shifts.push(configured);
   Object.assign(person, { shiftIds: [configured.id], originalShiftIds: [configured.id], fixedImportedShiftId: configured.id, weeklyHoursMode: "BRANCH" });
   const adapted = prepareGeneration(raw).input;
@@ -289,11 +413,17 @@ it("preserves the explicit base clock through adaptation, saved work, and a new 
   expect(adaptedId).toMatch(/^prep-/);
   expect(adapted.employees[0].originalShiftIds).toEqual([configured.id]);
   expect(minutes(adapted, adaptedId ?? "")).toBe(504);
-  const saved = escalaInputSchema.parse(JSON.parse(JSON.stringify({
-    ...adapted, needsRegeneration: false,
-    assignments: dateRange(adapted.startDate, adapted.endDate).filter((_, i) => i !== 2 && i !== 6)
-      .map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId: adaptedId, locked: false })),
-  })));
+  const saved = escalaInputSchema.parse(
+    JSON.parse(
+      JSON.stringify({
+        ...adapted,
+        needsRegeneration: false,
+        assignments: dateRange(adapted.startDate, adapted.endDate)
+          .filter((_, i) => i !== 2 && i !== 6)
+          .map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId: adaptedId, locked: false })),
+      }),
+    ),
+  );
 
   const again = prepareGeneration(saved).input;
   expect(again.employees[0].fixedImportedShiftId).toBe(adaptedId);
@@ -324,19 +454,29 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
     const prepared = prepareGeneration(value).input;
     const repaired = prepared.shifts.find(shift => shift.id === prepared.assignments[0]?.shiftId);
     expect(repaired?.id).not.toBe(oldId);
-    expect(repaired?.segments.find(segment => segment.kind === "BREAK")).toEqual(expect.objectContaining({
-      start: expect.any(Number), end: expect.any(Number),
-    }));
+    expect(repaired?.segments.find(segment => segment.kind === "BREAK")).toEqual(
+      expect.objectContaining({
+        start: expect.any(Number),
+        end: expect.any(Number),
+      }),
+    );
     expect(repaired?.segments.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start)).toEqual([60]);
     expect(repaired && minutes(prepared, repaired.id)).toBe(504);
     expect(value.assignments[0].shiftId).toBe(oldId);
   });
 
   it("excludes the administrative sector without altering its staffing records or operational minimum", () => {
-    const value = input(); value.storeClosingMinutes = 1200;
+    const value = input();
+    value.storeClosingMinutes = 1200;
     value.employees[0].role = "AFASTADOS"; // A role label never classifies an employee.
-    const admin = { ...structuredClone(value.employees[0]), id: "admin", registration: "admin", sector: "  afástados  ",
-      shiftIds: ["after-close"], planningEnabled: true };
+    const admin = {
+      ...structuredClone(value.employees[0]),
+      id: "admin",
+      registration: "admin",
+      sector: "  afástados  ",
+      shiftIds: ["after-close"],
+      planningEnabled: true,
+    };
     value.employees.push(admin);
     value.shifts.push({ id: "after-close", name: "Referência administrativa", segments: [{ start: 1170, end: 1290, kind: "WORK" }] });
     value.demands = [
@@ -352,7 +492,8 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
       { employeeId: "admin", date: addDays(value.startDate, 1), kind: "ABSENCE" },
       { employeeId: "admin", date: addDays(value.startDate, 2), kind: "WORK", shiftId: "after-close" },
     ];
-    const original = structuredClone(value), { input: prepared, preparation } = prepareGeneration(value);
+    const original = structuredClone(value),
+      { input: prepared, preparation } = prepareGeneration(value);
     expect(preparation.includedEmployees).toBe(1);
     expect(prepared.employees[1]).toEqual(admin);
     expect(prepared.assignments).toEqual(original.assignments);
@@ -383,7 +524,8 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
       { employeeId: "p1", date: addDays(value.startDate, 1), kind: "OFF" },
       { employeeId: "p1", date: addDays(value.startDate, 2), kind: "ABSENCE", locked: true },
     ];
-    const original = structuredClone(value), prepared = prepareGeneration(value).input;
+    const original = structuredClone(value),
+      prepared = prepareGeneration(value).input;
     const repaired = prepared.shifts.find(shift => shift.id === prepared.assignments[0]?.shiftId);
     const lastSegment = repaired?.segments.at(-1);
     if (!repaired || !lastSegment) throw new Error("Missing the repaired work shift.");
@@ -418,14 +560,17 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
 
   it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("preserves locked legacy work while keeping the six-hour clock for new work in %s", mode => {
     const value = legacyContinuousReference(42, false);
-    value.generationMode = mode; value.policy.minMealMinutes = 90;
-    (value.employees[0].sourceSchedule as NonNullable<typeof value.employees[0]['sourceSchedule']>).weekday = "07:00-13:00 / 00:00-00:00";
+    value.generationMode = mode;
+    value.policy.minMealMinutes = 90;
+    (value.employees[0].sourceSchedule as NonNullable<(typeof value.employees)[0]["sourceSchedule"]>).weekday = "07:00-13:00 / 00:00-00:00";
     value.assignments = [
       { employeeId: "p1", date: value.startDate, kind: "WORK", shiftId: value.shifts[1].id, locked: true },
       { employeeId: "p1", date: addDays(value.startDate, 1), kind: "ABSENCE" },
       { employeeId: "p1", date: addDays(value.startDate, 2), kind: "HOLIDAY", locked: true },
     ];
-    const original = structuredClone(value), result = prepareGeneration(value), prepared = result.input;
+    const original = structuredClone(value),
+      result = prepareGeneration(value),
+      prepared = result.input;
     expect(prepared.employees[0]).toMatchObject({ simulationDailyMinutes: 360, sourceSchedule: original.employees[0].sourceSchedule });
     expect(prepared.employees[0].planningEnabled).not.toBe(false);
     expect(result.preparation.excludedEmployeeIds).toEqual([]);
@@ -445,7 +590,7 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
   });
   it("does not restore a continuous import over its repaired automatic reference on a second preparation", () => {
     const value = legacyContinuousReference(42, false);
-    (value.employees[0].sourceSchedule as NonNullable<typeof value.employees[0]['sourceSchedule']>).weekday = "07:00-15:24";
+    (value.employees[0].sourceSchedule as NonNullable<(typeof value.employees)[0]["sourceSchedule"]>).weekday = "07:00-15:24";
     value.shifts[0].segments = structuredClone(value.shifts[1].segments);
     const original = structuredClone(value);
     const prepared = prepareGeneration(value).input;
@@ -453,8 +598,14 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
     expect(prepared.shifts.find(s => s.id === "source")).toEqual(value.shifts[0]);
     expect(value).toEqual(original);
   });
-  it.each([[42, true], [42, false], [40, true], [40, false]] as const)("repairs %ih references with block preference %s without attendance", (hours, blocks) => {
-    const value = legacyContinuousReference(hours, blocks), original = structuredClone(value);
+  it.each([
+    [42, true],
+    [42, false],
+    [40, true],
+    [40, false],
+  ] as const)("repairs %ih references with block preference %s without attendance", (hours, blocks) => {
+    const value = legacyContinuousReference(hours, blocks),
+      original = structuredClone(value);
     const prepared = prepareGeneration(value).input;
     expect(prepared.assignments).toEqual([]);
     expect(prepared.storeClosingMinutes).toBe(value.storeClosingMinutes);
@@ -480,7 +631,9 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
     const value = legacyContinuousReference(42, false);
     value.storeClosingMinutes = 900;
     const prepared = prepareGeneration(value).input;
-    expect(prepared.shifts.filter(s => prepared.employees[0].shiftIds.includes(s.id)).every(s => (s.segments.at(-1) as (typeof s.segments)[number]).end <= 900)).toBe(true);
+    expect(
+      prepared.shifts.filter(s => prepared.employees[0].shiftIds.includes(s.id)).every(s => (s.segments.at(-1) as (typeof s.segments)[number]).end <= 900),
+    ).toBe(true);
     value.storeClosingMinutes = 540;
     const original = structuredClone(value);
     expect(() => prepareGeneration(value)).toThrow(expect.objectContaining({ code: "ESCALA_MEAL_REFERENCE_CONFLICT" }));
@@ -489,9 +642,13 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
 
   it("keeps manual clocks and refuses to change an invalid locked automatic clock", () => {
     const manual = legacyContinuousReference(42, false);
-    manual.shifts[1].id = "manual-clock"; manual.employees[0].shiftIds = ["manual-clock"];
-    manual.shifts[1].segments = [{ start: 420, end: 690, kind: "WORK" }, { start: 690, end: 750, kind: "BREAK" },
-      { start: 750, end: 984, kind: "WORK" }];
+    manual.shifts[1].id = "manual-clock";
+    manual.employees[0].shiftIds = ["manual-clock"];
+    manual.shifts[1].segments = [
+      { start: 420, end: 690, kind: "WORK" },
+      { start: 690, end: 750, kind: "BREAK" },
+      { start: 750, end: 984, kind: "WORK" },
+    ];
     const prepared = prepareGeneration(manual).input;
     expect(prepared.employees[0].shiftIds).toEqual(["manual-clock"]);
     expect(prepared.shifts.find(s => s.id === "manual-clock")).toEqual(manual.shifts[1]);
@@ -503,7 +660,8 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
   });
 
   it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("retains excluded absences/holidays/locks in %s", mode => {
-    const value = input(); value.generationMode = mode;
+    const value = input();
+    value.generationMode = mode;
     value.employees[0].planningEnabled = false;
     value.assignments = [
       { employeeId: "p1", date: value.startDate, kind: "ABSENCE" },
@@ -523,7 +681,9 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
 
 describe("42h mixed distribution for selected sectors", () => {
   it("suggests grid-aligned lunches for new 8h and 9h clocks without losing the existing mixed option", () => {
-    const value = input(); value.mixed42Sectors = ["Setor"]; value.storeClosingMinutes = 1247;
+    const value = input();
+    value.mixed42Sectors = ["Setor"];
+    value.storeClosingMinutes = 1247;
     value.employees[0].sourceSchedule = { report: "FPRE136", code: "X", description: "Synthetic", weekday: "08:32-12:31 / 14:31-17:52", saturday: "" };
     const prepared = prepareGeneration(value).input;
     const clocks = prepared.employees[0].shiftIds.map(id => prepared.shifts.find(shift => shift.id === id));
@@ -580,16 +740,20 @@ describe("42h mixed distribution for selected sectors", () => {
 
   it("validates the explicit mixed distribution for internal use and rejects malformed long shifts", () => {
     const raw = input();
-    raw.startDate = "2027-01-04"; raw.endDate = "2027-01-10";
-    raw.mixed42Sectors = ["Setor"]; raw.policy.dailyLimitMinutes = 528;
+    raw.startDate = "2027-01-04";
+    raw.endDate = "2027-01-10";
+    raw.mixed42Sectors = ["Setor"];
+    raw.policy.dailyLimitMinutes = 528;
     const { input: prepared } = prepareGeneration(raw);
     const short = prepared.shifts.find(shift => minutes(prepared, shift.id) === 480);
     const long = prepared.shifts.find(isMixed42LongShift);
     if (!short || !long) throw new Error("Os dois horários devem estar disponíveis.");
     prepared.demands = [];
-    prepared.assignments = dateRange(prepared.startDate, prepared.endDate).map((date, index) => index === 2 || index === 6
-      ? { employeeId: "p1", date, kind: "OFF" }
-      : { employeeId: "p1", date, kind: "WORK", shiftId: index === 0 || index === 1 ? long.id : short.id });
+    prepared.assignments = dateRange(prepared.startDate, prepared.endDate).map((date, index) =>
+      index === 2 || index === 6
+        ? { employeeId: "p1", date, kind: "OFF" }
+        : { employeeId: "p1", date, kind: "WORK", shiftId: index === 0 || index === 1 ? long.id : short.id },
+    );
     const result = validateEscala(prepared);
     expect(result.valid).toBe(true);
     expect(result.readyToPublish).toBe(true);
@@ -600,7 +764,9 @@ describe("42h mixed distribution for selected sectors", () => {
     const corrupted = structuredClone(prepared);
     const bad = corrupted.shifts.find(shift => shift.id === long.id);
     if (!bad) throw new Error("Horário de 9h ausente.");
-    bad.segments[1].end -= 1; bad.segments[2].start -= 1; bad.segments[2].end -= 1;
+    bad.segments[1].end -= 1;
+    bad.segments[2].start -= 1;
+    bad.segments[2].end -= 1;
     expect(validateEscala(corrupted).issues.some(issue => issue.code === "MIXED_42_SHIFT")).toBe(true);
     const excessive = structuredClone(prepared);
     excessive.assignments[3] = { employeeId: "p1", date: "2027-01-07", kind: "ABSENCE" };
@@ -609,17 +775,20 @@ describe("42h mixed distribution for selected sectors", () => {
   });
 
   it("returns to 8h24 when deselected and never creates 9h options in the 40h phase", () => {
-    const raw = input(); raw.mixed42Sectors = ["Setor"];
+    const raw = input();
+    raw.mixed42Sectors = ["Setor"];
     const mixed = prepareGeneration(raw).input;
     const uniform = prepareGeneration({ ...mixed, mixed42Sectors: [] }).input;
     expect(new Set(uniform.employees[0].shiftIds.map(id => minutes(uniform, id)))).toEqual(new Set([504]));
-    raw.startDate = "2027-12-20"; raw.endDate = "2027-12-26";
+    raw.startDate = "2027-12-20";
+    raw.endDate = "2027-12-26";
     const forty = prepareGeneration(raw).input;
     expect(new Set(forty.employees[0].shiftIds.map(id => minutes(forty, id)))).toEqual(new Set([480]));
   });
 
   it("keeps a reduced clock out of the automatic 8h/9h distribution", () => {
-    const raw = input(); raw.mixed42Sectors = ["Setor"];
+    const raw = input();
+    raw.mixed42Sectors = ["Setor"];
     const source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência importada ausente.");
     source.weekday = "07:00-12:00";
@@ -671,7 +840,9 @@ describe("42h mixed distribution for selected sectors", () => {
   });
 
   it("does not fabricate references for older mixed drafts and rejects unresolved original IDs", () => {
-    const raw = input(); raw.employees[0].sourceSchedule = undefined; raw.mixed42Sectors = ["Setor"];
+    const raw = input();
+    raw.employees[0].sourceSchedule = undefined;
+    raw.mixed42Sectors = ["Setor"];
     const mixed = prepareGeneration(raw).input;
     delete mixed.employees[0].originalShiftIds;
     const older = prepareRoster(mixed, 42);
@@ -683,12 +854,18 @@ describe("42h mixed distribution for selected sectors", () => {
 
 describe("whole-branch generation preparation", () => {
   it("preserves an existing irregular lunch even without workdays or a regeneration cache", () => {
-    const value = input(); value.needsRegeneration = true;
+    const value = input();
+    value.needsRegeneration = true;
     value.employees[0].sourceSchedule = { report: "FPRE136", code: "X", description: "Synthetic", weekday: "07:30-11:54 / 13:54-17:00", saturday: "" };
-    const segments: EscalaInput["shifts"][number]["segments"] = [{ start: 450, end: 714, kind: "WORK" },
-      { start: 714, end: 834, kind: "BREAK" }, { start: 834, end: 1074, kind: "WORK" }];
+    const segments: EscalaInput["shifts"][number]["segments"] = [
+      { start: 450, end: 714, kind: "WORK" },
+      { start: 714, end: 834, kind: "BREAK" },
+      { start: 834, end: 1074, kind: "WORK" },
+    ];
     const legacy = { id: automaticClockId(segments), name: "Legacy", segments };
-    value.shifts = [legacy]; value.employees[0].shiftIds = [legacy.id]; value.employees[0].fixedImportedShiftId = legacy.id;
+    value.shifts = [legacy];
+    value.employees[0].shiftIds = [legacy.id];
+    value.employees[0].fixedImportedShiftId = legacy.id;
     const generated = prepareGeneration(value).input;
     expect(generated.shifts).toEqual([legacy]);
     expect(generated.employees[0].fixedImportedShiftId).toBe(legacy.id);
@@ -698,11 +875,17 @@ describe("whole-branch generation preparation", () => {
   });
   it("keeps a saved short-reference roster eligible while retaining its records and original input", () => {
     const value = input();
-    value.startDate = "2026-10-26"; value.endDate = "2026-12-06"; value.simulation = true;
+    value.startDate = "2026-10-26";
+    value.endDate = "2026-12-06";
+    value.simulation = true;
     const reference = value.employees[0].sourceSchedule;
     if (!reference) throw new Error("Referência ausente");
     reference.weekday = "07:00-10:00 / 12:00-14:50";
-    value.shifts[0].segments = [{ start: 420, end: 600, kind: "WORK" }, { start: 600, end: 720, kind: "BREAK" }, { start: 720, end: 890, kind: "WORK" }];
+    value.shifts[0].segments = [
+      { start: 420, end: 600, kind: "WORK" },
+      { start: 600, end: 720, kind: "BREAK" },
+      { start: 720, end: 890, kind: "WORK" },
+    ];
     const prepared = prepareRoster(value, 42, "EXCLUDE", "PRESERVE_START");
     const shiftId = prepared.employees[0].shiftIds[0];
     const days = dateRange(prepared.startDate, prepared.endDate);
@@ -765,16 +948,22 @@ describe("whole-branch generation preparation", () => {
     reference.weekday = "07:00-10:20 / 12:20-16:20";
     value.policy.limitContinuousWorkBlocks = false;
     const original = prepareRoster(value, 42, "EXCLUDE", "PRESERVE_START");
-    const segments = [{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" },
-      { start: 740, end: 1044, kind: "WORK" }] as const;
+    const segments = [
+      { start: 420, end: 620, kind: "WORK" },
+      { start: 620, end: 740, kind: "BREAK" },
+      { start: 740, end: 1044, kind: "WORK" },
+    ] as const;
     const oldShift = { ...original.shifts[0], segments: segments.map(part => ({ ...part })), id: automaticClockId(segments.map(part => ({ ...part }))) };
     original.shifts = [oldShift];
     original.employees[0].shiftIds = [oldShift.id];
     original.employees[0].fixedImportedShiftId = oldShift.id;
     expect(Math.max(...oldShift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeGreaterThan(300);
     original.policy.limitContinuousWorkBlocks = true;
-    original.assignments = [{ employeeId: "p1", date: original.startDate, kind: "WORK", shiftId: oldShift.id, locked: true },
-      { employeeId: "p1", date: "2026-10-27", kind: "ABSENCE" }, { employeeId: "p1", date: "2026-10-28", kind: "OFF" }];
+    original.assignments = [
+      { employeeId: "p1", date: original.startDate, kind: "WORK", shiftId: oldShift.id, locked: true },
+      { employeeId: "p1", date: "2026-10-27", kind: "ABSENCE" },
+      { employeeId: "p1", date: "2026-10-28", kind: "OFF" },
+    ];
     const prepared = prepareGeneration(original);
     expect(prepared.input.assignments).toEqual(original.assignments);
     expect(prepared.input.shifts.find(shift => shift.id === oldShift.id)).toEqual(oldShift);
@@ -783,7 +972,9 @@ describe("whole-branch generation preparation", () => {
     const normalShift = prepared.input.shifts.find(shift => shift.id === prepared.input.employees[0].fixedImportedShiftId);
     if (!normalShift) throw new Error("Referência normal equilibrada ausente");
     expect(normalShift?.id).not.toBe(oldShift.id);
-    expect(Math.max(...(normalShift?.segments ?? []).filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(300);
+    expect(
+      Math.max(...(normalShift?.segments ?? []).filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start)),
+    ).toBeLessThanOrEqual(300);
   });
 
   it("excludes company-confirmed apprentices without deleting protected absence or locked records", () => {
@@ -803,32 +994,44 @@ describe("whole-branch generation preparation", () => {
     expect(JSON.stringify(value)).toBe(before);
   });
   it("adapts a branch-managed reference without FPRE metadata to the single selected workload", () => {
-    const value = input(); value.employees[0].sourceSchedule = undefined;
+    const value = input();
+    value.employees[0].sourceSchedule = undefined;
     value.employees[0].weeklyHoursMode = "BRANCH";
     const prepared = prepareGeneration(value);
     expect(prepared.input.employees[0].shiftIds.every(id => minutes(prepared.input, id) === 504)).toBe(true);
     expect(prepared.input.employees[0].weeklyHours).toBe(42);
   });
   it("adapts an imported 6x1 reference and supplies provisional coverage without approving any rule", () => {
-    const value = input(); const original = structuredClone(value);
+    const value = input();
+    const original = structuredClone(value);
     const prepared = prepareGeneration(value);
     expect(prepared.preparation).toMatchObject({ adjustedEmployeeIds: ["p1"], excludedEmployeeIds: [], includedEmployees: 1, untimedEmployees: 0 });
     expect(prepared.preparation.generatedCoverageSlots).toBeGreaterThan(0);
     expect(prepared.input.employees[0].shiftIds).toHaveLength(1);
     expect(prepared.input.employees[0].fixedImportedShiftId).toBe(prepared.input.employees[0].shiftIds[0]);
-    expect(prepared.input.employees[0].shiftIds.every((id) => minutes(prepared.input, id) === 504)).toBe(true);
+    expect(prepared.input.employees[0].shiftIds.every(id => minutes(prepared.input, id) === 504)).toBe(true);
     expect(prepared.input.shifts[0].segments[0].start).toBe(420);
     expect(prepared.input.policy).toEqual({ ...value.policy, coverageReview: "SUGGESTED" });
-    expect(prepared.input.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [2], offPattern: "PREFER_CONSECUTIVE", maxConsecutiveSundays: 2, sundayRestRule: "COMMERCE", preferredOffDays: [3], historyKnown: false });
+    expect(prepared.input.employees[0]).toMatchObject({
+      offMode: "MIXED",
+      fixedOffDays: [2],
+      offPattern: "PREFER_CONSECUTIVE",
+      maxConsecutiveSundays: 2,
+      sundayRestRule: "COMMERCE",
+      preferredOffDays: [3],
+      historyKnown: false,
+    });
     expect(escalaInputSchema.safeParse(prepared.input).success).toBe(true);
     expect(value).toEqual(original);
   });
 
   it("honors an explicitly selected shorter branch target without increasing a shorter contract", () => {
-    const value = input(); value.defaultWeeklyHours = 40; value.employees[0].weeklyHoursMode = "BRANCH";
+    const value = input();
+    value.defaultWeeklyHours = 40;
+    value.employees[0].weeklyHoursMode = "BRANCH";
     const prepared = prepareGeneration(value).input;
     expect(prepared.employees[0].weeklyHours).toBe(40);
-    expect(prepared.employees[0].shiftIds.every((id) => minutes(prepared, id) === 480)).toBe(true);
+    expect(prepared.employees[0].shiftIds.every(id => minutes(prepared, id) === 480)).toBe(true);
     prepared.defaultWeeklyHours = 44;
     prepared.employees[0].weeklyHoursMode = "INDIVIDUAL";
     expect(prepareGeneration(prepared).input.employees[0].weeklyHours).toBe(40);
@@ -847,9 +1050,13 @@ describe("whole-branch generation preparation", () => {
     const original = value.employees[0].sourceSchedule;
     if (!original) throw new Error("Missing fixture reference");
     value.employees[0].sourceSchedule = { ...original, weekday: "12:10-16:10 / 18:10-21:30" };
-    value.shifts[0].segments = [{ start: 730, end: 970, kind: "WORK" }, { start: 970, end: 1090, kind: "BREAK" }, { start: 1090, end: 1290, kind: "WORK" }];
+    value.shifts[0].segments = [
+      { start: 730, end: 970, kind: "WORK" },
+      { start: 970, end: 1090, kind: "BREAK" },
+      { start: 1090, end: 1290, kind: "WORK" },
+    ];
     const prepared = prepareGeneration(value);
-    const selected = prepared.input.shifts.find((shift) => shift.id === prepared.input.employees[0].shiftIds[0]);
+    const selected = prepared.input.shifts.find(shift => shift.id === prepared.input.employees[0].shiftIds[0]);
     expect(prepared.preparation.excludedEmployeeIds).toEqual([]);
     expect(selected?.segments[0].start).toBe(576);
     expect(selected?.segments.at(-1)?.end).toBe(1200);
@@ -857,10 +1064,12 @@ describe("whole-branch generation preparation", () => {
   });
 
   it("respects the dated ceiling without rewriting the contract reference or approving transition terms", () => {
-    const value = input(); value.startDate = "2028-01-03"; value.endDate = "2028-01-09";
+    const value = input();
+    value.startDate = "2028-01-03";
+    value.endDate = "2028-01-09";
     const prepared = prepareGeneration(value).input;
     expect(prepared.employees[0].weeklyHours).toBe(42);
-    expect(prepared.employees[0].shiftIds.every((id) => minutes(prepared, id) === 480)).toBe(true);
+    expect(prepared.employees[0].shiftIds.every(id => minutes(prepared, id) === 480)).toBe(true);
     expect(prepared.policy.compensationAuthorized).toBe(false);
     expect(prepared.policy.transitionWeekAccepted).toBeUndefined();
   });
@@ -871,13 +1080,23 @@ describe("whole-branch generation preparation", () => {
     const source = value.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência de teste ausente");
     source.weekday = "12:50-16:30 / 18:30-22:10";
-    value.shifts[0].segments = [{ start: 770, end: 990, kind: "WORK" }, { start: 990, end: 1110, kind: "BREAK" }, { start: 1110, end: 1330, kind: "WORK" }];
-    value.assignments = [{ employeeId: "p1", date: value.startDate, kind: "WORK", shiftId: "source", locked: true },
-      { employeeId: "p1", date: "2026-10-27", kind: "ABSENCE" }];
+    value.shifts[0].segments = [
+      { start: 770, end: 990, kind: "WORK" },
+      { start: 990, end: 1110, kind: "BREAK" },
+      { start: 1110, end: 1330, kind: "WORK" },
+    ];
+    value.assignments = [
+      { employeeId: "p1", date: value.startDate, kind: "WORK", shiftId: "source", locked: true },
+      { employeeId: "p1", date: "2026-10-27", kind: "ABSENCE" },
+    ];
     const original = structuredClone(value);
     const prepared = prepareGeneration(value).input;
     const selected = prepared.shifts.find(shift => shift.id === prepared.employees[0].shiftIds[0]);
-    expect(selected?.segments).toEqual([{ start: 706, end: 925, kind: "WORK" }, { start: 925, end: 1045, kind: "BREAK" }, { start: 1045, end: 1330, kind: "WORK" }]);
+    expect(selected?.segments).toEqual([
+      { start: 706, end: 925, kind: "WORK" },
+      { start: 925, end: 1045, kind: "BREAK" },
+      { start: 1045, end: 1330, kind: "WORK" },
+    ]);
     expect(minutes(prepared, selected?.id ?? "")).toBe(504);
     expect(prepared.assignments).toEqual(original.assignments);
     expect(prepared.shifts.find(shift => shift.id === "source")).toEqual(original.shifts[0]);
@@ -893,7 +1112,11 @@ describe("whole-branch generation preparation", () => {
     const source = value.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência de teste ausente");
     source.weekday = "03:50-07:30 / 09:30-13:10";
-    value.shifts[0].segments = [{ start: 230, end: 450, kind: "WORK" }, { start: 450, end: 570, kind: "BREAK" }, { start: 570, end: 790, kind: "WORK" }];
+    value.shifts[0].segments = [
+      { start: 230, end: 450, kind: "WORK" },
+      { start: 450, end: 570, kind: "BREAK" },
+      { start: 570, end: 790, kind: "WORK" },
+    ];
     const prepared = prepareGeneration(value).input;
     const selected = prepared.shifts.find(shift => shift.id === prepared.employees[0].shiftIds[0]);
     expect(selected?.segments[0].start).toBe(230);
@@ -906,7 +1129,11 @@ describe("whole-branch generation preparation", () => {
     const source = value.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência de teste ausente");
     source.weekday = "20:50-00:30 / 02:30-06:10";
-    value.shifts[0].segments = [{ start: 1250, end: 1470, kind: "WORK" }, { start: 1470, end: 1590, kind: "BREAK" }, { start: 1590, end: 1810, kind: "WORK" }];
+    value.shifts[0].segments = [
+      { start: 1250, end: 1470, kind: "WORK" },
+      { start: 1470, end: 1590, kind: "BREAK" },
+      { start: 1590, end: 1810, kind: "WORK" },
+    ];
     const prepared = prepareGeneration(value).input;
     const selected = prepared.shifts.find(shift => shift.id === prepared.employees[0].shiftIds[0]);
     expect(selected?.segments[0].start).toBe(576);
@@ -922,8 +1149,24 @@ describe("whole-branch generation preparation", () => {
     if (!source) throw new Error("Referência de teste ausente");
     source.weekday = "12:50-16:30 / 18:30-22:10";
     value.shifts = [
-      { id: "manual-late", name: "Horário manual", segments: [{ start: 770, end: 1024, kind: "WORK" }, { start: 1024, end: 1144, kind: "BREAK" }, { start: 1144, end: 1394, kind: "WORK" }] },
-      { id: "manual-early", name: "Alternativa manual", segments: [{ start: 706, end: 960, kind: "WORK" }, { start: 960, end: 1080, kind: "BREAK" }, { start: 1080, end: 1330, kind: "WORK" }] },
+      {
+        id: "manual-late",
+        name: "Horário manual",
+        segments: [
+          { start: 770, end: 1024, kind: "WORK" },
+          { start: 1024, end: 1144, kind: "BREAK" },
+          { start: 1144, end: 1394, kind: "WORK" },
+        ],
+      },
+      {
+        id: "manual-early",
+        name: "Alternativa manual",
+        segments: [
+          { start: 706, end: 960, kind: "WORK" },
+          { start: 960, end: 1080, kind: "BREAK" },
+          { start: 1080, end: 1330, kind: "WORK" },
+        ],
+      },
     ];
     value.employees[0].shiftIds = value.shifts.map(shift => shift.id);
     const original = structuredClone(value);
@@ -940,7 +1183,14 @@ describe("whole-branch generation preparation", () => {
   it("does not reinclude excluded people, invent manager hours or alter custom distributions", () => {
     const value = input();
     value.employees[0].planningEnabled = false;
-    value.employees.push({ ...structuredClone(value.employees[0]), id: "manager", registration: "0002", planningEnabled: true, scheduleMode: "UNTIMED", shiftIds: [] });
+    value.employees.push({
+      ...structuredClone(value.employees[0]),
+      id: "manager",
+      registration: "0002",
+      planningEnabled: true,
+      scheduleMode: "UNTIMED",
+      shiftIds: [],
+    });
     value.employees.push({ ...structuredClone(value.employees[0]), id: "custom", registration: "0003", planningEnabled: true, sourceSchedule: undefined });
     const prepared = prepareGeneration(value);
     expect(prepared.input.employees).toEqual(value.employees);
@@ -949,7 +1199,8 @@ describe("whole-branch generation preparation", () => {
   });
 
   it("includes a short principal imported journey without expanding its hours", () => {
-    const value = input(); const source = value.employees[0].sourceSchedule;
+    const value = input();
+    const source = value.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência de teste ausente");
     value.employees[0].sourceSchedule = { ...source, weekday: "07:00-11:00" };
     value.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
@@ -963,19 +1214,23 @@ describe("whole-branch generation preparation", () => {
 
   it("preserves locked work, its exact shift definition, absences and actual history during adaptation", () => {
     const value = input();
-    value.assignments = [{ employeeId: "p1", date: value.startDate, kind: "WORK", shiftId: "source", locked: true },
-      { employeeId: "p1", date: "2026-10-27", kind: "ABSENCE" }, { employeeId: "p1", date: "2026-10-28", kind: "WORK", shiftId: "source" }];
+    value.assignments = [
+      { employeeId: "p1", date: value.startDate, kind: "WORK", shiftId: "source", locked: true },
+      { employeeId: "p1", date: "2026-10-27", kind: "ABSENCE" },
+      { employeeId: "p1", date: "2026-10-28", kind: "WORK", shiftId: "source" },
+    ];
     value.employees[0].history = [{ employeeId: "p1", date: "2026-10-25", kind: "WORK", shiftId: "source" }];
     const prepared = prepareGeneration(value).input;
     expect(prepared.assignments).toEqual(value.assignments.slice(0, 2));
     expect(prepared.employees[0].shiftIds).toContain("source");
-    expect(prepared.shifts.find((shift) => shift.id === "source")).toEqual(value.shifts[0]);
+    expect(prepared.shifts.find(shift => shift.id === "source")).toEqual(value.shifts[0]);
     expect(prepared.employees[0].history).toEqual(value.employees[0].history);
     expect(escalaInputSchema.safeParse(prepared).success).toBe(true);
   });
 
-  it.each(["ABSENCE", "OFF"] as const)("keeps a short principal reference and its %s commitment", (kind) => {
-    const value = input(); const source = value.employees[0].sourceSchedule;
+  it.each(["ABSENCE", "OFF"] as const)("keeps a short principal reference and its %s commitment", kind => {
+    const value = input();
+    const source = value.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência de teste ausente");
     value.employees[0].sourceSchedule = { ...source, weekday: "07:00-11:00" };
     value.assignments = [{ employeeId: "p1", date: value.startDate, kind, locked: kind === "OFF" }];
@@ -1000,12 +1255,15 @@ describe("whole-branch generation preparation", () => {
   });
 
   it("keeps a complete custom coverage declaration, including zero minimums, byte-for-byte", () => {
-    const value = input(); value.employees[0].sourceSchedule = undefined;
-    value.demands = dateRange(value.startDate, value.endDate).map((date) => ({ id: `manual-${date}`, date, sector: "Setor", start: 420, end: 980, minimum: 0 }));
+    const value = input();
+    value.employees[0].sourceSchedule = undefined;
+    value.demands = dateRange(value.startDate, value.endDate).map(date => ({ id: `manual-${date}`, date, sector: "Setor", start: 420, end: 980, minimum: 0 }));
     value.policy.coverageReview = "CONFIRMED";
     expect(prepareGeneration(value).input).toEqual({ ...value, restRulesVersion: 3, simulation: true });
   });
 });
 
 // These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
-beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });
+beforeEach(() => {
+  vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1");
+});

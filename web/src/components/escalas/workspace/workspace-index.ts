@@ -4,21 +4,30 @@ import { EscalaRequestError } from "./workspace-feedback-model";
 
 const indexSchema = z.object({
   canCreate: z.boolean(),
-  workspaces: z.array(z.object({
-    id: z.string().trim().min(1),
-    revision: z.number().int().positive(),
-    status: z.enum(["DRAFT", "PUBLISHED"]),
-    updatedAt: z.iso.datetime({ offset: true }),
-    input: z.object({
-      branchCode: z.string().trim().min(1),
-      branchName: z.string().trim().min(1),
-      startDate: z.iso.date(),
-      endDate: z.iso.date(),
-      periodMode: z.literal("PAYROLL_21_20").optional(),
-      visibleMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
-      planningWeekStartsOn: z.enum(["SUNDAY", "MONDAY"]).optional(),
-    }).refine(period => period.startDate <= period.endDate),
-  })).refine(plans => new Set(plans.map(plan => plan.id)).size === plans.length),
+  workspaces: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1),
+        revision: z.number().int().positive(),
+        status: z.enum(["DRAFT", "PUBLISHED"]),
+        updatedAt: z.iso.datetime({ offset: true }),
+        input: z
+          .object({
+            branchCode: z.string().trim().min(1),
+            branchName: z.string().trim().min(1),
+            startDate: z.iso.date(),
+            endDate: z.iso.date(),
+            periodMode: z.literal("PAYROLL_21_20").optional(),
+            visibleMonth: z
+              .string()
+              .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+              .optional(),
+            planningWeekStartsOn: z.enum(["SUNDAY", "MONDAY"]).optional(),
+          })
+          .refine(period => period.startDate <= period.endDate),
+      }),
+    )
+    .refine(plans => new Set(plans.map(plan => plan.id)).size === plans.length),
 });
 
 export async function loadWorkspaceIndex(signal: AbortSignal) {

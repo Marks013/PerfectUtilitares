@@ -36,7 +36,9 @@ const rule = {
 describe("salary revision workspace model", () => {
   it("keeps eligible selections when money formatting changes and removes only outside filters", () => {
     expect(updateSalaryRevisionRule(analysis, rule, { minimumSalary: "1300,00" }).selectedRegistrations).toEqual(["1"]);
-    expect(updateSalaryRevisionRule(analysis, { ...rule, selectedRegistrations: ["1", "2"] }, { minimumSalary: "2.000,00" }).selectedRegistrations).toEqual(["2"]);
+    expect(updateSalaryRevisionRule(analysis, { ...rule, selectedRegistrations: ["1", "2"] }, { minimumSalary: "2.000,00" }).selectedRegistrations).toEqual([
+      "2",
+    ]);
     expect(updateSalaryRevisionRule(analysis, rule, { roleFilter: "REPOSITOR" }).selectedRegistrations).toEqual([]);
   });
 
@@ -54,7 +56,7 @@ describe("salary revision workspace model", () => {
     const empty = { ...rule, selectedRegistrations: [] };
     const withBranch = {
       ...analysis,
-      employees: analysis.employees.map((employee) => ({ ...employee, branchAlias: "São João" })),
+      employees: analysis.employees.map(employee => ({ ...employee, branchAlias: "São João" })),
     };
     expect(selectSalaryRevisionCandidates(withBranch, [empty], empty, " sao joao ")).toEqual(["1", "2"]);
   });
@@ -68,22 +70,23 @@ describe("salary revision workspace model", () => {
     expect(validateSalaryRevisionGeneration(file, analysis, "", [own], "rules_only")).toEqual([]);
     expect(JSON.parse(serializeSalaryRevisionRules([own]))[0]).toMatchObject({ calculation: "percentage", percentageBasisPoints: "226" });
     expect(JSON.parse(serializeSalaryRevisionRules([general]))[0]).not.toHaveProperty("newSalaryCents");
-    expect(validateSalaryRevisionGeneration(file, analysis, "", [{ ...own, percentage: "0" }], "rules_only")).toContain("Informe um percentual próprio entre 0,01 e 100,00 na regra Categoria.");
+    expect(validateSalaryRevisionGeneration(file, analysis, "", [{ ...own, percentage: "0" }], "rules_only")).toContain(
+      "Informe um percentual próprio entre 0,01 e 100,00 na regra Categoria.",
+    );
   });
   it("filters an inclusive Brazilian salary range", () => {
-    expect(candidatesForRule(analysis, rule).map((employee) => employee.registration)).toEqual([
-      "1",
-      "2",
-    ]);
+    expect(candidatesForRule(analysis, rule).map(employee => employee.registration)).toEqual(["1", "2"]);
   });
 
   it("serializes exact cents without floating point", () => {
-    expect(JSON.parse(serializeSalaryRevisionRules([rule]))).toMatchObject([{
-      minimumSalaryCents: "130000",
-      maximumSalaryCents: "210000",
-      newSalaryCents: "225000",
-      selectedRegistrations: ["1"],
-    }]);
+    expect(JSON.parse(serializeSalaryRevisionRules([rule]))).toMatchObject([
+      {
+        minimumSalaryCents: "130000",
+        maximumSalaryCents: "210000",
+        newSalaryCents: "225000",
+        selectedRegistrations: ["1"],
+      },
+    ]);
   });
 
   it("normalizes monetary fields with Brazilian punctuation", () => {
@@ -97,30 +100,16 @@ describe("salary revision workspace model", () => {
     const file = new File(["xlsx"], "FPRE131.xlsx");
     expect(validateSalaryRevisionGeneration(file, analysis, "4,42", [rule])).toEqual([]);
     const overlap = { ...rule, id: "rule-2", name: "Outra" };
-    expect(validateSalaryRevisionGeneration(file, analysis, "4,42", [rule, overlap])).toContain(
-      "O cadastro 1 está em mais de uma regra.",
+    expect(validateSalaryRevisionGeneration(file, analysis, "4,42", [rule, overlap])).toContain("O cadastro 1 está em mais de uma regra.");
+    expect(validateSalaryRevisionGeneration(file, analysis, "4,42", [{ ...rule, newSalary: "1.300,00" }])).toContain(
+      "O novo salário da regra Categoria é menor que o atual do cadastro 1.",
     );
-    expect(
-      validateSalaryRevisionGeneration(file, analysis, "4,42", [
-        { ...rule, newSalary: "1.300,00" },
-      ]),
-    ).toContain("O novo salário da regra Categoria é menor que o atual do cadastro 1.");
   });
 
   it("allows only selected rules without a general percentage", () => {
     const file = new File(["xlsx"], "FPRE131.xlsx");
-    expect(
-      validateSalaryRevisionGeneration(
-        file,
-        analysis,
-        "",
-        [rule],
-        "rules_only",
-      ),
-    ).toEqual([]);
-    expect(
-      validateSalaryRevisionGeneration(file, analysis, "", [], "rules_only"),
-    ).toContain(
+    expect(validateSalaryRevisionGeneration(file, analysis, "", [rule], "rules_only")).toEqual([]);
+    expect(validateSalaryRevisionGeneration(file, analysis, "", [], "rules_only")).toContain(
       "Adicione ao menos uma regra para reajustar somente os selecionados.",
     );
   });

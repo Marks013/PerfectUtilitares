@@ -23,14 +23,14 @@ export function Mixed42Option({ input, disabled, onChange }: { input: EscalaInpu
   if (input.defaultWeeklyHours !== 42) return null;
   const sectors = mixed42EligibleSectors(input);
   const selected = input.mixed42Sectors ?? [];
-  const has42Week = planningWeekDates(input).some((week) => legalWeeklyHours(week[week.length - 1]) >= 42);
+  const has42Week = planningWeekDates(input).some(week => legalWeeklyHours(week[week.length - 1]) >= 42);
   const suggestions = sectors.filter(isSuggestedSector);
-  const count = sectors.filter((sector) => selected.includes(sector)).length;
+  const count = sectors.filter(sector => selected.includes(sector)).length;
   return (
     <details className={panelClass}>
       <summary className={styles.disclosureTrigger}>Alternar dias de 8h e 9h na semana de 42h{count > 0 && ` · setores selecionados: ${count}`}</summary>
       <p id={hint} className={styles.muted}>
-        {input.generationMode === "HOURS_ONLY" && !input.assignments.some((day) => day.kind === "WORK" || day.kind === "DUTY")
+        {input.generationMode === "HOURS_ONLY" && !input.assignments.some(day => day.kind === "WORK" || day.kind === "DUTY")
           ? "Prepara referências de 8h e 9h, com intervalo de 3h na referência de 9h. A distribuição de três dias de 8h e dois de 9h só poderá ser conferida quando houver grade."
           : "Nas semanas efetivas de 42h, os setores selecionados terão 3 dias de 8h e 2 dias de 9h. Nos dias de 9h, o intervalo fixo não trabalhado é de 3h."}{" "}
         Sem seleção, o modelo de 42h continua uniforme, com 8h24 por dia.
@@ -41,13 +41,13 @@ export function Mixed42Option({ input, disabled, onChange }: { input: EscalaInpu
           <legend className={styles.fieldLabel}>Setores com dias de 8h e 9h</legend>
           {suggestions.length > 0 && <p className={styles.muted}>Sugestões da sua equipe: {suggestions.join(", ")}. Nenhum setor é marcado automaticamente.</p>}
           <div className={styles.formGrid}>
-            {sectors.map((sector) => (
+            {sectors.map(sector => (
               <Check
                 key={sector}
                 label={sector}
                 checked={selected.includes(sector)}
                 disabled={disabled}
-                onChange={(checked) => onChange(changeMixed42Sectors(input, checked ? [...selected, sector] : selected.filter((value) => value !== sector)))}
+                onChange={checked => onChange(changeMixed42Sectors(input, checked ? [...selected, sector] : selected.filter(value => value !== sector)))}
               />
             ))}
           </div>

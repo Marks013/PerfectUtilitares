@@ -17,13 +17,18 @@ vi.mock("react", async original => {
   const react = await original<typeof import("react")>();
   return {
     ...react,
-    useMemo<T>(compute: () => T) { return compute(); },
+    useMemo<T>(compute: () => T) {
+      return compute();
+    },
     useState<T>(initial: T) {
       const index = hooks.cursor++;
       if (!(index in hooks.values)) hooks.values[index] = initial;
-      return [hooks.values[index], (next: T | ((previous: T) => T)) => {
-        hooks.values[index] = typeof next === "function" ? (next as (previous: T) => T)(hooks.values[index] as T) : next;
-      }];
+      return [
+        hooks.values[index],
+        (next: T | ((previous: T) => T)) => {
+          hooks.values[index] = typeof next === "function" ? (next as (previous: T) => T)(hooks.values[index] as T) : next;
+        },
+      ];
     },
     useRef<T>(initial: T) {
       const index = hooks.cursor++;
@@ -31,7 +36,8 @@ vi.mock("react", async original => {
       return hooks.values[index];
     },
     useEffect(effect: () => (() => void) | undefined, deps: readonly unknown[]) {
-      const index = hooks.cursor++, previous = hooks.effects[index];
+      const index = hooks.cursor++,
+        previous = hooks.effects[index];
       if (previous?.deps.length === deps.length && deps.every((value, i) => Object.is(value, previous.deps[i]))) return;
       hooks.pending.push(() => {
         previous?.cleanup?.();
@@ -43,35 +49,77 @@ vi.mock("react", async original => {
 vi.mock("@tanstack/react-query", () => import("../shared/query-test-support"));
 let access: EscalaClientAccess | null;
 vi.mock("../access-context", async original => ({
-  ...await original<typeof import("../access-context")>(),
+  ...(await original<typeof import("../access-context")>()),
   useEscalaClientAccess: () => access,
 }));
 
 function fixture(id: string, month: string, status: EscalaWorkspace["status"], revision: number, branch = "07"): EscalaWorkspace {
   const input = newInput(branch, "Filial de teste", month, 42);
-  const worker = { ...newEmployee(42, input.shifts[0].id), id: `${id}-a`, registration: "0001", name: "Ana",
-    sector: "Padaria", role: "Atendente", activeFrom: "2024-01-01" };
-  const untimed = { ...newEmployee(42), id: `${id}-b`, registration: "0002", name: "Álvaro",
-    sector: "Açougue", role: "Atendente", scheduleMode: "UNTIMED" as const, activeFrom: "2024-01-01" };
+  const worker = {
+    ...newEmployee(42, input.shifts[0].id),
+    id: `${id}-a`,
+    registration: "0001",
+    name: "Ana",
+    sector: "Padaria",
+    role: "Atendente",
+    activeFrom: "2024-01-01",
+  };
+  const untimed = {
+    ...newEmployee(42),
+    id: `${id}-b`,
+    registration: "0002",
+    name: "Álvaro",
+    sector: "Açougue",
+    role: "Atendente",
+    scheduleMode: "UNTIMED" as const,
+    activeFrom: "2024-01-01",
+  };
   input.employees = [worker, untimed];
-  input.assignments = [{ employeeId: worker.id, date: `${month}-10`, kind: "WORK", shiftId: input.shifts[0].id },
-    { employeeId: untimed.id, date: `${month}-22`, kind: "OFF" }];
-  return { id, revision, status, input, canEdit: false, canPublish: false, updatedAt: `${month}-01T00:00:00Z`,
-    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
+  input.assignments = [
+    { employeeId: worker.id, date: `${month}-10`, kind: "WORK", shiftId: input.shifts[0].id },
+    { employeeId: untimed.id, date: `${month}-22`, kind: "OFF" },
+  ];
+  return {
+    id,
+    revision,
+    status,
+    input,
+    canEdit: false,
+    canPublish: false,
+    updatedAt: `${month}-01T00:00:00Z`,
+    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
+  };
 }
 
 const december = () => fixture("dec", "2026-12", "PUBLISHED", 3);
 const january = () => fixture("jan", "2027-01", "DRAFT", 7);
 const reader = {
-  channel: "ACCOUNT", roleLabel: "Consulta", administrator: false, allBranches: false,
+  channel: "ACCOUNT",
+  roleLabel: "Consulta",
+  administrator: false,
+  allBranches: false,
   branches: [{ code: "07", label: "Filial 07", capabilities: ["workspace.read", "export.schedule.pdf", "export.schedule.xlsx"] }],
 } satisfies EscalaClientAccess;
-const withOperational: EscalaClientAccess = { ...reader, branches: [{
-  ...reader.branches[0], capabilities: [...reader.branches[0].capabilities, "schedule.generate"],
-}] };
+const withOperational: EscalaClientAccess = {
+  ...reader,
+  branches: [
+    {
+      ...reader.branches[0],
+      capabilities: [...reader.branches[0].capabilities, "schedule.generate"],
+    },
+  ],
+};
 
-type NodeProps = { label?: string; role?: string; value?: string; children?: ReactNode | ((id: string, accessibility: object) => ReactNode);
-  checked?: boolean; disabled?: boolean; onClick?: () => void; onChange?: (event: { target: { value: string } }) => void };
+type NodeProps = {
+  label?: string;
+  role?: string;
+  value?: string;
+  children?: ReactNode | ((id: string, accessibility: object) => ReactNode);
+  checked?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+  onChange?: (event: { target: { value: string } }) => void;
+};
 function nodes(node: ReactNode): ReactElement<NodeProps>[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
   if (!isValidElement<NodeProps>(node)) return [];
@@ -118,13 +166,17 @@ function downloadMock() {
 }
 
 function file() {
-  return new Response("%PDF-1.7\n%%EOF", { headers: {
-    "Content-Type": "application/pdf",
-    "Content-Disposition": 'attachment; filename="escala-07-2026-12-21-2027-01-20-r3-r7.pdf"',
-  } });
+  return new Response("%PDF-1.7\n%%EOF", {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": 'attachment; filename="escala-07-2026-12-21-2027-01-20-r3-r7.pdf"',
+    },
+  });
 }
 
-beforeEach(() => { access = reader; });
+beforeEach(() => {
+  access = reader;
+});
 afterEach(() => {
   for (const effect of hooks.effects) effect?.cleanup?.();
   hooks.values = [];
@@ -136,7 +188,8 @@ afterEach(() => {
 
 describe("relatório de 21 a 20", () => {
   it("encontra meses adjacentes da filial e preserva a ordem do recorte na virada do ano", () => {
-    const first = december(), second = january();
+    const first = december(),
+      second = january();
     const foreign = fixture("foreign", "2027-01", "PUBLISHED", 2, "08");
     const later = fixture("later", "2027-02", "DRAFT", 2);
     expect(periodReportCandidates(first, [second, first, foreign, later]).map(({ plan }) => plan.id)).toEqual(["jan"]);
@@ -147,10 +200,13 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("oferece somente setores de vínculos ou demandas presentes no recorte, incluindo as duas bordas", () => {
-    const first = december(), second = january();
+    const first = december(),
+      second = january();
     const origin = first.input.employees[0];
-    first.input.employees.push({ ...origin, id: "old", sector: "Fora A", activeUntil: "2026-12-20" },
-      { ...origin, id: "last", sector: "Limite A", activeUntil: "2026-12-21" });
+    first.input.employees.push(
+      { ...origin, id: "old", sector: "Fora A", activeUntil: "2026-12-20" },
+      { ...origin, id: "last", sector: "Limite A", activeUntil: "2026-12-21" },
+    );
     second.input.employees.push({ ...origin, id: "after", sector: "Fora B", activeFrom: "2027-01-21" });
     const demand = { id: "boundary", date: "2027-01-20", sector: "Limite B", start: 480, end: 540, minimum: 1, estimated: false };
     second.input.demands.push(demand, { ...demand, id: "future", date: "2027-01-21", sector: "Fora C" });
@@ -160,7 +216,9 @@ describe("relatório de 21 a 20", () => {
 
   it("explica a falta de seções e deixa a emissão voltar ao selecionar uma", async () => {
     access = withOperational;
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)));
     select(render(first, plans), "Outro planejamento da filial", "jan");
     render(first, plans);
@@ -176,7 +234,9 @@ describe("relatório de 21 a 20", () => {
 
   it("recorta os setores pelo dia só no modo diário, preservando o ciclo ao incluir uma seção mensal", async () => {
     access = withOperational;
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     first.input.employees = first.input.employees.map(person => ({ ...person, sector: "Caixa" }));
     second.input.employees = second.input.employees.map(person => ({ ...person, sector: "Estoque" }));
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)));
@@ -202,7 +262,9 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("dá uma saída visível quando nenhum setor selecionado tem ENC, sem ampliar o filtro sozinho", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)));
     select(render(first, plans), "Outro planejamento da filial", "jan");
     render(first, plans);
@@ -213,15 +275,18 @@ describe("relatório de 21 a 20", () => {
     expect(button(blocked, "Gerar PDF de 21 a 20")?.disabled).toBe(true);
     expect(blocked.some(node => node.props.role === "status" && node.props.children === "O filtro não encontra setores neste relatório.")).toBe(true);
     const filter = blocked.filter(node => node.type === "details").at(-1);
-    expect(nodes(filter?.props.children as ReactNode).some(child =>
-      child.type === "summary" && String(child.props.children).includes("Filtrar setores"))).toBe(true);
+    expect(nodes(filter?.props.children as ReactNode).some(child => child.type === "summary" && String(child.props.children).includes("Filtrar setores"))).toBe(
+      true,
+    );
     expect(button(nodes(filter?.props.children as ReactNode), "Limpar filtro de setores")).toBeUndefined();
     button(blocked, "Limpar filtro de setores")?.onClick?.();
     expect(button(render(first, plans), "Gerar PDF de 21 a 20")?.disabled).toBe(false);
   });
 
   it("pede confirmação quando apenas parte dos setores selecionados tem ENC", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)).mockResolvedValueOnce(file());
     vi.stubGlobal("fetch", fetcher);
     const anchor = downloadMock();
@@ -251,7 +316,9 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("emite PDF ENC no acesso de consulta com as duas revisões salvas e o nome do servidor", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)).mockResolvedValueOnce(file());
     vi.stubGlobal("fetch", fetcher);
     const anchor = downloadMock();
@@ -270,16 +337,28 @@ describe("relatório de 21 a 20", () => {
     const request = new URL(fetcher.mock.calls[2][0], "http://localhost");
     expect(request.pathname).toBe("/api/escalas/period-report");
     expect(Object.fromEntries(request.searchParams)).toEqual({
-      id: "dec", revision: "3", otherId: "jan", otherRevision: "7", kind: "schedule", format: "pdf", mode: "both", encOnly: "true", sector: "Açougue",
+      id: "dec",
+      revision: "3",
+      otherId: "jan",
+      otherRevision: "7",
+      kind: "schedule",
+      format: "pdf",
+      mode: "both",
+      encOnly: "true",
+      sector: "Açougue",
     });
     expect(anchor.click).toHaveBeenCalledOnce();
     expect(anchor.download).toBe("escala-07-2026-12-21-2027-01-20-r3-r7.pdf");
   });
 
   it("descarta o PDF atrasado quando a seleção muda durante a geração", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     let respond: (response: Response) => void = () => {};
-    const delayed = new Promise<Response>(resolve => { respond = resolve; });
+    const delayed = new Promise<Response>(resolve => {
+      respond = resolve;
+    });
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)).mockReturnValueOnce(delayed);
     vi.stubGlobal("fetch", fetcher);
     const anchor = downloadMock();
@@ -297,11 +376,20 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("libera uma nova geração depois que uma operação temporária interrompe o PDF", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     let respond: (response: Response) => void = () => {};
-    const delayed = new Promise<Response>(resolve => { respond = resolve; });
-    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
-      .mockReturnValueOnce(delayed).mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
+    const delayed = new Promise<Response>(resolve => {
+      respond = resolve;
+    });
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(second))
+      .mockReturnValueOnce(delayed)
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(second))
       .mockResolvedValueOnce(file());
     vi.stubGlobal("fetch", fetcher);
     const anchor = downloadMock();
@@ -329,10 +417,16 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("atualiza ambas as revisões após conflito, preservando a seleção do relatório", async () => {
-    const first = december(), second = january(), plans = [first, second];
-    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
+    const first = december(),
+      second = january(),
+      plans = [first, second];
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(second))
       .mockResolvedValueOnce(Response.json({ error: { code: "ESCALA_PERIOD_STALE_REVISION", message: "A revisão mudou." } }, { status: 409 }))
-      .mockResolvedValueOnce(Response.json({ ...first, revision: 4 })).mockResolvedValueOnce(Response.json({ ...second, revision: 8 }))
+      .mockResolvedValueOnce(Response.json({ ...first, revision: 4 }))
+      .mockResolvedValueOnce(Response.json({ ...second, revision: 8 }))
       .mockResolvedValueOnce(file());
     vi.stubGlobal("fetch", fetcher);
     const anchor = downloadMock();
@@ -359,9 +453,16 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("desativa a emissão com a prévia anterior quando a revisão aberta muda e usa a nova revisão salva", async () => {
-    const first = december(), second = january(), updated = { ...first, revision: 4 };
-    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
-      .mockResolvedValueOnce(Response.json(updated)).mockResolvedValueOnce(Response.json(second)).mockResolvedValueOnce(file());
+    const first = december(),
+      second = january(),
+      updated = { ...first, revision: 4 };
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(second))
+      .mockResolvedValueOnce(Response.json(updated))
+      .mockResolvedValueOnce(Response.json(second))
+      .mockResolvedValueOnce(file());
     vi.stubGlobal("fetch", fetcher);
     const anchor = downloadMock();
     select(render(first, [first, second]), "Outro planejamento da filial", "jan");
@@ -379,10 +480,16 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("permite tentar de novo sem limpar a seleção quando o servidor retorna um planejamento incompatível", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     const wrong = fixture("jan", "2027-01", "DRAFT", 7, "08");
-    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(wrong))
-      .mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second));
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(wrong))
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(second));
     vi.stubGlobal("fetch", fetcher);
     select(render(first, plans), "Outro planejamento da filial", "jan");
     render(first, plans);
@@ -399,9 +506,16 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("não habilita a emissão com uma revisão mais antiga que a mostrada na lista", async () => {
-    const first = december(), second = january(), plans = [first, second];
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(first))
-      .mockResolvedValueOnce(Response.json({ ...second, revision: 6 })));
+    const first = december(),
+      second = january(),
+      plans = [first, second];
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(first))
+        .mockResolvedValueOnce(Response.json({ ...second, revision: 6 })),
+    );
     select(render(first, plans), "Outro planejamento da filial", "jan");
     render(first, plans);
     await settle();
@@ -411,9 +525,14 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("permite gerar novamente sem recarregar as revisões quando o apontamento muda", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     const message = "Os apontamentos de feriado mudaram durante a geração. Gere o relatório novamente.";
-    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(second))
       .mockResolvedValueOnce(Response.json({ error: { code: "ESCALA_PERIOD_HOLIDAY_WORK_CHANGED", message } }, { status: 409 }))
       .mockResolvedValueOnce(file());
     vi.stubGlobal("fetch", fetcher);
@@ -436,7 +555,9 @@ describe("relatório de 21 a 20", () => {
   });
 
   it("oferece apenas os tipos permitidos na filial e não oferece cobertura horária sob ENC", async () => {
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     let tree = render(first, plans);
     expect(tree.filter(node => node.type === "summary").map(node => node.props.children)).toEqual(["Relatório de 21 a 20"]);
     expect(tree.some(node => node.type === Field && node.props.label === "Tipo de relatório")).toBe(false);
@@ -458,11 +579,19 @@ describe("relatório de 21 a 20", () => {
 
   it("troca o tipo no mesmo painel sem consultar de novo nem baixar o tipo anterior", async () => {
     access = withOperational;
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     let respond: (response: Response) => void = () => {};
-    const delayed = new Promise<Response>(resolve => { respond = resolve; });
-    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
-      .mockReturnValueOnce(delayed).mockResolvedValueOnce(file());
+    const delayed = new Promise<Response>(resolve => {
+      respond = resolve;
+    });
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json(second))
+      .mockReturnValueOnce(delayed)
+      .mockResolvedValueOnce(file());
     vi.stubGlobal("fetch", fetcher);
     const anchor = downloadMock();
     select(render(first, plans), "Outro planejamento da filial", "jan");
@@ -488,7 +617,12 @@ describe("relatório de 21 a 20", () => {
     await settle();
     const request = new URL(fetcher.mock.calls[3][0], "http://localhost");
     expect(Object.fromEntries(request.searchParams)).toMatchObject({
-      id: "dec", revision: "3", otherId: "jan", otherRevision: "7", kind: "operational", format: "pdf",
+      id: "dec",
+      revision: "3",
+      otherId: "jan",
+      otherRevision: "7",
+      kind: "operational",
+      format: "pdf",
     });
     expect(request.searchParams.has("mode")).toBe(false);
     expect(request.searchParams.getAll("section")).toContain("summary");
@@ -497,7 +631,9 @@ describe("relatório de 21 a 20", () => {
 
   it("não bloqueia o XLSX ao sair do PDF operacional filtrado por ENC", async () => {
     access = { ...reader, branches: [{ ...reader.branches[0], capabilities: ["workspace.read", "export.schedule.xlsx", "schedule.generate"] }] };
-    const first = december(), second = january(), plans = [first, second];
+    const first = december(),
+      second = january(),
+      plans = [first, second];
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second));
     vi.stubGlobal("fetch", fetcher);
     select(render(first, plans), "Outro planejamento da filial", "jan");
@@ -512,8 +648,7 @@ describe("relatório de 21 a 20", () => {
     expect(button(schedule, "Gerar PDF de 21 a 20")).toBeUndefined();
     select(schedule, "Tipo de relatório", "operational");
     const audiences = render(first, plans).find(node => node.type === Field && node.props.label === "Colaboradores");
-    expect(audiences && typeof audiences.props.children === "function" && audiences.props.children("field", {}))
-      .toMatchObject({ props: { value: "enc" } });
+    expect(audiences && typeof audiences.props.children === "function" && audiences.props.children("field", {})).toMatchObject({ props: { value: "enc" } });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

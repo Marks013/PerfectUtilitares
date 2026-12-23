@@ -5,12 +5,14 @@ export function normalizarHorarios(horarios: string): string {
     return "";
   }
 
-  return horarios.trim().split(/[ \t]+/).map((item) => item.trim()).join(" ");
+  return horarios
+    .trim()
+    .split(/[ \t]+/)
+    .map(item => item.trim())
+    .join(" ");
 }
 
-export function validarHorariosNormalizados(
-  horariosNormalizado: string,
-): { valido: true } | { valido: false; mensagem: string } {
+export function validarHorariosNormalizados(horariosNormalizado: string): { valido: true } | { valido: false; mensagem: string } {
   if (!horariosNormalizado) {
     return { valido: false, mensagem: "Horários obrigatórios" };
   }
@@ -24,7 +26,7 @@ export function validarHorariosNormalizados(
     };
   }
 
-  const invalido = pontos.find((ponto) => !HORARIO_PATTERN.test(ponto));
+  const invalido = pontos.find(ponto => !HORARIO_PATTERN.test(ponto));
   if (invalido) {
     return {
       valido: false,

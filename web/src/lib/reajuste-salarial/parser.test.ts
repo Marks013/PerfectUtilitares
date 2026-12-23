@@ -52,7 +52,7 @@ describe("payroll XLSX parser", () => {
     expect(() => parsePayrollSheetRows([...monthlyBlock(), ...monthlyBlock("1")], context)).toThrow(/mais de uma vez/);
   });
 
-  it.each([undefined, "", "inválido"])("rejects monthly invalid INSS Proc %s without salary fallback", (base) => {
+  it.each([undefined, "", "inválido"])("rejects monthly invalid INSS Proc %s without salary fallback", base => {
     const rows = monthlyBlock();
     rows[5][10] = base;
     expect(() => parsePayrollSheetRows(rows, context)).toThrow();
@@ -60,7 +60,12 @@ describe("payroll XLSX parser", () => {
 
   it("rejects monthly employees without a closing base or location", () => {
     expect(() => parsePayrollSheetRows(monthlyBlock().slice(0, -1), context)).toThrow();
-    expect(() => parsePayrollSheetRows(monthlyBlock().filter((_, index) => index !== 1), context)).toThrow();
+    expect(() =>
+      parsePayrollSheetRows(
+        monthlyBlock().filter((_, index) => index !== 1),
+        context,
+      ),
+    ).toThrow();
     expect(() => parsePayrollSheetRows([...monthlyBlock().slice(0, -1), ...monthlyBlock("2")], context)).toThrow();
   });
 
@@ -79,12 +84,8 @@ describe("payroll XLSX parser", () => {
 
   it("reads repeated branch blocks and ignores the thirteenth salary Base", () => {
     const rows = [
-      ...block("MATRIZ", [
-        ["000000001", "COLABORADOR EXEMPLO", null, null, "4.560,84", null, null, null, "9.999,99"],
-      ]),
-      ...block("LOJA B", [
-        ["000000010", "ANA TESTE", null, null, 0, null, null, null, "1.000,00"],
-      ]),
+      ...block("MATRIZ", [["000000001", "COLABORADOR EXEMPLO", null, null, "4.560,84", null, null, null, "9.999,99"]]),
+      ...block("LOJA B", [["000000010", "ANA TESTE", null, null, 0, null, null, null, "1.000,00"]]),
     ];
     const parsed = parsePayrollSheetRows(rows, context);
     expect(parsed).toHaveLength(2);
@@ -110,30 +111,23 @@ describe("payroll XLSX parser", () => {
   });
 
   it("keeps an all-zero registration as zero and rejects numeric registrations", () => {
-    expect(
-      parsePayrollSheetRows(
-        block("MATRIZ", [["000000000", "ANA", null, null, "1,00"]]),
-        context,
-      )[0]?.registration,
-    ).toBe("0");
-    expect(() =>
-      parsePayrollSheetRows(
-        block("MATRIZ", [[1, "ANA", null, null, "1,00"]]),
-        context,
-      ),
-    ).toThrow(/relatório de INSS/);
+    expect(parsePayrollSheetRows(block("MATRIZ", [["000000000", "ANA", null, null, "1,00"]]), context)[0]?.registration).toBe("0");
+    expect(() => parsePayrollSheetRows(block("MATRIZ", [[1, "ANA", null, null, "1,00"]]), context)).toThrow(/relatório de INSS/);
   });
 
   it("reads a workbook whose empty rows were omitted by Excel", async () => {
-    const cell = (value: unknown, column: number, row: number) => value === null ? ""
-      : `<c r="${"ABCDEFGHI"[column]}${row}" t="inlineStr"><is><t>${String(value)}</t></is></c>`;
+    const cell = (value: unknown, column: number, row: number) =>
+      value === null ? "" : `<c r="${"ABCDEFGHI"[column]}${row}" t="inlineStr"><is><t>${String(value)}</t></is></c>`;
     const rows = block("MATRIZ", [["0001", "ANA TESTE", null, null, "4.560,84"]])
-      .map((row, index) => `<row r="${index * 2 + 2}">${row.map((value, column) => cell(value, column, index * 2 + 2)).join("")}</row>`).join("");
-    const bytes = Buffer.from(zipSync({
-      "xl/workbook.xml": strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
-      "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>'),
-      "xl/sheet1.xml": strToU8(`<worksheet><sheetData>${rows}</sheetData></worksheet>`),
-    }));
+      .map((row, index) => `<row r="${index * 2 + 2}">${row.map((value, column) => cell(value, column, index * 2 + 2)).join("")}</row>`)
+      .join("");
+    const bytes = Buffer.from(
+      zipSync({
+        "xl/workbook.xml": strToU8('<workbook xmlns:r="urn:r"><sheets><sheet name="Plan1" r:id="rId1"/></sheets></workbook>'),
+        "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>'),
+        "xl/sheet1.xml": strToU8(`<worksheet><sheetData>${rows}</sheetData></worksheet>`),
+      }),
+    );
     const parsed = await parseSalaryAdvanceWorkbook(bytes, competency, "06-2026.xlsx");
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0]).toMatchObject({ registration: "1", baseCents: 456084n });

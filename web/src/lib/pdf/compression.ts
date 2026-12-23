@@ -5,32 +5,15 @@ import { spawn } from "node:child_process";
 import { PDFDocument } from "pdf-lib";
 import { analyzePdfCompressionProfile } from "./compression-analyzer";
 import { withRasterCompressionSlot } from "./compression-concurrency";
-import {
-  buildPreservingImageCandidates,
-  hasRequiredPdfSavings,
-  type PdfCompressionCandidate,
-} from "./compression-image-recompression";
+import { buildPreservingImageCandidates, hasRequiredPdfSavings, type PdfCompressionCandidate } from "./compression-image-recompression";
 import { planPdfCompression } from "./compression-planner";
 import { hasEarlyJpegSavings } from "./compression-policy";
 import { COMPRESSION_REFINEMENT_TIMEOUT_MS } from "./compression-process";
 import { validateSemanticCandidate } from "./compression-semantic";
 import { hasPdfDigitalSignature } from "./compression-signature";
-import {
-  PDF_COMPRESSION_PROTOCOL_REVISION,
-  PdfToolError,
-  type PdfCompressionOptions,
-} from "./compression-types";
-import {
-  optimizeMonochromeRasterCandidate,
-  rasterizePdfForCompression,
-  validateStructuralCandidate,
-} from "./compression-visual";
-import {
-  commitPdfOutput,
-  discardPdfOutput,
-  reservePdfOutput,
-  resolvePdfStorageKey,
-} from "./storage";
+import { PDF_COMPRESSION_PROTOCOL_REVISION, PdfToolError, type PdfCompressionOptions } from "./compression-types";
+import { optimizeMonochromeRasterCandidate, rasterizePdfForCompression, validateStructuralCandidate } from "./compression-visual";
+import { commitPdfOutput, discardPdfOutput, reservePdfOutput, resolvePdfStorageKey } from "./storage";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
 import { isToolSuccess } from "./compression-process";
 import { toolProcessEnvironment } from "./office-process-environment";
@@ -46,14 +29,8 @@ export {
 } from "./compression-visual";
 
 function toolTimeoutMs() {
-  const configured = Number(
-    process.env.PDF_COMPRESSION_TOOL_TIMEOUT_MS ?? 10 * 60 * 1000,
-  );
-  return Number.isFinite(configured) &&
-    configured >= 30_000 &&
-    configured <= 30 * 60 * 1000
-    ? configured
-    : 10 * 60 * 1000;
+  const configured = Number(process.env.PDF_COMPRESSION_TOOL_TIMEOUT_MS ?? 10 * 60 * 1000);
+  return Number.isFinite(configured) && configured >= 30_000 && configured <= 30 * 60 * 1000 ? configured : 10 * 60 * 1000;
 }
 
 function runQpdf(args: string[], timeoutMs = toolTimeoutMs()) {
@@ -78,91 +55,60 @@ function runQpdf(args: string[], timeoutMs = toolTimeoutMs()) {
     const timeout = setTimeout(() => {
       if (abortSignal?.aborted) return;
       child.kill("SIGKILL");
-      finish(() =>
-        reject(
-          new PdfToolError(
-            "PDF_TOOL_TIMEOUT",
-            "A compactação estrutural excedeu o tempo permitido.",
-          ),
-        ),
-      );
+      finish(() => reject(new PdfToolError("PDF_TOOL_TIMEOUT", "A compactação estrutural excedeu o tempo permitido.")));
     }, timeoutMs);
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
       if (stderr.length < 16_000) stderr += chunk;
     });
-    child.once("error", (error) =>
+    child.once("error", error =>
       finish(() =>
-        reject(
-          error && "code" in error && error.code === "ENOENT"
-            ? new PdfToolError(
-                "PDF_TOOL_UNAVAILABLE",
-                "qpdf não está disponível no worker.",
-              )
-            : error,
-        ),
+        reject(error && "code" in error && error.code === "ENOENT" ? new PdfToolError("PDF_TOOL_UNAVAILABLE", "qpdf não está disponível no worker.") : error),
       ),
     );
-    child.once("close", (code) =>
+    child.once("close", code =>
       finish(() =>
-        isToolSuccess("qpdf", code)
-          ? resolve()
-          : reject(
-              new PdfToolError(
-                "PDF_COMPRESSION_FAILED",
-                "qpdf não conseguiu gerar um candidato válido.",
-                stderr,
-              ),
-            ),
+        isToolSuccess("qpdf", code) ? resolve() : reject(new PdfToolError("PDF_COMPRESSION_FAILED", "qpdf não conseguiu gerar um candidato válido.", stderr)),
       ),
     );
   });
 }
 
 async function optimizePdfStructure(inputPath: string, outputPath: string, timeoutMs?: number) {
-  await runQpdf([
-    "--object-streams=generate",
-    "--compress-streams=y",
-    "--decode-level=generalized",
-    "--recompress-flate",
-    "--compression-level=9",
-    "--",
-    inputPath,
-    outputPath,
-  ], timeoutMs);
+  await runQpdf(
+    [
+      "--object-streams=generate",
+      "--compress-streams=y",
+      "--decode-level=generalized",
+      "--recompress-flate",
+      "--compression-level=9",
+      "--",
+      inputPath,
+      outputPath,
+    ],
+    timeoutMs,
+  );
 }
 
 function minimumSavingsRatio() {
-  const configured = Number(
-    process.env.PDF_COMPRESSION_MIN_SAVINGS_RATIO ?? 0.005,
-  );
-  return Number.isFinite(configured) && configured >= 0 && configured <= 0.25
-    ? configured
-    : 0.005;
+  const configured = Number(process.env.PDF_COMPRESSION_MIN_SAVINGS_RATIO ?? 0.005);
+  return Number.isFinite(configured) && configured >= 0 && configured <= 0.25 ? configured : 0.005;
 }
 
 function isCandidateIntegrityRejection(error: unknown) {
-  return error instanceof PdfToolError &&
-    (error.code === "PDF_STRUCTURAL_INTEGRITY_FAILED" ||
-      error.code === "PDF_SEMANTIC_INTEGRITY_FAILED" ||
-      error.code === "PDF_VISUAL_INTEGRITY_FAILED");
+  return (
+    error instanceof PdfToolError &&
+    (error.code === "PDF_STRUCTURAL_INTEGRITY_FAILED" || error.code === "PDF_SEMANTIC_INTEGRITY_FAILED" || error.code === "PDF_VISUAL_INTEGRITY_FAILED")
+  );
 }
 
 function visualMinimumSavingsRatio() {
-  const configured = Number(
-    process.env.PDF_COMPRESSION_MIN_VISUAL_SAVINGS_RATIO ?? 0.03,
-  );
-  return Number.isFinite(configured) && configured >= 0.01 && configured <= 0.4
-    ? configured
-    : 0.03;
+  const configured = Number(process.env.PDF_COMPRESSION_MIN_VISUAL_SAVINGS_RATIO ?? 0.03);
+  return Number.isFinite(configured) && configured >= 0.01 && configured <= 0.4 ? configured : 0.03;
 }
 
-export function minimumSavingsRatioForCandidate(
-  candidate: Pick<PdfCompressionCandidate, "lossy" | "visualTransform">,
-) {
-  return candidate.lossy || candidate.visualTransform
-    ? Math.max(minimumSavingsRatio(), visualMinimumSavingsRatio())
-    : minimumSavingsRatio();
+export function minimumSavingsRatioForCandidate(candidate: Pick<PdfCompressionCandidate, "lossy" | "visualTransform">) {
+  return candidate.lossy || candidate.visualTransform ? Math.max(minimumSavingsRatio(), visualMinimumSavingsRatio()) : minimumSavingsRatio();
 }
 
 function genericCandidate(
@@ -209,11 +155,7 @@ async function selectCandidateOrOriginal({
     }
   }
   const eligible = existing.filter(({ candidate, size }) => {
-    return hasRequiredPdfSavings(
-      input.size,
-      size,
-      minimumSavingsRatioForCandidate(candidate),
-    );
+    return hasRequiredPdfSavings(input.size, size, minimumSavingsRatioForCandidate(candidate));
   });
   eligible.sort((left, right) => {
     if (preferVisualTransform && left.candidate.visualTransform !== right.candidate.visualTransform) {
@@ -239,16 +181,9 @@ async function selectCandidateOrOriginal({
   };
 }
 
-async function hasPreferredImageCandidate(
-  inputPath: string,
-  candidates: PdfCompressionCandidate[],
-  quality: PdfCompressionOptions["quality"],
-) {
+async function hasPreferredImageCandidate(inputPath: string, candidates: PdfCompressionCandidate[], quality: PdfCompressionOptions["quality"]) {
   const adaptive = candidates.filter(
-    (candidate) =>
-      candidate.kind === "MONO_XOBJECT_JBIG2" ||
-      candidate.kind === "JPEG_XOBJECT_RECOMPRESSION" ||
-      candidate.kind === "GS_IMAGE_RECOMPRESSION",
+    candidate => candidate.kind === "MONO_XOBJECT_JBIG2" || candidate.kind === "JPEG_XOBJECT_RECOMPRESSION" || candidate.kind === "GS_IMAGE_RECOMPRESSION",
   );
   if (!adaptive.length) return false;
   const input = await stat(inputPath).catch(() => null);
@@ -258,8 +193,7 @@ async function hasPreferredImageCandidate(
     const output = await stat(candidate.path).catch(() => null);
     if (!output) continue;
     if (
-      (candidate.kind === "MONO_XOBJECT_JBIG2" ||
-        hasEarlyJpegSavings(input.size, output.size, quality)) &&
+      (candidate.kind === "MONO_XOBJECT_JBIG2" || hasEarlyJpegSavings(input.size, output.size, quality)) &&
       hasRequiredPdfSavings(input.size, output.size, minimumSavingsRatioForCandidate(candidate))
     ) {
       return true;
@@ -274,11 +208,8 @@ async function inspectCompressionInput(inputPath: string, options: PdfCompressio
   const document = await PDFDocument.load(bytes, { updateMetadata: false });
   throwIfPdfExecutionAborted();
   const signed = hasPdfDigitalSignature(document);
-  const lossless = options.method === "LOSSLESS" &&
-    (options.quality !== "AUTOMATIC" || options.userOverrides.method);
-  const profile = signed || lossless
-    ? null
-    : await analyzePdfCompressionProfile(inputPath, { bytes, document });
+  const lossless = options.method === "LOSSLESS" && (options.quality !== "AUTOMATIC" || options.userOverrides.method);
+  const profile = signed || lossless ? null : await analyzePdfCompressionProfile(inputPath, { bytes, document });
   return { signed, profile };
 }
 
@@ -319,15 +250,9 @@ export async function compressPdfFile({
 
   try {
     const runtimeRevision =
-      process.env.SOURCE_REVISION &&
-      process.env.SOURCE_REVISION !== "unknown"
-        ? process.env.SOURCE_REVISION
-        : PDF_COMPRESSION_PROTOCOL_REVISION;
+      process.env.SOURCE_REVISION && process.env.SOURCE_REVISION !== "unknown" ? process.env.SOURCE_REVISION : PDF_COMPRESSION_PROTOCOL_REVISION;
     if (options.sourceRevision && options.sourceRevision !== runtimeRevision) {
-      throw new PdfToolError(
-        "PDF_WORKER_VERSION_MISMATCH",
-        `Job (${options.sourceRevision}) e worker (${runtimeRevision}) estão em revisões diferentes.`,
-      );
+      throw new PdfToolError("PDF_WORKER_VERSION_MISMATCH", `Job (${options.sourceRevision}) e worker (${runtimeRevision}) estão em revisões diferentes.`);
     }
 
     await onProgress?.(2);
@@ -353,13 +278,7 @@ export async function compressPdfFile({
         });
         semanticValidated = true;
         const selection = await selectCandidateOrOriginal({
-          candidates: [
-            genericCandidate(
-              structuralPath,
-              "STRUCTURAL",
-              "Compactação estrutural lossless com qpdf.",
-            ),
-          ],
+          candidates: [genericCandidate(structuralPath, "STRUCTURAL", "Compactação estrutural lossless com qpdf.")],
           destinationPath: reservation.temporaryPath,
           inputPath,
         });
@@ -382,24 +301,19 @@ export async function compressPdfFile({
       }
     } else if (plan.strategy === "IMAGE_RECOMPRESSION") {
       if (!profile) {
-        throw new PdfToolError(
-          "PDF_COMPRESSION_ANALYSIS_REQUIRED",
-          "A recompressão de imagens requer análise autoritativa do PDF.",
-        );
+        throw new PdfToolError("PDF_COMPRESSION_ANALYSIS_REQUIRED", "A recompressão de imagens requer análise autoritativa do PDF.");
       }
       const candidates = await withRasterCompressionSlot(() =>
         buildPreservingImageCandidates({
-          preserveDetectedColor: options.colorMode === "KEEP_DETECTED" ||
-            (options.quality === "AUTOMATIC" && !options.userOverrides.colorMode),
+          preserveDetectedColor: options.colorMode === "KEEP_DETECTED" || (options.quality === "AUTOMATIC" && !options.userOverrides.colorMode),
           inputPath,
           baseOutputPath: preservingBase,
           options: plan.effectiveOptions,
           profile,
-          minimumAdaptiveMonoSavingsRatio:
-            minimumSavingsRatioForCandidate({
-              visualTransform: true,
-              lossy: true,
-            }),
+          minimumAdaptiveMonoSavingsRatio: minimumSavingsRatioForCandidate({
+            visualTransform: true,
+            lossy: true,
+          }),
           onIntegrityRejection: () => {
             integrityRejected = true;
           },
@@ -410,25 +324,11 @@ export async function compressPdfFile({
       );
       if (!(await hasPreferredImageCandidate(inputPath, candidates, options.quality))) {
         try {
-          await optimizePdfStructure(inputPath, structuralPath,
-            candidates.length ? COMPRESSION_REFINEMENT_TIMEOUT_MS : undefined);
-          const structuralCandidate = genericCandidate(
-            structuralPath,
-            "STRUCTURAL",
-            "Compactação estrutural lossless com qpdf.",
-          );
-          const [input, output] = await Promise.all([
-            stat(inputPath),
-            stat(structuralPath),
-          ]);
+          await optimizePdfStructure(inputPath, structuralPath, candidates.length ? COMPRESSION_REFINEMENT_TIMEOUT_MS : undefined);
+          const structuralCandidate = genericCandidate(structuralPath, "STRUCTURAL", "Compactação estrutural lossless com qpdf.");
+          const [input, output] = await Promise.all([stat(inputPath), stat(structuralPath)]);
           // A fallback below the selection threshold cannot win.
-          if (
-            hasRequiredPdfSavings(
-              input.size,
-              output.size,
-              minimumSavingsRatioForCandidate(structuralCandidate),
-            )
-          ) {
+          if (hasRequiredPdfSavings(input.size, output.size, minimumSavingsRatioForCandidate(structuralCandidate))) {
             await validateStructuralCandidate(inputPath, structuralPath);
             await validateSemanticCandidate(inputPath, structuralPath, {
               visual: false,
@@ -446,8 +346,8 @@ export async function compressPdfFile({
       }
       semanticValidated = candidates.length > 0;
       const selection = await selectCandidateOrOriginal({
-        preferVisualTransform: options.userOverrides.dpi || options.userOverrides.colorMode ||
-          options.userOverrides.imageQuality || options.userOverrides.monochromeThreshold,
+        preferVisualTransform:
+          options.userOverrides.dpi || options.userOverrides.colorMode || options.userOverrides.imageQuality || options.userOverrides.monochromeThreshold,
         candidates,
         destinationPath: reservation.temporaryPath,
         inputPath,
@@ -462,26 +362,19 @@ export async function compressPdfFile({
           inputPath,
           options: plan.effectiveOptions,
           outputPath: rasterPath,
-          onProgress: (progress) => onProgress?.(10 + progress * 0.75),
+          onProgress: progress => onProgress?.(10 + progress * 0.75),
         });
         const candidates: PdfCompressionCandidate[] = [
-          genericCandidate(
-            rasterPath,
-            "RASTER",
-            "Rasterização explícita conforme os parâmetros solicitados.",
-            { visualTransform: true, lossy: true },
-          ),
+          genericCandidate(rasterPath, "RASTER", "Rasterização explícita conforme os parâmetros solicitados.", { visualTransform: true, lossy: true }),
         ];
         try {
           await optimizePdfStructure(rasterPath, qpdfRasterPath);
           await validateStructuralCandidate(rasterPath, qpdfRasterPath);
           candidates.push(
-            genericCandidate(
-              qpdfRasterPath,
-              "RASTER",
-              "Rasterização explícita seguida de compactação estrutural qpdf.",
-              { visualTransform: true, lossy: true },
-            ),
+            genericCandidate(qpdfRasterPath, "RASTER", "Rasterização explícita seguida de compactação estrutural qpdf.", {
+              visualTransform: true,
+              lossy: true,
+            }),
           );
         } catch {
           throwIfPdfExecutionAborted();
@@ -497,12 +390,10 @@ export async function compressPdfFile({
           try {
             await validateStructuralCandidate(rasterPath, monoRasterPath);
             candidates.push(
-              genericCandidate(
-                monoRasterPath,
-                "RASTER",
-                "Rasterização monocromática explícita com compactação bilevel.",
-                { visualTransform: true, lossy: true },
-              ),
+              genericCandidate(monoRasterPath, "RASTER", "Rasterização monocromática explícita com compactação bilevel.", {
+                visualTransform: true,
+                lossy: true,
+              }),
             );
           } catch {
             throwIfPdfExecutionAborted();
@@ -521,44 +412,23 @@ export async function compressPdfFile({
 
     await onProgress?.(95);
     let resultAnalysis = null;
-    if (
-      outcome === "COMPRESSED" &&
-      selectedCandidate &&
-      plan.strategy === "IMAGE_RECOMPRESSION"
-    ) {
-      resultAnalysis = await analyzePdfCompressionProfile(
-        reservation.temporaryPath,
-      ).catch(() => null);
+    if (outcome === "COMPRESSED" && selectedCandidate && plan.strategy === "IMAGE_RECOMPRESSION") {
+      resultAnalysis = await analyzePdfCompressionProfile(reservation.temporaryPath).catch(() => null);
     }
     throwIfPdfExecutionAborted();
     const committed = await commitPdfOutput(reservation);
     const changed = outcome === "COMPRESSED";
-    const visualFields =
-      outcome === "UNCHANGED" && plan.strategy !== "SKIP"
-        ? ["dpi", "colorMode", "imageQuality", "monochromeThreshold"]
-        : [];
+    const visualFields = outcome === "UNCHANGED" && plan.strategy !== "SKIP" ? ["dpi", "colorMode", "imageQuality", "monochromeThreshold"] : [];
     const winnerDidNotApplyVisualPlan =
-      changed &&
-      plan.strategy === "IMAGE_RECOMPRESSION" &&
-      selectedCandidate !== null &&
-      !selectedCandidate.visualTransform
+      changed && plan.strategy === "IMAGE_RECOMPRESSION" && selectedCandidate !== null && !selectedCandidate.visualTransform
         ? ["dpi", "colorMode", "imageQuality", "monochromeThreshold"]
         : [];
     const analysisUnavailable =
-      changed &&
-      plan.strategy === "IMAGE_RECOMPRESSION" &&
-      selectedCandidate?.visualTransform &&
-      !resultAnalysis
+      changed && plan.strategy === "IMAGE_RECOMPRESSION" && selectedCandidate?.visualTransform && !resultAnalysis
         ? ["dpi", "colorMode", "imageQuality", "monochromeThreshold"]
         : [];
     const notApplied = [
-      ...new Set([
-        ...plan.notApplied,
-        ...visualFields,
-        ...winnerDidNotApplyVisualPlan,
-        ...analysisUnavailable,
-        ...(selectedCandidate?.notApplied ?? []),
-      ]),
+      ...new Set([...plan.notApplied, ...visualFields, ...winnerDidNotApplyVisualPlan, ...analysisUnavailable, ...(selectedCandidate?.notApplied ?? [])]),
     ];
     const planReason = signed
       ? "Original mantido (0% de redução) para preservar a assinatura digital ou o carimbo do tempo."
@@ -571,27 +441,19 @@ export async function compressPdfFile({
         : selectedCandidate
           ? selectedCandidate.description
           : plan.reason;
-    const appliedOptions =
-      !changed
-        ? null
-        : plan.strategy === "RASTER"
-          ? plan.effectiveOptions
-          : plan.strategy === "IMAGE_RECOMPRESSION" &&
-              selectedCandidate?.visualTransform &&
-              !selectedCandidate.visualOptionsScopedToImages &&
-              resultAnalysis
-            ? {
-                ...plan.effectiveOptions,
-                dpi: resultAnalysis.sourceDpi ?? plan.effectiveOptions.dpi,
-                colorMode: resultAnalysis.colorMode,
-                monochromeThreshold:
-                  selectedCandidate.appliedMonochromeThreshold ??
-                  plan.effectiveOptions.monochromeThreshold,
-              }
-            : null;
-    const resultStrategy =
-      outcome === "UNCHANGED" ? "SKIP" :
-        selectedCandidate?.kind === "STRUCTURAL" ? "STRUCTURAL" : plan.strategy;
+    const appliedOptions = !changed
+      ? null
+      : plan.strategy === "RASTER"
+        ? plan.effectiveOptions
+        : plan.strategy === "IMAGE_RECOMPRESSION" && selectedCandidate?.visualTransform && !selectedCandidate.visualOptionsScopedToImages && resultAnalysis
+          ? {
+              ...plan.effectiveOptions,
+              dpi: resultAnalysis.sourceDpi ?? plan.effectiveOptions.dpi,
+              colorMode: resultAnalysis.colorMode,
+              monochromeThreshold: selectedCandidate.appliedMonochromeThreshold ?? plan.effectiveOptions.monochromeThreshold,
+            }
+          : null;
+    const resultStrategy = outcome === "UNCHANGED" ? "SKIP" : selectedCandidate?.kind === "STRUCTURAL" ? "STRUCTURAL" : plan.strategy;
     const retainedStructures = selectedCandidate?.kind !== "RASTER";
 
     await onProgress?.(100);
@@ -631,10 +493,6 @@ export async function compressPdfFile({
     await discardPdfOutput(reservation).catch(() => undefined);
     throw error;
   } finally {
-    await Promise.all(
-      temporaryCandidates.map((candidate) =>
-        rm(candidate, { force: true }).catch(() => undefined),
-      ),
-    );
+    await Promise.all(temporaryCandidates.map(candidate => rm(candidate, { force: true }).catch(() => undefined)));
   }
 }

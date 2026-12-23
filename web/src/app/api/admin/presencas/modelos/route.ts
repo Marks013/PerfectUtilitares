@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import {
-  enforcePersistentRateLimit, jsonError, readJsonBody, requireAdmin, requireContentType,
-  requireMaxContentLength, requireSameOrigin,
+  enforcePersistentRateLimit,
+  jsonError,
+  readJsonBody,
+  requireAdmin,
+  requireContentType,
+  requireMaxContentLength,
+  requireSameOrigin,
 } from "@/lib/api/security";
 import { checkCover, missingCover } from "@/lib/presence/cover-access";
 import { templateIdentity, templateUpdate, templateWrite, visualTheme } from "@/lib/presence/invitation-template";
@@ -25,7 +30,9 @@ export async function GET() {
   const tenantId = await authorize();
   if (typeof tenantId !== "string") return tenantId;
   const templates = await prisma.presenceInvitationTemplate.findMany({
-    where: { tenantId }, select, orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    where: { tenantId },
+    select,
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
   });
   return NextResponse.json(templates, { headers });
 }
@@ -37,11 +44,12 @@ function changed() {
 async function write(request: Request, operation: "create" | "replace" | "delete") {
   const tenantId = await authorize();
   if (typeof tenantId !== "string") return tenantId;
-  const problem = requireSameOrigin(request) ?? requireContentType(request, ["application/json"])
-    ?? requireMaxContentLength(request, 16 * 1024);
+  const problem = requireSameOrigin(request) ?? requireContentType(request, ["application/json"]) ?? requireMaxContentLength(request, 16 * 1024);
   if (problem) return problem;
   const limited = await enforcePersistentRateLimit(request, {
-    keyPrefix: "presence-template-write", limit: 30, windowMs: 60_000,
+    keyPrefix: "presence-template-write",
+    limit: 30,
+    windowMs: 60_000,
   });
   if (limited) return limited;
   const json = await readJsonBody(request);
@@ -63,13 +71,18 @@ async function write(request: Request, operation: "create" | "replace" | "delete
   const invalidCover = await checkCover(tenantId, theme.coverPhotoId);
   if (invalidCover) return invalidCover;
   const data = {
-    name, theme, content: content ?? Prisma.DbNull, coverPhotoId: theme.coverPhotoId ?? null,
+    name,
+    theme,
+    content: content ?? Prisma.DbNull,
+    coverPhotoId: theme.coverPhotoId ?? null,
   };
   try {
     if (operation === "replace") {
       const { id, updatedAt } = templateUpdate.parse(parsed.data);
       const model = await prisma.presenceInvitationTemplate.update({
-        where: { tenantId, id, updatedAt: new Date(updatedAt) }, data, select,
+        where: { tenantId, id, updatedAt: new Date(updatedAt) },
+        data,
+        select,
       });
       return NextResponse.json(model, { headers });
     }
@@ -85,6 +98,12 @@ async function write(request: Request, operation: "create" | "replace" | "delete
   }
 }
 
-export function POST(request: Request) { return write(request, "create"); }
-export function PATCH(request: Request) { return write(request, "replace"); }
-export function DELETE(request: Request) { return write(request, "delete"); }
+export function POST(request: Request) {
+  return write(request, "create");
+}
+export function PATCH(request: Request) {
+  return write(request, "replace");
+}
+export function DELETE(request: Request) {
+  return write(request, "delete");
+}

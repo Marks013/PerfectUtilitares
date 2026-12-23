@@ -1,19 +1,8 @@
 "use client";
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import {
-  Highlighter,
-  MousePointer2,
-  Pencil,
-  Square,
-  Type,
-} from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { Highlighter, MousePointer2, Pencil, Square, Type } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
@@ -37,14 +26,7 @@ export type PdfJobResult = {
   id: string;
   errorMessage: string | null;
   progress: number;
-  status:
-    | "DRAFT"
-    | "QUEUED"
-    | "RUNNING"
-    | "SUCCEEDED"
-    | "FAILED"
-    | "CANCELLED"
-    | "EXPIRED";
+  status: "DRAFT" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "EXPIRED";
   artifacts: Array<OutputArtifact | { id: string; kind: string }>;
 };
 
@@ -80,20 +62,21 @@ export async function createJob(operation: EditorOperation, signal?: AbortSignal
   });
   const body = (await response.json()) as { job: { id: string } } | ApiError;
   if (!response.ok || !("job" in body)) {
-    throw new PdfWorkspaceError(
-      readApiError(body, "Não foi possível iniciar a edição."),
-    );
+    throw new PdfWorkspaceError(readApiError(body, "Não foi possível iniciar a edição."));
   }
   return body.job.id;
 }
 
 export function newEditorPages(artifactId: string, count: number): EditorPage[] {
-  return Array.from({ length: count }, (_, index): EditorPage => ({
-    id: crypto.randomUUID(),
-    artifactId,
-    sourcePage: index + 1,
-    rotation: 0,
-  }));
+  return Array.from(
+    { length: count },
+    (_, index): EditorPage => ({
+      id: crypto.randomUUID(),
+      artifactId,
+      sourcePage: index + 1,
+      rotation: 0,
+    }),
+  );
 }
 
 /** Loads a saved draft with its original PDF; the caller owns the document. */
@@ -106,7 +89,7 @@ export async function recoverEditorDraft(jobId: string, operation: EditorOperati
   if (body.job.status !== "DRAFT" || body.job.operation !== operation) {
     throw new PdfWorkspaceError("Esta edição expirou. Abra o PDF novamente para continuar.");
   }
-  const input = body.job.artifacts.find((artifact) => artifact.kind === "INPUT");
+  const input = body.job.artifacts.find(artifact => artifact.kind === "INPUT");
   if (!input) throw new PdfWorkspaceError("O PDF original não está mais disponível. Adicione o arquivo novamente.");
 
   const document = await loadPdfPreviewDocument(`/api/pdf/jobs/${body.job.id}/inputs/${input.id}`, signal);
@@ -115,10 +98,8 @@ export async function recoverEditorDraft(jobId: string, operation: EditorOperati
     signal.throwIfAborted();
   }
   const options =
-    body.job.options && typeof body.job.options === "object"
-      ? (body.job.options as { annotations?: PdfAnnotation[]; manifest?: PdfManifest })
-      : {};
-  const savedPages = options.manifest?.pages.filter((page) => page.artifactId === input.id) ?? [];
+    body.job.options && typeof body.job.options === "object" ? (body.job.options as { annotations?: PdfAnnotation[]; manifest?: PdfManifest }) : {};
+  const savedPages = options.manifest?.pages.filter(page => page.artifactId === input.id) ?? [];
   return {
     jobId: body.job.id,
     document,
@@ -218,7 +199,7 @@ export function EditorCanvas({
         const displayRotation = combinePageRotation(sourcePage.rotate, page.rotation);
         const base = sourcePage.getViewport({ scale: 1, rotation: displayRotation });
         const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-        const scale = Math.min(2 * pixelRatio, 1_400 * pixelRatio / base.width, 2_240 / base.width, 2_240 / base.height);
+        const scale = Math.min(2 * pixelRatio, (1_400 * pixelRatio) / base.width, 2_240 / base.width, 2_240 / base.height);
         const viewport = sourcePage.getViewport({ scale, rotation: displayRotation });
         const context = canvas.getContext("2d", { alpha: false });
         if (!context) throw new Error("Canvas indisponível");
@@ -265,11 +246,7 @@ export function EditorCanvas({
       }
       pointsRef.current = [];
       setDrawPreview([]);
-    } else if (
-      areaPreview &&
-      areaPreview.width > 0.005 &&
-      areaPreview.height > 0.005
-    ) {
+    } else if (areaPreview && areaPreview.width > 0.005 && areaPreview.height > 0.005) {
       onAdd({
         id: crypto.randomUUID(),
         pageId: page.id,
@@ -284,7 +261,15 @@ export function EditorCanvas({
   }
 
   return (
-    <div ref={containerRef} className="pdf-editor-canvas" data-tool={tool} data-locked={locked} data-preview={preview} aria-busy={preview === "loading"} style={{ aspectRatio }}>
+    <div
+      ref={containerRef}
+      className="pdf-editor-canvas"
+      data-tool={tool}
+      data-locked={locked}
+      data-preview={preview}
+      aria-busy={preview === "loading"}
+      style={{ aspectRatio }}
+    >
       <canvas ref={canvasRef} aria-label={`Página ${page.sourcePage}`} width={0} height={0} />
       {preview !== "ready" ? (
         <span className="pdf-editor-canvas__status" role="status">
@@ -293,7 +278,7 @@ export function EditorCanvas({
       ) : null}
       <div
         className="pdf-editor-canvas__overlay"
-        onPointerDown={(event) => {
+        onPointerDown={event => {
           if (locked || preview !== "ready" || tool === "SELECT") return;
           const point = pointFromEvent(event);
 
@@ -320,16 +305,12 @@ export function EditorCanvas({
             setAreaPreview({ ...point, height: 0, width: 0 });
           }
         }}
-        onPointerMove={(event) => {
+        onPointerMove={event => {
           if (locked || !startRef.current) return;
           const point = pointFromEvent(event);
           if (tool === "DRAW") {
             const previous = pointsRef.current.at(-1);
-            if (
-              pointsRef.current.length < 2_000 &&
-              (!previous ||
-                Math.hypot(point.x - previous.x, point.y - previous.y) > 0.003)
-            ) {
+            if (pointsRef.current.length < 2_000 && (!previous || Math.hypot(point.x - previous.x, point.y - previous.y) > 0.003)) {
               pointsRef.current = [...pointsRef.current, point];
               setDrawPreview(pointsRef.current);
             }
@@ -352,7 +333,7 @@ export function EditorCanvas({
           setDrawPreview([]);
         }}
       >
-        {annotations.map((annotation) => {
+        {annotations.map(annotation => {
           if (annotation.type === "TEXT") {
             return (
               <span
@@ -360,7 +341,7 @@ export function EditorCanvas({
                 className="pdf-editor-annotation pdf-editor-annotation--text"
                 style={{
                   color: annotation.color,
-                  fontSize: `${annotation.fontSize * displayWidth / pageSize.width}px`,
+                  fontSize: `${(annotation.fontSize * displayWidth) / pageSize.width}px`,
                   left: `${annotation.x * 100}%`,
                   maxWidth: `${(1 - annotation.x) * 100}%`,
                   top: `${annotation.y * 100}%`,
@@ -382,9 +363,7 @@ export function EditorCanvas({
                 <polyline
                   fill="none"
                   opacity={annotation.opacity}
-                  points={annotation.points
-                    .map((point) => `${point.x * pageSize.width},${point.y * pageSize.height}`)
-                    .join(" ")}
+                  points={annotation.points.map(point => `${point.x * pageSize.width},${point.y * pageSize.height}`).join(" ")}
                   stroke={annotation.color}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -399,11 +378,8 @@ export function EditorCanvas({
               className={`pdf-editor-annotation pdf-editor-annotation--${annotation.type.toLowerCase()}`}
               style={{
                 borderColor: annotation.color,
-                borderWidth: `${2 * displayWidth / pageSize.width}px`,
-                backgroundColor:
-                  annotation.type === "HIGHLIGHT"
-                    ? annotation.color
-                    : "transparent",
+                borderWidth: `${(2 * displayWidth) / pageSize.width}px`,
+                backgroundColor: annotation.type === "HIGHLIGHT" ? annotation.color : "transparent",
                 height: `${annotation.height * 100}%`,
                 left: `${annotation.x * 100}%`,
                 opacity: annotation.opacity,
@@ -418,7 +394,7 @@ export function EditorCanvas({
             className={`pdf-editor-annotation pdf-editor-annotation--preview pdf-editor-annotation--${tool.toLowerCase()}`}
             style={{
               borderColor: color,
-              borderWidth: `${2 * displayWidth / pageSize.width}px`,
+              borderWidth: `${(2 * displayWidth) / pageSize.width}px`,
               backgroundColor: tool === "HIGHLIGHT" ? color : "transparent",
               height: `${areaPreview.height * 100}%`,
               left: `${areaPreview.x * 100}%`,
@@ -438,9 +414,7 @@ export function EditorCanvas({
             <polyline
               fill="none"
               opacity={opacity}
-              points={drawPreview
-                .map((point) => `${point.x * pageSize.width},${point.y * pageSize.height}`)
-                .join(" ")}
+              points={drawPreview.map(point => `${point.x * pageSize.width},${point.y * pageSize.height}`).join(" ")}
               stroke={color}
               strokeLinecap="round"
               strokeLinejoin="round"

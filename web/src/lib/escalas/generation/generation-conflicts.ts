@@ -24,14 +24,14 @@ const displayDate = (date: string) => date.split("-").reverse().join("/");
 function requiredPartialMealConflicts(input: EscalaInput): EscalaGenerationConflict[] {
   if (input.generationMode !== "REST_ONLY" || !usesEntryOnlyClockProfile(input) || minimumMealMinutes(input.policy, 360, input.simulation) === 0) return [];
   const unavailable = new Set([...input.policy.closedDates, ...input.policy.holidayDates, ...(input.policy.paidHolidayDates ?? [])]);
-  const saved = new Map(input.assignments.map((day) => [assignmentKey(day), day]));
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const saved = new Map(input.assignments.map(day => [assignmentKey(day), day]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const fixedWeekend = usesFixedWeekendProfile(input);
-  const candidates = operationalDates(input).filter((day) => (!fixedWeekend || dayOfWeek(day) < 5) && !unavailable.has(day));
-  return input.employees.flatMap((person) => {
+  const candidates = operationalDates(input).filter(day => (!fixedWeekend || dayOfWeek(day) < 5) && !unavailable.has(day));
+  return input.employees.flatMap(person => {
     if (!isEscalaPlanningParticipant(person)) return [];
     const fixed = shifts.get(person.fixedImportedShiftId ?? "");
-    const date = candidates.find((date) => {
+    const date = candidates.find(date => {
       if (date < person.activeFrom || (person.activeUntil && date > person.activeUntil)) return false;
       if (person.fixedOffDays.includes(dayOfWeek(date))) return false;
       const day = saved.get(`${person.id}\0${date}`);
@@ -58,7 +58,7 @@ export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerat
   if (policy.holidayRestAllowed && policy.normativeProfile !== SUPERMARKET_CCT) return [];
   const closed = new Set(policy.closedDates);
   const workbookHistory = workbookHistoryDates(input);
-  const unavailable = new Set(input.assignments.filter((day) => day.kind === "ABSENCE" || day.kind === "HOLIDAY").map(assignmentKey));
+  const unavailable = new Set(input.assignments.filter(day => day.kind === "ABSENCE" || day.kind === "HOLIDAY").map(assignmentKey));
   const conflicts: EscalaGenerationConflict[] = [];
   for (const date of [...new Set(policy.holidayDates)].sort()) {
     if (date < input.startDate || date > input.endDate || closed.has(date) || workbookHistory.has(date)) continue;
@@ -89,13 +89,13 @@ export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerat
 /** Integrate the strongest concurrent requirement, without charging overlapping minima twice. */
 function requiredMinutes(demands: EscalaDemand[]): number {
   let minutes = 0;
-  for (const date of new Set(demands.map((demand) => demand.date))) {
-    const rows = demands.filter((demand) => demand.date === date);
-    const edges = [...new Set(rows.flatMap((demand) => [demand.start, demand.end]))].sort((a, b) => a - b);
+  for (const date of new Set(demands.map(demand => demand.date))) {
+    const rows = demands.filter(demand => demand.date === date);
+    const edges = [...new Set(rows.flatMap(demand => [demand.start, demand.end]))].sort((a, b) => a - b);
     for (let index = 0; index + 1 < edges.length; index++) {
       minutes +=
         (edges[index + 1] - edges[index]) *
-        Math.max(0, ...rows.filter((demand) => demand.start <= edges[index] && demand.end >= edges[index + 1]).map((demand) => demand.minimum));
+        Math.max(0, ...rows.filter(demand => demand.start <= edges[index] && demand.end >= edges[index + 1]).map(demand => demand.minimum));
     }
   }
   return minutes;
@@ -106,8 +106,8 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
   const input = operationalEscalaInput(rawInput);
   const isTraining = trainingCoverageLookup(input);
   const individual: EscalaGenerationConflict[] = requiredPartialMealConflicts(input);
-  const employees = new Map(input.employees.map((person) => [person.id, person]));
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const employees = new Map(input.employees.map(person => [person.id, person]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   for (const assignment of input.assignments) {
     const person = employees.get(assignment.employeeId);
     if (!assignment.locked || (assignment.kind !== "WORK" && assignment.kind !== "DUTY") || !person || person.planningEnabled === false) continue;
@@ -156,7 +156,7 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
     groups.set(key, group);
   }
   const closed = new Set(input.policy.closedDates);
-  const assignments = new Map(input.assignments.map((item) => [JSON.stringify([item.employeeId, item.date]), item]));
+  const assignments = new Map(input.assignments.map(item => [JSON.stringify([item.employeeId, item.date]), item]));
   const repeated = new Map<string, { group: Budget; required: number; capacity: number; weeks: string[] }>();
   for (const group of groups.values()) {
     const first = group.week < input.startDate ? input.startDate : group.week;
@@ -171,19 +171,19 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
       const previousDate = addDays(group.week, -1);
       const previous =
         assignments.get(JSON.stringify([person.id, previousDate])) ??
-        person.history.find((item) => item.date === previousDate) ??
-        person.planningHistory?.find((item) => item.date === previousDate);
+        person.history.find(item => item.date === previousDate) ??
+        person.planningHistory?.find(item => item.date === previousDate);
       const extraIds = input.assignments
-        .filter((item) => item.employeeId === person.id && item.locked && item.kind === "WORK" && item.date >= first && item.date <= last)
-        .map((item) => item.shiftId);
-      const allowed = [...new Set([...person.shiftIds, ...extraIds, previous?.kind === "WORK" ? previous.shiftId : undefined])].flatMap((id) => {
+        .filter(item => item.employeeId === person.id && item.locked && item.kind === "WORK" && item.date >= first && item.date <= last)
+        .map(item => item.shiftId);
+      const allowed = [...new Set([...person.shiftIds, ...extraIds, previous?.kind === "WORK" ? previous.shiftId : undefined])].flatMap(id => {
         const shift = id ? shifts.get(id) : undefined;
         return shift ? [shift] : [];
       });
       const maximumWork = !timed
         ? 0
-        : Math.max(0, ...allowed.map((shift) => shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0)));
-      const available = dates.filter((date) => {
+        : Math.max(0, ...allowed.map(shift => shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0)));
+      const available = dates.filter(date => {
         if (
           date < person.activeFrom ||
           (person.activeUntil && date > person.activeUntil) ||
@@ -199,12 +199,12 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
         opening &&
         person.activeFrom <= first &&
         (!person.activeUntil || person.activeUntil >= last) &&
-        dates.every((date) => assignments.get(JSON.stringify([person.id, date]))?.kind !== "ABSENCE");
-      const singleRest = canUseSingleRestDecemberWeek(input, person, dates, (date) => {
+        dates.every(date => assignments.get(JSON.stringify([person.id, date]))?.kind !== "ABSENCE");
+      const singleRest = canUseSingleRestDecemberWeek(input, person, dates, date => {
         const kind = assignments.get(JSON.stringify([person.id, date]))?.kind;
         return closed.has(date) || kind === "ABSENCE" || kind === "HOLIDAY";
       });
-      const trained = dates.filter((date) => isTraining(person.id, date));
+      const trained = dates.filter(date => isTraining(person.id, date));
       const trainingMinutes = trained.reduce((total, date) => {
         const shiftId = assignments.get(JSON.stringify([person.id, date]))?.shiftId;
         const shift = shiftId ? shifts.get(shiftId) : undefined;
@@ -224,7 +224,7 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
         const carryShifts = previousShift ? [previousShift] : allowed;
         capacity += Math.max(
           0,
-          ...carryShifts.map((shift) =>
+          ...carryShifts.map(shift =>
             shift.segments.reduce(
               (sum, segment) => sum + (segment.kind === "WORK" ? Math.max(0, Math.min(2880, segment.end) - Math.max(1440, segment.start)) : 0),
               0,

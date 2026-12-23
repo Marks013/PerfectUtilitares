@@ -49,8 +49,11 @@ async function loadPlanning(id: string, signal: AbortSignal) {
   const body: unknown = await response.json().catch(() => null);
   signal.throwIfAborted();
   let loaded: EscalaWorkspace;
-  try { loaded = parseSavedWorkspace(body); }
-  catch { throw new Error("O servidor não retornou um planejamento salvo válido."); }
+  try {
+    loaded = parseSavedWorkspace(body);
+  } catch {
+    throw new Error("O servidor não retornou um planejamento salvo válido.");
+  }
   if (loaded.id !== id) throw new Error("O servidor retornou outro planejamento.");
   return loaded;
 }
@@ -110,7 +113,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
-  const pair = requested && !planningPair.isError ? planningPair.data ?? null : null;
+  const pair = requested && !planningPair.isError ? (planningPair.data ?? null) : null;
   const pairError = requested && planningPair.error ? clientErrorMessage(planningPair.error, "Não foi possível conferir os planejamentos.") : undefined;
   const pairLoading = Boolean(requested && !pair && !pairError && !disabled);
 
@@ -119,9 +122,12 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const dates = preview?.timedDates ?? [];
   const requiresDate = reportDateRequired(selectedSections) || Boolean(selectedSections.includes("coverage") && !preview?.bothHaveRoster);
   const acceptsDate = requiresDate || selectedSections.includes("coverage");
-  const selectedDate = acceptsDate ? dates.includes(date) ? date : requiresDate ? dates[0] ?? "" : "" : "";
+  const selectedDate = acceptsDate ? (dates.includes(date) ? date : requiresDate ? (dates[0] ?? "") : "") : "";
   const dailyOnly = operational && Boolean(selectedDate) && selectedSections.length > 0 && selectedSections.every(isPeriodReportDaySection);
-  const availableSectors = useMemo(() => preview ? dailyOnly ? periodReportDaySectors(preview, selectedDate) : preview.sectors : [], [preview, dailyOnly, selectedDate]);
+  const availableSectors = useMemo(
+    () => (preview ? (dailyOnly ? periodReportDaySectors(preview, selectedDate) : preview.sectors) : []),
+    [preview, dailyOnly, selectedDate],
+  );
   const sectors = sectorFilter.filter(sector => availableSectors.includes(sector));
   const unavailableSectors = sectorFilter.filter(sector => !availableSectors.includes(sector));
   const selectedMode = preview?.referencesOnly ? "hours" : mode;
@@ -130,32 +136,56 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const noEnc = encOnly && preview?.sectors.length === 0;
   const noDailySectors = dailyOnly && !availableSectors.length;
   const staleFilter = Boolean(preview && unavailableSectors.length);
-  const wholePeriod = !operational || selectedSections.some(section => section === "calendar" || section === "summary"
-    || section === "coverage" && !selectedDate);
-  const sectionNotice = !operational ? null : !selectedSections.length
-    ? "Selecione pelo menos uma seção para gerar o PDF."
-    : requiresDate && !selectedDate ? "Escolha um dia com grade disponível ou retire as seções diárias." : null;
-  const blocked = disabled || !preview || Boolean(needsSync || noEnc || noDailySectors || staleFilter || gap && wholePeriod)
-    || Boolean(sectionNotice);
-  const requestKey = JSON.stringify([workspace.id, workspace.revision, pairKey, pair?.current.revision, pair?.other.revision, blocked, kind, pdf, xlsx,
-    selectedMode, encOnly, selectedSections, sectors, selectedDate]);
+  const wholePeriod =
+    !operational || selectedSections.some(section => section === "calendar" || section === "summary" || (section === "coverage" && !selectedDate));
+  const sectionNotice = !operational
+    ? null
+    : !selectedSections.length
+      ? "Selecione pelo menos uma seção para gerar o PDF."
+      : requiresDate && !selectedDate
+        ? "Escolha um dia com grade disponível ou retire as seções diárias."
+        : null;
+  const blocked = disabled || !preview || Boolean(needsSync || noEnc || noDailySectors || staleFilter || (gap && wholePeriod)) || Boolean(sectionNotice);
+  const requestKey = JSON.stringify([
+    workspace.id,
+    workspace.revision,
+    pairKey,
+    pair?.current.revision,
+    pair?.other.revision,
+    blocked,
+    kind,
+    pdf,
+    xlsx,
+    selectedMode,
+    encOnly,
+    selectedSections,
+    sectors,
+    selectedDate,
+  ]);
   const activeContext = useRef(requestKey);
   activeContext.current = requestKey;
   const activeRequest = useRef<{ controller: AbortController; key: string } | null>(null);
-  useEffect(() => () => {
-    if (activeRequest.current?.key === requestKey) {
-      activeRequest.current.controller.abort();
-      activeRequest.current = null;
-    }
-  }, [requestKey]);
-  const status = feedback?.key === requestKey
-    && (feedback.state !== "loading" || activeRequest.current?.key === requestKey) ? feedback : null;
+  useEffect(
+    () => () => {
+      if (activeRequest.current?.key === requestKey) {
+        activeRequest.current.controller.abort();
+        activeRequest.current = null;
+      }
+    },
+    [requestKey],
+  );
+  const status = feedback?.key === requestKey && (feedback.state !== "loading" || activeRequest.current?.key === requestKey) ? feedback : null;
 
   async function download(format: Format) {
-    if (blocked || !pair || !preview || activeRequest.current || status?.state === "stale"
-      || (format === "pdf" ? !pdf : !xlsx || encOnly)) return;
-    const params = new URLSearchParams({ id: pair.current.id, revision: String(pair.current.revision),
-      otherId: pair.other.id, otherRevision: String(pair.other.revision), kind, format });
+    if (blocked || !pair || !preview || activeRequest.current || status?.state === "stale" || (format === "pdf" ? !pdf : !xlsx || encOnly)) return;
+    const params = new URLSearchParams({
+      id: pair.current.id,
+      revision: String(pair.current.revision),
+      otherId: pair.other.id,
+      otherRevision: String(pair.other.revision),
+      kind,
+      format,
+    });
     if (!operational) params.set("mode", selectedMode);
     if (encOnly) params.set("encOnly", "true");
     for (const sector of sectors) params.append("sector", sector);
@@ -186,9 +216,11 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
     } catch (cause) {
       if (!valid()) return;
       const stale = cause instanceof EscalaRequestError && cause.code === "ESCALA_PERIOD_STALE_REVISION";
-      setFeedback({ key: requestKey, state: stale ? "stale" : "error", message: signal.aborted
-        ? "O arquivo demorou para ser preparado. Tente novamente."
-        : clientErrorMessage(cause, "Não foi possível gerar o relatório.") });
+      setFeedback({
+        key: requestKey,
+        state: stale ? "stale" : "error",
+        message: signal.aborted ? "O arquivo demorou para ser preparado. Tente novamente." : clientErrorMessage(cause, "Não foi possível gerar o relatório."),
+      });
     } finally {
       if (activeRequest.current?.controller === controller) activeRequest.current = null;
       onExportStateChange?.(exportId, false);
@@ -205,102 +237,284 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   if (!canReport) return null;
   const loading = status?.state === "loading";
   const retry = () => setSelection(previous => ({ ...previous, attempt: previous.attempt + 1 }));
-  return <details className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Relatório de 21 a 20</summary>
-    <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-      <p className={styles.muted}>Filial {branch} · planejamento aberto na revisão {workspace.revision}.</p>
-      {disabled && <p role="status" className={styles.muted}>Conclua a operação atual e salve o planejamento para emitir o relatório.</p>}
-      {canSchedule && canOperational && <Field label="Tipo de relatório">
-        {id => <select id={id} className={controlClass} value={kind} disabled={disabled}
-          onChange={event => {
-            if (event.target.value !== "schedule" && event.target.value !== "operational") return;
-            setChosenKind(event.target.value);
-            setFeedback(null);
-          }}>
-          <option value="schedule">Escala — folgas e horários</option>
-          <option value="operational">Operacional — seções e cobertura</option>
-        </select>}
-      </Field>}
-      <p className={styles.muted}>{operational
-        ? "Operacional: escolha as seções do PDF, como resumo, calendário e cobertura."
-        : "Escala: consulte folgas e horários nos formatos liberados para seu acesso."}
-        {pdf && " No PDF, cada setor começa em uma página própria."}</p>
-      <Field label="Outro planejamento da filial" hint={candidates.length ? undefined : "É necessário um planejamento salvo do mês anterior ou seguinte nesta filial."}
-        error={pairError}>
-        {id => <select id={id} className={controlClass} value={requested?.id ?? ""} disabled={disabled || !candidates.length}
-          onChange={event => selectOther(event.target.value)}>
-          <option value="">Selecione o outro planejamento</option>
-          {candidates.map(({ plan }) => <option key={plan.id} value={plan.id}>{periodReportPlanLabel(plan)}</option>)}
-        </select>}
-      </Field>
-      {pairLoading && <p role="status" className={styles.muted}>Conferindo as revisões salvas dos dois planejamentos.</p>}
-      {pairError && <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>Atualizar planejamentos</button>}
-      {preview && <>
-        <p><strong>{displayDate(preview.startDate)} a {displayDate(preview.endDate)}</strong></p>
-        <ul className={styles.stackSmall}>
-          {preview.sources.map(({ source }) => <li key={source.id}>{periodReportPlanLabel(source)}</li>)}
-        </ul>
-        {gap && <p role={wholePeriod ? "alert" : "status"} className={wholePeriod ? styles.errorText : styles.muted}>
-          {periodReportPlanLabel(gap.source)} sem dados operacionais em {gap.missing.map(displayDate).join(", ")}.
-        </p>}
-        {needsSync && <p role="alert" className={styles.errorText}>Atualize a equipe do planejamento em rascunho antes de gerar o relatório.</p>}
-        <fieldset disabled={disabled || needsSync} className={styles.stackSmall}>
-          {pdf && <Field label="Colaboradores" hint={encOnly ? "Somente ENC é emitido em PDF. A cobertura por horário exige turnos com jornada." : undefined}>
-            {id => <select id={id} className={controlClass} value={encOnly ? "enc" : "all"}
-              onChange={event => { setOnlyEnc(event.target.value === "enc"); setDate(""); setFeedback(null); }}>
-              <option value="all">Todos os colaboradores</option>
-              <option value="enc">Somente ENC (não subordinado a horário)</option>
-            </select>}
-          </Field>}
-          {operational ? <>
-            <fieldset className={styles.stackSmall}><legend>Seções do PDF do período</legend>
-              {preview.sections.map(section => <Check key={section} label={OPERATIONAL_REPORT_SECTION_LABELS[section]}
-                checked={selectedSections.includes(section)} onChange={checked => { setSections(previous => toggle(previous, section, checked)); setFeedback(null); }} />)}
-              {sectionNotice && <p role="status" className={styles.muted}>{sectionNotice}</p>}
+  return (
+    <details className={panelClass}>
+      <summary className={styles.disclosureTrigger}>Relatório de 21 a 20</summary>
+      <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
+        <p className={styles.muted}>
+          Filial {branch} · planejamento aberto na revisão {workspace.revision}.
+        </p>
+        {disabled && (
+          <p role="status" className={styles.muted}>
+            Conclua a operação atual e salve o planejamento para emitir o relatório.
+          </p>
+        )}
+        {canSchedule && canOperational && (
+          <Field label="Tipo de relatório">
+            {id => (
+              <select
+                id={id}
+                className={controlClass}
+                value={kind}
+                disabled={disabled}
+                onChange={event => {
+                  if (event.target.value !== "schedule" && event.target.value !== "operational") return;
+                  setChosenKind(event.target.value);
+                  setFeedback(null);
+                }}
+              >
+                <option value="schedule">Escala — folgas e horários</option>
+                <option value="operational">Operacional — seções e cobertura</option>
+              </select>
+            )}
+          </Field>
+        )}
+        <p className={styles.muted}>
+          {operational
+            ? "Operacional: escolha as seções do PDF, como resumo, calendário e cobertura."
+            : "Escala: consulte folgas e horários nos formatos liberados para seu acesso."}
+          {pdf && " No PDF, cada setor começa em uma página própria."}
+        </p>
+        <Field
+          label="Outro planejamento da filial"
+          hint={candidates.length ? undefined : "É necessário um planejamento salvo do mês anterior ou seguinte nesta filial."}
+          error={pairError}
+        >
+          {id => (
+            <select
+              id={id}
+              className={controlClass}
+              value={requested?.id ?? ""}
+              disabled={disabled || !candidates.length}
+              onChange={event => selectOther(event.target.value)}
+            >
+              <option value="">Selecione o outro planejamento</option>
+              {candidates.map(({ plan }) => (
+                <option key={plan.id} value={plan.id}>
+                  {periodReportPlanLabel(plan)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {pairLoading && (
+          <p role="status" className={styles.muted}>
+            Conferindo as revisões salvas dos dois planejamentos.
+          </p>
+        )}
+        {pairError && (
+          <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>
+            Atualizar planejamentos
+          </button>
+        )}
+        {preview && (
+          <>
+            <p>
+              <strong>
+                {displayDate(preview.startDate)} a {displayDate(preview.endDate)}
+              </strong>
+            </p>
+            <ul className={styles.stackSmall}>
+              {preview.sources.map(({ source }) => (
+                <li key={source.id}>{periodReportPlanLabel(source)}</li>
+              ))}
+            </ul>
+            {gap && (
+              <p role={wholePeriod ? "alert" : "status"} className={wholePeriod ? styles.errorText : styles.muted}>
+                {periodReportPlanLabel(gap.source)} sem dados operacionais em {gap.missing.map(displayDate).join(", ")}.
+              </p>
+            )}
+            {needsSync && (
+              <p role="alert" className={styles.errorText}>
+                Atualize a equipe do planejamento em rascunho antes de gerar o relatório.
+              </p>
+            )}
+            <fieldset disabled={disabled || needsSync} className={styles.stackSmall}>
+              {pdf && (
+                <Field label="Colaboradores" hint={encOnly ? "Somente ENC é emitido em PDF. A cobertura por horário exige turnos com jornada." : undefined}>
+                  {id => (
+                    <select
+                      id={id}
+                      className={controlClass}
+                      value={encOnly ? "enc" : "all"}
+                      onChange={event => {
+                        setOnlyEnc(event.target.value === "enc");
+                        setDate("");
+                        setFeedback(null);
+                      }}
+                    >
+                      <option value="all">Todos os colaboradores</option>
+                      <option value="enc">Somente ENC (não subordinado a horário)</option>
+                    </select>
+                  )}
+                </Field>
+              )}
+              {operational ? (
+                <>
+                  <fieldset className={styles.stackSmall}>
+                    <legend>Seções do PDF do período</legend>
+                    {preview.sections.map(section => (
+                      <Check
+                        key={section}
+                        label={OPERATIONAL_REPORT_SECTION_LABELS[section]}
+                        checked={selectedSections.includes(section)}
+                        onChange={checked => {
+                          setSections(previous => toggle(previous, section, checked));
+                          setFeedback(null);
+                        }}
+                      />
+                    ))}
+                    {sectionNotice && (
+                      <p role="status" className={styles.muted}>
+                        {sectionNotice}
+                      </p>
+                    )}
+                  </fieldset>
+                  {acceptsDate && (
+                    <Field
+                      label={requiresDate ? "Dia do relatório" : "Dia da cobertura (opcional)"}
+                      hint={!preview.bothHaveRoster ? "A seleção mostra somente os dias do planejamento com grade disponível." : undefined}
+                    >
+                      {id => (
+                        <select
+                          id={id}
+                          className={controlClass}
+                          value={selectedDate}
+                          onChange={event => {
+                            setDate(event.target.value);
+                            setFeedback(null);
+                          }}
+                        >
+                          {!requiresDate && <option value="">Período inteiro</option>}
+                          {dates.map(day => (
+                            <option key={day} value={day}>
+                              {displayDate(day)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </Field>
+                  )}
+                </>
+              ) : (
+                <Field
+                  label="Conteúdo do relatório do período"
+                  hint={preview.referencesOnly ? "Um dos planejamentos tem apenas referências de horários." : undefined}
+                >
+                  {id => (
+                    <select
+                      id={id}
+                      className={controlClass}
+                      value={selectedMode}
+                      disabled={preview.referencesOnly}
+                      onChange={event => {
+                        setMode(event.target.value as EscalaExportMode);
+                        setFeedback(null);
+                      }}
+                    >
+                      {!preview.referencesOnly && <option value="both">Folgas e horários</option>}
+                      {!preview.referencesOnly && <option value="rest">Somente folgas</option>}
+                      <option value="hours">{preview.referencesOnly ? "Horários e referências" : "Somente horários"}</option>
+                    </select>
+                  )}
+                </Field>
+              )}
+              {availableSectors.length > 0 && (
+                <details className={styles.disclosure}>
+                  <summary className={styles.disclosureTrigger}>Filtrar setores{sectors.length > 0 ? ` (${sectors.length})` : ""}</summary>
+                  <fieldset className={`${styles.disclosureBody} ${styles.stackSmall}`}>
+                    <legend className="sr-only">Setores do relatório do período</legend>
+                    <p className={styles.muted}>
+                      {dailyOnly ? "Sem seleção, inclui todos os setores disponíveis no dia." : "Sem seleção, inclui todos os setores disponíveis."}
+                    </p>
+                    {availableSectors.map(sector => (
+                      <Check
+                        key={sector}
+                        label={sector}
+                        checked={sectors.includes(sector)}
+                        onChange={checked => {
+                          setSectorFilter(previous =>
+                            toggle(
+                              previous.filter(value => availableSectors.includes(value)),
+                              sector,
+                              checked,
+                            ),
+                          );
+                          setFeedback(null);
+                        }}
+                      />
+                    ))}
+                  </fieldset>
+                </details>
+              )}
+              {noEnc ? (
+                <p role="status" className={styles.muted}>
+                  O período não tem colaboradores ENC. Escolha todos os colaboradores para continuar.
+                </p>
+              ) : noDailySectors ? (
+                <p role="status" className={styles.muted}>
+                  Não há setores com dados neste dia. Escolha outra data.
+                </p>
+              ) : (
+                staleFilter && (
+                  <>
+                    <p role="status" className={styles.muted}>
+                      {sectors.length
+                        ? `Não há dados para ${unavailableSectors.join(", ")} com as opções atuais. Confira os setores antes de gerar.`
+                        : "O filtro não encontra setores neste relatório."}
+                    </p>
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      onClick={() => {
+                        setSectorFilter(sectors);
+                        setFeedback(null);
+                      }}
+                    >
+                      {sectors.length ? "Manter apenas os setores disponíveis" : "Limpar filtro de setores"}
+                    </button>
+                  </>
+                )
+              )}
+              <div className={styles.actions}>
+                {pdf && (
+                  <button
+                    type="button"
+                    className={primaryClass}
+                    disabled={blocked || loading || status?.state === "stale"}
+                    onClick={() => void download("pdf")}
+                  >
+                    Gerar PDF de 21 a 20
+                  </button>
+                )}
+                {xlsx && !encOnly && (
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    disabled={blocked || loading || status?.state === "stale"}
+                    onClick={() => void download("xlsx")}
+                  >
+                    Gerar XLSX de 21 a 20
+                  </button>
+                )}
+              </div>
             </fieldset>
-            {acceptsDate && <Field label={requiresDate ? "Dia do relatório" : "Dia da cobertura (opcional)"}
-              hint={!preview.bothHaveRoster ? "A seleção mostra somente os dias do planejamento com grade disponível." : undefined}>
-              {id => <select id={id} className={controlClass} value={selectedDate} onChange={event => { setDate(event.target.value); setFeedback(null); }}>
-                {!requiresDate && <option value="">Período inteiro</option>}
-                {dates.map(day => <option key={day} value={day}>{displayDate(day)}</option>)}
-              </select>}
-            </Field>}
-          </> : <Field label="Conteúdo do relatório do período" hint={preview.referencesOnly ? "Um dos planejamentos tem apenas referências de horários." : undefined}>
-            {id => <select id={id} className={controlClass} value={selectedMode} disabled={preview.referencesOnly}
-              onChange={event => { setMode(event.target.value as EscalaExportMode); setFeedback(null); }}>
-              {!preview.referencesOnly && <option value="both">Folgas e horários</option>}
-              {!preview.referencesOnly && <option value="rest">Somente folgas</option>}
-              <option value="hours">{preview.referencesOnly ? "Horários e referências" : "Somente horários"}</option>
-            </select>}
-          </Field>}
-          {availableSectors.length > 0 && <details className={styles.disclosure}>
-            <summary className={styles.disclosureTrigger}>Filtrar setores{sectors.length > 0 ? ` (${sectors.length})` : ""}</summary>
-            <fieldset className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-              <legend className="sr-only">Setores do relatório do período</legend>
-              <p className={styles.muted}>{dailyOnly ? "Sem seleção, inclui todos os setores disponíveis no dia." : "Sem seleção, inclui todos os setores disponíveis."}</p>
-              {availableSectors.map(sector => <Check key={sector} label={sector} checked={sectors.includes(sector)}
-                onChange={checked => { setSectorFilter(previous => toggle(previous.filter(value => availableSectors.includes(value)), sector, checked)); setFeedback(null); }} />)}
-            </fieldset>
-          </details>}
-          {noEnc ? <p role="status" className={styles.muted}>O período não tem colaboradores ENC. Escolha todos os colaboradores para continuar.</p>
-            : noDailySectors ? <p role="status" className={styles.muted}>Não há setores com dados neste dia. Escolha outra data.</p>
-            : staleFilter && <>
-              <p role="status" className={styles.muted}>{sectors.length
-                ? `Não há dados para ${unavailableSectors.join(", ")} com as opções atuais. Confira os setores antes de gerar.`
-                : "O filtro não encontra setores neste relatório."}</p>
-              <button type="button" className={buttonClass} onClick={() => { setSectorFilter(sectors); setFeedback(null); }}>
-                {sectors.length ? "Manter apenas os setores disponíveis" : "Limpar filtro de setores"}
+            {status && (
+              <p
+                role={status.state === "error" || status.state === "stale" ? "alert" : "status"}
+                className={status.state === "error" || status.state === "stale" ? styles.errorText : styles.muted}
+              >
+                {status.message}
+              </p>
+            )}
+            {status?.state === "stale" && (
+              <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>
+                Atualizar planejamentos
               </button>
-            </>}
-          <div className={styles.actions}>
-            {pdf && <button type="button" className={primaryClass} disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("pdf")}>Gerar PDF de 21 a 20</button>}
-            {xlsx && !encOnly && <button type="button" className={buttonClass} disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("xlsx")}>Gerar XLSX de 21 a 20</button>}
-          </div>
-        </fieldset>
-        {status && <p role={status.state === "error" || status.state === "stale" ? "alert" : "status"}
-          className={status.state === "error" || status.state === "stale" ? styles.errorText : styles.muted}>{status.message}</p>}
-        {status?.state === "stale" && <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>Atualizar planejamentos</button>}
-      </>}
-    </div>
-  </details>;
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  );
 }

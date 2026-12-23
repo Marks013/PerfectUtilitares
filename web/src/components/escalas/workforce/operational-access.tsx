@@ -38,7 +38,7 @@ function isoInstant(value: unknown): value is string {
 function clientContext(value: unknown): value is EscalaClientAccess {
   if (
     !record(value) ||
-    Object.keys(value).some((key) => !contextKeys.has(key)) ||
+    Object.keys(value).some(key => !contextKeys.has(key)) ||
     (value.channel !== "ACCOUNT" && value.channel !== "USERNAME") ||
     (value.recoveryScope !== undefined && (typeof value.recoveryScope !== "string" || !/^[a-f0-9]{64}$/.test(value.recoveryScope))) ||
     typeof value.roleLabel !== "string" ||
@@ -55,14 +55,14 @@ function clientContext(value: unknown): value is EscalaClientAccess {
   for (const branch of value.branches) {
     if (
       !record(branch) ||
-      Object.keys(branch).some((key) => !branchKeys.has(key)) ||
+      Object.keys(branch).some(key => !branchKeys.has(key)) ||
       typeof branch.code !== "string" ||
       !branch.code ||
       canonicalBranchCode(branch.code) !== branch.code ||
       typeof branch.label !== "string" ||
       !branch.label.trim() ||
       !Array.isArray(branch.capabilities) ||
-      Array.from(branch.capabilities).some((capability) => typeof capability !== "string" || !allowed.has(capability)) ||
+      Array.from(branch.capabilities).some(capability => typeof capability !== "string" || !allowed.has(capability)) ||
       new Set(branch.capabilities).size !== branch.capabilities.length ||
       codes.has(branch.code)
     )
@@ -158,7 +158,7 @@ export function EscalaAccessBoundary({
     setExpiresAt(initialExpiresAt);
     setMounted(valid);
     setLocked(!valid);
-    setAccessEpoch((value) => value + 1);
+    setAccessEpoch(value => value + 1);
     setError(initialAccess && !valid ? "O contexto de acesso precisa ser conferido novamente." : "");
   }, [initialAccess, initialContext, initialExpiresAt, stopRequests, reset]);
   useEffect(() => {
@@ -200,7 +200,7 @@ export function EscalaAccessBoundary({
       if (!usableContext(nextAccess, result.context, result.access.expiresAt)) throw new Error("Invalid access response");
       // Never reuse a visual scope on re-entry, even for the same storage namespace.
       setContext(result.context);
-      setAccessEpoch((value) => value + 1);
+      setAccessEpoch(value => value + 1);
       setExpiresAt(result.access.expiresAt);
       setAccess(nextAccess);
       setMounted(true);
@@ -315,7 +315,7 @@ export function EscalaAccessBoundary({
                 maxLength={160}
                 disabled={busy}
                 {...usernameInput}
-                ref={(element) => {
+                ref={element => {
                   usernameInput.ref(element);
                   usernameField.current = element;
                 }}

@@ -6,7 +6,12 @@ import { saveTypedClock } from "./missing-clock-flow";
 const markings: TurnoClockMarks = ["08:00", "12:00", "13:00", "17:24"];
 const workspace = { id: "plan", revision: 4 };
 const signal = new AbortController().signal;
-const preview = (canApply: boolean) => ({ previewId: "a".repeat(64), canApply, validationIssues: canApply ? [] : [{ code: "X", message: "Fecha depois do horário da loja." }] }) as unknown as TurnoSwapPreviewDto;
+const preview = (canApply: boolean) =>
+  ({
+    previewId: "a".repeat(64),
+    canApply,
+    validationIssues: canApply ? [] : [{ code: "X", message: "Fecha depois do horário da loja." }],
+  }) as unknown as TurnoSwapPreviewDto;
 const saved = { id: "plan", revision: 5 } as EscalaWorkspace;
 
 function transport(entries: unknown[], answers: Record<string, unknown>) {
@@ -40,8 +45,9 @@ describe("saving a typed clock", () => {
   });
 
   it("reports an unavailable clock instead of trying to register it", async () => {
-    await expect(saveTypedClock({ ...base, confirmedRegistration: true,
-      ...transport([{ code: 1520, markings, unavailableReason: "A saída passa do fechamento." }], {}) })).rejects.toThrow(/fechamento/);
+    await expect(
+      saveTypedClock({ ...base, confirmedRegistration: true, ...transport([{ code: 1520, markings, unavailableReason: "A saída passa do fechamento." }], {}) }),
+    ).rejects.toThrow(/fechamento/);
   });
 
   it("returns the review and writes nothing when the preview cannot be applied", async () => {

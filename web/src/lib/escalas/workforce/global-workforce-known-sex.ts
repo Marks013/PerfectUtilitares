@@ -19,7 +19,8 @@ export async function readKnownEmployeeSex(tx: Prisma.TransactionClient, tenantI
     if (typeof branchCode !== "string" || !Array.isArray(employees)) continue;
     const branch = canonicalBranchCode(branchCode);
     for (const person of employees as { registration?: unknown; sex?: unknown }[]) {
-      if (typeof person?.registration === "string" && (person.sex === "M" || person.sex === "F")) known.set(knownSexKey(branch, person.registration), person.sex);
+      if (typeof person?.registration === "string" && (person.sex === "M" || person.sex === "F"))
+        known.set(knownSexKey(branch, person.registration), person.sex);
     }
   }
   return known;

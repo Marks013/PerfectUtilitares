@@ -16,10 +16,7 @@ export default async function SeoAdminPage() {
     redirect("/dashboard");
   }
 
-  const [search, vitals] = await Promise.all([
-    getSearchConsoleSnapshot(),
-    getWebVitalsSnapshot(),
-  ]);
+  const [search, vitals] = await Promise.all([getSearchConsoleSnapshot(), getWebVitalsSnapshot()]);
 
   return <SeoMonitoringDashboard search={search} vitals={vitals} />;
 }

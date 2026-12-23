@@ -8,8 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: vi.fn().mockResolvedValue(null),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
   methodNotAllowed: (allowed: string[]) =>
     new Response(null, {
       status: 405,
@@ -63,10 +62,7 @@ describe("Unimed generated PDF API", () => {
   it("requires document permission before reading a job", async () => {
     mocks.requireUnimedAccess.mockResolvedValue({
       ok: false,
-      response: Response.json(
-        { error: { code: "UNIMED_FORBIDDEN" } },
-        { status: 403 },
-      ),
+      response: Response.json({ error: { code: "UNIMED_FORBIDDEN" } }, { status: 403 }),
     });
 
     const response = await GET(request(), context());
@@ -89,11 +85,7 @@ describe("Unimed generated PDF API", () => {
     expect(response.status).toBe(202);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("retry-after")).toBe("1");
-    expect(mocks.getUnimedDocumentPdf).toHaveBeenCalledWith(
-      "tenant-test-123",
-      "module-session-test-123",
-      "pdf-job-test-123",
-    );
+    expect(mocks.getUnimedDocumentPdf).toHaveBeenCalledWith("tenant-test-123", "module-session-test-123", "pdf-job-test-123");
     await expect(response.json()).resolves.toEqual({
       job: { id: "pdf-job-test-123", progress: 25, status: "RUNNING" },
     });
@@ -140,9 +132,7 @@ describe("Unimed generated PDF API", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/pdf");
-    expect(response.headers.get("content-disposition")).toBe(
-      'attachment; filename="unimed-rn561.pdf"',
-    );
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="unimed-rn561.pdf"');
     expect(response.headers.get("content-length")).toBe(String(bytes.length));
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");

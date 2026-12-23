@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null), findUsers: vi.fn(), groupBy: vi.fn() }));
@@ -60,20 +56,24 @@ describe("/api/admin/usage route", () => {
       nextCursor: "member-149",
     });
     expect(body.users).toHaveLength(50);
-    expect(mocks.findUsers).toHaveBeenCalledWith(expect.objectContaining({
-      take: 51,
-      orderBy: { id: "asc" },
-      where: {
-        id: { gt: "member-099" },
-        OR: [{ name: { contains: "Nome\\_", mode: "insensitive" } }, { email: { contains: "Nome\\_", mode: "insensitive" } }],
-      },
-    }));
-    expect(mocks.groupBy).toHaveBeenCalledWith(expect.objectContaining({
-      where: {
-        userId: { in: rows.slice(0, 50).map(({ id }) => id) },
-        date: { gte: expect.any(Date), lt: expect.any(Date) },
-      },
-    }));
+    expect(mocks.findUsers).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 51,
+        orderBy: { id: "asc" },
+        where: {
+          id: { gt: "member-099" },
+          OR: [{ name: { contains: "Nome\\_", mode: "insensitive" } }, { email: { contains: "Nome\\_", mode: "insensitive" } }],
+        },
+      }),
+    );
+    expect(mocks.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: { in: rows.slice(0, 50).map(({ id }) => id) },
+          date: { gte: expect.any(Date), lt: expect.any(Date) },
+        },
+      }),
+    );
   });
 
   it("walks back from a page and denies the same query after an admin is blocked", async () => {
@@ -88,10 +88,12 @@ describe("/api/admin/usage route", () => {
       nextCursor: "member-102",
       users: [{ id: "member-101" }, { id: "member-102" }],
     });
-    expect(mocks.findUsers).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: { lt: "member-103" } },
-      orderBy: { id: "desc" },
-    }));
+    expect(mocks.findUsers).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { lt: "member-103" } },
+        orderBy: { id: "desc" },
+      }),
+    );
     mocks.auth.mockResolvedValueOnce({ user: { ...user, status: "BLOCKED" } });
     expect((await GET(req)).status).toBe(403);
     expect(mocks.findUsers).toHaveBeenCalledTimes(1);
@@ -109,14 +111,8 @@ describe("/api/admin/usage route", () => {
     expect(mocks.groupBy).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { method: "GET", handler: GET },
-  ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+  it.each([{ method: "GET", handler: GET }])("rejects unauthenticated $method requests", async ({ method, handler }) => {
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
   it.each([
@@ -124,11 +120,6 @@ describe("/api/admin/usage route", () => {
     { method: "PATCH", handler: PATCH, allow: "GET" },
     { method: "DELETE", handler: DELETE, allow: "GET" },
   ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

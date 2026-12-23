@@ -107,13 +107,13 @@ export function drawEventAdjustmentReport(doc: PDFKit.PDFDocument, report: Event
 
   page();
   paragraph("565 — Bonus Convenc. SINDECOMU | 901 — Indenização Compensatória", true);
-  paragraph(`Competências: ${report.competencies.map((item) => competencyLabel(item.month, item.year)).join(", ")}`);
+  paragraph(`Competências: ${report.competencies.map(item => competencyLabel(item.month, item.year)).join(", ")}`);
   if (report.excludeAbsentLatest) paragraph(`Filtro de presença: somente colaboradores com base em ${report.competencies.at(-1)?.key.replace("-", "/")}.`);
   paragraph(
     `Bônus Sindicato 565: histórico ${money(report.settings.bonusOldValueCents)} por unidade; novo ${money(report.settings.bonusNewValueCents)}. Indenização Domingo 901: histórico ${money(report.settings.sundayOldValueCents)} por domingo; novo ${money(report.settings.sundayNewValueCents)}.`,
   );
   for (const override of report.settings.historicOverrides) {
-    const competency = report.competencies.find((item) => item.key === override.competencyKey);
+    const competency = report.competencies.find(item => item.key === override.competencyKey);
     paragraph(
       `Histórico específico ${competency ? competencyLabel(competency.month, competency.year) : override.competencyKey}: bônus ${money(override.bonusOldValueCents)}; domingo ${money(override.sundayOldValueCents)}.`,
     );
@@ -157,8 +157,8 @@ export function drawEventAdjustmentReport(doc: PDFKit.PDFDocument, report: Event
       identity(employee);
       activeEmployee = employee;
       for (const competency of report.competencies) {
-        const month = employee.months.find((item) => item.competency.key === competency.key);
-        const historic = report.settings.historicOverrides.find((item) => item.competencyKey === competency.key);
+        const month = employee.months.find(item => item.competency.key === competency.key);
+        const historic = report.settings.historicOverrides.find(item => item.competencyKey === competency.key);
         for (const event of ["565", "901"] as const) {
           const result = event === "565" ? month?.bonus565 : month?.indemnity901;
           const oldValue =

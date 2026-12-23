@@ -27,13 +27,18 @@ const now = new Date("2026-11-05T18:00:00Z");
 const older = new Date("2026-11-05T17:55:00Z");
 const snapshot = { id: "job-1", status: "RUNNING", updatedAt: older, recoveryAttempt: 0 };
 const row = {
-  ...snapshot, expiresAt: new Date("2026-11-05T18:10:00Z"),
+  ...snapshot,
+  expiresAt: new Date("2026-11-05T18:10:00Z"),
   operation: "COMPRESS",
-  principalKey: "principal-key", artifacts: [{ id: "input-1" }],
+  principalKey: "principal-key",
+  artifacts: [{ id: "input-1" }],
 };
 const failedDelivery = {
-  state: "failed", completedOn: older, data: { jobId: row.id },
-  groupId: row.principalKey, groupTier: "authenticated",
+  state: "failed",
+  completedOn: older,
+  data: { jobId: row.id },
+  groupId: row.principalKey,
+  groupTier: "authenticated",
 };
 const queue = { findJobs: mocks.findJobs, send: mocks.send };
 const run = () => reconcileInterruptedPdfJobs(queue, undefined, now);
@@ -45,7 +50,7 @@ beforeEach(() => {
   mocks.updateMany.mockResolvedValue({ count: 1 });
   mocks.txUpdate.mockResolvedValue({ count: 1 });
   mocks.send.mockResolvedValue("delivery-job-1-1");
-  mocks.transaction.mockImplementation((work) => work({ pdfJob: { updateMany: mocks.txUpdate } }));
+  mocks.transaction.mockImplementation(work => work({ pdfJob: { updateMany: mocks.txUpdate } }));
 });
 
 describe("reconcileInterruptedPdfJobs", () => {
@@ -56,15 +61,23 @@ describe("reconcileInterruptedPdfJobs", () => {
     expect(mocks.txUpdate).toHaveBeenCalledExactlyOnceWith({
       where: { ...snapshot, expiresAt: { gt: now } },
       data: {
-        status: "QUEUED", recoveryAttempt: 1, startedAt: null, completedAt: null,
-        errorCode: null, errorMessage: null, progress: 0,
+        status: "QUEUED",
+        recoveryAttempt: 1,
+        startedAt: null,
+        completedAt: null,
+        errorCode: null,
+        errorMessage: null,
+        progress: 0,
         expiresAt: new Date("2026-11-05T18:50:00Z"),
       },
     });
-    expect(mocks.send).toHaveBeenCalledExactlyOnceWith("perfect-pdf-processing",
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
+      "perfect-pdf-processing",
       { jobId: "job-1", recoveryAttempt: 1 },
       {
-        id: "delivery-job-1-1", retryLimit: 0, retentionSeconds: 3_000,
+        id: "delivery-job-1-1",
+        retryLimit: 0,
+        retentionSeconds: 3_000,
         group: { id: row.principalKey, tier: "authenticated" },
         db: { executeSql: expect.any(Function) },
       },
@@ -90,10 +103,17 @@ describe("reconcileInterruptedPdfJobs", () => {
       where: { ...snapshot, expiresAt: { gt: now } },
       data: expect.objectContaining({ status: "QUEUED", recoveryAttempt: 1, expiresAt: new Date("2026-11-05T19:10:00Z") }),
     });
-    expect(mocks.send).toHaveBeenCalledExactlyOnceWith("perfect-pdf-processing", { jobId: row.id, recoveryAttempt: 1 }, expect.objectContaining({
-      priority: 1, expireInSeconds: 2_400, retryLimit: 0, retentionSeconds: 4_200,
-      group: { id: row.principalKey, tier: "authenticated" },
-    }));
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
+      "perfect-pdf-processing",
+      { jobId: row.id, recoveryAttempt: 1 },
+      expect.objectContaining({
+        priority: 1,
+        expireInSeconds: 2_400,
+        retryLimit: 0,
+        retentionSeconds: 4_200,
+        group: { id: row.principalKey, tier: "authenticated" },
+      }),
+    );
   });
 
   it("keeps a terminal Office interruption visible for the ordinary result window", async () => {
@@ -103,9 +123,11 @@ describe("reconcileInterruptedPdfJobs", () => {
     await run();
 
     expect(mocks.send).not.toHaveBeenCalled();
-    expect(mocks.updateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "FAILED", expiresAt: new Date("2026-11-05T18:10:00Z") }),
-    }));
+    expect(mocks.updateMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED", expiresAt: new Date("2026-11-05T18:10:00Z") }),
+      }),
+    );
   });
 
   it("rejects the transaction if the recovery delivery was not created", async () => {
@@ -114,28 +136,28 @@ describe("reconcileInterruptedPdfJobs", () => {
     expect(mocks.updateMany).not.toHaveBeenCalled();
   });
 
-  it.each(["cancelled", "completed"])("closes %s deliveries without recovery", async (state) => {
+  it.each(["cancelled", "completed"])("closes %s deliveries without recovery", async state => {
     mocks.findJobs.mockResolvedValue([{ ...failedDelivery, state }]);
     await run();
     expect(mocks.send).not.toHaveBeenCalled();
     expect(mocks.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: snapshot,
       data: expect.objectContaining({
-        status: "FAILED", errorCode: "PDF_PROCESSING_INTERRUPTED", completedAt: now,
+        status: "FAILED",
+        errorCode: "PDF_PROCESSING_INTERRUPTED",
+        completedAt: now,
       }),
     });
   });
 
-  it.each([
-    { recoveryAttempt: 1 }, { expiresAt: older }, { artifacts: [] }, { status: "QUEUED" },
-  ])("does not recover an ineligible job %o", async (override) => {
+  it.each([{ recoveryAttempt: 1 }, { expiresAt: older }, { artifacts: [] }, { status: "QUEUED" }])("does not recover an ineligible job %o", async override => {
     mocks.findMany.mockResolvedValue([{ ...row, ...override }]);
     await run();
     expect(mocks.send).not.toHaveBeenCalled();
     expect(mocks.updateMany).toHaveBeenCalledOnce();
   });
 
-  it.each(["active", "retry", "created"])("keeps a delivery in state %s", async (state) => {
+  it.each(["active", "retry", "created"])("keeps a delivery in state %s", async state => {
     mocks.findJobs.mockResolvedValue([{ ...failedDelivery, state }]);
     await run();
     expect(mocks.send).not.toHaveBeenCalled();
@@ -143,8 +165,7 @@ describe("reconcileInterruptedPdfJobs", () => {
   });
 
   it("allows recent settlement and queue publication to finish", async () => {
-    mocks.findJobs.mockResolvedValueOnce([{ ...failedDelivery, completedOn: now }])
-      .mockResolvedValueOnce([]);
+    mocks.findJobs.mockResolvedValueOnce([{ ...failedDelivery, completedOn: now }]).mockResolvedValueOnce([]);
     await run();
     await run();
     expect(mocks.updateMany).not.toHaveBeenCalled();
@@ -156,10 +177,12 @@ describe("reconcileInterruptedPdfJobs", () => {
     mocks.findMany.mockResolvedValue([{ ...row, ...abandoned }]);
     mocks.findJobs.mockResolvedValue([]);
     await run();
-    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: abandoned,
-      data: expect.objectContaining({ status: "FAILED", errorCode: "PDF_PROCESSING_INTERRUPTED" }),
-    }));
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: abandoned,
+        data: expect.objectContaining({ status: "FAILED", errorCode: "PDF_PROCESSING_INTERRUPTED" }),
+      }),
+    );
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
@@ -167,9 +190,12 @@ describe("reconcileInterruptedPdfJobs", () => {
     mocks.findMany.mockResolvedValue(Array.from({ length: 50 }, (_, i) => ({ ...row, id: String(i) })));
     mocks.findJobs.mockResolvedValue([{ state: "retry" }]);
     await expect(reconcileInterruptedPdfJobs(queue, "cursor", now)).resolves.toBe("49");
-    expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      take: 50, where: expect.objectContaining({ id: { gt: "cursor" } }),
-    }));
+    expect(mocks.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 50,
+        where: expect.objectContaining({ id: { gt: "cursor" } }),
+      }),
+    );
   });
 
   it("does not infer a missing delivery from a database error", async () => {

@@ -19,13 +19,16 @@ describe("synthetic solver benchmark calendar", () => {
   });
   it("keeps synthetic managers and supervisors untimed without fixed weekend rest", () => {
     const input = syntheticInput({
-      id: "branch-115-six-weeks-untimed", people: 115, weeks: 6, untimedLeaders: true,
+      id: "branch-115-six-weeks-untimed",
+      people: 115,
+      weeks: 6,
+      untimedLeaders: true,
     });
-    const leaders = input.employees.filter((person) => person.role === "Gerente" || person.role === "Encarregado");
+    const leaders = input.employees.filter(person => person.role === "Gerente" || person.role === "Encarregado");
     expect(input.endDate).toBe("2026-12-12");
     expect(input.employees).toHaveLength(115);
     expect(leaders).toHaveLength(10);
-    expect(leaders.some((person) => person.role === "Gerente")).toBe(true);
+    expect(leaders.some(person => person.role === "Gerente")).toBe(true);
     for (const leader of leaders) {
       expect(leader.scheduleMode).toBe("UNTIMED");
       expect(leader.shiftIds).toEqual([]);
@@ -33,7 +36,7 @@ describe("synthetic solver benchmark calendar", () => {
       expect(leader.fixedOffDays).toEqual([]);
       expect(leader.offMode).toBe("VARIABLE");
     }
-    expect(input.employees.filter((person) => person.scheduleMode === "TIMED")).toHaveLength(105);
+    expect(input.employees.filter(person => person.scheduleMode === "TIMED")).toHaveLength(105);
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
   });
 });

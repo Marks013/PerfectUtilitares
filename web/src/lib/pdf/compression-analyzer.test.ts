@@ -8,18 +8,11 @@ import { PDFDocument, PDFName, PDFNumber, StandardFonts } from "pdf-lib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:child_process", { spy: true });
-import {
-  analyzePdfCompressionProfile,
-  parsePdfImagesList,
-  selectCompressionSamplePages,
-} from "@/lib/pdf/compression-analyzer";
+import { analyzePdfCompressionProfile, parsePdfImagesList, selectCompressionSamplePages } from "@/lib/pdf/compression-analyzer";
 import { summarizeSelectableTextPages } from "@/lib/pdf/compression-detection";
 
 const temporaryDirectories: string[] = [];
-const RGB_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAFUlEQVR4nGP8//8/A27AhEduBEsDAKXjAxF9kqZqAAAAAElFTkSuQmCC",
-  "base64",
-);
+const RGB_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAFUlEQVR4nGP8//8/A27AhEduBEsDAKXjAxF9kqZqAAAAAElFTkSuQmCC", "base64");
 
 afterEach(async () => {
   while (temporaryDirectories.length) {
@@ -28,11 +21,7 @@ afterEach(async () => {
   }
 });
 
-async function makeSyntheticPdf(options: {
-  image?: boolean;
-  text?: boolean;
-  userUnit?: number;
-}) {
+async function makeSyntheticPdf(options: { image?: boolean; text?: boolean; userUnit?: number }) {
   const directory = await mkdtemp(join(tmpdir(), "pdf-compression-analyzer-"));
   temporaryDirectories.push(directory);
   const path = join(directory, "input.pdf");
@@ -71,10 +60,7 @@ async function makeBlankPdf(pageCount: number) {
   return path;
 }
 
-async function withFakePdfImages<T>(
-  output: string,
-  callback: () => Promise<T>,
-): Promise<T> {
+async function withFakePdfImages<T>(output: string, callback: () => Promise<T>): Promise<T> {
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
@@ -105,12 +91,8 @@ describe("server PDF compression analyzer", () => {
   it("samples small and large documents deterministically", () => {
     expect(selectCompressionSamplePages(3)).toEqual([1, 2, 3]);
     expect(selectCompressionSamplePages(10)).toEqual([1, 3, 6, 8, 10]);
-    expect(selectCompressionSamplePages(185)).toEqual([
-      1, 32, 62, 93, 124, 154, 185,
-    ]);
-    expect(selectCompressionSamplePages(300)).toEqual([
-      1, 38, 76, 113, 151, 188, 225, 263, 300,
-    ]);
+    expect(selectCompressionSamplePages(185)).toEqual([1, 32, 62, 93, 124, 154, 185]);
+    expect(selectCompressionSamplePages(300)).toEqual([1, 38, 76, 113, 151, 188, 225, 263, 300]);
   });
 
   it("não confunde texto isolado com uma camada OCR representativa", () => {
@@ -149,9 +131,7 @@ ${PDFIMAGES_HEADER}
     const output = `${PDFIMAGES_HEADER}
    1     0 image     200   200  rgb     3   8  jpeg   no       10  0   200   200  24K  0.5%`;
 
-    const profile = await withFakePdfImages(output, () =>
-      analyzePdfCompressionProfile(path),
-    );
+    const profile = await withFakePdfImages(output, () => analyzePdfCompressionProfile(path));
 
     expect(profile).toMatchObject({
       pageCount: 1,
@@ -178,9 +158,7 @@ ${PDFIMAGES_HEADER}
     const output = `${PDFIMAGES_HEADER}
    1     0 image     200   200  gray    1   1  jbig2  no       10  0   200   200  24K  0.5%`;
 
-    const profile = await withFakePdfImages(output, () =>
-      analyzePdfCompressionProfile(path),
-    );
+    const profile = await withFakePdfImages(output, () => analyzePdfCompressionProfile(path));
 
     expect(profile).toMatchObject({
       contentKind: "SCANNED_OCR",
@@ -204,10 +182,7 @@ ${PDFIMAGES_HEADER}
       return `${String(page).padStart(4)}     0 image     200   200  ${color}    ${components}   ${bits}  ${encoding}  no       10  0   200   200  24K  0.5%`;
     }).join("\n");
 
-    const profile = await withFakePdfImages(
-      `${PDFIMAGES_HEADER}\n${rows}`,
-      () => analyzePdfCompressionProfile(path),
-    );
+    const profile = await withFakePdfImages(`${PDFIMAGES_HEADER}\n${rows}`, () => analyzePdfCompressionProfile(path));
 
     expect(profile.sampledPages).toEqual([1, 3, 6, 8, 10]);
     expect(profile.imageCount).toBe(10);
@@ -223,8 +198,13 @@ ${PDFIMAGES_HEADER}
    1     1 image    300   300  rgb     3   8  jpeg   no       11  0   300   300  24K  0.5%`;
     const profile = await withFakePdfImages(output, () => analyzePdfCompressionProfile(path));
     expect(profile).toMatchObject({
-      sourceDpi: 150, maximumDpi: 150, minimumDpi: 150, fullPageImageRatio: 1,
-      imageCount: 1, predominantImageEncoding: "JPEG", colorMode: "COLOR",
+      sourceDpi: 150,
+      maximumDpi: 150,
+      minimumDpi: 150,
+      fullPageImageRatio: 1,
+      imageCount: 1,
+      predominantImageEncoding: "JPEG",
+      colorMode: "COLOR",
     });
   });
 
@@ -233,9 +213,7 @@ ${PDFIMAGES_HEADER}
     const output = `${PDFIMAGES_HEADER}
    1     0 image     100   100  gray    1   8  flate  no       10  0   200   200  24K  0.5%`;
 
-    const profile = await withFakePdfImages(output, () =>
-      analyzePdfCompressionProfile(path),
-    );
+    const profile = await withFakePdfImages(output, () => analyzePdfCompressionProfile(path));
 
     expect(profile.contentKind).toBe("MIXED");
     expect(profile.fullPageImageRatio).toBe(0);
@@ -246,9 +224,7 @@ ${PDFIMAGES_HEADER}
 
   it("classifies a text-only PDF as VECTOR without requiring host Poppler", async () => {
     const path = await makeSyntheticPdf({ text: true });
-    const profile = await withFakePdfImages(PDFIMAGES_HEADER, () =>
-      analyzePdfCompressionProfile(path),
-    );
+    const profile = await withFakePdfImages(PDFIMAGES_HEADER, () => analyzePdfCompressionProfile(path));
 
     expect(profile).toMatchObject({
       pageCount: 1,

@@ -32,7 +32,11 @@ export function ReajusteSalarialAccessLogoutButton() {
         <LockKeyhole className="size-4" aria-hidden="true" />
         {busy ? "Bloqueando..." : "Bloquear módulo"}
       </button>
-      {error ? <p role="alert" className="max-w-xs rounded-xl border app-border-danger app-bg-danger-soft p-2 text-sm app-text-danger">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="max-w-xs rounded-xl border app-border-danger app-bg-danger-soft p-2 text-sm app-text-danger">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

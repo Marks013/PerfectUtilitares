@@ -15,12 +15,12 @@ function refuse(): never {
 export async function openStoredPdfFile(storageKey: string) {
   const target = resolveInsideStorage(storageKey);
   const expected = path.join(await realpath(getPdfStorageRoot()), path.relative(getPdfStorageRoot(), target));
-  if (await realpath(target) !== expected) refuse();
+  if ((await realpath(target)) !== expected) refuse();
   // NONBLOCK: a named pipe planted in place of the file must not hang the reader.
   const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     // Checked again on the open descriptor, so a folder swapped in between is caught.
-    if (process.platform === "linux" && await readlink(`/proc/self/fd/${handle.fd}`) !== expected) refuse();
+    if (process.platform === "linux" && (await readlink(`/proc/self/fd/${handle.fd}`)) !== expected) refuse();
     if (!(await handle.stat()).isFile()) refuse();
     return handle;
   } catch (error) {

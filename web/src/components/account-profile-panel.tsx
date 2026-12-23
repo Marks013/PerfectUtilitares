@@ -13,12 +13,7 @@ import styles from "./account.module.css";
 import { dangerNotice } from "@/components/ui/classes";
 
 const profileSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Informe seu nome.")
-    .min(2, "O nome deve ter pelo menos 2 caracteres.")
-    .max(80, "O nome deve ter no máximo 80 caracteres."),
+  name: z.string().trim().min(1, "Informe seu nome.").min(2, "O nome deve ter pelo menos 2 caracteres.").max(80, "O nome deve ter no máximo 80 caracteres."),
 });
 
 const passwordSchema = z
@@ -32,7 +27,7 @@ const passwordSchema = z
       .refine(fitsBcryptPassword, "A nova senha deve ter no máximo 72 bytes em UTF-8; acentos e emojis ocupam mais de um byte."),
     confirmPassword: z.string().min(1, "Confirme a nova senha."),
   })
-  .refine((value) => value.newPassword === value.confirmPassword, {
+  .refine(value => value.newPassword === value.confirmPassword, {
     path: ["confirmPassword"],
     message: "As senhas não conferem. Digite a mesma senha nos dois campos.",
   });
@@ -45,15 +40,7 @@ async function getErrorMessage(response: Response) {
   return readResponseErrorMessage(response, "Não foi possível atualizar sua conta. Revise os dados e tente novamente.");
 }
 
-export function AccountProfilePanel({
-  name,
-  email,
-  role,
-}: {
-  name: string;
-  email: string;
-  role: "ADMIN" | "OPERATOR";
-}) {
+export function AccountProfilePanel({ name, email, role }: { name: string; email: string; role: "ADMIN" | "OPERATOR" }) {
   const router = useRouter();
   const profileForm = useForm<ProfileValues>({
     resolver: zodResolver(profileSchema),
@@ -112,23 +99,17 @@ export function AccountProfilePanel({
 
   return (
     <div className={styles.panels}>
-      <form
-        onSubmit={profileForm.handleSubmit((values) =>
-          profileMutation.mutate(values),
-        )}
-        aria-labelledby="account-profile-title"
-        className={styles.panel}
-      >
+      <form onSubmit={profileForm.handleSubmit(values => profileMutation.mutate(values))} aria-labelledby="account-profile-title" className={styles.panel}>
         <div className={styles.panelHead}>
           <span className={styles.icon}>
             <UserRound className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 id="account-profile-title" className="text-base font-semibold app-text">Perfil</h2>
+            <h2 id="account-profile-title" className="text-base font-semibold app-text">
+              Perfil
+            </h2>
             <p className="mt-1 text-sm app-text-muted">{email}</p>
-            <p className="mt-1 text-xs font-medium uppercase app-text-muted">
-              {role === "ADMIN" ? "Administrador" : "Operador"}
-            </p>
+            <p className="mt-1 text-xs font-medium uppercase app-text-muted">{role === "ADMIN" ? "Administrador" : "Operador"}</p>
           </div>
         </div>
 
@@ -159,78 +140,45 @@ export function AccountProfilePanel({
           </p>
         ) : null}
 
-        <button
-          type="submit"
-          disabled={profileMutation.isPending}
-          className={styles.action}
-        >
+        <button type="submit" disabled={profileMutation.isPending} className={styles.action}>
           <Save className="size-4" aria-hidden="true" />
           {profileMutation.isPending ? "Salvando..." : "Salvar nome"}
         </button>
       </form>
 
-      <form
-        onSubmit={passwordForm.handleSubmit((values) =>
-          passwordMutation.mutate(values),
-        )}
-        aria-labelledby="account-password-title"
-        className={styles.panel}
-      >
+      <form onSubmit={passwordForm.handleSubmit(values => passwordMutation.mutate(values))} aria-labelledby="account-password-title" className={styles.panel}>
         <div className={styles.panelHead}>
           <span className={styles.icon}>
             <KeyRound className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 id="account-password-title" className="text-base font-semibold app-text">Senha</h2>
-            <p className="mt-1 text-sm app-text-muted">
-              Confirme sua senha atual antes de trocar.
-            </p>
+            <h2 id="account-password-title" className="text-base font-semibold app-text">
+              Senha
+            </h2>
+            <p className="mt-1 text-sm app-text-muted">Confirme sua senha atual antes de trocar.</p>
           </div>
         </div>
 
         <label className={styles.field}>
           Senha atual
-          <input
-            type="password"
-            autoComplete="current-password"
-            maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
-            {...passwordForm.register("currentPassword")}
-          />
+          <input type="password" autoComplete="current-password" maxLength={BCRYPT_PASSWORD_MAX_LENGTH} {...passwordForm.register("currentPassword")} />
         </label>
         {passwordForm.formState.errors.currentPassword ? (
-          <p className="mt-1 text-xs app-text-danger">
-            {passwordForm.formState.errors.currentPassword.message}
-          </p>
+          <p className="mt-1 text-xs app-text-danger">{passwordForm.formState.errors.currentPassword.message}</p>
         ) : null}
 
         <label className={styles.field}>
           Nova senha
-          <input
-            type="password"
-            autoComplete="new-password"
-            maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
-            {...passwordForm.register("newPassword")}
-          />
+          <input type="password" autoComplete="new-password" maxLength={BCRYPT_PASSWORD_MAX_LENGTH} {...passwordForm.register("newPassword")} />
         </label>
-        {passwordForm.formState.errors.newPassword ? (
-          <p className="mt-1 text-xs app-text-danger">
-            {passwordForm.formState.errors.newPassword.message}
-          </p>
-        ) : null}
+        {passwordForm.formState.errors.newPassword ? <p className="mt-1 text-xs app-text-danger">{passwordForm.formState.errors.newPassword.message}</p> : null}
 
         <label className={styles.field}>
           Confirmar nova senha
-          <input
-            type="password"
-            autoComplete="new-password"
-            maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
-            {...passwordForm.register("confirmPassword")}
-          />
+          <input type="password" autoComplete="new-password" maxLength={BCRYPT_PASSWORD_MAX_LENGTH} {...passwordForm.register("confirmPassword")} />
         </label>
         {passwordForm.formState.errors.confirmPassword ? (
-          <p className="mt-1 text-xs app-text-danger">
-            {passwordForm.formState.errors.confirmPassword.message}
-          </p>
+          <p className="mt-1 text-xs app-text-danger">{passwordForm.formState.errors.confirmPassword.message}</p>
         ) : null}
 
         {passwordMutation.isError ? (
@@ -246,11 +194,7 @@ export function AccountProfilePanel({
           </p>
         ) : null}
 
-        <button
-          type="submit"
-          disabled={passwordMutation.isPending}
-          className={styles.action}
-        >
+        <button type="submit" disabled={passwordMutation.isPending} className={styles.action}>
           <KeyRound className="size-4" aria-hidden="true" />
           {passwordMutation.isPending ? "Atualizando..." : "Trocar senha"}
         </button>

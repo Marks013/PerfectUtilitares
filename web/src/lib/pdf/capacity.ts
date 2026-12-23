@@ -1,10 +1,7 @@
 import type { PdfOperation, Prisma } from "@/generated/prisma/client";
 import { getPdfQueuedExpiry } from "@/lib/pdf/office-queue-budget";
 import { prisma } from "@/lib/prisma";
-import {
-  assertResourceCapacity,
-  ResourceCapacityError,
-} from "@/lib/system/resource-capacity";
+import { assertResourceCapacity, ResourceCapacityError } from "@/lib/system/resource-capacity";
 
 const GIB = 1024 ** 3;
 const ACTIVE_STATUSES = ["QUEUED", "RUNNING"] as const;
@@ -16,14 +13,9 @@ function readPositiveInteger(value: string | undefined, fallback: number) {
 
 function getQueueLimits() {
   return {
-    maxActiveInputBytes: BigInt(
-      readPositiveInteger(process.env.PDF_MAX_ACTIVE_INPUT_BYTES, 4 * GIB),
-    ),
+    maxActiveInputBytes: BigInt(readPositiveInteger(process.env.PDF_MAX_ACTIVE_INPUT_BYTES, 4 * GIB)),
     maxActiveJobs: readPositiveInteger(process.env.PDF_MAX_ACTIVE_JOBS, 12),
-    maxPublicActiveJobs: readPositiveInteger(
-      process.env.PDF_MAX_PUBLIC_ACTIVE_JOBS,
-      2,
-    ),
+    maxPublicActiveJobs: readPositiveInteger(process.env.PDF_MAX_PUBLIC_ACTIVE_JOBS, 2),
   };
 }
 
@@ -44,22 +36,14 @@ async function acquireAdmissionLock(tx: Prisma.TransactionClient, key: string) {
   `;
 }
 
-export async function acquirePdfJobLock(
-  tx: Prisma.TransactionClient,
-  jobId: string,
-) {
+export async function acquirePdfJobLock(tx: Prisma.TransactionClient, jobId: string) {
   await acquireAdmissionLock(tx, `pdf:job:${jobId}`);
 }
 
 export function getPdfWorkingSetMultiplier(operation: string) {
   if (operation === "COMPRESS" || operation === "PDF_TO_JPG") return 8;
   if (operation === "JPG_TO_PDF") return 6;
-  if (
-    operation === "PDF_TO_WORD" ||
-    operation === "PDF_TO_EXCEL" ||
-    operation === "WORD_TO_PDF" ||
-    operation === "EXCEL_TO_PDF"
-  ) {
+  if (operation === "PDF_TO_WORD" || operation === "PDF_TO_EXCEL" || operation === "WORD_TO_PDF" || operation === "EXCEL_TO_PDF") {
     return 5;
   }
   return 3;
@@ -76,23 +60,18 @@ type CreatePdfDraftRequest = {
   userId: string | null;
 };
 
-export async function createPdfDraftWithCapacity(
-  request: CreatePdfDraftRequest,
-) {
+export async function createPdfDraftWithCapacity(request: CreatePdfDraftRequest) {
   const limits = getQueueLimits();
 
   return prisma.$transaction(
-    async (tx) => {
+    async tx => {
       await acquireAdmissionLock(tx, `pdf:principal:${request.principalKey}`);
 
       if (!request.isAuthenticated) {
         const openJobs = await tx.pdfJob.count({
           where: {
             principalKey: request.principalKey,
-            OR: [
-              { status: "DRAFT", expiresAt: { gt: new Date() } },
-              { status: { in: [...ACTIVE_STATUSES] } },
-            ],
+            OR: [{ status: "DRAFT", expiresAt: { gt: new Date() } }, { status: { in: [...ACTIVE_STATUSES] } }],
           },
         });
         if (openJobs >= limits.maxPublicActiveJobs) {
@@ -116,11 +95,14 @@ export async function createPdfDraftWithCapacity(
   );
 }
 
-export async function reservePdfJobForQueue(request: {
-  isAuthenticated: boolean;
-  jobId: string;
-  principalKey: string;
-}, publish: (tx: Prisma.TransactionClient, operation: PdfOperation) => Promise<void>) {
+export async function reservePdfJobForQueue(
+  request: {
+    isAuthenticated: boolean;
+    jobId: string;
+    principalKey: string;
+  },
+  publish: (tx: Prisma.TransactionClient, operation: PdfOperation) => Promise<void>,
+) {
   const job = await prisma.pdfJob.findUnique({
     where: { id: request.jobId },
     select: { inputBytes: true, operation: true },
@@ -134,7 +116,7 @@ export async function reservePdfJobForQueue(request: {
 
   const limits = getQueueLimits();
   return prisma.$transaction(
-    async (tx) => {
+    async tx => {
       await acquireAdmissionLock(tx, "pdf:admission:global");
       await acquireAdmissionLock(tx, `pdf:principal:${request.principalKey}`);
       await acquirePdfJobLock(tx, request.jobId);
@@ -163,18 +145,11 @@ export async function reservePdfJobForQueue(request: {
             }),
       ]);
 
-      if (
-        !request.isAuthenticated &&
-        principalActiveJobs >= limits.maxPublicActiveJobs
-      ) {
+      if (!request.isAuthenticated && principalActiveJobs >= limits.maxPublicActiveJobs) {
         throw new PdfPublicCapacityError(limits.maxPublicActiveJobs);
       }
 
-      if (
-        activeJobs >= limits.maxActiveJobs ||
-        (activeBytes._sum.inputBytes ?? 0n) + current.inputBytes >
-          limits.maxActiveInputBytes
-      ) {
+      if (activeJobs >= limits.maxActiveJobs || (activeBytes._sum.inputBytes ?? 0n) + current.inputBytes > limits.maxActiveInputBytes) {
         throw new ResourceCapacityError(
           "PDF_QUEUE_CAPACITY_REACHED",
           "A fila de documentos está cheia por alguns instantes. Aguarde a conclusão dos trabalhos em andamento e tente novamente.",

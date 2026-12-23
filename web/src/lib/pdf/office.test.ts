@@ -50,7 +50,9 @@ describe("office-to-PDF conversion boundary", () => {
     mocks.load.mockResolvedValue({ getPageCount: () => 1 });
     mocks.spawn.mockImplementation(() => childProcess("close", 0));
   });
-  afterEach(() => { vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it("validates the sandbox PDF in the same way as the local conversion", async () => {
     vi.stubEnv("PDF_OFFICE_SOCKET", "/pilot/convert.sock");
@@ -73,8 +75,7 @@ describe("office-to-PDF conversion boundary", () => {
   it("requires isolation in production even when the socket setting is missing", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("PDF_OFFICE_SOCKET", undefined);
-    await expect(convertOfficeToPdf({ jobId: "job-1", storageKey: "job-1/input/demo.docx" }))
-      .rejects.toMatchObject({ code: "OFFICE_TOOL_UNAVAILABLE" });
+    await expect(convertOfficeToPdf({ jobId: "job-1", storageKey: "job-1/input/demo.docx" })).rejects.toMatchObject({ code: "OFFICE_TOOL_UNAVAILABLE" });
     expect(mocks.spawn).not.toHaveBeenCalled();
   });
 
@@ -92,12 +93,7 @@ describe("office-to-PDF conversion boundary", () => {
     expect(Buffer.from(result).toString()).toBe("%PDF-test");
     expect(mocks.spawn).toHaveBeenCalledWith(
       "soffice",
-      expect.arrayContaining([
-        "--headless",
-        "--convert-to",
-        "pdf",
-        "/storage/job-1/input/document.docx",
-      ]),
+      expect.arrayContaining(["--headless", "--convert-to", "pdf", "/storage/job-1/input/document.docx"]),
       expect.objectContaining({
         shell: false,
         stdio: ["ignore", "ignore", "pipe"],
@@ -107,13 +103,8 @@ describe("office-to-PDF conversion boundary", () => {
     expect(env).toMatchObject({ LANG: "pt_BR.UTF-8", PATH: process.env.PATH, HOME: env.TMPDIR, TMP: env.TMPDIR, TEMP: env.TMPDIR });
     expect(env).not.toHaveProperty("DATABASE_URL");
     expect(env).not.toHaveProperty("RESEND_API_KEY");
-    expect(mocks.rm).toHaveBeenCalledWith(
-      expect.stringContaining("/storage/job-1/work/"),
-      { force: true, recursive: true },
-    );
-    expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([
-      10, 20, 70, 85, 95,
-    ]);
+    expect(mocks.rm).toHaveBeenCalledWith(expect.stringContaining("/storage/job-1/work/"), { force: true, recursive: true });
+    expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([10, 20, 70, 85, 95]);
   });
 
   it("waits for LibreOffice to close before removing an aborted attempt's work directory", async () => {
@@ -126,7 +117,9 @@ describe("office-to-PDF conversion boundary", () => {
     child.kill = vi.fn();
     child.stderr = new EventEmitter();
     let notifySpawned!: () => void;
-    const spawned = new Promise<void>((resolve) => { notifySpawned = resolve; });
+    const spawned = new Promise<void>(resolve => {
+      notifySpawned = resolve;
+    });
     mocks.spawn.mockImplementationOnce(() => {
       notifySpawned();
       return child;
@@ -176,9 +169,7 @@ describe("office-to-PDF conversion boundary", () => {
   });
 
   it("maps missing LibreOffice and non-zero exits to stable errors", async () => {
-    mocks.spawn.mockImplementationOnce(() =>
-      childProcess("error", Object.assign(new Error("missing"), { code: "ENOENT" })),
-    );
+    mocks.spawn.mockImplementationOnce(() => childProcess("error", Object.assign(new Error("missing"), { code: "ENOENT" })));
     await expect(
       convertOfficeToPdf({
         jobId: "job-1",

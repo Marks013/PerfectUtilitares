@@ -14,16 +14,9 @@ export function getPdfWorkspaceResetConfirmation(activity: PdfWorkspaceActivity)
     : "Os arquivos e resultados sairão desta tela. Deseja continuar?";
 }
 
-type PdfWorkspaceResetChild = (
-  props: { reportActivity: PdfWorkspaceActivityReporter },
-  key: number,
-) => ReactNode;
+type PdfWorkspaceResetChild = (props: { reportActivity: PdfWorkspaceActivityReporter }, key: number) => ReactNode;
 
-export function PdfWorkspaceResetBoundary({
-  children,
-}: {
-  children: ReactNode | PdfWorkspaceResetChild;
-}) {
+export function PdfWorkspaceResetBoundary({ children }: { children: ReactNode | PdfWorkspaceResetChild }) {
   const { confirm, dialog } = useConfirm();
   const [version, setVersion] = useState(0);
   const [activity, setActivity] = useState<PdfWorkspaceActivity>({
@@ -36,9 +29,7 @@ export function PdfWorkspaceResetBoundary({
   }, []);
 
   async function reset() {
-    const confirmation = controlled
-      ? getPdfWorkspaceResetConfirmation(activity)
-      : null;
+    const confirmation = controlled ? getPdfWorkspaceResetConfirmation(activity) : null;
     if (confirmation && !(await confirm(confirmation, { title: "Limpar o trabalho?", confirmLabel: "Limpar trabalho", danger: true }))) return;
     if (controlled && !activity.hasWork) {
       return;
@@ -47,26 +38,19 @@ export function PdfWorkspaceResetBoundary({
     url.searchParams.delete("job");
     window.history.replaceState(window.history.state, "", url);
     setActivity({ hasWork: false, processing: false });
-    setVersion((current) => current + 1);
+    setVersion(current => current + 1);
   }
 
   return (
     <>
       {dialog}
       <div className="flex justify-end px-4 pt-4">
-        <button
-          type="button"
-          className="pdf-secondary-button"
-          onClick={() => void reset()}
-          disabled={controlled && !activity.hasWork}
-        >
+        <button type="button" className="pdf-secondary-button" onClick={() => void reset()} disabled={controlled && !activity.hasWork}>
           <RotateCcw className="size-4" aria-hidden="true" />
           Limpar trabalho
         </button>
       </div>
-      {controlled
-        ? children({ reportActivity }, version)
-        : <Fragment key={version}>{children}</Fragment>}
+      {controlled ? children({ reportActivity }, version) : <Fragment key={version}>{children}</Fragment>}
     </>
   );
 }

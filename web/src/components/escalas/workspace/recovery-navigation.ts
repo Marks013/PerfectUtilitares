@@ -1,6 +1,13 @@
 import type { ReviewTarget } from "../review/validation-guidance";
 
-export type EscalaRecoveryContext = { employeeId?: string; date?: string; sector?: string; role?: string; start?: number; coverageView?: "minima" | "timeline" };
+export type EscalaRecoveryContext = {
+  employeeId?: string;
+  date?: string;
+  sector?: string;
+  role?: string;
+  start?: number;
+  coverageView?: "minima" | "timeline";
+};
 export type EscalaRecoveryRequest = EscalaRecoveryContext & { target: ReviewTarget; request: number };
 
 export function recoveryArea(target: ReviewTarget, context: EscalaRecoveryContext = {}): "team" | "coverage" | "roster" | "generate" | "adjustments" {
@@ -13,7 +20,7 @@ function revealRecoveryElement(element: HTMLElement): void {
   for (let current: HTMLElement | null = element; current; current = current.parentElement) {
     if (current.tagName === "DETAILS") (current as HTMLDetailsElement).open = true;
   }
-  const focus = element.tagName === "DETAILS" ? element.querySelector<HTMLElement>(":scope > summary") ?? element : element;
+  const focus = element.tagName === "DETAILS" ? (element.querySelector<HTMLElement>(":scope > summary") ?? element) : element;
   focus.scrollIntoView({ behavior: "instant", block: "start" });
   focus.focus({ preventScroll: true });
 }
@@ -26,12 +33,20 @@ export function revealRecoveryTarget(target: ReviewTarget, document: Pick<Docume
     }
     return element;
   };
-  const direct = target === "generate" ? "escala-generate-title"
-    : target === "team" && context.employeeId ? "escala-employee-editor"
-    : target === "roster" && context.employeeId ? "escala-roster-focus"
-    : target === "coverage" && context.coverageView === "minima" ? "escala-coverage-required"
-    : target === "coverage" && (context.coverageView === "timeline" || context.start !== undefined) ? "escala-coverage-timeline"
-    : target === "intervals" ? "escala-short-meal" : "";
+  const direct =
+    target === "generate"
+      ? "escala-generate-title"
+      : target === "team" && context.employeeId
+        ? "escala-employee-editor"
+        : target === "roster" && context.employeeId
+          ? "escala-roster-focus"
+          : target === "coverage" && context.coverageView === "minima"
+            ? "escala-coverage-required"
+            : target === "coverage" && (context.coverageView === "timeline" || context.start !== undefined)
+              ? "escala-coverage-timeline"
+              : target === "intervals"
+                ? "escala-short-meal"
+                : "";
   if (direct) {
     const destination = available(direct);
     if (!destination) return false;

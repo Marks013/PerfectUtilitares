@@ -2,11 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import type { PdfJob } from "@/generated/prisma/client";
 import { jsonError } from "@/lib/api/security";
-import {
-  pdfJobAccessWhere,
-  refreshPdfGuestAccess,
-  type PdfOwnerContext,
-} from "@/lib/pdf/access";
+import { pdfJobAccessWhere, refreshPdfGuestAccess, type PdfOwnerContext } from "@/lib/pdf/access";
 import { acquirePdfJobLock } from "@/lib/pdf/capacity";
 import { getPdfJobExpiry, MAX_PDF_JOB_BYTES } from "@/lib/pdf/constants";
 import { serializePdfJob } from "@/lib/pdf/serialization";
@@ -37,8 +33,7 @@ type PdfInputUpload = {
   verify?: (storageKey: string) => Promise<void>;
 };
 
-const jobNotFound = () =>
-  jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
+const jobNotFound = () => jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
 
 function storageErrorStatus(code: PdfStorageError["code"]) {
   if (code === "FILE_TOO_LARGE") return 413;
@@ -68,7 +63,7 @@ export async function receivePdfInput(input: PdfInputUpload) {
     await input.verify?.(upload.storageKey);
 
     const response = await prisma.$transaction(
-      async (tx) => {
+      async tx => {
         await acquirePdfJobLock(tx, jobId);
         const job = await tx.pdfJob.findFirst({
           where: { id: jobId, ...pdfJobAccessWhere(owner) },
@@ -103,10 +98,7 @@ export async function receivePdfInput(input: PdfInputUpload) {
           },
           include: { artifacts: { orderBy: { createdAt: "asc" } } },
         });
-        return NextResponse.json(
-          { artifactId: upload.artifactId, job: serializePdfJob(updatedJob) },
-          { status: 201 },
-        );
+        return NextResponse.json({ artifactId: upload.artifactId, job: serializePdfJob(updatedJob) }, { status: 201 });
       },
       { maxWait: 5_000, timeout: 15_000 },
     );

@@ -35,8 +35,7 @@ function send(response: ServerResponse, event: PdfProcessorEvent) {
 }
 
 function describeFailure(error: unknown) {
-  const code = error instanceof Error && "code" in error && typeof error.code === "string"
-    && /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : undefined;
+  const code = error instanceof Error && "code" in error && typeof error.code === "string" && /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : undefined;
   return {
     name: error instanceof Error ? error.name.slice(0, 128) : "Error",
     ...(code ? { code } : {}),
@@ -76,21 +75,23 @@ export function createPdfProcessorServer({ health, onFailure, run = runPdfOperat
       response.writeHead(200, { "content-type": "application/x-ndjson" });
       response.flushHeaders();
       try {
-        const result = await runWithPdfAbortSignal(controller.signal, () => run(
-          { id: request.jobId, operation: request.operation, options: request.options },
-          request.inputs.map((input) => ({ ...input, sizeBytes: BigInt(input.sizeBytes) })),
-          {
-            signal: controller.signal,
-            onProgress: async (value) => {
-              send(response, { type: "progress", value: Math.max(0, Math.min(100, value)) });
+        const result = await runWithPdfAbortSignal(controller.signal, () =>
+          run(
+            { id: request.jobId, operation: request.operation, options: request.options },
+            request.inputs.map(input => ({ ...input, sizeBytes: BigInt(input.sizeBytes) })),
+            {
+              signal: controller.signal,
+              onProgress: async value => {
+                send(response, { type: "progress", value: Math.max(0, Math.min(100, value)) });
+              },
             },
-          },
-        ));
+          ),
+        );
         send(response, {
           type: "done",
           result: {
             failedInputs: result.failedInputs,
-            outputs: result.outputs.map((output) => ({ ...output, sizeBytes: output.sizeBytes.toString() })),
+            outputs: result.outputs.map(output => ({ ...output, sizeBytes: output.sizeBytes.toString() })),
           },
         });
       } catch (error) {
@@ -111,7 +112,7 @@ export function createPdfProcessorServer({ health, onFailure, run = runPdfOperat
 
 /** Stops accepting jobs and lets the running ones finish, up to the grace period. */
 export function drainPdfProcessorServer(server: Server, graceMs: number) {
-  return new Promise<void>((resolve) => {
+  return new Promise<void>(resolve => {
     const force = setTimeout(() => server.closeAllConnections(), graceMs);
     server.close(() => {
       clearTimeout(force);

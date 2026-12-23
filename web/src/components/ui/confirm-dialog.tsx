@@ -26,16 +26,31 @@ export function useConfirm(): { confirm: (message: string, options?: ConfirmOpti
     setRequest(null);
   }, []);
 
-  useEffect(() => () => { resolver.current?.(false); resolver.current = null; }, []);
+  useEffect(
+    () => () => {
+      resolver.current?.(false);
+      resolver.current = null;
+    },
+    [],
+  );
 
-  const confirm = useCallback((message: string, options: ConfirmOptions = {}) => new Promise<boolean>((resolve) => {
-    resolver.current?.(false);
-    resolver.current = resolve;
-    setRequest({ message, ...options });
-  }), []);
+  const confirm = useCallback(
+    (message: string, options: ConfirmOptions = {}) =>
+      new Promise<boolean>(resolve => {
+        resolver.current?.(false);
+        resolver.current = resolve;
+        setRequest({ message, ...options });
+      }),
+    [],
+  );
 
   const dialog = (
-    <AlertDialog open={request !== null} onOpenChange={(open) => { if (!open) settle(false); }}>
+    <AlertDialog
+      open={request !== null}
+      onOpenChange={open => {
+        if (!open) settle(false);
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{request?.title ?? "Confirmar ação"}</AlertDialogTitle>

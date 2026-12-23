@@ -5,9 +5,15 @@ type Artifact = { id: string; kind: "INPUT" | "OUTPUT" };
 type Output = Artifact & { kind: "OUTPUT" };
 const result: Output = { id: "result-1", kind: "OUTPUT" };
 const response = (status: string, artifacts: Artifact[] = [], options?: unknown) =>
-  Response.json({ job: {
-    id: "draft", status, artifacts, progress: status === "SUCCEEDED" ? 100 : 0, options,
-  } });
+  Response.json({
+    job: {
+      id: "draft",
+      status,
+      artifacts,
+      progress: status === "SUCCEEDED" ? 100 : 0,
+      options,
+    },
+  });
 
 function setup() {
   const fetch = vi.fn<typeof globalThis.fetch>();
@@ -15,14 +21,17 @@ function setup() {
   const prepareDraft = vi.fn(async () => undefined);
   const onCanWriteDraft = vi.fn();
   const onUpdate = vi.fn();
-  const execute = (signal = new AbortController().signal) => finishPdfEditingJob<Artifact, Output>({
-    jobId: "draft", signal, prepareDraft, onCanWriteDraft, onUpdate,
-    onConnectionIssue: vi.fn(),
-    isOutput: (artifact): artifact is Output => artifact.kind === "OUTPUT",
-  });
-  const methods = () => fetch.mock.calls.map(([url, options]) =>
-    `${options?.method ?? "GET"} ${url}`,
-  );
+  const execute = (signal = new AbortController().signal) =>
+    finishPdfEditingJob<Artifact, Output>({
+      jobId: "draft",
+      signal,
+      prepareDraft,
+      onCanWriteDraft,
+      onUpdate,
+      onConnectionIssue: vi.fn(),
+      isOutput: (artifact): artifact is Output => artifact.kind === "OUTPUT",
+    });
+  const methods = () => fetch.mock.calls.map(([url, options]) => `${options?.method ?? "GET"} ${url}`);
   return { fetch, prepareDraft, onCanWriteDraft, onUpdate, execute, methods };
 }
 
@@ -32,9 +41,10 @@ afterEach(() => {
 });
 
 describe("resume PDF editing export", () => {
-  it.each(["QUEUED", "RUNNING", "SUCCEEDED"])("recovers %s after losing the POST response", async (status) => {
+  it.each(["QUEUED", "RUNNING", "SUCCEEDED"])("recovers %s after losing the POST response", async status => {
     const { fetch, execute, methods, prepareDraft, onUpdate } = setup();
-    fetch.mockResolvedValueOnce(response("DRAFT"))
+    fetch
+      .mockResolvedValueOnce(response("DRAFT"))
       .mockRejectedValueOnce(new TypeError("connection reset"))
       .mockResolvedValueOnce(response(status, status === "SUCCEEDED" ? [result] : []));
     if (status !== "SUCCEEDED") fetch.mockResolvedValueOnce(response("SUCCEEDED", [result]));
@@ -52,7 +62,8 @@ describe("resume PDF editing export", () => {
 
   it("retrieves the same finished job on retry without saving or resubmitting", async () => {
     const { fetch, execute, methods, prepareDraft, onCanWriteDraft } = setup();
-    fetch.mockResolvedValueOnce(response("DRAFT"))
+    fetch
+      .mockResolvedValueOnce(response("DRAFT"))
       .mockResolvedValueOnce(new Response("<html>proxy error</html>"))
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     await expect(execute()).rejects.toThrow("mesmo trabalho");
@@ -62,17 +73,18 @@ describe("resume PDF editing export", () => {
     fetch.mockResolvedValueOnce(response("SUCCEEDED", [result]));
     await expect(execute()).resolves.toEqual([result]);
     expect(prepareDraft).not.toHaveBeenCalled();
-    expect(methods().filter((request) => request.startsWith("POST"))).toHaveLength(1);
+    expect(methods().filter(request => request.startsWith("POST"))).toHaveLength(1);
   });
 
   it("leaves a confirmed draft editable after failed admission, without retrying the POST", async () => {
     const { fetch, execute, methods, onCanWriteDraft } = setup();
-    fetch.mockResolvedValueOnce(response("DRAFT"))
+    fetch
+      .mockResolvedValueOnce(response("DRAFT"))
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(response("DRAFT"));
     await expect(execute()).rejects.toThrow("mesmo trabalho");
     expect(onCanWriteDraft).toHaveBeenLastCalledWith(true);
-    expect(methods().filter((request) => request.startsWith("POST"))).toHaveLength(1);
+    expect(methods().filter(request => request.startsWith("POST"))).toHaveLength(1);
   });
 
   it.each([
@@ -109,21 +121,26 @@ describe("manifest autosave acknowledgement", () => {
     () => new Response("<html>proxy response</html>"),
     () => response("DRAFT", [], { manifest: { version: 1, pages: [...latest.manifest.pages].reverse() } }),
     () => response("DRAFT"),
-  ])("does not confirm HTML, an older snapshot, or a response without options", async (getResponse) => {
+  ])("does not confirm HTML, an older snapshot, or a response without options", async getResponse => {
     const { fetch } = setup();
     fetch.mockResolvedValueOnce(getResponse()).mockResolvedValueOnce(response("DRAFT", [], { ...latest, annotations: [] }));
     const snapshot = JSON.stringify(latest);
     await expect(savePdfEditingDraft("draft", snapshot)).rejects.toThrow("continuam nesta página");
     await expect(savePdfEditingDraft("draft", snapshot)).resolves.toBeUndefined();
-    expect(fetch.mock.calls.map((call) => call[1]?.body)).toEqual([snapshot, snapshot]);
+    expect(fetch.mock.calls.map(call => call[1]?.body)).toEqual([snapshot, snapshot]);
   });
 
   it("times out rather than leaving the save pending and allows retry", async () => {
     vi.useFakeTimers();
     const { fetch } = setup();
-    fetch.mockImplementationOnce(async (_url, init) => new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
-    })).mockResolvedValueOnce(response("DRAFT", [], latest));
+    fetch
+      .mockImplementationOnce(
+        async (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+          }),
+      )
+      .mockResolvedValueOnce(response("DRAFT", [], latest));
     const snapshot = JSON.stringify(latest);
     const settled = savePdfEditingDraft("draft", snapshot).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(15_000);

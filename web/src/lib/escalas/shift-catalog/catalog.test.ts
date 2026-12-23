@@ -1,9 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTurnoCatalogEntry, findTurnoCatalogCode, getActiveTurnoCatalogEntry, listTrainingCatalogClocks, listTurnoCatalog, setTurnoCatalogArchived, syncTurnoCatalog } from "./catalog";
-vi.mock("../access/access", async original => ({ ...await original<typeof import("../access/access")>(),
+import {
+  createTurnoCatalogEntry,
+  findTurnoCatalogCode,
+  getActiveTurnoCatalogEntry,
+  listTrainingCatalogClocks,
+  listTurnoCatalog,
+  setTurnoCatalogArchived,
+  syncTurnoCatalog,
+} from "./catalog";
+vi.mock("../access/access", async original => ({
+  ...(await original<typeof import("../access/access")>()),
   requireEscalaCapability: async (actor: { admin: boolean }) => {
-    if (!actor.admin) { const { EscalaError } = await import("../errors"); throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administrador define turnos."); }
-  }, lockEscalaAccess: async () => undefined }));
+    if (!actor.admin) {
+      const { EscalaError } = await import("../errors");
+      throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administrador define turnos.");
+    }
+  },
+  lockEscalaAccess: async () => undefined,
+}));
 
 type Clock = { firstIn: number; firstOut: number; secondIn: number; secondOut: number };
 type Entry = Clock & { code: number; archivedAt?: Date | null };
@@ -24,10 +38,12 @@ const tx = {
     return [];
   }),
   escalaRevision: {
-    findMany: vi.fn(async ({ where }: { where: { OR: { workspaceId: string; revision: number }[] } }) => where.OR.flatMap(({ workspaceId, revision }) => {
-      const row = state.revisions.get(workspaceId);
-      return row?.revision === revision ? [{ workspaceId, revision, input: row.input }] : [];
-    })),
+    findMany: vi.fn(async ({ where }: { where: { OR: { workspaceId: string; revision: number }[] } }) =>
+      where.OR.flatMap(({ workspaceId, revision }) => {
+        const row = state.revisions.get(workspaceId);
+        return row?.revision === revision ? [{ workspaceId, revision, input: row.input }] : [];
+      }),
+    ),
     findUnique: vi.fn(async ({ where }: { where: { tenantId_workspaceId_revision: { workspaceId: string; revision: number } } }) => {
       const { workspaceId, revision } = where.tenantId_workspaceId_revision;
       const row = state.revisions.get(workspaceId);
@@ -38,7 +54,7 @@ const tx = {
     upsert: vi.fn(async ({ create }: { create: { nextCode: number; id: "global" } }) => {
       state.nextCode ??= create.nextCode;
     }),
-    findUnique: vi.fn(async () => state.nextCode === undefined ? null : ({ nextCode: state.nextCode })),
+    findUnique: vi.fn(async () => (state.nextCode === undefined ? null : { nextCode: state.nextCode })),
     update: vi.fn(async ({ data }: { data: { nextCode: number } }) => {
       state.nextCode = data.nextCode;
     }),
@@ -47,8 +63,13 @@ const tx = {
     findMany: vi.fn(async () => [...state.entries].sort((a, b) => a.code - b.code)),
     findUnique: vi.fn(async ({ where }: { where: { code?: number; firstIn_firstOut_secondIn_secondOut?: Clock } }) => {
       const clock = where.firstIn_firstOut_secondIn_secondOut;
-      return state.entries.find(entry => clock ? entry.firstIn === clock.firstIn && entry.firstOut === clock.firstOut
-        && entry.secondIn === clock.secondIn && entry.secondOut === clock.secondOut : entry.code === where.code) ?? null;
+      return (
+        state.entries.find(entry =>
+          clock
+            ? entry.firstIn === clock.firstIn && entry.firstOut === clock.firstOut && entry.secondIn === clock.secondIn && entry.secondOut === clock.secondOut
+            : entry.code === where.code,
+        ) ?? null
+      );
     }),
     update: vi.fn(async ({ where, data }: { where: { code: number }; data: { archivedAt: Date | null } }) => {
       const entry = state.entries.find(row => row.code === where.code);
@@ -58,35 +79,58 @@ const tx = {
     }),
     create: vi.fn(async ({ data }: { data: Entry }) => {
       const rows = state.entries;
-      if (rows.some(row => row.code === data.code || row.firstIn === data.firstIn && row.firstOut === data.firstOut
-        && row.secondIn === data.secondIn && row.secondOut === data.secondOut)) throw { code: "P2002" };
+      if (
+        rows.some(
+          row =>
+            row.code === data.code ||
+            (row.firstIn === data.firstIn && row.firstOut === data.firstOut && row.secondIn === data.secondIn && row.secondOut === data.secondOut),
+        )
+      )
+        throw { code: "P2002" };
       rows.push(data);
       return data;
     }),
   },
   auditLog: { create: vi.fn(async () => undefined) },
 };
-const listRows = vi.fn(async (sql: TemplateStringsArray, cursor: number, activeOnly: boolean, query: string, patternByCode: string, patternByClock: string, limit: number) => {
-  expect(sql.join(" ")).toContain('"GlobalShiftCatalogEntry"');
-  expect(sql.join(" ")).not.toContain('"tenantId"');
-  expect(patternByCode).toEqual(patternByClock);
-  return state.entries.filter(row => row.code > cursor && (!activeOnly || !row.archivedAt)
-    && (!query || String(row.code).includes(query)
-      || [row.firstIn, row.firstOut, row.secondIn, row.secondOut].map(minute =>
-        `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`).join(" ").includes(query)))
-    .sort((a, b) => a.code - b.code).slice(0, limit);
-});
+const listRows = vi.fn(
+  async (sql: TemplateStringsArray, cursor: number, activeOnly: boolean, query: string, patternByCode: string, patternByClock: string, limit: number) => {
+    expect(sql.join(" ")).toContain('"GlobalShiftCatalogEntry"');
+    expect(sql.join(" ")).not.toContain('"tenantId"');
+    expect(patternByCode).toEqual(patternByClock);
+    return state.entries
+      .filter(
+        row =>
+          row.code > cursor &&
+          (!activeOnly || !row.archivedAt) &&
+          (!query ||
+            String(row.code).includes(query) ||
+            [row.firstIn, row.firstOut, row.secondIn, row.secondOut]
+              .map(minute => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`)
+              .join(" ")
+              .includes(query)),
+      )
+      .sort((a, b) => a.code - b.code)
+      .slice(0, limit);
+  },
+);
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: (callback: (client: typeof tx) => Promise<unknown>) => state.transaction(callback),
     $queryRaw: (...args: Parameters<typeof listRows>) => listRows(...args),
-    get globalShiftCatalogEntry() { return tx.globalShiftCatalogEntry; },
+    get globalShiftCatalogEntry() {
+      return tx.globalShiftCatalogEntry;
+    },
   },
 }));
 vi.mock("../service", () => ({ getEscala: state.getEscala, parseEscalaInput: vi.fn((input: unknown) => input) }));
 
 const actor = (tenantId: string, userId: string | null = "u1", accountSessionId?: string, moduleSessionId?: string) => ({
-  userId, tenantId, admin: true, ...(accountSessionId ? { accountSessionId } : {}), ...(moduleSessionId ? { moduleSessionId } : {}),
+  userId,
+  tenantId,
+  admin: true,
+  ...(accountSessionId ? { accountSessionId } : {}),
+  ...(moduleSessionId ? { moduleSessionId } : {}),
 });
 const shift = (id: string, start: number, end: number) => ({ id, name: id, segments: [{ start, end, kind: "WORK" as const }] });
 function workspace(id: string, shifts = [shift("a", 480, 720), shift("b", 540, 780)]) {
@@ -95,14 +139,22 @@ function workspace(id: string, shifts = [shift("a", 480, 720), shift("b", 540, 7
     revision: 3,
     status: "DRAFT",
     canEdit: true,
-    input: { visibleMonth: "2026-12", startDate: "2026-11-30", endDate: "2027-01-03", shifts, employees: [] as { id: string; sector: string; shiftIds: string[] }[], assignments: [] },
+    input: {
+      visibleMonth: "2026-12",
+      startDate: "2026-11-30",
+      endDate: "2027-01-03",
+      shifts,
+      employees: [] as { id: string; sector: string; shiftIds: string[] }[],
+      assignments: [],
+    },
   };
 }
-const sync = (workspaceId: string, localShiftIds: string[]) => syncTurnoCatalog(actor("t1"), {
-  action: "SYNC",
-  sources: [{ workspaceId, expectedRevision: 3, localShiftIds }],
-  confirm: true,
-});
+const sync = (workspaceId: string, localShiftIds: string[]) =>
+  syncTurnoCatalog(actor("t1"), {
+    action: "SYNC",
+    sources: [{ workspaceId, expectedRevision: 3, localShiftIds }],
+    confirm: true,
+  });
 
 describe("turn catalog registration", () => {
   beforeEach(() => {
@@ -121,10 +173,15 @@ describe("turn catalog registration", () => {
     state.transaction.mockImplementation(async (callback: (client: typeof tx) => Promise<unknown>) => {
       const predecessor = tail;
       let release!: () => void;
-      tail = new Promise<void>(resolve => { release = resolve; });
+      tail = new Promise<void>(resolve => {
+        release = resolve;
+      });
       await predecessor;
-      try { return await callback(tx); }
-      finally { release(); }
+      try {
+        return await callback(tx);
+      } finally {
+        release();
+      }
     });
   });
 
@@ -142,8 +199,10 @@ describe("turn catalog registration", () => {
 
   it("does not register shifts exclusive to AFASTADOS and keeps shared codes immutable", async () => {
     const value = workspace("w1", [shift("shared", 480, 720), shift("admin", 540, 780)]);
-    value.input.employees.push({ id: "ignored", sector: " afastados ", shiftIds: ["admin", "shared"] },
-      { id: "operational", sector: "Caixa", shiftIds: ["shared"] });
+    value.input.employees.push(
+      { id: "ignored", sector: " afastados ", shiftIds: ["admin", "shared"] },
+      { id: "operational", sector: "Caixa", shiftIds: ["shared"] },
+    );
     state.revisions.set("w1", { revision: value.revision, input: value.input });
     const before = structuredClone(value.input);
     await expect(sync("w1", ["admin"])).rejects.toMatchObject({ code: "TURNO_EMPTY_SELECTION" });
@@ -172,9 +231,7 @@ describe("turn catalog registration", () => {
 
   it("rejects a duplicate manual registration even with concurrent submissions", async () => {
     const marks = ["08:00", "12:00", "14:00", "18:24"] as const;
-    const [first, second] = await Promise.allSettled([
-      createTurnoCatalogEntry(actor("t1"), marks), createTurnoCatalogEntry(actor("t2"), marks),
-    ]);
+    const [first, second] = await Promise.allSettled([createTurnoCatalogEntry(actor("t1"), marks), createTurnoCatalogEntry(actor("t2"), marks)]);
     expect(first).toMatchObject({ status: "fulfilled", value: { code: 1500, markings: marks } });
     expect(second).toMatchObject({ status: "rejected", reason: { code: "TURNO_DUPLICATE" } });
     expect(state.entries).toHaveLength(1);
@@ -206,12 +263,14 @@ describe("turn catalog registration", () => {
 
   it("retries a transient transaction conflict without allocating a duplicate code", async () => {
     const transaction = state.transaction.getMockImplementation();
-    state.transaction.mockImplementationOnce(async () => { throw { code: "P2034" }; });
+    state.transaction.mockImplementationOnce(async () => {
+      throw { code: "P2034" };
+    });
     const result = await sync("w1", ["a"]);
     expect(result.entries[0].code).toBe(1500);
     expect(state.entries).toHaveLength(1);
     expect(state.transaction).toHaveBeenCalledTimes(2);
-    state.transaction.mockImplementation((transaction as NonNullable<typeof transaction>));
+    state.transaction.mockImplementation(transaction as NonNullable<typeof transaction>);
   });
 
   it("reuses the same code by marking geometry across companies and allocates from one counter", async () => {
@@ -246,8 +305,12 @@ describe("turn catalog registration", () => {
     state.revisions.set("w1", { revision: initial.revision, input: initial.input });
     let signalRead!: () => void;
     let releaseRead!: () => void;
-    const readStarted = new Promise<void>(resolve => { signalRead = resolve; });
-    const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+    const readStarted = new Promise<void>(resolve => {
+      signalRead = resolve;
+    });
+    const readGate = new Promise<void>(resolve => {
+      releaseRead = resolve;
+    });
     state.getEscala.mockImplementationOnce(async () => {
       signalRead();
       await readGate;
@@ -256,7 +319,7 @@ describe("turn catalog registration", () => {
 
     const registration = sync("w1", ["a"]);
     await readStarted;
-    const beforeWrite = (state.revisions.get("w1") as NonNullable<ReturnType<typeof state.revisions.get>>);
+    const beforeWrite = state.revisions.get("w1") as NonNullable<ReturnType<typeof state.revisions.get>>;
     expect(beforeWrite.revision).toBe(3);
     // Model saveEscala's revision CAS and commit while SYNC is between preflight and transaction.
     if (beforeWrite.revision !== 3) throw new Error("CAS lost");
@@ -277,8 +340,10 @@ describe("turn catalog registration", () => {
 
   it("preserves the initial catalog requirement for the accepted civil December planning", async () => {
     const saved = workspace("w1");
-    const payroll = { ...saved, input: { ...saved.input, startDate: "2026-11-21", endDate: "2026-12-20",
-      visibleMonth: undefined, periodMode: "PAYROLL_21_20" as const } };
+    const payroll = {
+      ...saved,
+      input: { ...saved.input, startDate: "2026-11-21", endDate: "2026-12-20", visibleMonth: undefined, periodMode: "PAYROLL_21_20" as const },
+    };
     state.revisions.set("w1", { revision: payroll.revision, input: payroll.input });
     state.getEscala.mockResolvedValueOnce(payroll);
     await expect(sync("w1", ["a"])).rejects.toMatchObject({ code: "TURNO_INITIAL_DECEMBER_REQUIRED" });
@@ -287,8 +352,14 @@ describe("turn catalog registration", () => {
 });
 
 it("offers every active clock to training edits, without cutting the list at 500", async () => {
-  const rows = Array.from({ length: 1_201 }, (_, index) => ({ code: 1500 + index,
-    firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020, archivedAt: null }));
+  const rows = Array.from({ length: 1_201 }, (_, index) => ({
+    code: 1500 + index,
+    firstIn: 480,
+    firstOut: 720,
+    secondIn: 780,
+    secondOut: 1020,
+    archivedAt: null,
+  }));
   const findMany = vi.fn(async ({ take }: { take?: number }) => rows.slice(0, take));
   const db = { globalShiftCatalogEntry: { findMany } } as unknown as Parameters<typeof listTrainingCatalogClocks>[0];
 

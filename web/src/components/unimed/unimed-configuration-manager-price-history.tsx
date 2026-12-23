@@ -34,10 +34,7 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
     >
       {period ? (
         <>
-          <fieldset
-            className="flex flex-wrap gap-2"
-            aria-label="Competência exibida"
-          >
+          <fieldset className="flex flex-wrap gap-2" aria-label="Competência exibida">
             {priceHistory.map((item, index) => (
               <button
                 key={`${item.status}-${item.validFrom}`}
@@ -50,9 +47,7 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
                     : "border-app-border bg-app-surface text-app-muted hover:border-app-border-strong"
                 }`}
               >
-                <span className="block text-sm font-black">
-                  {item.status === "ACTIVE" ? "Ativa" : "Anterior"}
-                </span>
+                <span className="block text-sm font-black">{item.status === "ACTIVE" ? "Ativa" : "Anterior"}</span>
                 <span className="block text-xs">{formatDate(item.validFrom)}</span>
               </button>
             ))}
@@ -60,12 +55,8 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
 
           <div className="mt-5 flex flex-col gap-3 border-y border-app-border py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-xs font-black text-app-teal uppercase">
-                {period.status === "ACTIVE" ? "Tabela ativa" : "Tabela anterior"}
-              </p>
-              <p className="mt-1 text-lg font-black text-app-fg">
-                Competência {formatDate(period.validFrom)}
-              </p>
+              <p className="text-xs font-black text-app-teal uppercase">{period.status === "ACTIVE" ? "Tabela ativa" : "Tabela anterior"}</p>
+              <p className="mt-1 text-lg font-black text-app-fg">Competência {formatDate(period.validFrom)}</p>
             </div>
             <div className="flex items-center gap-2 text-sm font-semibold text-app-muted">
               <CalendarDays className="size-4" aria-hidden="true" />
@@ -74,9 +65,7 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
           </div>
 
           <div className="mt-5">
-            <h3 className="text-sm font-black text-app-fg">
-              Valores por faixa etária
-            </h3>
+            <h3 className="text-sm font-black text-app-fg">Valores por faixa etária</h3>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[44rem] border-collapse text-left text-sm">
                 <thead>
@@ -88,25 +77,14 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
                   </tr>
                 </thead>
                 <tbody>
-                  {period.planPrices.map((price) => (
-                    <tr
-                      key={`${price.planCode}-${price.ageBracketCode}`}
-                      className="border-b border-app-border last:border-0"
-                    >
-                      <td className="px-3 py-3 font-bold text-app-fg">
-                        {price.ageBracketLabel || price.ageBracketCode}
-                      </td>
+                  {period.planPrices.map(price => (
+                    <tr key={`${price.planCode}-${price.ageBracketCode}`} className="border-b border-app-border last:border-0">
+                      <td className="px-3 py-3 font-bold text-app-fg">{price.ageBracketLabel || price.ageBracketCode}</td>
                       <td className="px-3 py-3 text-app-muted">
-                        {price.maxAge == null
-                          ? `${price.minAge} anos ou mais`
-                          : `${price.minAge} a ${price.maxAge} anos`}
+                        {price.maxAge == null ? `${price.minAge} anos ou mais` : `${price.minAge} a ${price.maxAge} anos`}
                       </td>
-                      <td className="px-3 py-3 text-right font-semibold text-app-fg">
-                        {formatCurrency(price.companyAmount)}
-                      </td>
-                      <td className="px-3 py-3 text-right font-semibold text-app-fg">
-                        {formatCurrency(price.employeeAmount)}
-                      </td>
+                      <td className="px-3 py-3 text-right font-semibold text-app-fg">{formatCurrency(price.companyAmount)}</td>
+                      <td className="px-3 py-3 text-right font-semibold text-app-fg">{formatCurrency(price.employeeAmount)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -115,34 +93,21 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
           </div>
 
           <div className="mt-6 border-t border-app-border pt-5">
-            <h3 className="text-sm font-black text-app-fg">
-              Acessórios e adicionais
-            </h3>
+            <h3 className="text-sm font-black text-app-fg">Acessórios e adicionais</h3>
             {period.addonPrices.length > 0 ? (
               <div className="mt-3 divide-y divide-app-border">
-                {period.addonPrices.map((addon) => (
-                  <div
-                    key={addon.code}
-                    className="flex min-h-12 items-center justify-between gap-4 py-3"
-                  >
+                {period.addonPrices.map(addon => (
+                  <div key={addon.code} className="flex min-h-12 items-center justify-between gap-4 py-3">
                     <div>
-                      <p className="font-bold text-app-fg">
-                        {addon.label}
-                      </p>
-                      <p className="text-xs text-app-muted">
-                        Código {addon.code}
-                      </p>
+                      <p className="font-bold text-app-fg">{addon.label}</p>
+                      <p className="text-xs text-app-muted">Código {addon.code}</p>
                     </div>
-                    <p className="shrink-0 font-black text-app-fg">
-                      {formatCurrency(addon.amount)}
-                    </p>
+                    <p className="shrink-0 font-black text-app-fg">{formatCurrency(addon.amount)}</p>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="mt-3 text-sm text-app-muted">
-                Nenhum adicional nesta competência.
-              </p>
+              <p className="mt-3 text-sm text-app-muted">Nenhum adicional nesta competência.</p>
             )}
           </div>
 
@@ -153,9 +118,7 @@ export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory
           ) : null}
         </>
       ) : (
-        <p className="text-sm text-app-muted">
-          Nenhuma tabela de preços cadastrada.
-        </p>
+        <p className="text-sm text-app-muted">Nenhuma tabela de preços cadastrada.</p>
       )}
     </ConfigSection>
   );

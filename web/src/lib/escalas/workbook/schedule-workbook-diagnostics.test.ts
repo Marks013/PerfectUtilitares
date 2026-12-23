@@ -6,7 +6,12 @@ import type { EscalaIssue } from "../types";
 
 const line = new Map([["p1", 19]]);
 const conflict = (code: string, date: string, message: string, periodStart?: string): EscalaIssue => ({
-  code, date, message, employeeId: "p1", severity: "ERROR", periodStart,
+  code,
+  date,
+  message,
+  employeeId: "p1",
+  severity: "ERROR",
+  periodStart,
 });
 
 describe("diagnóstico da importação de Escalas", () => {
@@ -14,13 +19,17 @@ describe("diagnóstico da importação de Escalas", () => {
     const input = newInput("02", "Filial sintética", "2026-12", 42);
     const dates = [15, 16, 17, 18, 19].map(day => `2026-12-${day}`);
     input.assignments = dates.map(date => ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
-    const daily = dates.map(date => ({ ...conflict("MANUAL_SHIFT_WEEKLY_HOURS", date, "Duração diferente."),
-      referenceMinutes: 504, actualMinutes: 514 }));
-    const weekly = { ...conflict("WEEKLY_LIMIT", "2026-12-13", "A semana soma 42:50. O máximo é 42:00."),
-      referenceMinutes: 2520, actualMinutes: 2570, periodEnd: "2026-12-19" };
+    const daily = dates.map(date => ({ ...conflict("MANUAL_SHIFT_WEEKLY_HOURS", date, "Duração diferente."), referenceMinutes: 504, actualMinutes: 514 }));
+    const weekly = {
+      ...conflict("WEEKLY_LIMIT", "2026-12-13", "A semana soma 42:50. O máximo é 42:00."),
+      referenceMinutes: 2520,
+      actualMinutes: 2570,
+      periodEnd: "2026-12-19",
+    };
     const get = (week: EscalaIssue) => scheduleWorkbookDiagnosticsSchema.parse(scheduleWorkbookConflictDetails(input, [...daily, week], line)).issues[0].checks;
-    expect(get(weekly)).toEqual([expect.objectContaining({ dates, column: "Horário proposto",
-      message: expect.stringMatching(/08h34.+08h24.+10 min.+50 min.+42:50.+42:00/) })]);
+    expect(get(weekly)).toEqual([
+      expect.objectContaining({ dates, column: "Horário proposto", message: expect.stringMatching(/08h34.+08h24.+10 min.+50 min.+42:50.+42:00/) }),
+    ]);
     expect(get({ ...weekly, actualMinutes: 2580 })).toHaveLength(2);
   });
   it("mantém todas as datas de um horário tardio, sem repetir a mesma correção", () => {
@@ -30,8 +39,9 @@ describe("diagnóstico da importação de Escalas", () => {
     const issues = dates.flatMap(date => [conflict("STORE_CLOSING_EXCEEDED", date, message), conflict("STORE_CLOSING_EXCEEDED", date, message)]);
     const result = scheduleWorkbookDiagnosticsSchema.parse(scheduleWorkbookConflictDetails(input, issues, line));
     expect(result.issues).toHaveLength(1);
-    expect(result.issues[0].checks).toEqual([{ source: "RULE", title: "Saída depois do fechamento", message,
-      action: expect.stringContaining("Horário proposto"), column: "Horário proposto", dates }]);
+    expect(result.issues[0].checks).toEqual([
+      { source: "RULE", title: "Saída depois do fechamento", message, action: expect.stringContaining("Horário proposto"), column: "Horário proposto", dates },
+    ]);
   });
 
   it("mantém a ocorrência mais longa e mostra quando a sequência começa no histórico", () => {
@@ -44,21 +54,41 @@ describe("diagnóstico da importação de Escalas", () => {
     ];
     const checks = scheduleWorkbookConflictDetails(input, issues, line).issues[0].checks;
     expect(checks).toEqual([
-      expect.objectContaining({ source: "HISTORY", title: "Domingos trabalhados seguidos", message: expect.stringContaining("06/12/2026"),
-        action: expect.stringContaining("domingo editável") }),
-      expect.objectContaining({ source: "HISTORY", title: "Dias de trabalho seguidos", message: expect.stringMatching(/Sete.+10\/12\/2026/),
-        action: expect.stringContaining("folga (F)") }),
+      expect.objectContaining({
+        source: "HISTORY",
+        title: "Domingos trabalhados seguidos",
+        message: expect.stringContaining("06/12/2026"),
+        action: expect.stringContaining("domingo editável"),
+      }),
+      expect.objectContaining({
+        source: "HISTORY",
+        title: "Dias de trabalho seguidos",
+        message: expect.stringMatching(/Sete.+10\/12\/2026/),
+        action: expect.stringContaining("folga (F)"),
+      }),
     ]);
   });
 
   it("identifica a marcação salva que a célula em branco manteve na conferência semanal", () => {
     const input = newInput("02", "Filial sintética", "2026-12", 42);
     const issue = { ...conflict("FIVE_BY_TWO", "2026-12-20", "A semana tem 3 folgas."), periodEnd: "2026-12-26" };
-    const saved = new Map([["p1", [{ date: "2026-12-23", kind: "OFF" as const }, { date: "2026-12-29", kind: "OFF" as const }]]]);
+    const saved = new Map([
+      [
+        "p1",
+        [
+          { date: "2026-12-23", kind: "OFF" as const },
+          { date: "2026-12-29", kind: "OFF" as const },
+        ],
+      ],
+    ]);
     const { issues } = scheduleWorkbookDiagnosticsSchema.parse(scheduleWorkbookConflictDetails(input, [issue], line, saved));
-    expect(issues[0].checks).toEqual([expect.objectContaining({
-      source: "DRAFT", message: expect.stringContaining("23/12/2026 (folga)"), action: expect.stringContaining("Preencha as células"),
-    })]);
+    expect(issues[0].checks).toEqual([
+      expect.objectContaining({
+        source: "DRAFT",
+        message: expect.stringContaining("23/12/2026 (folga)"),
+        action: expect.stringContaining("Preencha as células"),
+      }),
+    ]);
     expect(issues[0].checks?.[0].message).not.toContain("29/12/2026");
   });
 

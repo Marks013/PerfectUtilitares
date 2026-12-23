@@ -11,10 +11,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  presenceGuestUpdateSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { presenceGuestUpdateSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { generatePresenceInvitationToken, hashPresenceSecret } from "@/lib/presence/tokens";
 import { prisma } from "@/lib/prisma";
 
@@ -78,15 +75,9 @@ export async function PATCH(request: Request, context: RouteContext) {
   const adultCount = resetAttendance ? 0 : current.adultCount;
   const childCount = resetAttendance ? 0 : current.childCount;
   if (rsvpStatus === "CONFIRMED" && adultCount + childCount === 0) {
-    return jsonError(
-      400,
-      "ATTENDANCE_REQUIRED",
-      "A quantidade de adultos e crianças deve ser informada pelo convidado.",
-    );
+    return jsonError(400, "ATTENDANCE_REQUIRED", "A quantidade de adultos e crianças deve ser informada pelo convidado.");
   }
-  const email = parsed.data.email === undefined
-    ? undefined
-    : normalizeEmail(parsed.data.email) || null;
+  const email = parsed.data.email === undefined ? undefined : normalizeEmail(parsed.data.email) || null;
   const changedRecipient = email !== undefined && email !== (normalizeEmail(current.email) || null);
   const revokedAt = changedRecipient ? new Date() : undefined;
 
@@ -97,25 +88,24 @@ export async function PATCH(request: Request, context: RouteContext) {
         data: {
           ...parsed.data,
           email,
-          ...(revokedAt ? {
-            tokenHash: hashPresenceSecret(generatePresenceInvitationToken()),
-            shortCodeHash: null,
-            tokenRevokedAt: revokedAt,
-            accessVersion: { increment: 1 },
-          } : {}),
-          accessExpiresAt:
-            parsed.data.accessExpiresAt === undefined
-              ? undefined
-              : parsed.data.accessExpiresAt
-                ? new Date(parsed.data.accessExpiresAt)
-                : null,
+          ...(revokedAt
+            ? {
+                tokenHash: hashPresenceSecret(generatePresenceInvitationToken()),
+                shortCodeHash: null,
+                tokenRevokedAt: revokedAt,
+                accessVersion: { increment: 1 },
+              }
+            : {}),
+          accessExpiresAt: parsed.data.accessExpiresAt === undefined ? undefined : parsed.data.accessExpiresAt ? new Date(parsed.data.accessExpiresAt) : null,
           // Só a mudança de resposta mexe na contagem: editar o nome não pode desfazer uma confirmação que chegou agora.
-          ...(parsed.data.rsvpStatus ? {
-            adultCount,
-            childCount,
-            companionCount: Math.max(0, adultCount + childCount - 1),
-            companionLimit: Math.max(0, adultCount + childCount - 1),
-          } : {}),
+          ...(parsed.data.rsvpStatus
+            ? {
+                adultCount,
+                childCount,
+                companionCount: Math.max(0, adultCount + childCount - 1),
+                companionLimit: Math.max(0, adultCount + childCount - 1),
+              }
+            : {}),
           respondedAt: parsed.data.rsvpStatus ? new Date() : undefined,
           activities: {
             create: {
@@ -144,16 +134,18 @@ export async function PATCH(request: Request, context: RouteContext) {
         where: { id: eventId },
         data: { publicRevision: { increment: 1 } },
       }),
-      ...(revokedAt ? [
-        prisma.presenceGuestSession.updateMany({
-          where: { guestId: current.id, revokedAt: null },
-          data: { revokedAt },
-        }),
-        prisma.presenceDelivery.updateMany({
-          where: { guestId: current.id, providerMessageId: null, status: { in: ["PENDING", "SENDING", "FAILED"] } },
-          data: { status: "FAILED", lastErrorCode: "RECIPIENT_CHANGED", nextAttemptAt: null },
-        }),
-      ] : []),
+      ...(revokedAt
+        ? [
+            prisma.presenceGuestSession.updateMany({
+              where: { guestId: current.id, revokedAt: null },
+              data: { revokedAt },
+            }),
+            prisma.presenceDelivery.updateMany({
+              where: { guestId: current.id, providerMessageId: null, status: { in: ["PENDING", "SENDING", "FAILED"] } },
+              data: { status: "FAILED", lastErrorCode: "RECIPIENT_CHANGED", nextAttemptAt: null },
+            }),
+          ]
+        : []),
     ]);
     return NextResponse.json(guest, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

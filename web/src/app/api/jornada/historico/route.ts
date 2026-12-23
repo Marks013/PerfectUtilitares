@@ -20,10 +20,7 @@ const HISTORY_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
 let nextHistoryCleanupAt = 0;
 let historyCleanupPending = false;
 const selectedDeleteSchema = z.object({
-  ids: z
-    .array(z.string().min(8).max(64))
-    .min(1, "Selecione ao menos uma validação para excluir.")
-    .max(100, "Selecione no máximo 100 validações por exclusão."),
+  ids: z.array(z.string().min(8).max(64)).min(1, "Selecione ao menos uma validação para excluir.").max(100, "Selecione no máximo 100 validações por exclusão."),
 });
 
 function scheduleExpiredHistoryCleanup(retentionLimit: Date) {
@@ -67,11 +64,7 @@ export async function GET(request: Request) {
   const scope = url.searchParams.get("scope") ?? "mine";
 
   if (!["mine", "all"].includes(scope)) {
-    return jsonError(
-      400,
-      "INVALID_SCOPE",
-      "Escopo permitido: mine ou all",
-    );
+    return jsonError(400, "INVALID_SCOPE", "Escopo permitido: mine ou all");
   }
 
   if (scope === "all" && guard.session.user.role !== "ADMIN") {
@@ -141,16 +134,11 @@ export async function DELETE(request: Request) {
 
     const parsed = selectedDeleteSchema.safeParse(json.data);
     if (!parsed.success) {
-      return jsonError(
-        400,
-        "VALIDATION_ERROR",
-        "Seleção inválida para exclusão.",
-        parsed.error.issues,
-      );
+      return jsonError(400, "VALIDATION_ERROR", "Seleção inválida para exclusão.", parsed.error.issues);
     }
 
     const ids = [...new Set(parsed.data.ids)];
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async tx => {
       const changed = await tx.jornadaValidation.deleteMany({
         where: { userId, id: { in: ids } },
       });
@@ -175,7 +163,7 @@ export async function DELETE(request: Request) {
       return adminGuard.response;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async tx => {
       const changed = await tx.jornadaValidation.deleteMany({});
       await tx.auditLog.create({
         data: {
@@ -193,14 +181,10 @@ export async function DELETE(request: Request) {
   }
 
   if (scope !== "mine") {
-    return jsonError(
-      400,
-      "INVALID_SCOPE",
-      "Escopo permitido: mine, selected ou all",
-    );
+    return jsonError(400, "INVALID_SCOPE", "Escopo permitido: mine, selected ou all");
   }
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async tx => {
     const changed = await tx.jornadaValidation.deleteMany({
       where: { userId },
     });

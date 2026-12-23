@@ -20,7 +20,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 vi.mock("@/lib/api/security", async () => ({
-  ...await vi.importActual<typeof import("@/lib/api/security")>("@/lib/api/security"),
+  ...(await vi.importActual<typeof import("@/lib/api/security")>("@/lib/api/security")),
   enforcePersistentRateLimit: vi.fn().mockResolvedValue(null),
 }));
 
@@ -92,19 +92,12 @@ describe("/api/admin/presencas/[eventId] route", () => {
       ],
       _count: { guests: 1, gifts: 1, deliveries: 1 },
     });
-    mocks.groupBy.mockResolvedValue([
-      { status: "DELIVERED", _count: { _all: 1 } },
-    ]);
-    mocks.guestGroupBy.mockResolvedValue([
-      { rsvpStatus: "CONFIRMED", _count: { _all: 1 }, _sum: { adultCount: 2, childCount: 1 } },
-    ]);
+    mocks.groupBy.mockResolvedValue([{ status: "DELIVERED", _count: { _all: 1 } }]);
+    mocks.guestGroupBy.mockResolvedValue([{ rsvpStatus: "CONFIRMED", _count: { _all: 1 }, _sum: { adultCount: 2, childCount: 1 } }]);
   });
 
   it("returns tenant-scoped event analytics and a safe legacy theme", async () => {
-    const response = await GET(
-      new Request("http://localhost/api/admin/presencas/event-1"),
-      context,
-    );
+    const response = await GET(new Request("http://localhost/api/admin/presencas/event-1"), context);
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -120,12 +113,8 @@ describe("/api/admin/presencas/[eventId] route", () => {
         deliveries: { DELIVERED: 1 },
       }),
     );
-    expect(body.theme).toEqual(
-      expect.objectContaining({ preset: "CELEBRATION", accent: "CORAL" }),
-    );
-    expect(mocks.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "event-1", tenantId: "tenant-1" } }),
-    );
+    expect(body.theme).toEqual(expect.objectContaining({ preset: "CELEBRATION", accent: "CORAL" }));
+    expect(mocks.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "event-1", tenantId: "tenant-1" } }));
   });
 
   it("totals every guest in the database and returns the whole list for editing", async () => {
@@ -141,21 +130,34 @@ describe("/api/admin/presencas/[eventId] route", () => {
     const body = await response.json();
 
     expect(body.analytics.rsvp).toEqual({
-      CONFIRMED: 800, DECLINED: 100, PENDING: 300,
-      adultsExpected: 1_100, childrenExpected: 250, expectedAttendance: 1_350,
+      CONFIRMED: 800,
+      DECLINED: 100,
+      PENDING: 300,
+      adultsExpected: 1_100,
+      childrenExpected: 250,
+      expectedAttendance: 1_350,
     });
     expect(body.analytics.responseRate).toBe(75);
-    expect(mocks.guestGroupBy).toHaveBeenCalledWith(expect.objectContaining({
-      by: ["rsvpStatus"], where: { eventId: "event-1" },
-    }));
+    expect(mocks.guestGroupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ["rsvpStatus"],
+        where: { eventId: "event-1" },
+      }),
+    );
     expect(mocks.findFirst.mock.calls.at(-1)?.[0].select.guests).not.toHaveProperty("take");
   });
 
   it("moves the guest links with the event date and leaves them alone otherwise", async () => {
     mocks.update.mockResolvedValue({ id: "event-1", title: "Formatura" });
-    const patch = (body: unknown) => PATCH(new Request("http://localhost/api/admin/presencas/event-1", {
-      method: "PATCH", headers: { origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify(body),
-    }), context);
+    const patch = (body: unknown) =>
+      PATCH(
+        new Request("http://localhost/api/admin/presencas/event-1", {
+          method: "PATCH",
+          headers: { origin: "http://localhost", "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        context,
+      );
     const moved = await patch({ startsAt: "2027-01-20T22:00:00.000Z" });
     expect(moved.status, await moved.clone().text()).toBe(200);
     expect(await moved.json()).toMatchObject({ id: "event-1" });

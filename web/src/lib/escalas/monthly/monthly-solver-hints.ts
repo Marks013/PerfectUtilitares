@@ -24,8 +24,11 @@ function byRegistration(people: EscalaEmployee[]) {
 
 function editedPeople(input: EscalaInput) {
   const days = new Set(visibleDates(input));
-  return new Set(input.assignments.filter(day => days.has(day.date) && !day.monthlyCarry
-    && (day.kind === "WORK" || day.kind === "OFF" || day.kind === "DUTY")).map(day => day.employeeId));
+  return new Set(
+    input.assignments
+      .filter(day => days.has(day.date) && !day.monthlyCarry && (day.kind === "WORK" || day.kind === "OFF" || day.kind === "DUTY"))
+      .map(day => day.employeeId),
+  );
 }
 
 /** Existing ordinary days are an explicit choice for the target month. */
@@ -37,16 +40,24 @@ export function canUseMonthlySolverHints(input: EscalaInput) {
 
 /** Carry independent evidence, not individual dated assignments or protected history. */
 export function monthlySolverHints(target: EscalaInput, source: EscalaInput): MonthlySolverHints {
-  const clocks = new Map<string, string>(), restDays = new Map<string, number[]>();
-  if (target.generationMode === "HOURS_ONLY" || isDecember2026Cutover(target) || source.needsRegeneration
-    || source.branchCode !== target.branchCode || !precedesMonthlyPeriod(source, target)
-    || planningWeekStartsOn(source) !== planningWeekStartsOn(target)) return { clocks, restDays };
-  const previous = byRegistration(source.employees), wanted = byRegistration(target.employees);
+  const clocks = new Map<string, string>(),
+    restDays = new Map<string, number[]>();
+  if (
+    target.generationMode === "HOURS_ONLY" ||
+    isDecember2026Cutover(target) ||
+    source.needsRegeneration ||
+    source.branchCode !== target.branchCode ||
+    !precedesMonthlyPeriod(source, target) ||
+    planningWeekStartsOn(source) !== planningWeekStartsOn(target)
+  )
+    return { clocks, restDays };
+  const previous = byRegistration(source.employees),
+    wanted = byRegistration(target.employees);
   const training = outboundTrainingDates(source);
   const edited = editedPeople(target);
-  const visible = new Set(isDecember2026Cutover(source) && source.scheduleWorkbookDates
-    ? operationalDates(source).filter(date => !isLegacyWorkbookDate(date))
-    : visibleDates(source));
+  const visible = new Set(
+    isDecember2026Cutover(source) && source.scheduleWorkbookDates ? operationalDates(source).filter(date => !isLegacyWorkbookDate(date)) : visibleDates(source),
+  );
   const excluded = new Set([...source.policy.closedDates, ...source.policy.holidayDates, ...(source.policy.paidHolidayDates ?? [])]);
   const evidenceDates = new Map<string, { week: string; weekday: number; fullWeek: boolean }>();
   for (const week of planningWeeks(source)) {
@@ -56,26 +67,40 @@ export function monthlySolverHints(target: EscalaInput, source: EscalaInput): Mo
     }
   }
   const geometry = new Map(source.shifts.map(shift => [shift.id, preparedShiftSignature(shift)]));
-  const priorClocks = new Map<string, Set<string | undefined>>(), workedWeeks = new Map<string, Set<string>>();
+  const priorClocks = new Map<string, Set<string | undefined>>(),
+    workedWeeks = new Map<string, Set<string>>();
   const weekdays = new Map<string, Array<{ observed: number; rest: number }>>();
   const matches = new Map<string, { prior: EscalaEmployee; person: EscalaEmployee }>();
   for (const [registration, person] of wanted) {
     const prior = previous.get(registration);
-    if (person && prior && !edited.has(person.id) && isEscalaPlanningParticipant(person) && isEscalaPlanningParticipant(prior)
-      && prior.sector === person.sector && prior.role === person.role && prior.weeklyHours === person.weeklyHours
-      && prior.weeklyHoursMode === person.weeklyHoursMode
-      && JSON.stringify(prior.sourceSchedule ?? null) === JSON.stringify(person.sourceSchedule ?? null)) {
+    if (
+      person &&
+      prior &&
+      !edited.has(person.id) &&
+      isEscalaPlanningParticipant(person) &&
+      isEscalaPlanningParticipant(prior) &&
+      prior.sector === person.sector &&
+      prior.role === person.role &&
+      prior.weeklyHours === person.weeklyHours &&
+      prior.weeklyHoursMode === person.weeklyHoursMode &&
+      JSON.stringify(prior.sourceSchedule ?? null) === JSON.stringify(person.sourceSchedule ?? null)
+    ) {
       matches.set(prior.id, { prior, person });
     }
   }
   for (const day of source.assignments) {
     const match = matches.get(day.employeeId);
     const date = evidenceDates.get(day.date);
-    if (!match || !date || training.get(day.employeeId)?.has(day.date) || (day.locked && !day.monthlyCarry)
-      || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
+    if (!match || !date || training.get(day.employeeId)?.has(day.date) || (day.locked && !day.monthlyCarry) || day.kind === "ABSENCE" || day.kind === "HOLIDAY")
+      continue;
     const { prior, person } = match;
-    if (day.date < prior.activeFrom || (prior.activeUntil && day.date > prior.activeUntil)
-      || manualShiftAt(prior, day.date) || prior.manualShiftByDate?.[day.date]) continue;
+    if (
+      day.date < prior.activeFrom ||
+      (prior.activeUntil && day.date > prior.activeUntil) ||
+      manualShiftAt(prior, day.date) ||
+      prior.manualShiftByDate?.[day.date]
+    )
+      continue;
     if (day.kind === "WORK" && target.generationMode !== "REST_ONLY") {
       const signatures = priorClocks.get(person.id) ?? new Set<string | undefined>();
       signatures.add(day.shiftId ? geometry.get(day.shiftId) : undefined);
@@ -96,11 +121,12 @@ export function monthlySolverHints(target: EscalaInput, source: EscalaInput): Mo
     if (signature && signatures.size === 1 && (workedWeeks.get(id)?.size ?? 0) >= 2) clocks.set(id, signature);
   }
   for (const { person } of matches.values()) {
-    const days = (weekdays.get(person.id) ?? []).map(({ observed, rest }, weekday) => ({ observed, rest, weekday }))
-      .filter(({ observed, rest, weekday }) => weekday !== 5 && !person.fixedOffDays.includes(weekday)
-        && rest >= 2 && rest * 3 >= observed * 2)
+    const days = (weekdays.get(person.id) ?? [])
+      .map(({ observed, rest }, weekday) => ({ observed, rest, weekday }))
+      .filter(({ observed, rest, weekday }) => weekday !== 5 && !person.fixedOffDays.includes(weekday) && rest >= 2 && rest * 3 >= observed * 2)
       .sort((a, b) => b.rest / b.observed - a.rest / a.observed || b.rest - a.rest || a.weekday - b.weekday)
-      .slice(0, 2).map(item => item.weekday);
+      .slice(0, 2)
+      .map(item => item.weekday);
     if (days.length) restDays.set(person.id, days);
   }
   return { clocks, restDays };

@@ -36,7 +36,7 @@ export function pendingAutomaticClock(problem: EscalaProblem): EscalaProblem | u
     ? ` Também sem horário compatível: ${clock.others
         .slice(0, 12)
         .map(
-          (item) =>
+          item =>
             `${item.registration} (exige ${item.requiredMinutes.map(escalaDuration).join(" ou ")}, cadastrado ${item.availableMinutes.map(escalaDuration).join(", ") || "nenhum"})`,
         )
         .join("; ")}${clock.others.length > 12 ? ` e mais ${clock.others.length - 12}` : ""}.`
@@ -556,7 +556,7 @@ function interpretSolverProblem(
             ? "A busca demonstrou que o modelo não tem solução com as condições atuais."
             : undefined;
     if (conflicts.length) {
-      const continuity = conflicts.some((conflict) => conflict.code === WEEKLY_CONTINUITY_CONFLICT);
+      const continuity = conflicts.some(conflict => conflict.code === WEEKLY_CONTINUITY_CONFLICT);
       return {
         outcome: "not-generated",
         tone: "warning",

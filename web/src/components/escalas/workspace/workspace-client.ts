@@ -15,16 +15,19 @@ export async function requestWorkspaceJson<T>(url: string, init?: RequestInit): 
     body = await response.json();
   } catch {
     init?.signal?.throwIfAborted();
-    throw new EscalaRequestError("INVALID_RESPONSE", response.status, "O servidor não retornou uma resposta válida.", parseRetryAfterSeconds(response.headers.get("Retry-After")));
+    throw new EscalaRequestError(
+      "INVALID_RESPONSE",
+      response.status,
+      "O servidor não retornou uma resposta válida.",
+      parseRetryAfterSeconds(response.headers.get("Retry-After")),
+    );
   }
   init?.signal?.throwIfAborted();
   if (!response.ok) {
     const code = responseCode(body);
     const payload = body as { error?: { details?: { workforceConflict?: unknown; restOnlyClock?: unknown } } } | null;
-    const detail = code === "ESCALA_WORKFORCE_DRAFT_CONFLICT"
-      ? workforceConflictContext.safeParse(payload?.error?.details?.workforceConflict).data : undefined;
-    const clock = code === "ESCALA_REST_ONLY_CLOCK_REQUIRED"
-      ? restOnlyClockContext.safeParse(payload?.error?.details?.restOnlyClock).data : undefined;
+    const detail = code === "ESCALA_WORKFORCE_DRAFT_CONFLICT" ? workforceConflictContext.safeParse(payload?.error?.details?.workforceConflict).data : undefined;
+    const clock = code === "ESCALA_REST_ONLY_CLOCK_REQUIRED" ? restOnlyClockContext.safeParse(payload?.error?.details?.restOnlyClock).data : undefined;
     throw new EscalaRequestError(code, response.status, responseMessage(body), parseRetryAfterSeconds(response.headers.get("Retry-After")), detail, clock);
   }
   return body as T;

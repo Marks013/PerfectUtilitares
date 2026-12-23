@@ -17,10 +17,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import {
-  deleteAccountWithAdminInvariant,
-  updateUserWithAdminInvariant,
-} from "@/lib/users/account-mutations";
+import { deleteAccountWithAdminInvariant, updateUserWithAdminInvariant } from "@/lib/users/account-mutations";
 
 const transactionClient = {
   $queryRaw: mocks.queryRaw,
@@ -40,10 +37,7 @@ const transactionClient = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.transaction.mockImplementation(
-    async (callback: (transaction: typeof transactionClient) => unknown) =>
-      callback(transactionClient),
-  );
+  mocks.transaction.mockImplementation(async (callback: (transaction: typeof transactionClient) => unknown) => callback(transactionClient));
   mocks.queryRaw.mockResolvedValue([]);
   mocks.createAuditLog.mockResolvedValue({ id: "audit-1" });
   mocks.countApprovals.mockResolvedValue(0);
@@ -186,10 +180,7 @@ describe("Escalas policy approver", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { status: "BLOCKED" as const },
-    { tenantId: "tenant-1", name: "Novo nome" },
-  ])("still allows blocking or editing the approver: %j", async (data) => {
+  it.each([{ status: "BLOCKED" as const }, { tenantId: "tenant-1", name: "Novo nome" }])("still allows blocking or editing the approver: %j", async data => {
     const result = await updateUserWithAdminInvariant({
       targetUserId: "user-1",
       actorUserId: "admin-1",

@@ -10,13 +10,24 @@ import { PlanningPeriodFields } from "../plan/planning-period-fields";
 import { Shifts } from "../rules/configuration";
 import { newInput } from "./workspace-model";
 
-const operator: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Filial", branches: [{ code: "07", label: "Centro", capabilities: ["workspace.read", "workspace.create", "shift.manage"] }] };
+const operator: EscalaClientAccess = {
+  channel: "USERNAME",
+  administrator: false,
+  allBranches: false,
+  roleLabel: "Filial",
+  branches: [{ code: "07", label: "Centro", capabilities: ["workspace.read", "workspace.create", "shift.manage"] }],
+};
 const administrator: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
-const as = (access: EscalaClientAccess | null, node: React.ReactNode) => renderToStaticMarkup(<EscalaAccessProvider value={access}>{node}</EscalaAccessProvider>);
+const as = (access: EscalaClientAccess | null, node: React.ReactNode) =>
+  renderToStaticMarkup(<EscalaAccessProvider value={access}>{node}</EscalaAccessProvider>);
 
 describe("operational roles and contextual controls", () => {
   it("offers registered name entry with an honest explanation instead of a shared password", () => {
-    const html = renderToStaticMarkup(<EscalaAccessBoundary initialAccess={null}><p>Protected</p></EscalaAccessBoundary>);
+    const html = renderToStaticMarkup(
+      <EscalaAccessBoundary initialAccess={null}>
+        <p>Protected</p>
+      </EscalaAccessBoundary>,
+    );
     expect(html).toContain("Nome cadastrado");
     expect(html).toContain("não comprova identidade pessoal");
     expect(html).not.toContain('type="password"');
@@ -32,8 +43,7 @@ describe("operational roles and contextual controls", () => {
     expect(createMonth).not.toHaveBeenCalled();
   });
   it("names the payroll month for its closing date and shows the full cross-month interval", () => {
-    const html = renderToStaticMarkup(<PlanningPeriodFields mode="PAYROLL_21_20" month="2027-02"
-      onMode={vi.fn()} onMonth={vi.fn()} />);
+    const html = renderToStaticMarkup(<PlanningPeriodFields mode="PAYROLL_21_20" month="2027-02" onMode={vi.fn()} onMonth={vi.fn()} />);
     expect(html).toContain('value="PAYROLL_21_20" selected=""');
     expect(html).toContain("Mês de fechamento");
     expect(html).toContain("21/01/2027 a 20/02/2027");
@@ -51,7 +61,11 @@ describe("operational roles and contextual controls", () => {
     expect(as(administrator, <Shifts input={input} disabled={false} onChange={vi.fn()} />)).toContain("Adicionar turno");
   });
   it("associates help with the field while preserving an existing error description", () => {
-    const html = renderToStaticMarkup(<Field label="Horário" hint="Use HH:MM">{id => <input id={id} aria-describedby="clock-error" />}</Field>);
+    const html = renderToStaticMarkup(
+      <Field label="Horário" hint="Use HH:MM">
+        {id => <input id={id} aria-describedby="clock-error" />}
+      </Field>,
+    );
     const help = html.match(/<p id="([^"]+)"[^>]*>Use HH:MM/);
     expect(help).not.toBeNull();
     expect(html).toContain(`aria-describedby="clock-error ${help?.[1]}"`);

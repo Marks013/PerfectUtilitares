@@ -9,18 +9,19 @@ const harness = vi.hoisted(() => ({
   values: null as JornadaRuleFormInput | null,
   pending: Promise.resolve<unknown>(undefined),
 }));
-vi.mock("react", async (original) => ({
-  ...await original<typeof import("react")>(),
+vi.mock("react", async original => ({
+  ...(await original<typeof import("react")>()),
   useState<T>(initial: T | (() => T)) {
     const index = harness.cursor++;
     if (!(index in harness.slots)) {
       harness.slots[index] = typeof initial === "function" ? (initial as () => T)() : initial;
     }
-    return [harness.slots[index], (next: T | ((current: T) => T)) => {
-      harness.slots[index] = typeof next === "function"
-        ? (next as (current: T) => T)(harness.slots[index] as T)
-        : next;
-    }] as const;
+    return [
+      harness.slots[index],
+      (next: T | ((current: T) => T)) => {
+        harness.slots[index] = typeof next === "function" ? (next as (current: T) => T)(harness.slots[index] as T) : next;
+      },
+    ] as const;
   },
   useRef<T>(initial: T) {
     const index = harness.cursor++;
@@ -42,19 +43,15 @@ vi.mock("react-hook-form", () => ({
       },
       register: () => ({}),
       formState: { errors: {} },
-      handleSubmit: (submit: (values: unknown) => void) => () =>
-        submit(jornadaRuleSchema.parse(harness.values)),
+      handleSubmit: (submit: (values: unknown) => void) => () => submit(jornadaRuleSchema.parse(harness.values)),
     };
   },
 }));
 vi.mock("@tanstack/react-query", () => ({
-  useMutation<T, R>({ mutationFn, onSuccess }: {
-    mutationFn: (variables: T) => Promise<R>;
-    onSuccess: (result: R, variables: T) => void;
-  }) {
+  useMutation<T, R>({ mutationFn, onSuccess }: { mutationFn: (variables: T) => Promise<R>; onSuccess: (result: R, variables: T) => void }) {
     return {
       mutate(variables: T) {
-        harness.pending = mutationFn(variables).then((result) => onSuccess(result, variables));
+        harness.pending = mutationFn(variables).then(result => onSuccess(result, variables));
       },
     };
   },
@@ -68,7 +65,7 @@ type ElementProps = {
 };
 
 function elements(node: ReactNode, tag: string): ElementProps[] {
-  if (Array.isArray(node)) return node.flatMap((item) => elements(item, tag));
+  if (Array.isArray(node)) return node.flatMap(item => elements(item, tag));
   if (!isValidElement<ElementProps>(node)) return [];
   const nested = elements(node.props.children, tag);
   return node.type === tag ? [node.props, ...nested] : nested;
@@ -81,8 +78,7 @@ function text(node: ReactNode): string {
 }
 
 function button(node: ReactNode, name: string, index = 0) {
-  const control = elements(node, "button")
-    .filter(({ children }) => text(children).trim() === name)[index];
+  const control = elements(node, "button").filter(({ children }) => text(children).trim() === name)[index];
   if (!control) throw new Error(`Botão ausente: ${name} (${index})`);
   return control;
 }
@@ -99,10 +95,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const rule = {
-  id: "a", nome: "Regra A", duracaoMinutos: 480, horasSemanais: 44,
-  horasMensais: 220, intervaloMin: 60, intervaloMax: 120,
-  limitePeriodoMinutos: 240, diasValidos: ["util" as const], active: true,
-  createdAt: "2026-08-01", updatedAt: "2026-08-01",
+  id: "a",
+  nome: "Regra A",
+  duracaoMinutos: 480,
+  horasSemanais: 44,
+  horasMensais: 220,
+  intervaloMin: 60,
+  intervaloMax: 120,
+  limitePeriodoMinutos: 240,
+  diasValidos: ["util" as const],
+  active: true,
+  createdAt: "2026-08-01",
+  updatedAt: "2026-08-01",
 };
 
 function renderRules() {
@@ -119,7 +123,12 @@ describe("Jornada rule save ownership", () => {
     { change: "the same rule", nextId: "a" },
   ])("preserves later edits to $change", async ({ nextId }) => {
     let respond!: (response: Response) => void;
-    read.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve; }));
+    read.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          respond = resolve;
+        }),
+    );
     button(renderRules(), "Editar", 0).onClick?.();
     elements(renderRules(), "form")[0].onSubmit?.();
     expect(read).toHaveBeenCalledWith("/api/jornada/regras/a", expect.objectContaining({ method: "PATCH" }));

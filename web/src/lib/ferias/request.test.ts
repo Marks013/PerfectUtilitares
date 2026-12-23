@@ -24,14 +24,12 @@ describe("readFeriasRequest", () => {
     expect(result.revision).toBe("a".repeat(64));
   });
 
-  it.each([
-    { choices: '[{"row":4,"holderId":"h1","amount":10}]' },
-    { choices: '[{"row":4},{"row":4}]' },
-    { choices: "null" },
-    { tenantId: "other-tenant" },
-  ])("rejects invalid or untrusted fields %j", async (fields) => {
-    await expect(readFeriasRequest(upload(fields), new AbortController().signal, false)).rejects.toMatchObject({ status: 400 });
-  });
+  it.each([{ choices: '[{"row":4,"holderId":"h1","amount":10}]' }, { choices: '[{"row":4},{"row":4}]' }, { choices: "null" }, { tenantId: "other-tenant" }])(
+    "rejects invalid or untrusted fields %j",
+    async fields => {
+      await expect(readFeriasRequest(upload(fields), new AbortController().signal, false)).rejects.toMatchObject({ status: 400 });
+    },
+  );
 
   it("rejects duplicate file fields", async () => {
     const form = new FormData();
@@ -47,11 +45,12 @@ describe("readFeriasRequest", () => {
     await expect(readFeriasRequest(request, request.signal, false)).rejects.toMatchObject({ code: "FERIAS_FORM_INVALID" });
   });
 
-  it.each([undefined, "1"])("bounds actual streamed bytes with declared size %s", async (length) => {
+  it.each([undefined, "1"])("bounds actual streamed bytes with declared size %s", async length => {
     const headers: Record<string, string> = { "content-type": "multipart/form-data; boundary=x" };
     if (length) headers["content-length"] = length;
     const request = new Request("https://example.test", {
-      method: "POST", headers,
+      method: "POST",
+      headers,
       body: new Uint8Array(FERIAS_MAX_BODY_BYTES + 1),
     });
     await expect(readFeriasRequest(request, request.signal, false)).rejects.toMatchObject({ status: 413 });
@@ -60,9 +59,15 @@ describe("readFeriasRequest", () => {
   it("cancels a stalled upload instead of leaving the reader running", async () => {
     const controller = new AbortController();
     let cancelled = false;
-    const body = new ReadableStream({ cancel() { cancelled = true; } });
+    const body = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
     const request = new Request("https://example.test", {
-      method: "POST", body, headers: { "content-type": "multipart/form-data; boundary=x" },
+      method: "POST",
+      body,
+      headers: { "content-type": "multipart/form-data; boundary=x" },
       duplex: "half",
     } as RequestInit);
     const pending = readFeriasRequest(request, controller.signal, false);

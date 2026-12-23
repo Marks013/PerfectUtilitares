@@ -84,11 +84,23 @@ beforeEach(() => {
   vi.stubEnv("EVENTS_ENABLED", "false");
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
   for (const mock of [
-    mocks.access, mocks.cleanupDeleted, mocks.cleanupExpired, mocks.cleanupEscalas, mocks.cleanupInputs,
-    mocks.cleanupPresence, mocks.cleanupVitals, mocks.processJob, mocks.queryRaw,
+    mocks.access,
+    mocks.cleanupDeleted,
+    mocks.cleanupExpired,
+    mocks.cleanupEscalas,
+    mocks.cleanupInputs,
+    mocks.cleanupPresence,
+    mocks.cleanupVitals,
+    mocks.processJob,
+    mocks.queryRaw,
     mocks.reconcile,
-    mocks.reminders, mocks.rename, mocks.retries, mocks.work, mocks.writeFile,
-  ]) mock.mockResolvedValue(undefined);
+    mocks.reminders,
+    mocks.rename,
+    mocks.retries,
+    mocks.work,
+    mocks.writeFile,
+  ])
+    mock.mockResolvedValue(undefined);
   vi.spyOn(console, "info").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   // The imported worker must not register shutdown handlers on the test process.
@@ -113,9 +125,7 @@ function expectLocalFailure(event: string, count = 1) {
     });
     expect(String(call[0])).not.toMatch(/PRIVATE|private\.pdf|secret|job-12345678/);
   }
-  expect(mocks.captureException).toHaveBeenCalledWith(
-    privateError, expect.any(Object),
-  );
+  expect(mocks.captureException).toHaveBeenCalledWith(privateError, expect.any(Object));
   expect(mocks.init).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
 }
 
@@ -163,7 +173,9 @@ describe("PDF worker local failure reporting", () => {
 
   it("holds the retention slot until a sibling cleanup settles after expiry fails", async () => {
     let finishRemoval = () => {};
-    const removal = new Promise<void>((resolve) => { finishRemoval = resolve; });
+    const removal = new Promise<void>(resolve => {
+      finishRemoval = resolve;
+    });
     mocks.cleanupDeleted.mockReturnValueOnce(removal);
     mocks.cleanupExpired.mockRejectedValueOnce(privateError);
     await import("@/workers/pdf-worker");
@@ -205,15 +217,19 @@ describe("PDF worker local failure reporting", () => {
       jobs: { id: string; data: { jobId: string }; retryCount: number; retryLimit: number }[],
     ) => Promise<void>;
 
-    await expect(handleJobs([{
-      id: "job-12345678", data: { jobId: "job-12345678" }, retryCount: 0, retryLimit: 2,
-    }])).resolves.toBeUndefined();
+    await expect(
+      handleJobs([
+        {
+          id: "job-12345678",
+          data: { jobId: "job-12345678" },
+          retryCount: 0,
+          retryLimit: 2,
+        },
+      ]),
+    ).resolves.toBeUndefined();
 
     expectLocalFailure("pdf_worker_input_cleanup_failed");
-    expect(mocks.processJob).toHaveBeenCalledWith(
-      { id: "job-12345678", startedAt: expect.any(Date), recoveryAttempt: 0 },
-      expect.any(AbortSignal),
-    );
+    expect(mocks.processJob).toHaveBeenCalledWith({ id: "job-12345678", startedAt: expect.any(Date), recoveryAttempt: 0 }, expect.any(AbortSignal));
     expect(mocks.cleanupInputs).toHaveBeenCalledWith("job-12345678");
     expect(mocks.updateMany).toHaveBeenCalledOnce();
   });

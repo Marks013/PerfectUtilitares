@@ -45,15 +45,14 @@ beforeEach(() => {
   mocks.sessionDeleteMany.mockReturnValue(Promise.resolve({ count: 0 }));
   mocks.sessionCreate.mockReturnValue(Promise.resolve({ id: "session-1" }));
   mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
-  mocks.transaction.mockImplementation(
-    async (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        unimedModuleSession: {
-          deleteMany: mocks.sessionDeleteMany,
-          create: mocks.sessionCreate,
-        },
-        auditLog: { create: mocks.auditCreate },
-      }),
+  mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
+    callback({
+      unimedModuleSession: {
+        deleteMany: mocks.sessionDeleteMany,
+        create: mocks.sessionCreate,
+      },
+      auditLog: { create: mocks.auditCreate },
+    }),
   );
 });
 
@@ -72,9 +71,7 @@ describe("Unimed module session", () => {
     const created = await createUnimedModuleSession("ADMIN", "Operador Teste");
 
     expect(created.role).toBe("ADMIN");
-    expect(mocks.sessionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skip: 19, take: 1_000 }),
-    );
+    expect(mocks.sessionFindMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 19, take: 1_000 }));
     expect(mocks.sessionCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         tenantId: "tenant-1",
@@ -96,12 +93,10 @@ describe("Unimed module session", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
     const value = encodeUnimedSessionCookie("b".repeat(43));
-    await expect(verifyUnimedModuleSessionCookie(value)).resolves.toMatchObject(
-      {
-        role: "STANDARD",
-        tenantId: "tenant-1",
-      },
-    );
+    await expect(verifyUnimedModuleSessionCookie(value)).resolves.toMatchObject({
+      role: "STANDARD",
+      tenantId: "tenant-1",
+    });
     expect(mocks.sessionFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ revokedAt: null }),

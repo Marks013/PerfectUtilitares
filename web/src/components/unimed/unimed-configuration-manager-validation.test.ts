@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConfigurationForm } from "./unimed-configuration-manager-model";
-import {
-  fieldIssuesFromApiBody,
-  issuesToErrors,
-  parseInteger,
-  parseRecipients,
-  validateForm,
-} from "./unimed-configuration-manager-validation";
+import { fieldIssuesFromApiBody, issuesToErrors, parseInteger, parseRecipients, validateForm } from "./unimed-configuration-manager-validation";
 
 const validForm: ConfigurationForm = {
   validFrom: "2026-08-01",
@@ -56,9 +50,7 @@ const validForm: ConfigurationForm = {
 describe("Unimed configuration client validation", () => {
   it("accepts a complete canonical form and normalizes recipients", () => {
     expect(validateForm(validForm)).toEqual([]);
-    expect(parseRecipients(validForm.emailRecipients)).toEqual([
-      "admin@example.test",
-    ]);
+    expect(parseRecipients(validForm.emailRecipients)).toEqual(["admin@example.test"]);
     expect(parseInteger("42")).toBe(42);
     expect(parseInteger("4.2")).toBeNaN();
   });

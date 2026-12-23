@@ -41,7 +41,7 @@ async function startPdfQueue() {
 
 export function getPdfQueue() {
   if (!globalForPdfQueue.pdfQueuePromise) {
-    globalForPdfQueue.pdfQueuePromise = startPdfQueue().catch((error) => {
+    globalForPdfQueue.pdfQueuePromise = startPdfQueue().catch(error => {
       globalForPdfQueue.pdfQueuePromise = undefined;
       throw error;
     });
@@ -51,17 +51,9 @@ export function getPdfQueue() {
 }
 
 export function getPdfQueueJobId(jobId: string, recoveryAttempt = 0) {
-  const key = recoveryAttempt === 0
-    ? `pdf-job:${jobId}`
-    : `pdf-job:${jobId}:recovery:${recoveryAttempt}`;
+  const key = recoveryAttempt === 0 ? `pdf-job:${jobId}` : `pdf-job:${jobId}:recovery:${recoveryAttempt}`;
   const hash = createHash("sha256").update(key).digest("hex");
-  return [
-    hash.slice(0, 8),
-    hash.slice(8, 12),
-    `5${hash.slice(13, 16)}`,
-    `8${hash.slice(17, 20)}`,
-    hash.slice(20, 32),
-  ].join("-");
+  return [hash.slice(0, 8), hash.slice(8, 12), `5${hash.slice(13, 16)}`, `8${hash.slice(17, 20)}`, hash.slice(20, 32)].join("-");
 }
 
 export class PdfQueueUnavailableError extends Error {

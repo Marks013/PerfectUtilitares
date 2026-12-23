@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  combinePageRotation,
-  displayMarginsToSource,
-  displayPointToPdf,
-  displayRectToPdf,
-  sourceMarginsToDisplay,
-} from "@/lib/pdf/geometry";
+import { combinePageRotation, displayMarginsToSource, displayPointToPdf, displayRectToPdf, sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 
 describe("PDF page geometry", () => {
   it("combines source and user rotations", () => {
@@ -34,9 +28,7 @@ describe("PDF page geometry", () => {
       right: 10,
       top: 40,
     });
-    expect(
-      sourceMarginsToDisplay(90, displayMarginsToSource(90, margins)),
-    ).toEqual(margins);
+    expect(sourceMarginsToDisplay(90, displayMarginsToSource(90, margins))).toEqual(margins);
   });
 
   it("maps display points through rotation and a non-zero CropBox", () => {
@@ -60,12 +52,11 @@ describe("PDF page geometry", () => {
   });
 
   it("maps display rectangles to an axis-aligned PDF rectangle", () => {
-    expect(
-      displayRectToPdf(
-        { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
-        { x: 20, y: 30, width: 200, height: 100 },
-        90,
-      ),
-    ).toEqual({ x: 60, y: 40, width: 80, height: 30 });
+    expect(displayRectToPdf({ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }, { x: 20, y: 30, width: 200, height: 100 }, 90)).toEqual({
+      x: 60,
+      y: 40,
+      width: 80,
+      height: 30,
+    });
   });
 });

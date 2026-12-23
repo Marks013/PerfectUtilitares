@@ -10,10 +10,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  jornadaExceptionPatchSchema,
-  zodIssueDetails,
-} from "@/lib/jornada/exception-schema";
+import { jornadaExceptionPatchSchema, zodIssueDetails } from "@/lib/jornada/exception-schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -27,10 +24,7 @@ function validateExceptionId(id: string) {
 }
 
 function prismaErrorResponse(error: unknown) {
-  if (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === "P2025"
-  ) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
     return jsonError(404, "EXCEPTION_NOT_FOUND", "Exceção não encontrada");
   }
 
@@ -101,16 +95,11 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   const parsed = jornadaExceptionPatchSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   try {
-    const exception = await prisma.$transaction(async (tx) => {
+    const exception = await prisma.$transaction(async tx => {
       const changed = await tx.jornadaException.update({
         where: { id },
         data: parsed.data,
@@ -161,7 +150,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const exception = await prisma.$transaction(async (tx) => {
+    const exception = await prisma.$transaction(async tx => {
       const changed = await tx.jornadaException.update({
         where: { id },
         data: { active: false },

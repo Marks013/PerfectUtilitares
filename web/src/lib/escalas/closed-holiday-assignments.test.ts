@@ -12,10 +12,14 @@ function fixture() {
   input.policy = { ...input.policy, holidayDates: [eve, christmas], closedDates: [christmas], paidHolidayDates: [christmas] };
   const employee = (id: string) => ({ ...newEmployee(42), id, registration: id, sector: "Caixa", activeFrom: "2026-12-01" });
   input.employees = [
-    employee("fill"), employee("rest"), employee("absence"), employee("night"),
+    employee("fill"),
+    employee("rest"),
+    employee("absence"),
+    employee("night"),
     { ...employee("late"), activeFrom: "2026-12-26" },
     { ...employee("ended"), activeUntil: "2026-12-23" },
-    { ...employee("excluded"), planningEnabled: false }, { ...employee("outsourced"), sector: "Afastados" },
+    { ...employee("excluded"), planningEnabled: false },
+    { ...employee("outsourced"), sector: "Afastados" },
   ];
   input.shifts.push({ id: "night", name: "Noturno", segments: [{ start: 1320, end: 1470, kind: "WORK" }] });
   input.assignments = [
@@ -28,7 +32,8 @@ function fixture() {
 
 describe("closed holiday completion on the saved calendar", () => {
   it("only fills missing dates within eligible employment and preserves existing decisions", () => {
-    const input = fixture(), before = structuredClone(input);
+    const input = fixture(),
+      before = structuredClone(input);
     const missing = missingClosedHolidayAssignments(input);
     expect(missing).toEqual([mark]);
     expect(input).toEqual(before);

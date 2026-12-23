@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, type TestRouteHandler } from "@/test/api-route-contract";
 
 const { authMock, eventFindMock, guestCreateMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
@@ -11,7 +8,7 @@ const { authMock, eventFindMock, guestCreateMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: authMock }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
@@ -124,11 +121,6 @@ describe("/api/admin/presencas/[eventId]/convidados route", () => {
     { method: "PATCH", handler: PATCH },
     { method: "DELETE", handler: DELETE },
   ])("returns 405 for unsupported $method", async ({ method, handler }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      "POST",
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, "POST");
   });
 });

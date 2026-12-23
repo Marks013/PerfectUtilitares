@@ -10,22 +10,72 @@ import type { EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 /** Dependent metadata must never outlive the field it depends on: the schema refuses the draft and the base stops syncing. */
 const day = (d: number) => `2026-12-${String(d).padStart(2, "0")}`;
 const shift: EscalaShift = { id: "turno-local", name: "Diurno", segments: [{ start: 480, end: 720, kind: "WORK" }] };
-const manual = (from: number, until: number) => ({ shiftId: "manual", catalogCode: 1500, markings: ["08:30", "12:30", "00:00", "00:00"] as [string, string, string, string],
-  effectiveFrom: day(from), effectiveUntil: day(until) });
+const manual = (from: number, until: number) => ({
+  shiftId: "manual",
+  catalogCode: 1500,
+  markings: ["08:30", "12:30", "00:00", "00:00"] as [string, string, string, string],
+  effectiveFrom: day(from),
+  effectiveUntil: day(until),
+});
 
 function fixture() {
-  const employee: EscalaEmployee = { id: "local", registration: "0007", name: "Pessoa sintética", role: "Atendente", sector: "Caixa", weeklyHours: 40,
-    scheduleMode: "TIMED", shiftIds: [shift.id], activeFrom: day(1), offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY",
-    maxConsecutiveSundays: 1, preferredOffDays: [], historyKnown: false, history: [] };
-  const input: EscalaInput = { branchCode: "01", branchName: "Filial sintética", schemaVersion: 1, timeZone: "America/Sao_Paulo", planningWeekStartsOn: "SUNDAY",
-    startDate: day(1), endDate: day(31), defaultWeeklyHours: 40,
-    policy: { source: "Cenário sintético", validFrom: day(1), validUntil: day(31), reviewed: true, reviewedBy: "Teste", weeklyLimit: 40, dailyLimitMinutes: 480,
-      compensationAuthorized: false, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100, minMealMinutes: 60, maxConsecutiveWorkDays: 5,
-      closedDates: [day(25)], holidayDates: [day(25)], authorizedHolidayDates: [], holidayRestAllowed: false, nightWorkReviewed: false },
-    demands: [], employees: [employee], shifts: [shift], assignments: [] };
-  const snapshot = escalaWorkforceSnapshotSchema.parse({ version: 1,
+  const employee: EscalaEmployee = {
+    id: "local",
+    registration: "0007",
+    name: "Pessoa sintética",
+    role: "Atendente",
+    sector: "Caixa",
+    weeklyHours: 40,
+    scheduleMode: "TIMED",
+    shiftIds: [shift.id],
+    activeFrom: day(1),
+    offMode: "VARIABLE",
+    fixedOffDays: [],
+    offPattern: "ANY",
+    maxConsecutiveSundays: 1,
+    preferredOffDays: [],
+    historyKnown: false,
+    history: [],
+  };
+  const input: EscalaInput = {
+    branchCode: "01",
+    branchName: "Filial sintética",
+    schemaVersion: 1,
+    timeZone: "America/Sao_Paulo",
+    planningWeekStartsOn: "SUNDAY",
+    startDate: day(1),
+    endDate: day(31),
+    defaultWeeklyHours: 40,
+    policy: {
+      source: "Cenário sintético",
+      validFrom: day(1),
+      validUntil: day(31),
+      reviewed: true,
+      reviewedBy: "Teste",
+      weeklyLimit: 40,
+      dailyLimitMinutes: 480,
+      compensationAuthorized: false,
+      minInterShiftMinutes: 660,
+      minWeeklyRestMinutes: 2100,
+      minMealMinutes: 60,
+      maxConsecutiveWorkDays: 5,
+      closedDates: [day(25)],
+      holidayDates: [day(25)],
+      authorizedHolidayDates: [],
+      holidayRestAllowed: false,
+      nightWorkReviewed: false,
+    },
+    demands: [],
+    employees: [employee],
+    shifts: [shift],
+    assignments: [],
+  };
+  const snapshot = escalaWorkforceSnapshotSchema.parse({
+    version: 1,
     people: [{ branchCode: "01", dismissedFrom: null, employee: { ...employee, id: "global" } }],
-    catalogs: [{ branchCode: "01", shifts: [shift] }], absences: [] });
+    catalogs: [{ branchCode: "01", shifts: [shift] }],
+    absences: [],
+  });
   return { workspace: { status: "DRAFT" as const, input }, snapshot };
 }
 
@@ -50,7 +100,8 @@ describe("Base Global: vínculo alterado com horários manuais datados", () => {
     expect(person.manualShiftBaseIds).toEqual([shift.id]);
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
     expect(materializeManualShiftOverrides(input).employees[0].manualShiftByDate).toEqual(
-      Object.fromEntries(Array.from({ length: 7 }, (_, index) => [day(13 + index), "manual"])));
+      Object.fromEntries(Array.from({ length: 7 }, (_, index) => [day(13 + index), "manual"])),
+    );
   });
 
   it("descarta os horários inteiros que ficam depois do desligamento e volta ao horário padrão", () => {
@@ -98,8 +149,11 @@ describe("Base Global e equipe: setor que sai da equipe leva a prioridade de mov
     workspace.input.employees.push({ ...workspace.input.employees[0], id: "padeiro", registration: "0008", sector: "Padaria" });
     workspace.input.movementPriorities = priorities;
     expect(escalaInputSchema.safeParse(workspace.input).success).toBe(true);
-    snapshot.people.push({ branchCode: "01", dismissedFrom: null,
-      employee: { ...snapshot.people[0].employee, id: "global-2", registration: "0008", sector: "Frios" } });
+    snapshot.people.push({
+      branchCode: "01",
+      dismissedFrom: null,
+      employee: { ...snapshot.people[0].employee, id: "global-2", registration: "0008", sector: "Frios" },
+    });
 
     const { input, changed } = sync(workspace, snapshot);
 

@@ -33,10 +33,17 @@ export function inputWithoutEscalaEmployee(input: EscalaInput, employeeId: strin
 }
 
 /** Check commitments against the stored team under the caller's access lock. */
-export async function assertEscalaEmployeeRemovalAllowed(db: Prisma.TransactionClient, tenantId: string, workspaceId: string,
-  expectedRevision: number, baseline: EscalaInput, employeeId: string) {
+export async function assertEscalaEmployeeRemovalAllowed(
+  db: Prisma.TransactionClient,
+  tenantId: string,
+  workspaceId: string,
+  expectedRevision: number,
+  baseline: EscalaInput,
+  employeeId: string,
+) {
   const latest = await db.escalaWorkspace.findFirst({
-    where: { id: workspaceId, tenantId, revision: expectedRevision }, select: { revision: true },
+    where: { id: workspaceId, tenantId, revision: expectedRevision },
+    select: { revision: true },
   });
   if (latest?.revision !== expectedRevision) {
     throw new EscalaError(409, "ESCALA_STALE_REVISION", "A proposta mudou. Recarregue a escala antes de remover o colaborador.");
@@ -47,12 +54,19 @@ export async function assertEscalaEmployeeRemovalAllowed(db: Prisma.TransactionC
 
   const branchCode = canonicalBranchCode(baseline.branchCode);
   const published = await db.escalaRevision.findFirst({
-    where: { tenantId, workspaceId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, select: { input: true },
+    where: { tenantId, workspaceId, status: "PUBLISHED" },
+    orderBy: { revision: "desc" },
+    select: { input: true },
   });
   if (published) {
     const snapshot = escalaInputSchema.safeParse(published.input);
-    if (!snapshot.success || canonicalBranchCode(snapshot.data.branchCode) !== branchCode
-      || snapshot.data.startDate !== baseline.startDate || snapshot.data.endDate !== baseline.endDate) throw invalid();
+    if (
+      !snapshot.success ||
+      canonicalBranchCode(snapshot.data.branchCode) !== branchCode ||
+      snapshot.data.startDate !== baseline.startDate ||
+      snapshot.data.endDate !== baseline.endDate
+    )
+      throw invalid();
     const matchingIds = new Set(snapshot.data.employees.filter(person => person.registration === target.registration).map(person => person.id));
     if (snapshot.data.assignments.some(day => day.employeeId === target.id || (matchingIds.has(day.employeeId) && activeOn(target, day.date)))) {
       throw protectedRemoval("Este colaborador tem dias em uma versão publicada. Preserve a escala publicada e ajuste o vínculo com o administrador.");
@@ -60,10 +74,15 @@ export async function assertEscalaEmployeeRemovalAllowed(db: Prisma.TransactionC
   }
 
   const peers = await db.escalaWorkspace.findMany({
-    where: { tenantId, branchCode, id: { not: workspaceId }, startDate: { lte: baseline.endDate },
-      endDate: { gte: addDays(baseline.startDate, -1) }, revisions: { some: { tenantId, status: "PUBLISHED" } } },
-    select: { revisions: { where: { tenantId, status: "PUBLISHED" },
-      orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
+    where: {
+      tenantId,
+      branchCode,
+      id: { not: workspaceId },
+      startDate: { lte: baseline.endDate },
+      endDate: { gte: addDays(baseline.startDate, -1) },
+      revisions: { some: { tenantId, status: "PUBLISHED" } },
+    },
+    select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
   for (const peer of peers) {
     const snapshot = escalaInputSchema.safeParse(peer.revisions[0]?.input);
@@ -73,7 +92,9 @@ export async function assertEscalaEmployeeRemovalAllowed(db: Prisma.TransactionC
       if (day.date < baseline.startDate || day.date > baseline.endDate || !activeOn(target, day.date)) continue;
       const person = people.get(day.employeeId);
       if (person && activeOn(person, day.date)) {
-        throw protectedRemoval("Este colaborador tem dias compartilhados com uma escala publicada da filial. Preserve esses registros e ajuste o vínculo com o administrador.");
+        throw protectedRemoval(
+          "Este colaborador tem dias compartilhados com uma escala publicada da filial. Preserve esses registros e ajuste o vínculo com o administrador.",
+        );
       }
     }
   }

@@ -10,10 +10,7 @@ import {
   requireSameOrigin,
   requireSession,
 } from "@/lib/api/security";
-import {
-  jornadaExceptionSchema,
-  zodIssueDetails,
-} from "@/lib/jornada/exception-schema";
+import { jornadaExceptionSchema, zodIssueDetails } from "@/lib/jornada/exception-schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -60,11 +57,7 @@ export async function GET(request: Request) {
   }
 
   if (scope !== "all") {
-    return jsonError(
-      400,
-      "INVALID_SCOPE",
-      "Escopo permitido: mine ou all",
-    );
+    return jsonError(400, "INVALID_SCOPE", "Escopo permitido: mine ou all");
   }
 
   const guard = await requireAdmin();
@@ -126,12 +119,7 @@ export async function POST(request: Request) {
 
   const parsed = jornadaExceptionSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   const user = await prisma.user.findUnique({
@@ -152,14 +140,10 @@ export async function POST(request: Request) {
     select: { id: true },
   });
   if (duplicate) {
-    return jsonError(
-      409,
-      "EXCEPTION_EXISTS",
-      "Já existe exceção ativa para este usuário e horário",
-    );
+    return jsonError(409, "EXCEPTION_EXISTS", "Já existe exceção ativa para este usuário e horário");
   }
 
-  const exception = await prisma.$transaction(async (tx) => {
+  const exception = await prisma.$transaction(async tx => {
     const changed = await tx.jornadaException.create({
       data: {
         userId: parsed.data.userId,

@@ -1,11 +1,7 @@
 // PERFECT_PDF_FULL32_V2_2
 // PERFECT_PDF_ADAPTIVE_V4_2
 import { readFile } from "node:fs/promises";
-import {
-  PDFDocument,
-  PDFName,
-  type PDFPage,
-} from "pdf-lib";
+import { PDFDocument, PDFName, type PDFPage } from "pdf-lib";
 import sharp from "sharp";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { openPdfPageRenderer } from "@/lib/pdf/render";
@@ -38,18 +34,11 @@ function pdfName(value: string) {
 }
 
 function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : null;
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
 function simpleValue(value: unknown): unknown {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
+  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return value;
   }
   if (Array.isArray(value)) return value.map(simpleValue);
@@ -59,10 +48,7 @@ function simpleValue(value: unknown): unknown {
   return null;
 }
 
-async function normalizeDestination(
-  resolver: PdfJsDestinationResolver,
-  value: unknown,
-) {
+async function normalizeDestination(resolver: PdfJsDestinationResolver, value: unknown) {
   let destination = value;
   if (typeof destination === "string") {
     try {
@@ -92,21 +78,16 @@ async function normalizeDestination(
   };
 }
 
-async function normalizeOutline(
-  resolver: PdfJsDestinationResolver,
-  value: unknown,
-): Promise<unknown[]> {
+async function normalizeOutline(resolver: PdfJsDestinationResolver, value: unknown): Promise<unknown[]> {
   if (!Array.isArray(value)) return [];
   const result: unknown[] = [];
   for (const rawEntry of value) {
     const entry = record(rawEntry);
     if (!entry) continue;
     result.push({
-      title:
-        typeof entry.title === "string" ? normalized(entry.title) : "",
+      title: typeof entry.title === "string" ? normalized(entry.title) : "",
       url: typeof entry.url === "string" ? entry.url : null,
-      unsafeUrl:
-        typeof entry.unsafeUrl === "string" ? entry.unsafeUrl : null,
+      unsafeUrl: typeof entry.unsafeUrl === "string" ? entry.unsafeUrl : null,
       destination: await normalizeDestination(resolver, entry.dest),
       items: await normalizeOutline(resolver, entry.items),
     });
@@ -116,54 +97,31 @@ async function normalizeOutline(
 
 function normalizedRect(value: unknown) {
   if (!Array.isArray(value)) return null;
-  return value.map((item) =>
-    typeof item === "number" ? Math.round(item * 1000) / 1000 : simpleValue(item),
-  );
+  return value.map(item => (typeof item === "number" ? Math.round(item * 1000) / 1000 : simpleValue(item)));
 }
 
-async function normalizeAnnotations(
-  resolver: PdfJsDestinationResolver,
-  annotations: unknown,
-) {
+async function normalizeAnnotations(resolver: PdfJsDestinationResolver, annotations: unknown) {
   if (!Array.isArray(annotations)) return [];
   const normalizedAnnotations: unknown[] = [];
   for (const rawAnnotation of annotations) {
     const annotation = record(rawAnnotation);
     if (!annotation) continue;
     normalizedAnnotations.push({
-      subtype:
-        typeof annotation.subtype === "string" ? annotation.subtype : "",
-      annotationType:
-        typeof annotation.annotationType === "number"
-          ? annotation.annotationType
-          : null,
+      subtype: typeof annotation.subtype === "string" ? annotation.subtype : "",
+      annotationType: typeof annotation.annotationType === "number" ? annotation.annotationType : null,
       url: typeof annotation.url === "string" ? annotation.url : null,
-      unsafeUrl:
-        typeof annotation.unsafeUrl === "string"
-          ? annotation.unsafeUrl
-          : null,
-      contents:
-        typeof annotation.contents === "string"
-          ? normalized(annotation.contents)
-          : "",
-      fieldName:
-        typeof annotation.fieldName === "string"
-          ? annotation.fieldName
-          : null,
+      unsafeUrl: typeof annotation.unsafeUrl === "string" ? annotation.unsafeUrl : null,
+      contents: typeof annotation.contents === "string" ? normalized(annotation.contents) : "",
+      fieldName: typeof annotation.fieldName === "string" ? annotation.fieldName : null,
       fieldValue: simpleValue(annotation.fieldValue),
       buttonValue: simpleValue(annotation.buttonValue),
       checkBox: simpleValue(annotation.checkBox),
       radioButton: simpleValue(annotation.radioButton),
       rect: normalizedRect(annotation.rect),
-      destination: await normalizeDestination(
-        resolver,
-        annotation.dest ?? annotation.destination,
-      ),
+      destination: await normalizeDestination(resolver, annotation.dest ?? annotation.destination),
     });
   }
-  return normalizedAnnotations.sort((left, right) =>
-    JSON.stringify(left).localeCompare(JSON.stringify(right)),
-  );
+  return normalizedAnnotations.sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
 }
 
 async function pdfJsFingerprint(source: Buffer) {
@@ -182,23 +140,10 @@ async function pdfJsFingerprint(source: Buffer) {
       const page = await document.getPage(index);
       try {
         throwIfPdfExecutionAborted();
-        const [content, pageAnnotations] = await Promise.all([
-          page.getTextContent(),
-          page.getAnnotations({ intent: "display" }),
-        ]);
+        const [content, pageAnnotations] = await Promise.all([page.getTextContent(), page.getAnnotations({ intent: "display" })]);
         throwIfPdfExecutionAborted();
-        text.push(
-          normalized(
-            content.items
-              .map((item) =>
-                "str" in item && typeof item.str === "string" ? item.str : "",
-              )
-              .join(" "),
-          ),
-        );
-        annotations.push(
-          await normalizeAnnotations(resolver, pageAnnotations),
-        );
+        text.push(normalized(content.items.map(item => ("str" in item && typeof item.str === "string" ? item.str : "")).join(" ")));
+        annotations.push(await normalizeAnnotations(resolver, pageAnnotations));
       } finally {
         page.cleanup();
       }
@@ -231,17 +176,8 @@ function metadataFingerprint(pdf: PDFDocument) {
 }
 
 function catalogFingerprint(pdf: PDFDocument) {
-  const keys = [
-    "Outlines",
-    "Names",
-    "AcroForm",
-    "StructTreeRoot",
-    "Metadata",
-    "PageLabels",
-  ];
-  return Object.fromEntries(
-    keys.map((key) => [key, pdf.catalog.has(pdfName(key))]),
-  );
+  const keys = ["Outlines", "Names", "AcroForm", "StructTreeRoot", "Metadata", "PageLabels"];
+  return Object.fromEntries(keys.map(key => [key, pdf.catalog.has(pdfName(key))]));
 }
 
 function formFieldFingerprint(pdf: PDFDocument) {
@@ -249,17 +185,14 @@ function formFieldFingerprint(pdf: PDFDocument) {
     return pdf
       .getForm()
       .getFields()
-      .map((field) => `${field.getName()}:${field.constructor.name}`)
+      .map(field => `${field.getName()}:${field.constructor.name}`)
       .sort();
   } catch {
     return [];
   }
 }
 
-function box(
-  page: PDFPage,
-  kind: "media" | "crop" | "bleed" | "trim" | "art",
-) {
+function box(page: PDFPage, kind: "media" | "crop" | "bleed" | "trim" | "art") {
   if (kind === "media") return page.getMediaBox();
   if (kind === "crop") return page.getCropBox();
   if (kind === "bleed") return page.getBleedBox();
@@ -268,23 +201,15 @@ function box(
 }
 
 function sameBox(left: PageBox, right: PageBox) {
-  return (["x", "y", "width", "height"] as const).every(
-    (key) => Math.abs(left[key] - right[key]) < 0.01,
-  );
+  return (["x", "y", "width", "height"] as const).every(key => Math.abs(left[key] - right[key]) < 0.01);
 }
 
 async function validatePages(inputPath: string, candidatePath: string, color: VisualColorComparison | false) {
-  const [sourceRenderer, candidateRenderer] = await Promise.all([
-    openPdfPageRenderer(inputPath),
-    openPdfPageRenderer(candidatePath),
-  ]);
+  const [sourceRenderer, candidateRenderer] = await Promise.all([openPdfPageRenderer(inputPath), openPdfPageRenderer(candidatePath)]);
   const source = sourceRenderer.document;
   const candidate = candidateRenderer.document;
   if (source.getPageCount() !== candidate.getPageCount()) {
-    throw new PdfToolError(
-      "PDF_SEMANTIC_INTEGRITY_FAILED",
-      "A compactação alterou a quantidade de páginas.",
-    );
+    throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou a quantidade de páginas.");
   }
   const kinds = ["media", "crop", "bleed", "trim", "art"] as const;
   for (let index = 0; index < source.getPageCount(); index += 1) {
@@ -293,14 +218,9 @@ async function validatePages(inputPath: string, candidatePath: string, color: Vi
     if (
       pageUserUnit(sourcePage) !== pageUserUnit(candidatePage) ||
       sourcePage.getRotation().angle !== candidatePage.getRotation().angle ||
-      !kinds.every((kind) =>
-        sameBox(box(sourcePage, kind), box(candidatePage, kind)),
-      )
+      !kinds.every(kind => sameBox(box(sourcePage, kind), box(candidatePage, kind)))
     ) {
-      throw new PdfToolError(
-        "PDF_SEMANTIC_INTEGRITY_FAILED",
-        "A compactação alterou geometria/rotação das páginas.",
-      );
+      throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou geometria/rotação das páginas.");
     }
   }
   if (color) await validateLossyVisual(sourceRenderer, candidateRenderer, color);
@@ -310,13 +230,9 @@ function samplePages(pageCount: number) {
   if (pageCount <= 5) {
     return Array.from({ length: pageCount }, (_, index) => index + 1);
   }
-  return [
-    1,
-    Math.round(pageCount * 0.25),
-    Math.round(pageCount * 0.5),
-    Math.round(pageCount * 0.75),
-    pageCount,
-  ].filter((page, index, pages) => pages.indexOf(page) === index);
+  return [1, Math.round(pageCount * 0.25), Math.round(pageCount * 0.5), Math.round(pageCount * 0.75), pageCount].filter(
+    (page, index, pages) => pages.indexOf(page) === index,
+  );
 }
 
 const VISUAL_SAMPLE_SIZE = 384;
@@ -326,12 +242,8 @@ const VISUAL_POSITION_TOLERANCE_PX = 2;
 type VisualColorComparison = "RGB" | "LUMINANCE";
 
 async function normalizedVisual(bytes: Buffer, color: VisualColorComparison) {
-  const flattened = sharp(bytes, { failOn: "error" })
-    .flatten({ background: "#FFFFFF" })
-    .resize(VISUAL_SAMPLE_SIZE, VISUAL_SAMPLE_SIZE, { fit: "fill" });
-  return (color === "LUMINANCE" ? flattened.grayscale() : flattened.toColourspace("srgb"))
-    .raw()
-    .toBuffer();
+  const flattened = sharp(bytes, { failOn: "error" }).flatten({ background: "#FFFFFF" }).resize(VISUAL_SAMPLE_SIZE, VISUAL_SAMPLE_SIZE, { fit: "fill" });
+  return (color === "LUMINANCE" ? flattened.grayscale() : flattened.toColourspace("srgb")).raw().toBuffer();
 }
 
 function nearbyDarkMask(candidate: Uint8Array) {
@@ -340,17 +252,10 @@ function nearbyDarkMask(candidate: Uint8Array) {
     if ((candidate[index] ?? 255) > VISUAL_DARK_THRESHOLD) continue;
     const x = index % VISUAL_SAMPLE_SIZE;
     const y = Math.floor(index / VISUAL_SAMPLE_SIZE);
-    for (
-      let row = Math.max(0, y - VISUAL_POSITION_TOLERANCE_PX);
-      row <= Math.min(VISUAL_SAMPLE_SIZE - 1, y + VISUAL_POSITION_TOLERANCE_PX);
-      row += 1
-    ) {
+    for (let row = Math.max(0, y - VISUAL_POSITION_TOLERANCE_PX); row <= Math.min(VISUAL_SAMPLE_SIZE - 1, y + VISUAL_POSITION_TOLERANCE_PX); row += 1) {
       for (
         let column = Math.max(0, x - VISUAL_POSITION_TOLERANCE_PX);
-        column <= Math.min(
-          VISUAL_SAMPLE_SIZE - 1,
-          x + VISUAL_POSITION_TOLERANCE_PX,
-        );
+        column <= Math.min(VISUAL_SAMPLE_SIZE - 1, x + VISUAL_POSITION_TOLERANCE_PX);
         column += 1
       ) {
         mask[row * VISUAL_SAMPLE_SIZE + column] = 1;
@@ -365,9 +270,7 @@ function visualLuminance(bytes: Buffer, channels: number) {
   const result = new Uint8Array(bytes.length / channels);
   for (let index = 0; index < result.length; index += 1) {
     const offset = index * channels;
-    result[index] = Math.round(
-      0.2126 * bytes[offset] + 0.7152 * bytes[offset + 1] + 0.0722 * bytes[offset + 2],
-    );
+    result[index] = Math.round(0.2126 * bytes[offset] + 0.7152 * bytes[offset + 1] + 0.0722 * bytes[offset + 2]);
   }
   return result;
 }
@@ -394,19 +297,10 @@ async function validateLossyVisual(original: PageRenderer, compressed: PageRende
   for (const pageNumber of samplePages(original.document.getPageCount())) {
     throwIfPdfExecutionAborted();
     const options = { pageNumber, dpi: 96 };
-    const [sourcePng, candidatePng] = await Promise.all([
-      original.renderPage(options),
-      compressed.renderPage(options),
-    ]);
-    const [source, candidate] = await Promise.all([
-      normalizedVisual(sourcePng, color),
-      normalizedVisual(candidatePng, color),
-    ]);
+    const [sourcePng, candidatePng] = await Promise.all([original.renderPage(options), compressed.renderPage(options)]);
+    const [source, candidate] = await Promise.all([normalizedVisual(sourcePng, color), normalizedVisual(candidatePng, color)]);
     if (source.length !== candidate.length) {
-      throw new PdfToolError(
-        "PDF_VISUAL_INTEGRITY_FAILED",
-        "O candidato alterou as dimensões visuais.",
-      );
+      throw new PdfToolError("PDF_VISUAL_INTEGRITY_FAILED", "O candidato alterou as dimensões visuais.");
     }
     const sourceLuminance = visualLuminance(source, color === "RGB" ? 3 : 1);
     const candidateDarkNearby = nearbyDarkMask(visualLuminance(candidate, color === "RGB" ? 3 : 1));
@@ -424,12 +318,8 @@ async function validateLossyVisual(original: PageRenderer, compressed: PageRende
     }
     const meanError = absoluteError / Math.max(1, source.length);
     const missingRatio = darkSource > 0 ? missingDark / darkSource : 0;
-    if (meanError > 24 || missingRatio > 0.025 ||
-      (color === "RGB" && averageColorError(source, candidate) > 48)) {
-      throw new PdfToolError(
-        "PDF_VISUAL_INTEGRITY_FAILED",
-        "A recompressão alterou excessivamente o conteúdo visual.",
-      );
+    if (meanError > 24 || missingRatio > 0.025 || (color === "RGB" && averageColorError(source, candidate) > 48)) {
+      throw new PdfToolError("PDF_VISUAL_INTEGRITY_FAILED", "A recompressão alterou excessivamente o conteúdo visual.");
     }
   }
 }
@@ -466,7 +356,7 @@ export async function validateSemanticCandidate(
   options: { visual?: boolean; visualColor?: VisualColorComparison } = {},
 ) {
   throwIfPdfExecutionAborted();
-  await validatePages(inputPath, candidatePath, options.visual === false ? false : options.visualColor ?? "RGB");
+  await validatePages(inputPath, candidatePath, options.visual === false ? false : (options.visualColor ?? "RGB"));
   throwIfPdfExecutionAborted();
 
   // Sequencial de propósito: PDFs podem ter até 100 MB e dois fingerprints
@@ -477,39 +367,21 @@ export async function validateSemanticCandidate(
   throwIfPdfExecutionAborted();
 
   if (source.text && source.text !== candidate.text) {
-    throw new PdfToolError(
-      "PDF_SEMANTIC_INTEGRITY_FAILED",
-      "A compactação alterou a camada textual/OCR e foi descartada.",
-    );
+    throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou a camada textual/OCR e foi descartada.");
   }
   if (!sameJson(source.outline, candidate.outline)) {
-    throw new PdfToolError(
-      "PDF_SEMANTIC_INTEGRITY_FAILED",
-      "A compactação alterou bookmarks/destinos e foi descartada.",
-    );
+    throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou bookmarks/destinos e foi descartada.");
   }
   if (!sameJson(source.catalog, candidate.catalog)) {
-    throw new PdfToolError(
-      "PDF_SEMANTIC_INTEGRITY_FAILED",
-      "A compactação alterou estruturas do catálogo e foi descartada.",
-    );
+    throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou estruturas do catálogo e foi descartada.");
   }
   if (!sameJson(source.annotations, candidate.annotations)) {
-    throw new PdfToolError(
-      "PDF_SEMANTIC_INTEGRITY_FAILED",
-      "A compactação alterou links/anotações/widgets e foi descartada.",
-    );
+    throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou links/anotações/widgets e foi descartada.");
   }
   if (!sameJson(source.formFields, candidate.formFields)) {
-    throw new PdfToolError(
-      "PDF_SEMANTIC_INTEGRITY_FAILED",
-      "A compactação alterou campos de formulário e foi descartada.",
-    );
+    throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou campos de formulário e foi descartada.");
   }
   if (!sameJson(source.metadata, candidate.metadata)) {
-    throw new PdfToolError(
-      "PDF_SEMANTIC_INTEGRITY_FAILED",
-      "A compactação alterou metadados documentais e foi descartada.",
-    );
+    throw new PdfToolError("PDF_SEMANTIC_INTEGRITY_FAILED", "A compactação alterou metadados documentais e foi descartada.");
   }
 }

@@ -46,7 +46,7 @@ const sockets = new Set<net.Socket>();
 
 /** Local plaintext SMTP server that drops the connection at a chosen point. */
 async function fakeSmtp(drop: Drop) {
-  const listener = net.createServer((socket) => {
+  const listener = net.createServer(socket => {
     sockets.add(socket);
     socket.on("error", () => {});
     if (drop === "before-greeting-reply") {
@@ -56,7 +56,7 @@ async function fakeSmtp(drop: Drop) {
     socket.write("220 fake ESMTP\r\n");
     let data: string | null = null;
     let pending = "";
-    socket.on("data", (chunk) => {
+    socket.on("data", chunk => {
       pending += chunk.toString("utf8");
       for (;;) {
         const end = pending.indexOf("\r\n");
@@ -82,15 +82,15 @@ async function fakeSmtp(drop: Drop) {
     });
   });
   server = listener;
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
   return (listener.address() as net.AddressInfo).port;
 }
 
 async function freePort() {
   const probe = net.createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
   const { port } = probe.address() as net.AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
+  await new Promise(resolve => probe.close(resolve));
   return port;
 }
 
@@ -123,7 +123,7 @@ describe("Unimed SMTP outcome against a local server", () => {
     for (const socket of sockets) socket.destroy();
     sockets.clear();
     const listener = server;
-    if (listener) await new Promise((resolve) => listener.close(resolve));
+    if (listener) await new Promise(resolve => listener.close(resolve));
     server = null;
   });
 

@@ -14,7 +14,10 @@ export function turnoExportPeriodInput(input: EscalaInput): EscalaInput {
 }
 
 const exportDate = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
 });
 
 export function turnoExportToday(now = new Date()): string {

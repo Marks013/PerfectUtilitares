@@ -28,11 +28,7 @@ describe("persistCodigoImport", () => {
     });
     const parsed = parsedRows(51);
 
-    const result = await persistCodigoImport(
-      { $transaction: transaction } as unknown as PrismaClient,
-      parsed,
-      "admin-1",
-    );
+    const result = await persistCodigoImport({ $transaction: transaction } as unknown as PrismaClient, parsed, "admin-1");
 
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(upsert).toHaveBeenCalledTimes(51);
@@ -44,27 +40,15 @@ describe("persistCodigoImport", () => {
     const transaction = vi.fn().mockRejectedValue(new Error("rollback"));
     const parsed = parsedRows(2);
 
-    await expect(
-      persistCodigoImport(
-        { $transaction: transaction } as unknown as PrismaClient,
-        parsed,
-        "admin-1",
-      ),
-    ).rejects.toThrow("rollback");
+    await expect(persistCodigoImport({ $transaction: transaction } as unknown as PrismaClient, parsed, "admin-1")).rejects.toThrow("rollback");
   });
 
   it("returns zero without issuing writes for an empty import", async () => {
     const upsert = vi.fn();
     const transactionClient = { codigoJornada: { upsert } };
-    const transaction = vi.fn(async (callback) =>
-      callback(transactionClient),
-    );
+    const transaction = vi.fn(async callback => callback(transactionClient));
 
-    const result = await persistCodigoImport(
-      { $transaction: transaction } as unknown as PrismaClient,
-      parsedRows(0),
-      "admin-1",
-    );
+    const result = await persistCodigoImport({ $transaction: transaction } as unknown as PrismaClient, parsedRows(0), "admin-1");
 
     expect(upsert).not.toHaveBeenCalled();
     expect(result.importados).toBe(0);
@@ -72,7 +56,7 @@ describe("persistCodigoImport", () => {
 
   it("counts exact duplicates and rejects all lines with a conflicting clock", async () => {
     const upsert = vi.fn().mockResolvedValue({});
-    const transaction = vi.fn(async (callback) => callback({ codigoJornada: { upsert }, auditLog: { create: vi.fn() } }));
+    const transaction = vi.fn(async callback => callback({ codigoJornada: { upsert }, auditLog: { create: vi.fn() } }));
     const parsed = parsedRows(2);
     const [first, other] = parsed.importaveis;
     parsed.importaveis = [first, other, { ...first, codigo: "0073", linha: 3 }, { ...other, linha: 4 }];
@@ -86,9 +70,11 @@ describe("persistCodigoImport", () => {
       [3, expect.stringContaining("linha 1")],
     ]);
     expect(upsert).toHaveBeenCalledTimes(1);
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { horariosNormalizado: other.horariosNormalizado },
-      update: expect.objectContaining({ codigo: other.codigo, linha: other.linha }),
-    }));
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { horariosNormalizado: other.horariosNormalizado },
+        update: expect.objectContaining({ codigo: other.codigo, linha: other.linha }),
+      }),
+    );
   });
 });

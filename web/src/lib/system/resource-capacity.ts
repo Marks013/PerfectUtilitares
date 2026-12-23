@@ -37,10 +37,7 @@ export type ResourceCapacityDecision = {
 
 export class ResourceCapacityError extends Error {
   constructor(
-    public readonly code:
-      | "HOST_RESOURCE_PRESSURE"
-      | "STORAGE_CAPACITY_LOW"
-      | "PDF_QUEUE_CAPACITY_REACHED",
+    public readonly code: "HOST_RESOURCE_PRESSURE" | "STORAGE_CAPACITY_LOW" | "PDF_QUEUE_CAPACITY_REACHED",
     message: string,
   ) {
     super(message);
@@ -55,27 +52,16 @@ function readPositiveNumber(value: string | undefined, fallback: number) {
 
 function getCapacityConfig(): ResourceCapacityConfig {
   return {
-    blockUsedPercent: readPositiveNumber(
-      process.env.STORAGE_BLOCK_USED_PERCENT,
-      80,
-    ),
-    minimumFreeBytes: readPositiveNumber(
-      process.env.STORAGE_MIN_FREE_BYTES,
-      30 * GIB,
-    ),
+    blockUsedPercent: readPositiveNumber(process.env.STORAGE_BLOCK_USED_PERCENT, 80),
+    minimumFreeBytes: readPositiveNumber(process.env.STORAGE_MIN_FREE_BYTES, 30 * GIB),
   };
 }
 
 async function readHostGuardStatus(): Promise<HostGuardStatus | null> {
   try {
-    const parsed = JSON.parse(
-      await readFile(HOST_GUARD_STATUS_PATH, "utf8"),
-    ) as HostGuardStatus;
+    const parsed = JSON.parse(await readFile(HOST_GUARD_STATUS_PATH, "utf8")) as HostGuardStatus;
     const generatedAt = Date.parse(parsed.generatedAt ?? "");
-    if (
-      !Number.isFinite(generatedAt) ||
-      Date.now() - generatedAt > STATUS_MAX_AGE_MS
-    ) {
+    if (!Number.isFinite(generatedAt) || Date.now() - generatedAt > STATUS_MAX_AGE_MS) {
       return null;
     }
     return parsed;
@@ -101,10 +87,7 @@ export function evaluateResourceCapacity(
     };
   }
 
-  if (
-    snapshot.usedPercent >= config.blockUsedPercent ||
-    snapshot.availableBytes - estimatedWorkingBytes < config.minimumFreeBytes
-  ) {
+  if (snapshot.usedPercent >= config.blockUsedPercent || snapshot.availableBytes - estimatedWorkingBytes < config.minimumFreeBytes) {
     return {
       allowed: false,
       code: "STORAGE_CAPACITY_LOW",
@@ -120,32 +103,18 @@ export function getRequestContentLength(request: Request) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
 }
 
-export async function assertResourceCapacity(
-  request: ResourceCapacityRequest = {},
-) {
-  const storagePath =
-    request.storagePath ??
-    process.env.PDF_STORAGE_DIR ??
-    process.env.RESOURCE_STORAGE_PATH ??
-    tmpdir();
-  const [filesystem, hostGuard] = await Promise.all([
-    statfs(storagePath),
-    readHostGuardStatus(),
-  ]);
+export async function assertResourceCapacity(request: ResourceCapacityRequest = {}) {
+  const storagePath = request.storagePath ?? process.env.PDF_STORAGE_DIR ?? process.env.RESOURCE_STORAGE_PATH ?? tmpdir();
+  const [filesystem, hostGuard] = await Promise.all([statfs(storagePath), readHostGuardStatus()]);
   const totalBytes = Number(filesystem.blocks) * Number(filesystem.bsize);
   const availableBytes = Number(filesystem.bavail) * Number(filesystem.bsize);
   const snapshot: ResourceCapacitySnapshot = {
     availableBytes,
     totalBytes,
-    usedPercent:
-      totalBytes > 0 ? ((totalBytes - availableBytes) / totalBytes) * 100 : 100,
+    usedPercent: totalBytes > 0 ? ((totalBytes - availableBytes) / totalBytes) * 100 : 100,
     hostGuardBlocks: hostGuard?.acceptingHeavyJobs === false,
   };
-  const decision = evaluateResourceCapacity(
-    snapshot,
-    request,
-    getCapacityConfig(),
-  );
+  const decision = evaluateResourceCapacity(snapshot, request, getCapacityConfig());
 
   if (!decision.allowed) {
     throw new ResourceCapacityError(

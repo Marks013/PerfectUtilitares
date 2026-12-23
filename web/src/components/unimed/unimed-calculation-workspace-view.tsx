@@ -80,9 +80,9 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
 
       <form
         id={formId}
-        onSubmit={async (event) => {
+        onSubmit={async event => {
           await calculate(event);
-          setFocusRequest((current) => current + 1);
+          setFocusRequest(current => current + 1);
         }}
         noValidate
         className={styles.calculationGrid}
@@ -199,7 +199,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                     <input
                       type="checkbox"
                       checked={includePayrollLoans}
-                      onChange={(event) => updatePayrollLoansPrintPreference(event.target.checked)}
+                      onChange={event => updatePayrollLoansPrintPreference(event.target.checked)}
                       className="size-4 shrink-0 accent-app-teal"
                     />
                     <span>Incluir Empréstimo Consignado no PDF</span>
@@ -221,7 +221,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                         return;
                       }
                       await generateDocument();
-                      setFocusRequest((current) => current + 1);
+                      setFocusRequest(current => current + 1);
                     }}
                     disabled={!result || !selectedBeneficiary || !documentRequired || isGeneratingDocument}
                     aria-busy={isGeneratingDocument}
@@ -298,7 +298,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
 
       <AlertDialog
         open={emailDialogOpen}
-        onOpenChange={(open) => {
+        onOpenChange={open => {
           // Escape must not free the form for another person mid-send.
           if (!isSendingEmail) setEmailDialogOpen(open);
         }}
@@ -374,7 +374,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                   payrollPlanAmount: form.holder.payrollPlanAmount,
                   funeralAmount: form.holder.addonAmount,
                 },
-                dependents: form.dependents.map((dependent) => ({
+                dependents: form.dependents.map(dependent => ({
                   id: dependent.id,
                   selected: dependent.selected,
                   registration: null,

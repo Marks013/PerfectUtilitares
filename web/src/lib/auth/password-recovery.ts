@@ -9,21 +9,32 @@ const queueReady = new WeakMap<PgBoss, Promise<void>>();
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const timestamp = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const recoveryRequestSchema = z.strictObject({
-  version: z.literal(1),
-  requestId: z.uuid(),
-  userId: id.nullable(),
-  tenantId: id.nullable(),
-  securityVersion: z.number().int().nonnegative().nullable(),
-  resetStamp: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
-  issuedAt: timestamp,
-  expiresAt: timestamp,
-  baseUrl: z.url().max(2048),
-  from: z.string().min(3).max(320).regex(/^[^\r\n]+$/),
-}).refine((value) => value.expiresAt - value.issuedAt === PASSWORD_RECOVERY_TTL_MS)
-  .refine((value) => value.userId === null
-    ? value.tenantId === null && value.securityVersion === null && value.resetStamp === null
-    : value.tenantId !== null && value.securityVersion !== null && value.resetStamp !== null);
+export const recoveryRequestSchema = z
+  .strictObject({
+    version: z.literal(1),
+    requestId: z.uuid(),
+    userId: id.nullable(),
+    tenantId: id.nullable(),
+    securityVersion: z.number().int().nonnegative().nullable(),
+    resetStamp: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable(),
+    issuedAt: timestamp,
+    expiresAt: timestamp,
+    baseUrl: z.url().max(2048),
+    from: z
+      .string()
+      .min(3)
+      .max(320)
+      .regex(/^[^\r\n]+$/),
+  })
+  .refine(value => value.expiresAt - value.issuedAt === PASSWORD_RECOVERY_TTL_MS)
+  .refine(value =>
+    value.userId === null
+      ? value.tenantId === null && value.securityVersion === null && value.resetStamp === null
+      : value.tenantId !== null && value.securityVersion !== null && value.resetStamp !== null,
+  );
 
 export type RecoveryRequest = z.infer<typeof recoveryRequestSchema>;
 export type RecoveryConfiguration = { baseUrl: string; from: string };
@@ -40,7 +51,9 @@ export function getRecoveryConfiguration(): RecoveryConfiguration | null {
     if (url.username || url.password || !["https:", "http:"].includes(url.protocol)) return null;
     if (process.env.NODE_ENV === "production" && url.protocol !== "https:") return null;
     return { baseUrl: url.origin, from };
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export async function ensurePasswordRecoveryQueue(boss: PgBoss) {
@@ -59,7 +72,10 @@ export async function ensurePasswordRecoveryQueue(boss: PgBoss) {
           notify: true,
         });
       }
-    })().catch((error) => { queueReady.delete(boss); throw error; });
+    })().catch(error => {
+      queueReady.delete(boss);
+      throw error;
+    });
     queueReady.set(boss, ready);
   }
   await ready;
@@ -68,7 +84,10 @@ export async function ensurePasswordRecoveryQueue(boss: PgBoss) {
 export async function enqueuePasswordRecovery(input: Omit<RecoveryRequest, "version" | "requestId" | "issuedAt" | "expiresAt">) {
   const issuedAt = Date.now();
   const data = recoveryRequestSchema.parse({
-    ...input, version: 1, requestId: randomUUID(), issuedAt,
+    ...input,
+    version: 1,
+    requestId: randomUUID(),
+    issuedAt,
     expiresAt: issuedAt + PASSWORD_RECOVERY_TTL_MS,
   });
   const boss = await getWorkQueue();

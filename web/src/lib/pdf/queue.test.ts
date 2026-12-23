@@ -22,12 +22,7 @@ vi.mock("pg-boss", () => ({
   },
 }));
 
-import {
-  createPdfQueuePublisher,
-  getPdfQueueJobId,
-  PdfQueueUnavailableError,
-  stopPdfQueue,
-} from "@/lib/pdf/queue";
+import { createPdfQueuePublisher, getPdfQueueJobId, PdfQueueUnavailableError, stopPdfQueue } from "@/lib/pdf/queue";
 import { getPdfOfficeBatchBudget } from "./office-queue-budget";
 
 const previousDatabaseUrl = process.env.DATABASE_URL;
@@ -52,27 +47,31 @@ describe("PDF queue publication", () => {
     await expect(publish(transaction, "COMPRESS")).resolves.toBeUndefined();
     await expect(publish(transaction, "COMPRESS")).rejects.toBeInstanceOf(PdfQueueUnavailableError);
     expect(mocks.fromPrisma).toHaveBeenCalledWith(transaction);
-    expect(expectedId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
+    expect(expectedId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
     const recoveryId = getPdfQueueJobId("job-12345678", 1);
     expect(recoveryId).not.toBe(expectedId);
     expect(getPdfQueueJobId("job-12345678", 1)).toBe(recoveryId);
     expect(mocks.send).toHaveBeenCalledTimes(2);
     expect(mocks.send.mock.calls[0]?.[2]).toEqual(
-      expect.objectContaining({ db: { executeSql: expect.any(Function) }, id: expectedId, singletonKey: "job-12345678", group: { id: principal.key, tier: principal.tier } }),
+      expect.objectContaining({
+        db: { executeSql: expect.any(Function) },
+        id: expectedId,
+        singletonKey: "job-12345678",
+        group: { id: principal.key, tier: principal.tier },
+      }),
     );
     expect(mocks.send.mock.calls[0]?.[2]).not.toHaveProperty("expireInSeconds");
     expect(mocks.send.mock.calls[0]?.[2]).not.toHaveProperty("priority");
     expect(mocks.send.mock.calls[0]?.[2]).toMatchObject({
-      retentionSeconds: 86_400, retryBackoff: true, retryLimit: 2, retryDelayMax: 60,
+      retentionSeconds: 86_400,
+      retryBackoff: true,
+      retryLimit: 2,
+      retryDelayMax: 60,
     });
-    expect(mocks.send.mock.calls[1]?.[2]).toEqual(
-      expect.objectContaining({ id: expectedId, singletonKey: "job-12345678" }),
-    );
+    expect(mocks.send.mock.calls[1]?.[2]).toEqual(expect.objectContaining({ id: expectedId, singletonKey: "job-12345678" }));
   });
 
-  it.each(["WORD_TO_PDF", "EXCEL_TO_PDF"])("sets the deadline for the real admitted %s batch", async (operation) => {
+  it.each(["WORD_TO_PDF", "EXCEL_TO_PDF"])("sets the deadline for the real admitted %s batch", async operation => {
     const principal = { key: "principal-2", tier: "public" } as const;
     const count = vi.fn().mockResolvedValue(20);
     const transaction = { pdfArtifact: { count } } as unknown as Parameters<Awaited<ReturnType<typeof createPdfQueuePublisher>>>[0];
@@ -84,15 +83,23 @@ describe("PDF queue publication", () => {
     await publish(transaction, operation);
 
     expect(count).toHaveBeenCalledExactlyOnceWith({ where: { jobId: "office-job", kind: "INPUT" } });
-    expect(mocks.send).toHaveBeenLastCalledWith("perfect-pdf-processing", { jobId: "office-job" }, expect.objectContaining({
-      id,
-      group: { id: principal.key, tier: principal.tier },
-      priority: 1,
-      expireInSeconds: 2_400,
-    }));
+    expect(mocks.send).toHaveBeenLastCalledWith(
+      "perfect-pdf-processing",
+      { jobId: "office-job" },
+      expect.objectContaining({
+        id,
+        group: { id: principal.key, tier: principal.tier },
+        priority: 1,
+        expireInSeconds: 2_400,
+      }),
+    );
   });
 
-  it.each([[1, 1_200], [10, 2_220], [20, 2_400]])("budgets %i Office files with a 40-minute ceiling", (files, seconds) => {
+  it.each([
+    [1, 1_200],
+    [10, 2_220],
+    [20, 2_400],
+  ])("budgets %i Office files with a 40-minute ceiling", (files, seconds) => {
     expect(getPdfOfficeBatchBudget(files)).toBe(seconds);
   });
 

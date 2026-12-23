@@ -13,13 +13,13 @@ function active(person: EscalaEmployee, date: string) {
 }
 
 function shiftSignature(shift: EscalaShift) {
-  return JSON.stringify(shift.segments.map((segment) => [segment.start, segment.end, segment.kind]));
+  return JSON.stringify(shift.segments.map(segment => [segment.start, segment.end, segment.kind]));
 }
 
 /** Index each published reference once, preserving assignment and reservation order. */
 function indexPublishedPeer(peer: EscalaInput, firstDate: string, lastDate: string) {
-  const employees = new Map(peer.employees.map((person) => [person.id, person]));
-  const shifts = new Map(peer.shifts.map((shift) => [shift.id, shift]));
+  const employees = new Map(peer.employees.map(person => [person.id, person]));
+  const shifts = new Map(peer.shifts.map(shift => [shift.id, shift]));
   const byRegistration = new Map<string, EscalaAssignment[]>();
   for (const assignment of [...peer.assignments, ...fixedBoundaryReservations(peer)]) {
     if (assignment.date < firstDate || assignment.date > lastDate) continue;
@@ -47,38 +47,38 @@ export function publishedPlanningContext(
       : input.startDate;
   const trusted = new Set(confirmedPublications);
   const trustedHolidaySources = new Set(confirmedHolidaySources);
-  const peers = published.map((peer) => {
-    const actualDates = new Set(trusted.has(peer) ? operationalDates(peer).filter((day) => day >= opening && day < input.startDate) : []);
+  const peers = published.map(peer => {
+    const actualDates = new Set(trusted.has(peer) ? operationalDates(peer).filter(day => day >= opening && day < input.startDate) : []);
     const approvedClosures =
-      trustedHolidaySources.has(peer) && peer.assignments.some((day) => day.holidayRestApproved) ? operationalClosedHolidayDates(peer) : new Set<string>();
-    const approvedDates = approvedClosures.size ? new Set(operationalDates(peer).filter((day) => approvedClosures.has(day))) : new Set<string>();
+      trustedHolidaySources.has(peer) && peer.assignments.some(day => day.holidayRestApproved) ? operationalClosedHolidayDates(peer) : new Set<string>();
+    const approvedDates = approvedClosures.size ? new Set(operationalDates(peer).filter(day => approvedClosures.has(day))) : new Set<string>();
     return {
       ...indexPublishedPeer(peer, firstDate, lastDate),
-      confirmedOpening: new Set(peer.assignments.filter((day) => actualDates.has(day.date))),
-      approvedRests: new Set(peer.assignments.filter((day) => day.kind === "HOLIDAY" && day.holidayRestApproved && approvedDates.has(day.date))),
+      confirmedOpening: new Set(peer.assignments.filter(day => actualDates.has(day.date))),
+      approvedRests: new Set(peer.assignments.filter(day => day.kind === "HOLIDAY" && day.holidayRestApproved && approvedDates.has(day.date))),
     };
   });
   const branchCode = canonicalBranchCode(input.branchCode);
   const referenced = new Set(
-    [...input.assignments, ...input.employees.flatMap((person) => person.history)].flatMap((item) => (item.shiftId ? [item.shiftId] : [])),
+    [...input.assignments, ...input.employees.flatMap(person => person.history)].flatMap(item => (item.shiftId ? [item.shiftId] : [])),
   );
   for (const person of input.employees) {
     for (const id of [
       ...person.shiftIds,
       ...(person.originalShiftIds ?? []),
       ...(person.manualShiftBaseIds ?? []),
-      ...(person.manualShiftOverrides ?? []).map((selection) => selection.shiftId),
+      ...(person.manualShiftOverrides ?? []).map(selection => selection.shiftId),
       ...Object.values(person.manualShiftByDate ?? {}),
     ]) {
       referenced.add(id);
     }
     if (person.fixedImportedShiftId) referenced.add(person.fixedImportedShiftId);
   }
-  const retained = input.shifts.filter((shift) => !shift.id.startsWith("plan-") || referenced.has(shift.id));
-  const shifts = new Map(retained.map((shift) => [shift.id, shift]));
-  const bySegments = new Map(retained.map((shift) => [shiftSignature(shift), shift.id]));
+  const retained = input.shifts.filter(shift => !shift.id.startsWith("plan-") || referenced.has(shift.id));
+  const shifts = new Map(retained.map(shift => [shift.id, shift]));
+  const bySegments = new Map(retained.map(shift => [shiftSignature(shift), shift.id]));
   const copied = new Map<string, EscalaShift>();
-  const employees = input.employees.map((person) => {
+  const employees = input.employees.map(person => {
     if (isAdministrativeEscalaSector(person.sector)) return person;
     const { planningHistory: _untrusted, planningFuture: _untrustedFuture, ...clean } = person;
     const records = new Map<string, EscalaAssignment>();
@@ -116,7 +116,7 @@ export function publishedPlanningContext(
               `O horário publicado d${whoAt(person, assignment.date)} usa um identificador que já existe com outra jornada neste rascunho. Troque o horário desse dia no rascunho.`,
             );
           if (!existing)
-            copied.set(shiftId, { id: shiftId, name: "Horário de proposta publicada", segments: sourceShift.segments.map((segment) => ({ ...segment })) });
+            copied.set(shiftId, { id: shiftId, name: "Horário de proposta publicada", segments: sourceShift.segments.map(segment => ({ ...segment })) });
           bySegments.set(segments, shiftId);
         }
         // Same-day draft training commitments may complete the history, but only
@@ -134,8 +134,8 @@ export function publishedPlanningContext(
       }
     }
     const sorted = [...records.values()].sort((a, b) => a.date.localeCompare(b.date));
-    const history = sorted.filter((item) => item.date < input.startDate);
-    const future = sorted.filter((item) => item.date > input.endDate);
+    const history = sorted.filter(item => item.date < input.startDate);
+    const future = sorted.filter(item => item.date > input.endDate);
     return { ...clean, ...(history.length ? { planningHistory: history } : {}), ...(future.length ? { planningFuture: future } : {}) };
   });
   if (shifts.size + copied.size > 120)
@@ -149,14 +149,14 @@ const whoAt = (person: EscalaInput["employees"][number], date: string) => `a mat
 /** Shared technical days already published are commitments, not new opportunities to reschedule. */
 export function preservePublishedDays(input: EscalaInput, published: EscalaInput[], confirmedHolidaySources: readonly EscalaInput[] = published): EscalaInput {
   const trusted = new Set(confirmedHolidaySources);
-  const peers = published.map((peer) => ({ ...indexPublishedPeer(peer, input.startDate, input.endDate), compareHolidayRest: trusted.has(peer) }));
+  const peers = published.map(peer => ({ ...indexPublishedPeer(peer, input.startDate, input.endDate), compareHolidayRest: trusted.has(peer) }));
   const optionalHistory = workbookOptionalHistoryDates(input);
   const branchCode = canonicalBranchCode(input.branchCode);
   const shifts = [...input.shifts];
-  const signatures = new Map(shifts.map((shift) => [shiftSignature(shift), shift.id]));
-  const assignments = new Map(input.assignments.map((item) => [JSON.stringify([item.employeeId, item.date]), item]));
+  const signatures = new Map(shifts.map(shift => [shiftSignature(shift), shift.id]));
+  const assignments = new Map(input.assignments.map(item => [JSON.stringify([item.employeeId, item.date]), item]));
   const commitments = new Map<string, string>();
-  const employees = input.employees.map((person) => {
+  const employees = input.employees.map(person => {
     if (isAdministrativeEscalaSector(person.sector)) return person;
     const allowed = new Set(person.shiftIds);
     for (const peer of peers) {
@@ -192,7 +192,7 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
         commitments.set(key, signature);
         const existing = assignments.get(key);
         if (existing) {
-          const existingShift = shifts.find((shift) => shift.id === existing.shiftId);
+          const existingShift = shifts.find(shift => shift.id === existing.shiftId);
           if (
             existing.kind !== kind ||
             (existingShift ? shiftSignature(existingShift) : "") !== (sourceShift ? shiftSignature(sourceShift) : "") ||
@@ -219,14 +219,14 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
           shiftId = existing?.shiftId ?? signatures.get(segments);
           if (!shiftId) {
             shiftId = `plan-${createHash("sha256").update(segments).digest("hex").slice(0, 32)}`;
-            const collision = shifts.find((shift) => shift.id === shiftId);
+            const collision = shifts.find(shift => shift.id === shiftId);
             if (collision && shiftSignature(collision) !== segments)
               throw new EscalaError(
                 409,
                 "ESCALA_PUBLISHED_CONTINUITY",
                 `O horário publicado d${whoAt(person, item.date)} usa um identificador que já existe com outra jornada neste rascunho. Troque o horário desse dia no rascunho.`,
               );
-            if (!collision) shifts.push({ ...sourceShift, id: shiftId, segments: sourceShift.segments.map((segment) => ({ ...segment })) });
+            if (!collision) shifts.push({ ...sourceShift, id: shiftId, segments: sourceShift.segments.map(segment => ({ ...segment })) });
             signatures.set(segments, shiftId);
           }
           allowed.add(shiftId);

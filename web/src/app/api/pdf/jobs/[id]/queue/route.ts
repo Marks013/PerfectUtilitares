@@ -1,29 +1,13 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
-import {
-  enforceSharedRateLimit,
-  jsonError,
-  methodNotAllowed,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforceSharedRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
 import { getPdfOwnerContext, pdfJobAccessWhere, refreshPdfGuestAccess } from "@/lib/pdf/access";
-import {
-  PdfPublicCapacityError,
-  reservePdfJobForQueue,
-} from "@/lib/pdf/capacity";
+import { PdfPublicCapacityError, reservePdfJobForQueue } from "@/lib/pdf/capacity";
 import { readPdfWorkerCompatibility } from "@/lib/pdf/compression-worker-revision";
-import {
-  isPdfOfficeExport,
-  MAX_PDF_OFFICE_EXPORT_FILES,
-  PDF_OFFICE_BATCH_LIMIT_MESSAGE,
-} from "@/lib/pdf/constants";
+import { isPdfOfficeExport, MAX_PDF_OFFICE_EXPORT_FILES, PDF_OFFICE_BATCH_LIMIT_MESSAGE } from "@/lib/pdf/constants";
 import { createPdfQueuePublisher, PdfQueueUnavailableError } from "@/lib/pdf/queue";
-import {
-  jpgToPdfOptionsSchema,
-  pdfCompressionOptionsSchema,
-  pdfManifestSchema,
-} from "@/lib/pdf/schema";
+import { jpgToPdfOptionsSchema, pdfCompressionOptionsSchema, pdfManifestSchema } from "@/lib/pdf/schema";
 import { serializePdfJob } from "@/lib/pdf/serialization";
 import { prisma } from "@/lib/prisma";
 import { recordUserUsage } from "@/lib/usage/record";
@@ -35,27 +19,14 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
-const MANIFEST_OPERATIONS = new Set([
-  "MERGE",
-  "SPLIT",
-  "ROTATE",
-  "DELETE_PAGES",
-  "EXTRACT_PAGES",
-  "CROP",
-  "ORGANIZE",
-  "EDIT",
-  "ANNOTATE",
-  "PDF_TO_JPG",
-]);
+const MANIFEST_OPERATIONS = new Set(["MERGE", "SPLIT", "ROTATE", "DELETE_PAGES", "EXTRACT_PAGES", "CROP", "ORGANIZE", "EDIT", "ANNOTATE", "PDF_TO_JPG"]);
 
 function readManifest(options: unknown) {
   if (!options || typeof options !== "object" || !("manifest" in options)) {
     return null;
   }
 
-  const parsed = pdfManifestSchema.safeParse(
-    (options as { manifest: unknown }).manifest,
-  );
+  const parsed = pdfManifestSchema.safeParse((options as { manifest: unknown }).manifest);
   return parsed.success ? parsed.data : null;
 }
 
@@ -105,19 +76,11 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   if (job.status !== "DRAFT") {
-    return jsonError(
-      409,
-      "PDF_JOB_ALREADY_QUEUED",
-      "Este trabalho já foi enviado para processamento.",
-    );
+    return jsonError(409, "PDF_JOB_ALREADY_QUEUED", "Este trabalho já foi enviado para processamento.");
   }
 
   if (!job.artifacts.length) {
-    return jsonError(
-      400,
-      "PDF_INPUT_REQUIRED",
-      "Adicione ao menos um arquivo.",
-    );
+    return jsonError(400, "PDF_INPUT_REQUIRED", "Adicione ao menos um arquivo.");
   }
 
   if (isPdfOfficeExport(job.operation) && job.artifacts.length > MAX_PDF_OFFICE_EXPORT_FILES) {
@@ -132,56 +95,32 @@ export async function POST(request: Request, context: RouteContext) {
         : job.operation === "EXCEL_TO_PDF"
           ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           : "application/pdf";
-  const invalidInputType = job.artifacts.some((artifact) =>
-    expectedMimeType.endsWith("/")
-      ? !artifact.mimeType.startsWith(expectedMimeType)
-      : artifact.mimeType !== expectedMimeType,
+  const invalidInputType = job.artifacts.some(artifact =>
+    expectedMimeType.endsWith("/") ? !artifact.mimeType.startsWith(expectedMimeType) : artifact.mimeType !== expectedMimeType,
   );
   if (invalidInputType) {
-    return jsonError(
-      400,
-      "PDF_INPUT_TYPE_INVALID",
-      "Um dos arquivos não corresponde ao formato esperado.",
-    );
+    return jsonError(400, "PDF_INPUT_TYPE_INVALID", "Um dos arquivos não corresponde ao formato esperado.");
   }
 
   const manifest = readManifest(job.options);
   if (MANIFEST_OPERATIONS.has(job.operation) && !manifest) {
-    return jsonError(
-      400,
-      "PDF_MANIFEST_REQUIRED",
-      "Aguarde a organização das páginas ser salva antes de finalizar.",
-    );
+    return jsonError(400, "PDF_MANIFEST_REQUIRED", "Aguarde a organização das páginas ser salva antes de finalizar.");
   }
 
-  if (
-    job.operation === "JPG_TO_PDF" &&
-    !jpgToPdfOptionsSchema.safeParse(job.options ?? {}).success
-  ) {
-    return jsonError(
-      400,
-      "JPG_TO_PDF_OPTIONS_INVALID",
-      "Revise as opções selecionadas para criar o PDF.",
-    );
+  if (job.operation === "JPG_TO_PDF" && !jpgToPdfOptionsSchema.safeParse(job.options ?? {}).success) {
+    return jsonError(400, "JPG_TO_PDF_OPTIONS_INVALID", "Revise as opções selecionadas para criar o PDF.");
   }
 
   if (job.operation === "COMPRESS") {
     const options = pdfCompressionOptionsSchema.safeParse(job.options ?? {});
     if (!options.success) {
-      return jsonError(
-        400,
-        "PDF_COMPRESSION_OPTIONS_INVALID",
-        "Revise as opções selecionadas para compactação.",
-      );
+      return jsonError(400, "PDF_COMPRESSION_OPTIONS_INVALID", "Revise as opções selecionadas para compactação.");
     }
     const worker = await readPdfWorkerCompatibility();
     if (!worker.ok) {
       return jsonError(503, worker.code, worker.message);
     }
-    if (
-      options.data.sourceRevision &&
-      options.data.sourceRevision !== worker.expectedRevision
-    ) {
+    if (options.data.sourceRevision && options.data.sourceRevision !== worker.expectedRevision) {
       return jsonError(
         409,
         "PDF_JOB_REVISION_OUTDATED",
@@ -196,19 +135,18 @@ export async function POST(request: Request, context: RouteContext) {
       key: job.principalKey,
       tier: owner.session ? "authenticated" : "public",
     });
-    claimed = await reservePdfJobForQueue({
-      isAuthenticated: Boolean(owner.session),
-      jobId: job.id,
-      principalKey: job.principalKey,
-    }, publish);
+    claimed = await reservePdfJobForQueue(
+      {
+        isAuthenticated: Boolean(owner.session),
+        jobId: job.id,
+        principalKey: job.principalKey,
+      },
+      publish,
+    );
   } catch (error) {
     if (error instanceof PdfQueueUnavailableError) {
       Sentry.captureException(error, { tags: { pdfJobId: job.id } });
-      return jsonError(
-        503,
-        "PDF_QUEUE_UNAVAILABLE",
-        "O processamento está temporariamente indisponível. Seus arquivos foram mantidos; tente novamente.",
-      );
+      return jsonError(503, "PDF_QUEUE_UNAVAILABLE", "O processamento está temporariamente indisponível. Seus arquivos foram mantidos; tente novamente.");
     }
     if (error instanceof PdfPublicCapacityError) {
       return jsonError(429, error.code, error.message, {
@@ -225,21 +163,10 @@ export async function POST(request: Request, context: RouteContext) {
       where: { id: job.id },
       select: { status: true },
     });
-    if (
-      current &&
-      ["QUEUED", "RUNNING", "SUCCEEDED"].includes(current.status)
-    ) {
-      return currentJobResponse(
-        job.id,
-        owner,
-        current.status === "SUCCEEDED" ? 200 : 202,
-      );
+    if (current && ["QUEUED", "RUNNING", "SUCCEEDED"].includes(current.status)) {
+      return currentJobResponse(job.id, owner, current.status === "SUCCEEDED" ? 200 : 202);
     }
-    return jsonError(
-      409,
-      "PDF_JOB_ALREADY_QUEUED",
-      "Este trabalho já foi enviado para processamento.",
-    );
+    return jsonError(409, "PDF_JOB_ALREADY_QUEUED", "Este trabalho já foi enviado para processamento.");
   }
 
   const sideEffects = await Promise.allSettled([
@@ -278,10 +205,7 @@ export async function POST(request: Request, context: RouteContext) {
   });
 
   await refreshPdfGuestAccess(owner, "QUEUED");
-  return NextResponse.json(
-    { job: serializePdfJob(queuedJob) },
-    { status: 202 },
-  );
+  return NextResponse.json({ job: serializePdfJob(queuedJob) }, { status: 202 });
 }
 
 export function GET() {

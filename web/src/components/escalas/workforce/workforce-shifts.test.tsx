@@ -11,24 +11,57 @@ import { WorkforceShifts } from "./workforce-shifts";
 // Busca, paginação, conferência e cadastro são exercitados em e2e/escalas-grade-base.spec.ts.
 const state = vi.hoisted(() => ({ scope: null as EscalaClientAccess | null }));
 vi.mock("../access-context", async original => ({
-  ...await original<typeof import("../access-context")>(), useEscalaClientAccess: () => state.scope,
+  ...(await original<typeof import("../access-context")>()),
+  useEscalaClientAccess: () => state.scope,
 }));
 
 const admin: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
-const operator: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
-  branches: [{ code: "07", label: "Hiper", capabilities: ["employee.manage", "shift.manage"] }] };
-const snapshot: WorkforceSnapshot = { revision: 9, absences: [], catalogs: [{ branchCode: "07", shifts: [{
-  id: "interno-horario-123", name: "importado", segments: [{ start: 480, end: 720, kind: "WORK" },
-    { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" }],
-}] }], people: [
-  { branchCode: "07", employee: { registration: "042", name: "Pessoa A", sector: "Caixa", role: "Operador", shiftIds: [], scheduleMode: "MISSING" } },
-  { branchCode: "07", employee: { registration: "043", name: "Pessoa B", sector: "Caixa", role: "Gestor", shiftIds: [], scheduleMode: "UNTIMED" } },
-  { branchCode: "07", employee: { registration: "044", name: "Pessoa C", sector: "Afastados", role: "Operador" } },
-] };
+const operator: EscalaClientAccess = {
+  channel: "USERNAME",
+  administrator: false,
+  allBranches: false,
+  roleLabel: "Operador",
+  branches: [{ code: "07", label: "Hiper", capabilities: ["employee.manage", "shift.manage"] }],
+};
+const snapshot: WorkforceSnapshot = {
+  revision: 9,
+  absences: [],
+  catalogs: [
+    {
+      branchCode: "07",
+      shifts: [
+        {
+          id: "interno-horario-123",
+          name: "importado",
+          segments: [
+            { start: 480, end: 720, kind: "WORK" },
+            { start: 720, end: 840, kind: "BREAK" },
+            { start: 840, end: 1104, kind: "WORK" },
+          ],
+        },
+      ],
+    },
+  ],
+  people: [
+    { branchCode: "07", employee: { registration: "042", name: "Pessoa A", sector: "Caixa", role: "Operador", shiftIds: [], scheduleMode: "MISSING" } },
+    { branchCode: "07", employee: { registration: "043", name: "Pessoa B", sector: "Caixa", role: "Gestor", shiftIds: [], scheduleMode: "UNTIMED" } },
+    { branchCode: "07", employee: { registration: "044", name: "Pessoa C", sector: "Afastados", role: "Operador" } },
+  ],
+};
 const mutate = vi.fn(async () => true);
 const render = (canEdit = true, person = snapshot.people[0], registeredClock?: WorkforceMutation["catalogEntry"]) =>
-  renderWithQueries(<WorkforceShifts branchCode="07" canEdit={canEdit} disabled={false} person={person}
-    shifts={snapshot.catalogs[0].shifts ?? []} absences={[]} mutate={mutate} registeredClock={registeredClock} />);
+  renderWithQueries(
+    <WorkforceShifts
+      branchCode="07"
+      canEdit={canEdit}
+      disabled={false}
+      person={person}
+      shifts={snapshot.catalogs[0].shifts ?? []}
+      absences={[]}
+      mutate={mutate}
+      registeredClock={registeredClock}
+    />,
+  );
 const signal = new AbortController().signal;
 type PanelProps = { canChangeShift?: boolean; canAddBranchShifts?: boolean };
 function panelProps(props: Parameters<typeof EscalaWorkforcePanel>[0]) {
@@ -36,7 +69,10 @@ function panelProps(props: Parameters<typeof EscalaWorkforcePanel>[0]) {
   if (!isValidElement<PanelProps>(element)) throw Error("Painel ausente.");
   return (element as ReactElement<PanelProps>).props;
 }
-beforeEach(() => { state.scope = null; mutate.mockClear(); });
+beforeEach(() => {
+  state.scope = null;
+  mutate.mockClear();
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("horário padrão da base global", () => {
@@ -73,12 +109,18 @@ describe("horário padrão da base global", () => {
   });
 
   it("explica fora do seletor por que um horário ampliaria a jornada reduzida importada", () => {
-    const person = { ...snapshot.people[0], employee: { ...snapshot.people[0].employee, weeklyHours: 42 as const,
-      sourceSchedule: { report: "FPRE136" as const, code: "004", description: "Jornada reduzida",
-        weekday: "07:00-11:00", saturday: "" },
-    } };
+    const person = {
+      ...snapshot.people[0],
+      employee: {
+        ...snapshot.people[0].employee,
+        weeklyHours: 42 as const,
+        sourceSchedule: { report: "FPRE136" as const, code: "004", description: "Jornada reduzida", weekday: "07:00-11:00", saturday: "" },
+      },
+    };
     const clock: NonNullable<WorkforceMutation["catalogEntry"]> = {
-      code: 1510, name: "Horário de 8h", markings: ["08:00", "12:00", "13:00", "17:00"],
+      code: 1510,
+      name: "Horário de 8h",
+      markings: ["08:00", "12:00", "13:00", "17:00"],
     };
     const html = render(true, person, clock);
     expect(html).toContain("O novo horário precisa manter a duração da jornada reduzida já cadastrada.");
@@ -89,14 +131,38 @@ describe("horário padrão da base global", () => {
 
   it("reúne os dados e os horários na ficha da pessoa selecionada", () => {
     state.scope = operator;
-    const selected = { ...snapshot.people[0], employee: { ...snapshot.people[0].employee,
-      scheduleMode: "TIMED" as const, shiftIds: ["interno-horario-123"], fixedImportedShiftId: "interno-horario-123",
-      sourceSchedule: { report: "FPRE136" as const, code: "010", description: "RH",
-        weekday: "07:30-12:00 / 14:00-17:30", saturday: "00:00-00:00 / 00:00-00:00" },
-    } };
-    const base: BaseTeam = { snapshot: { ...snapshot, people: [selected] }, loading: false, busy: false, error: "", notice: "",
-      setNotice: vi.fn(), registeredClock: undefined, refresh: vi.fn(), mutate, disabled: false,
-      branchCode: "07", canChangeShift: true, canAddShifts: false, canEditSex: false };
+    const selected = {
+      ...snapshot.people[0],
+      employee: {
+        ...snapshot.people[0].employee,
+        scheduleMode: "TIMED" as const,
+        shiftIds: ["interno-horario-123"],
+        fixedImportedShiftId: "interno-horario-123",
+        sourceSchedule: {
+          report: "FPRE136" as const,
+          code: "010",
+          description: "RH",
+          weekday: "07:30-12:00 / 14:00-17:30",
+          saturday: "00:00-00:00 / 00:00-00:00",
+        },
+      },
+    };
+    const base: BaseTeam = {
+      snapshot: { ...snapshot, people: [selected] },
+      loading: false,
+      busy: false,
+      error: "",
+      notice: "",
+      setNotice: vi.fn(),
+      registeredClock: undefined,
+      refresh: vi.fn(),
+      mutate,
+      disabled: false,
+      branchCode: "07",
+      canChangeShift: true,
+      canAddShifts: false,
+      canEditSex: false,
+    };
     const record = (section: "record" | "clock") => {
       return renderWithQueries(<WorkforceRecord base={base} registration={selected.employee.registration} section={section} />);
     };
@@ -121,14 +187,24 @@ describe("horário padrão da base global", () => {
   });
 
   it("decodifica horários da mesma filial e envia matrícula textual e revisão no comando", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json(snapshot))
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(snapshot))
       .mockResolvedValueOnce(Response.json({ revision: 10, changed: true }))
       .mockResolvedValueOnce(Response.json({ ...snapshot, catalogs: [{ ...snapshot.catalogs[0], branchCode: "08" }] }));
     vi.stubGlobal("fetch", fetch);
     await expect(readWorkforce("07", signal)).resolves.toEqual(snapshot);
-    await expect(changeWorkforce("07", 9, { action: "SET_PERSON_SHIFT", registration: "042", shiftId: "interno-horario-123" }, signal))
-      .resolves.toEqual({ revision: 10, changed: true });
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ action: "SET_PERSON_SHIFT", branchCode: "07", expectedRevision: 9, registration: "042", shiftId: "interno-horario-123" });
+    await expect(changeWorkforce("07", 9, { action: "SET_PERSON_SHIFT", registration: "042", shiftId: "interno-horario-123" }, signal)).resolves.toEqual({
+      revision: 10,
+      changed: true,
+    });
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      action: "SET_PERSON_SHIFT",
+      branchCode: "07",
+      expectedRevision: 9,
+      registration: "042",
+      shiftId: "interno-horario-123",
+    });
     await expect(readWorkforce("07", signal)).rejects.toThrow("filial selecionada");
   });
 
@@ -136,7 +212,8 @@ describe("horário padrão da base global", () => {
     const catalogEntry = { code: 1510, name: "Horário existente", markings: ["08:00", "12:00", "14:00", "18:24"] as const };
     const unchanged = { revision: 9, changed: false, clockRegistration: "ALREADY_AVAILABLE", catalogEntry };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(unchanged)));
-    await expect(changeWorkforce("07", 9, { action: "CREATE_BRANCH_SHIFT", confirm: true, markings: catalogEntry.markings }, signal)).resolves.toEqual(unchanged);
+    await expect(changeWorkforce("07", 9, { action: "CREATE_BRANCH_SHIFT", confirm: true, markings: catalogEntry.markings }, signal)).resolves.toEqual(
+      unchanged,
+    );
   });
-
 });

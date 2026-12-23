@@ -12,8 +12,8 @@ export function appendEventSettings(data: FormData, settings: EventSettings, ove
     "historicOverrides",
     JSON.stringify(
       overrides
-        .filter((row) => row.bonusOldValue.trim() || row.sundayOldValue.trim())
-        .map((row) => ({
+        .filter(row => row.bonusOldValue.trim() || row.sundayOldValue.trim())
+        .map(row => ({
           competencyKey: row.competencyKey,
           bonusOldValue: row.bonusOldValue.trim() || settings.bonusOldValue.trim(),
           sundayOldValue: row.sundayOldValue.trim() || settings.sundayOldValue.trim(),
@@ -28,7 +28,7 @@ export function validateEventInputs(files: File[], settings: EventSettings, over
     ["Novo valor do bônus", settings.bonusNewValue, false],
     ["Valor antigo por domingo", settings.sundayOldValue, true],
     ["Novo valor por domingo", settings.sundayNewValue, false],
-    ...overrides.flatMap((row) => [
+    ...overrides.flatMap(row => [
       [`Bônus antigo de ${row.competencyKey}`, row.bonusOldValue, false],
       [`Domingo antigo de ${row.competencyKey}`, row.sundayOldValue, false],
     ]),
@@ -50,16 +50,16 @@ export type EventFilters = {
 };
 export function displayedEventDifference(employee: EventAdjustmentEmployee, competency: string) {
   return employee.months
-    .filter((month) => !competency || month.competency.key === competency)
+    .filter(month => !competency || month.competency.key === competency)
     .reduce((total, month) => total + BigInt(month.bonus565.differenceCents) + BigInt(month.indemnity901.differenceCents), 0n)
     .toString();
 }
 export function filterEventEmployees(report: EventAdjustmentReport, filters: EventFilters) {
   const term = filters.search.trim().toLocaleLowerCase("pt-BR");
-  return report.employees.filter((employee) => {
+  return report.employees.filter(employee => {
     if (term && !`${employee.employeeName} ${employee.registration} ${employee.branchAlias}`.toLocaleLowerCase("pt-BR").includes(term)) return false;
-    const months = employee.months.filter((month) => !filters.competency || month.competency.key === filters.competency);
-    return months.some((month) => {
+    const months = employee.months.filter(month => !filters.competency || month.competency.key === filters.competency);
+    return months.some(month => {
       if (filters.event === "all") return true;
       if (filters.event === "issues") return Boolean(month.bonus565.issue || month.indemnity901.issue);
       if (!month.inPayroll) return false;

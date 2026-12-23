@@ -13,29 +13,92 @@ vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
 function state(workspace: EscalaWorkspace | null = null) {
   const action = vi.fn();
   return {
-    workforcePreview: null, previewWorkforceUpdate: action, previewAbsencesUpdate: action, keepWorkforceDraft: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action, workforcePending: null, dismissWorkforcePending: action,
-    saveState: "saved" as const, conflict: null, compareLatest: action, acceptServerRevision: action,
-    rebaseDraft: action, closeConflict: action, localBackup: true, saveAndOpen: action,
-    indexFailed: false, retryIndex: action, deferredRecovery: false,
-    isCurrentRevision: () => true, recovery: null, recoverDraft: action, ignoreRecovery: action,
-    flushDraft: vi.fn(async () => workspace), workspaces: workspace ? [workspace] : [],
-    canCreate: true, workspace, input: workspace?.input ?? null, validation: workspace?.validation ?? null,
-    dirty: false, outdated: false, busy: "", error: "", problem: null, notice: "", generated: null,
-    pendingOpen: null, setPendingOpen: action, update: action, open: action, create: action, createApproved: action, createMonth: action,
-    addEmployee: vi.fn(async () => false), removeEmployee: vi.fn(async () => false), changeAbsence: vi.fn(async () => false),
-    acceptShiftSwap: vi.fn(() => false), acceptWorkbookImport: vi.fn(() => false), acceptHolidayUpdate: vi.fn(() => false), replaceImport: vi.fn(async () => null), rebaseApproved: action, restoreRevision: action,
-    changeClosedHolidayRest: action, changeStandingHolidayRest: action, changeStandingHolidayRestAll: action, upgradeCalendar: action, save: action,
-    validate: action, generate: action, canGenerate: Boolean(workspace?.canEdit), generationBlockedReason: null, readOnlyDraft: false, applyGenerated: action,
-    undoRoster: vi.fn(async () => false), publish: action,
-    discard: action, deleteWorkspace: action, resetKey: 0, cancellable: false, cancelLabel: "Cancelar análise",
-    cancelAnalysis: action, dismissProposals: action, canEdit: Boolean(workspace?.canEdit),
+    workforcePreview: null,
+    previewWorkforceUpdate: action,
+    previewAbsencesUpdate: action,
+    keepWorkforceDraft: action,
+    applyWorkforceUpdate: action,
+    dismissWorkforceUpdate: action,
+    workforcePending: null,
+    dismissWorkforcePending: action,
+    saveState: "saved" as const,
+    conflict: null,
+    compareLatest: action,
+    acceptServerRevision: action,
+    rebaseDraft: action,
+    closeConflict: action,
+    localBackup: true,
+    saveAndOpen: action,
+    indexFailed: false,
+    retryIndex: action,
+    deferredRecovery: false,
+    isCurrentRevision: () => true,
+    recovery: null,
+    recoverDraft: action,
+    ignoreRecovery: action,
+    flushDraft: vi.fn(async () => workspace),
+    workspaces: workspace ? [workspace] : [],
+    canCreate: true,
+    workspace,
+    input: workspace?.input ?? null,
+    validation: workspace?.validation ?? null,
+    dirty: false,
+    outdated: false,
+    busy: "",
+    error: "",
+    problem: null,
+    notice: "",
+    generated: null,
+    pendingOpen: null,
+    setPendingOpen: action,
+    update: action,
+    open: action,
+    create: action,
+    createApproved: action,
+    createMonth: action,
+    addEmployee: vi.fn(async () => false),
+    removeEmployee: vi.fn(async () => false),
+    changeAbsence: vi.fn(async () => false),
+    acceptShiftSwap: vi.fn(() => false),
+    acceptWorkbookImport: vi.fn(() => false),
+    acceptHolidayUpdate: vi.fn(() => false),
+    replaceImport: vi.fn(async () => null),
+    rebaseApproved: action,
+    restoreRevision: action,
+    changeClosedHolidayRest: action,
+    changeStandingHolidayRest: action,
+    changeStandingHolidayRestAll: action,
+    upgradeCalendar: action,
+    save: action,
+    validate: action,
+    generate: action,
+    canGenerate: Boolean(workspace?.canEdit),
+    generationBlockedReason: null,
+    readOnlyDraft: false,
+    applyGenerated: action,
+    undoRoster: vi.fn(async () => false),
+    publish: action,
+    discard: action,
+    deleteWorkspace: action,
+    resetKey: 0,
+    cancellable: false,
+    cancelLabel: "Cancelar análise",
+    cancelAnalysis: action,
+    dismissProposals: action,
+    canEdit: Boolean(workspace?.canEdit),
   } satisfies ReturnType<typeof useEscalasWorkspace>;
 }
 
 function plan(): EscalaWorkspace {
   return {
-    id: "guided", revision: 1, status: "DRAFT", input: newInput("07", "Hiper", "2026-11", 42),
-    validation: { valid: true, readyToPublish: false, minimumCoverageMargin: 0, summaries: [], issues: [] }, canEdit: true, canPublish: true, updatedAt: "2026-10-30T00:00:00Z",
+    id: "guided",
+    revision: 1,
+    status: "DRAFT",
+    input: newInput("07", "Hiper", "2026-11", 42),
+    validation: { valid: true, readyToPublish: false, minimumCoverageMargin: 0, summaries: [], issues: [] },
+    canEdit: true,
+    canPublish: true,
+    updatedAt: "2026-10-30T00:00:00Z",
   } satisfies EscalaWorkspace;
 }
 
@@ -46,7 +109,10 @@ describe("guided scheduling workspace", () => {
     const workspace = plan();
     const destination = { ...workspace, id: "destination", revision: 3, input: newInput("06", "BIG", "2027-01", 42) };
     vi.mocked(useEscalasWorkspace).mockReturnValue({
-      ...state(workspace), workspaces: [workspace, destination], dirty: true, pendingOpen: destination.id,
+      ...state(workspace),
+      workspaces: [workspace, destination],
+      dirty: true,
+      pendingOpen: destination.id,
     });
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     const picker = html.indexOf('id="escala-plan-picker"');
@@ -63,13 +129,23 @@ describe("guided scheduling workspace", () => {
     const workspace = plan();
     const destination = { ...workspace, id: "destination", input: newInput("06", "Filial restrita", "2027-01", 42) };
     vi.mocked(useEscalasWorkspace).mockReturnValue({
-      ...state(workspace), workspaces: [workspace, destination], dirty: true, pendingOpen: destination.id,
+      ...state(workspace),
+      workspaces: [workspace, destination],
+      dirty: true,
+      pendingOpen: destination.id,
     });
     const access: EscalaClientAccess = {
-      channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      channel: "USERNAME",
+      administrator: false,
+      allBranches: false,
+      roleLabel: "Operador",
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save"] }],
     };
-    const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+    const html = renderMarkup(
+      <EscalaAccessProvider value={access}>
+        <EscalasWorkspace />
+      </EscalaAccessProvider>,
+    );
     expect(html).toContain("O planejamento escolhido não está mais disponível para este acesso.");
     expect(html).toContain("Permanecer neste planejamento");
     expect(html).not.toMatch(/Filial restrita|Salvar e abrir|Descartar alterações e abrir/);
@@ -78,14 +154,27 @@ describe("guided scheduling workspace", () => {
   it("offers a direct personnel record from Team only inside an editable branch with both grants", () => {
     const workspace = plan();
     workspace.workforce = { needsSync: false };
-    workspace.input.employees = [{
-      ...newEmployee(42, workspace.input.shifts[0].id), id: "team-person", registration: "0007", name: "Pessoa da Equipe",
-    }];
+    workspace.input.employees = [
+      {
+        ...newEmployee(42, workspace.input.shifts[0].id),
+        id: "team-person",
+        registration: "0007",
+        name: "Pessoa da Equipe",
+      },
+    ];
     const access: EscalaClientAccess = {
-      channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      channel: "USERNAME",
+      administrator: false,
+      allBranches: false,
+      roleLabel: "Operador",
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
     };
-    const render = (value: EscalaClientAccess) => renderMarkup(<EscalaAccessProvider value={value}><EscalasWorkspace /></EscalaAccessProvider>);
+    const render = (value: EscalaClientAccess) =>
+      renderMarkup(
+        <EscalaAccessProvider value={value}>
+          <EscalasWorkspace />
+        </EscalaAccessProvider>,
+      );
     const button = /<button(?![^>]*disabled)[^>]*aria-haspopup="dialog"[^>]*>Editar<span[^>]*> cadastro de Pessoa da Equipe/;
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
     expect(renderToStaticMarkup(<EscalasWorkspace />)).toMatch(button);
@@ -110,19 +199,36 @@ describe("guided scheduling workspace", () => {
     expect(before).toContain("Atualizar somente o necessário");
     expect(before).not.toContain("Atualizar equipe do rascunho");
     expect(before).not.toContain("Aplicar atualização");
-    vi.mocked(useEscalasWorkspace).mockReturnValue({ ...model, workforcePreview: {
-      proof: "review-proof", target: { id: workspace.id, revision: workspace.revision },
-      addedEmployees: 1, removedEmployees: 2, updatedEmployees: 3, addedAbsences: 2, removedAbsences: 1, changedDays: 5, pendingDays: 0,
-    } });
+    vi.mocked(useEscalasWorkspace).mockReturnValue({
+      ...model,
+      workforcePreview: {
+        proof: "review-proof",
+        target: { id: workspace.id, revision: workspace.revision },
+        addedEmployees: 1,
+        removedEmployees: 2,
+        updatedEmployees: 3,
+        addedAbsences: 2,
+        removedAbsences: 1,
+        changedDays: 5,
+        pendingDays: 0,
+      },
+    });
     const review = renderToStaticMarkup(<EscalasWorkspace />);
     expect(review).toContain("Aplicar atualização");
     expect(review).toContain("5 mudanças e 0 novas pendências");
     expect(review).not.toContain("review-proof");
     const access: EscalaClientAccess = {
-      channel: "USERNAME", roleLabel: "Consulta", administrator: false, allBranches: false,
+      channel: "USERNAME",
+      roleLabel: "Consulta",
+      administrator: false,
+      allBranches: false,
       branches: [{ code: workspace.input.branchCode, label: "Filial", capabilities: ["workspace.read"] }],
     };
-    const readOnly = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+    const readOnly = renderMarkup(
+      <EscalaAccessProvider value={access}>
+        <EscalasWorkspace />
+      </EscalaAccessProvider>,
+    );
     expect(readOnly).not.toContain("Atualizar somente o necessário");
     expect(readOnly).not.toContain("Aplicar atualização");
   });
@@ -134,7 +240,8 @@ describe("guided scheduling workspace", () => {
     expect(html).toContain("domingo a sábado. O domingo inicia uma nova semana.");
     expect(html).not.toContain("Usar semana de domingo a sábado");
     workspace.input.planningWeekStartsOn = "MONDAY";
-    workspace.input.startDate = "2026-10-26"; workspace.input.endDate = "2026-12-06";
+    workspace.input.startDate = "2026-10-26";
+    workspace.input.endDate = "2026-12-06";
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
     html = renderToStaticMarkup(<EscalasWorkspace />);
     expect(html).toContain("segunda a domingo (planejamento anterior).");
@@ -150,10 +257,17 @@ describe("guided scheduling workspace", () => {
     workspace.input.planningWeekStartsOn = "MONDAY";
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
     const access: EscalaClientAccess = {
-      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      channel: "USERNAME",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "workspace.create", "employee.manage"] }],
     };
-    const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+    const html = renderMarkup(
+      <EscalaAccessProvider value={access}>
+        <EscalasWorkspace />
+      </EscalaAccessProvider>,
+    );
     expect(html).toContain("Cadastre os colaboradores usando um modelo aprovado.");
     expect(html).toContain(">Conferir equipe</button>");
     expect(html).not.toContain(">Abrir Base Global</a>");
@@ -170,10 +284,17 @@ describe("guided scheduling workspace", () => {
     ];
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
     const access: EscalaClientAccess = {
-      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      channel: "USERNAME",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "shift.manage"] }],
     };
-    const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+    const html = renderMarkup(
+      <EscalaAccessProvider value={access}>
+        <EscalasWorkspace />
+      </EscalaAccessProvider>,
+    );
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="Alterar horário de Pessoa com turno/);
     expect(html.match(/aria-label="Alterar horário de /g)).toHaveLength(1);
   });
@@ -191,8 +312,14 @@ describe("guided scheduling workspace", () => {
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(plan()));
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     const navigation = html.slice(html.indexOf('aria-label="Etapas do planejamento"'), html.indexOf("</nav>"));
-    expect([...navigation.matchAll(/<button[^>]+>([^<]+)<\/button>/g)].map(match => match[1]))
-      .toEqual(["Equipe", "Montar escala", "Grade", "Conferência", "Arquivos", "Ajustes desta escala"]);
+    expect([...navigation.matchAll(/<button[^>]+>([^<]+)<\/button>/g)].map(match => match[1])).toEqual([
+      "Equipe",
+      "Montar escala",
+      "Grade",
+      "Conferência",
+      "Arquivos",
+      "Ajustes desta escala",
+    ]);
     const controlledPanels = [...navigation.matchAll(/aria-controls="([^"]+)"/g)].map(match => match[1]);
     expect(controlledPanels).toEqual(["escala-area-team", "escala-area-generate"]);
     for (const panel of controlledPanels) expect(html).toContain(`id="${panel}"`);
@@ -232,11 +359,18 @@ describe("guided scheduling workspace", () => {
     const model = state(workspace);
     vi.mocked(useEscalasWorkspace).mockReturnValue(model);
     const access: EscalaClientAccess = {
-      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      channel: "USERNAME",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "schedule.generate", "schedule.apply", "employee.manage"] }],
     };
 
-    const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+    const html = renderMarkup(
+      <EscalaAccessProvider value={access}>
+        <EscalasWorkspace />
+      </EscalaAccessProvider>,
+    );
 
     expect(html).toContain("Continuar para montar escala");
     expect(html).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Gerar escala e horários<\/button>/);
@@ -255,4 +389,6 @@ describe("guided scheduling workspace", () => {
 });
 
 // These cases exercise the clock-suggestion engine at 42h, which production keeps off by default.
-beforeEach(() => { vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1"); });
+beforeEach(() => {
+  vi.stubEnv("ESCALAS_42H_CLOCK_SUGGESTIONS", "1");
+});

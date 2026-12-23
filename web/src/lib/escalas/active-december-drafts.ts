@@ -7,11 +7,20 @@ type ListedDraft = { id: string; status: string; branchCode: string; startDate: 
 
 /** Hide replaced drafts only from the active list; keep all revisions and policy origins. */
 export async function excludeSupersededDecemberDrafts<T extends ListedDraft>(tenantId: string, rows: T[]): Promise<T[]> {
-  const replacedBranches = new Set(rows.filter(row => isDecember2026Cutover({
-    ...row, planningWeekStartsOn: "SUNDAY",
-  })).map(row => row.branchCode));
-  const legacy = rows.filter(row => row.status === "DRAFT" && row.startDate === legacyDecember.startDate
-    && row.endDate === legacyDecember.endDate && replacedBranches.has(row.branchCode));
+  const replacedBranches = new Set(
+    rows
+      .filter(row =>
+        isDecember2026Cutover({
+          ...row,
+          planningWeekStartsOn: "SUNDAY",
+        }),
+      )
+      .map(row => row.branchCode),
+  );
+  const legacy = rows.filter(
+    row =>
+      row.status === "DRAFT" && row.startDate === legacyDecember.startDate && row.endDate === legacyDecember.endDate && replacedBranches.has(row.branchCode),
+  );
   if (!legacy.length) return rows;
 
   const policies = await prisma.escalaBranchPolicyVersion.findMany({
@@ -26,14 +35,12 @@ export async function excludeSupersededDecemberDrafts<T extends ListedDraft>(ten
   // A previously published or actively linked revision keeps the workspace visible.
   const hidden = await prisma.escalaWorkspace.findMany({
     where: {
-      tenantId, id: { in: candidates.map(row => row.id) }, status: "DRAFT",
+      tenantId,
+      id: { in: candidates.map(row => row.id) },
+      status: "DRAFT",
       revisions: {
         some: { policyOrigins: { some: { revokedAt: { not: null } } } },
-        none: { OR: [
-          { status: "PUBLISHED" },
-          { policyOrigins: { some: { revokedAt: null } } },
-          { approvedPolicyVersion: { is: { revokedAt: null } } },
-        ] },
+        none: { OR: [{ status: "PUBLISHED" }, { policyOrigins: { some: { revokedAt: null } } }, { approvedPolicyVersion: { is: { revokedAt: null } } }] },
       },
     },
     select: { id: true },

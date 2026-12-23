@@ -16,10 +16,7 @@ import {
   UnimedConfigurationRetentionError,
   UnimedCurrentConfigurationRequiredError,
 } from "@/lib/unimed/configuration";
-import {
-  unimedConfigurationSchema,
-  zodIssueDetails,
-} from "@/lib/unimed/schema";
+import { unimedConfigurationSchema, zodIssueDetails } from "@/lib/unimed/schema";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
 
 export const runtime = "nodejs";
@@ -33,19 +30,16 @@ export async function GET() {
   if (!access.ok) return access.response;
 
   const priceHistory = await getUnimedPriceHistory(access.tenantId);
-  const configuration = await getUnimedConfiguration(
-    access.tenantId,
-    priceHistory[0]?.validFrom,
-  );
+  const configuration = await getUnimedConfiguration(access.tenantId, priceHistory[0]?.validFrom);
   const response = NextResponse.json({
-    ageBrackets: configuration.ageBrackets.map((bracket) => ({
+    ageBrackets: configuration.ageBrackets.map(bracket => ({
       code: bracket.code,
       label: bracket.label,
       minAge: bracket.minAge,
       maxAge: bracket.maxAge,
       sortOrder: bracket.sortOrder,
     })),
-    planPrices: configuration.planPrices.map((price) => ({
+    planPrices: configuration.planPrices.map(price => ({
       id: price.id,
       planCode: price.planCode,
       ageBracketCode: price.ageBracket.code,
@@ -54,7 +48,7 @@ export async function GET() {
       validFrom: isoDate(price.validFrom),
       validTo: price.validTo ? isoDate(price.validTo) : null,
     })),
-    addonPrices: configuration.addonPrices.map((price) => ({
+    addonPrices: configuration.addonPrices.map(price => ({
       id: price.id,
       code: price.code,
       label: price.label,
@@ -67,20 +61,15 @@ export async function GET() {
           closure: configuration.billing.closure,
           closingDay: configuration.billing.closingDay,
           validFrom: isoDate(configuration.billing.validFrom),
-          validTo: configuration.billing.validTo
-            ? isoDate(configuration.billing.validTo)
-            : null,
+          validTo: configuration.billing.validTo ? isoDate(configuration.billing.validTo) : null,
         }
       : null,
     rules: configuration.rules
       ? {
-          annualAdjustmentPercent:
-            configuration.rules.annualAdjustment.toNumber() * 100,
+          annualAdjustmentPercent: configuration.rules.annualAdjustment.toNumber() * 100,
           differencePercent: configuration.rules.difference.toNumber() * 100,
           validFrom: isoDate(configuration.rules.validFrom),
-          validTo: configuration.rules.validTo
-            ? isoDate(configuration.rules.validTo)
-            : null,
+          validTo: configuration.rules.validTo ? isoDate(configuration.rules.validTo) : null,
         }
       : null,
     email: configuration.email
@@ -90,16 +79,16 @@ export async function GET() {
           subjectTemplate: DEFAULT_UNIMED_EMAIL_SUBJECT,
         }
       : null,
-    reasons: configuration.reasons.map((reason) => ({
+    reasons: configuration.reasons.map(reason => ({
       code: reason.code,
       label: reason.label,
       documentKind: reason.documentKind,
     })),
-    priceHistory: priceHistory.map((period) => ({
+    priceHistory: priceHistory.map(period => ({
       status: period.status,
       validFrom: isoDate(period.validFrom),
       validTo: period.validTo ? isoDate(period.validTo) : null,
-      planPrices: period.planPrices.map((price) => ({
+      planPrices: period.planPrices.map(price => ({
         planCode: price.planCode,
         ageBracketCode: price.ageBracket.code,
         ageBracketLabel: price.ageBracket.label,
@@ -109,7 +98,7 @@ export async function GET() {
         companyAmount: price.companyAmount.toFixed(2),
         employeeAmount: price.employeeAmount.toFixed(2),
       })),
-      addonPrices: period.addonPrices.map((price) => ({
+      addonPrices: period.addonPrices.map(price => ({
         code: price.code,
         label: price.label,
         amount: price.amount.toFixed(2),
@@ -149,36 +138,19 @@ export async function PUT(request: Request) {
 
   const parsed = unimedConfigurationSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "UNIMED_CONFIGURATION_INVALID",
-      "Revise as configurações do módulo Unimed.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "UNIMED_CONFIGURATION_INVALID", "Revise as configurações do módulo Unimed.", zodIssueDetails(parsed.error));
   }
 
   try {
-    const saved = await saveUnimedConfiguration(
-      access.tenantId,
-      { moduleSessionId: access.moduleSessionId },
-      parsed.data,
-    );
+    const saved = await saveUnimedConfiguration(access.tenantId, { moduleSessionId: access.moduleSessionId }, parsed.data);
     return NextResponse.json(saved);
   } catch (error) {
     if (error instanceof UnimedCurrentConfigurationRequiredError) {
       return jsonError(409, "UNIMED_CURRENT_CONFIGURATION_REQUIRED", error.message);
     }
     if (error instanceof UnimedConfigurationRetentionError) {
-      return jsonError(
-        409,
-        "UNIMED_CONFIGURATION_TOO_OLD",
-        error.message,
-      );
+      return jsonError(409, "UNIMED_CONFIGURATION_TOO_OLD", error.message);
     }
-    return jsonError(
-      500,
-      "UNIMED_CONFIGURATION_FAILED",
-      "Não foi possível salvar as configurações. Tente novamente.",
-    );
+    return jsonError(500, "UNIMED_CONFIGURATION_FAILED", "Não foi possível salvar as configurações. Tente novamente.");
   }
 }

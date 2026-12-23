@@ -28,7 +28,7 @@ export async function usePdfStorage(run: (storedFiles: () => Promise<string[]>) 
   try {
     await run(async () => {
       const names = await readdir(root, { recursive: true, withFileTypes: true });
-      return names.filter((entry) => entry.isFile()).map((entry) => entry.name);
+      return names.filter(entry => entry.isFile()).map(entry => entry.name);
     });
   } finally {
     vi.unstubAllEnvs();

@@ -12,10 +12,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  presenceEventCreateSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { presenceEventCreateSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -31,16 +28,10 @@ export async function GET(request: Request) {
 
   const tenantId = guard.session.user.tenantId;
   if (!tenantId) {
-    return jsonError(
-      403,
-      "ADMIN_TENANT_REQUIRED",
-      "Vincule o administrador a uma empresa para gerenciar eventos.",
-    );
+    return jsonError(403, "ADMIN_TENANT_REQUIRED", "Vincule o administrador a uma empresa para gerenciar eventos.");
   }
 
-  const limit = listLimitSchema.parse(
-    new URL(request.url).searchParams.get("limit") ?? undefined,
-  );
+  const limit = listLimitSchema.parse(new URL(request.url).searchParams.get("limit") ?? undefined);
   const events = await prisma.presenceEvent.findMany({
     where: { tenantId },
     select: {
@@ -68,11 +59,7 @@ export async function POST(request: Request) {
 
   const tenantId = guard.session.user.tenantId;
   if (!tenantId) {
-    return jsonError(
-      403,
-      "ADMIN_TENANT_REQUIRED",
-      "Vincule o administrador a uma empresa para criar eventos.",
-    );
+    return jsonError(403, "ADMIN_TENANT_REQUIRED", "Vincule o administrador a uma empresa para criar eventos.");
   }
 
   const originError = requireSameOrigin(request);
@@ -96,12 +83,7 @@ export async function POST(request: Request) {
 
   const parsed = presenceEventCreateSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise os dados do evento.",
-      zodPresenceIssues(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise os dados do evento.", zodPresenceIssues(parsed.error));
   }
 
   const problem = await checkCover(tenantId, parsed.data.theme.coverPhotoId);
@@ -122,12 +104,8 @@ export async function POST(request: Request) {
         status: parsed.data.status,
         theme: parsed.data.theme,
         coverPhotoId: parsed.data.theme.coverPhotoId ?? null,
-        reminderAt: parsed.data.reminderAt
-          ? new Date(parsed.data.reminderAt)
-          : null,
-        retentionUntil: parsed.data.retentionUntil
-          ? new Date(parsed.data.retentionUntil)
-          : new Date(Date.parse(parsed.data.startsAt) + DEFAULT_RETENTION_MS),
+        reminderAt: parsed.data.reminderAt ? new Date(parsed.data.reminderAt) : null,
+        retentionUntil: parsed.data.retentionUntil ? new Date(parsed.data.retentionUntil) : new Date(Date.parse(parsed.data.startsAt) + DEFAULT_RETENTION_MS),
         activities: {
           create: {
             actorUser: { connect: { id: guard.session.user.id } },
@@ -152,15 +130,8 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (parsed.data.theme.coverPhotoId && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return missingCover();
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return jsonError(
-        409,
-        "EVENT_SLUG_EXISTS",
-        "Este endereço de evento já está em uso. Escolha outro.",
-      );
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return jsonError(409, "EVENT_SLUG_EXISTS", "Este endereço de evento já está em uso. Escolha outro.");
     }
     throw error;
   }

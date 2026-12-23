@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 
 const { authMock, findManyMock, createMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
@@ -12,7 +8,7 @@ const { authMock, findManyMock, createMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: authMock }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
@@ -49,12 +45,8 @@ describe("/api/admin/presencas route", () => {
     const response = await GET(new Request(`http://localhost${routePath}`));
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual([
-      { id: "event-1", title: "Formatura" },
-    ]);
-    expect(findManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { tenantId: "tenant-1" } }),
-    );
+    await expect(response.json()).resolves.toEqual([{ id: "event-1", title: "Formatura" }]);
+    expect(findManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-1" } }));
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
@@ -70,10 +62,12 @@ describe("/api/admin/presencas route", () => {
     const response = await GET(new Request(`http://localhost${routePath}${query}`));
 
     expect(response.status).toBe(200);
-    expect(findManyMock).toHaveBeenCalledWith(expect.objectContaining({
-      take,
-      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
-    }));
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take,
+        orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+      }),
+    );
   });
 
   it("creates a validated event with an activity record", async () => {
@@ -118,22 +112,13 @@ describe("/api/admin/presencas route", () => {
 
   it("rejects unauthenticated requests", async () => {
     authMock.mockResolvedValue(null);
-    await expectUnauthenticated(
-      POST as unknown as TestRouteHandler,
-      "POST",
-      routePath,
-    );
+    await expectUnauthenticated(POST as unknown as TestRouteHandler, "POST", routePath);
   });
 
   it.each([
     { method: "PATCH", handler: PATCH },
     { method: "DELETE", handler: DELETE },
   ])("returns 405 for unsupported $method", async ({ method, handler }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      "GET, POST",
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, "GET, POST");
   });
 });

@@ -30,11 +30,7 @@ export async function authenticateUnimedExcelDevice(request: Request) {
   if (!token?.startsWith(TOKEN_PREFIX) || token.length > 256) {
     return {
       ok: false as const,
-      response: jsonError(
-        401,
-        "UNIMED_EXCEL_UNAUTHORIZED",
-        "A planilha não está autorizada. Gere uma nova autorização nas configurações da Unimed.",
-      ),
+      response: jsonError(401, "UNIMED_EXCEL_UNAUTHORIZED", "A planilha não está autorizada. Gere uma nova autorização nas configurações da Unimed."),
     };
   }
 
@@ -60,18 +56,11 @@ export async function authenticateUnimedExcelDevice(request: Request) {
   if (!device) {
     return {
       ok: false as const,
-      response: jsonError(
-        401,
-        "UNIMED_EXCEL_UNAUTHORIZED",
-        "A autorização desta planilha expirou ou foi revogada. Gere uma nova nas configurações da Unimed.",
-      ),
+      response: jsonError(401, "UNIMED_EXCEL_UNAUTHORIZED", "A autorização desta planilha expirou ou foi revogada. Gere uma nova nas configurações da Unimed."),
     };
   }
 
-  if (
-    !device.lastUsedAt ||
-    now.getTime() - device.lastUsedAt.getTime() >= LAST_USED_WRITE_INTERVAL_MS
-  ) {
+  if (!device.lastUsedAt || now.getTime() - device.lastUsedAt.getTime() >= LAST_USED_WRITE_INTERVAL_MS) {
     await prisma.unimedExcelDevice.updateMany({
       where: { id: device.id, revokedAt: null },
       data: { lastUsedAt: now },

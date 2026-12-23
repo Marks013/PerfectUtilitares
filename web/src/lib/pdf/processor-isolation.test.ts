@@ -51,7 +51,7 @@ async function listen(options: Partial<Parameters<typeof createPdfProcessorServe
     health: () => ({ revision: "rev-1", protocolRevision: "protocol-1" }),
     ...options,
   });
-  await new Promise<void>((resolve) => server?.listen(socket, resolve));
+  await new Promise<void>(resolve => server?.listen(socket, resolve));
 }
 
 async function storePdf(key: string, pages = 1) {
@@ -78,14 +78,16 @@ async function stored(key: string, contents = "resultado"): Promise<PdfOperation
   await writeFile(path.join(directory, "storage", key), contents);
   return {
     failedInputs: 0,
-    outputs: [{
-      artifactId,
-      mimeType: "application/pdf",
-      originalName: "arquivo-girado.pdf",
-      sha256: createHash("sha256").update(contents).digest("hex"),
-      sizeBytes: BigInt(Buffer.byteLength(contents)),
-      storageKey: key,
-    }],
+    outputs: [
+      {
+        artifactId,
+        mimeType: "application/pdf",
+        originalName: "arquivo-girado.pdf",
+        sha256: createHash("sha256").update(contents).digest("hex"),
+        sizeBytes: BigInt(Buffer.byteLength(contents)),
+        storageKey: key,
+      },
+    ],
   };
 }
 
@@ -100,7 +102,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   server?.closeAllConnections();
-  await new Promise<void>((resolve) => server ? server.close(() => resolve()) : resolve());
+  await new Promise<void>(resolve => (server ? server.close(() => resolve()) : resolve()));
   server = undefined;
   vi.unstubAllEnvs();
   await rm(directory, { force: true, recursive: true });
@@ -127,9 +129,11 @@ describe("isolated PDF processor", () => {
     const output = await readFile(path.join(directory, "storage", created.storageKey));
     expect(created.sha256).toBe(createHash("sha256").update(output).digest("hex"));
     expect((await PDFDocument.load(output)).getPage(0).getRotation().angle).toBe(90);
-    expect(prismaMocks.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "SUCCEEDED", outputBytes: BigInt(output.length) }),
-    }));
+    expect(prismaMocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "SUCCEEDED", outputBytes: BigInt(output.length) }),
+      }),
+    );
   });
 
   it("keeps the error code and name the processor reported", async () => {
@@ -141,8 +145,7 @@ describe("isolated PDF processor", () => {
       },
     });
 
-    await expect(runPdfOperationRemotely(socket, rotate, [input], hooks))
-      .rejects.toMatchObject({ code: "ENOSPC", name: "Error" });
+    await expect(runPdfOperationRemotely(socket, rotate, [input], hooks)).rejects.toMatchObject({ code: "ENOSPC", name: "Error" });
     expect(onFailure).toHaveBeenCalledWith("ENOSPC", jobId);
   });
 
@@ -155,11 +158,15 @@ describe("isolated PDF processor", () => {
     });
     const failure = new Error("banco indisponível");
 
-    await expect(runPdfOperationRemotely(socket, rotate, [input], {
-      onProgress: async () => { throw failure; },
-    })).rejects.toBe(failure);
+    await expect(
+      runPdfOperationRemotely(socket, rotate, [input], {
+        onProgress: async () => {
+          throw failure;
+        },
+      }),
+    ).rejects.toBe(failure);
     // An unhandled stream error would surface on the next turns and stop the worker.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise(resolve => setTimeout(resolve, 50));
   });
 
   it("waits for a processor that is still starting", async () => {
@@ -173,11 +180,13 @@ describe("isolated PDF processor", () => {
   it("lets the running job finish while the processor shuts down", async () => {
     const result = await stored(`${jobId}/output/${randomUUID()}.pdf`);
     let started: () => void = () => undefined;
-    const running = new Promise<void>((resolve) => { started = resolve; });
+    const running = new Promise<void>(resolve => {
+      started = resolve;
+    });
     await listen({
       run: async () => {
         started();
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await new Promise(resolve => setTimeout(resolve, 100));
         return result;
       },
     });
@@ -192,14 +201,15 @@ describe("isolated PDF processor", () => {
   });
 
   it("reports a missing processor as temporarily unavailable", async () => {
-    await expect(runPdfOperationRemotely(socket, rotate, [input], hooks, { connectWaitMs: 0 }))
-      .rejects.toMatchObject({ code: "PDF_PROCESSOR_UNAVAILABLE" });
+    await expect(runPdfOperationRemotely(socket, rotate, [input], hooks, { connectWaitMs: 0 })).rejects.toMatchObject({ code: "PDF_PROCESSOR_UNAVAILABLE" });
     await expect(readPdfProcessorHealth(socket)).resolves.toBeNull();
   });
 
   it("cancels the operation inside the processor when the worker gives up", async () => {
     let cancelled: () => void = () => undefined;
-    const stopped = new Promise<void>((resolve) => { cancelled = resolve; });
+    const stopped = new Promise<void>(resolve => {
+      cancelled = resolve;
+    });
     const controller = new AbortController();
     await listen({
       run: async (_job, _inputs, { onProgress, signal }) => {
@@ -210,53 +220,65 @@ describe("isolated PDF processor", () => {
     });
     const reason = new Error("PDF_JOB_DELETED");
 
-    await expect(runPdfOperationRemotely(socket, rotate, [input], {
-      signal: controller.signal,
-      onProgress: async () => controller.abort(reason),
-    })).rejects.toBe(reason);
+    await expect(
+      runPdfOperationRemotely(socket, rotate, [input], {
+        signal: controller.signal,
+        onProgress: async () => controller.abort(reason),
+      }),
+    ).rejects.toBe(reason);
     await stopped;
   });
 
   it("answers the health check with its revisions", async () => {
     await listen();
-    await expect(readPdfProcessorHealth(socket))
-      .resolves.toEqual({ revision: "rev-1", protocolRevision: "protocol-1" });
+    await expect(readPdfProcessorHealth(socket)).resolves.toEqual({ revision: "rev-1", protocolRevision: "protocol-1" });
   });
 
   it.each([
-    ["a file of another job", async (result: PdfOperationResult) => {
-      const other = await stored(`job-other/output/${randomUUID()}.pdf`);
-      return { ...result, outputs: other.outputs };
-    }],
-    ["a different content", async (result: PdfOperationResult) => {
-      await writeFile(path.join(directory, "storage", result.outputs[0]?.storageKey ?? ""), "trocado!!");
-      return result;
-    }],
-    ["another file type", async (result: PdfOperationResult) => ({
-      ...result, outputs: result.outputs.map((output) => ({ ...output, mimeType: "text/html" })),
-    })],
-    ["a link instead of a file", async (result: PdfOperationResult) => {
-      const file = path.join(directory, "storage", result.outputs[0]?.storageKey ?? "");
-      await writeFile(path.join(directory, "secret"), "resultado");
-      await rm(file);
-      await symlink(path.join(directory, "secret"), file);
-      return result;
-    }],
+    [
+      "a file of another job",
+      async (result: PdfOperationResult) => {
+        const other = await stored(`job-other/output/${randomUUID()}.pdf`);
+        return { ...result, outputs: other.outputs };
+      },
+    ],
+    [
+      "a different content",
+      async (result: PdfOperationResult) => {
+        await writeFile(path.join(directory, "storage", result.outputs[0]?.storageKey ?? ""), "trocado!!");
+        return result;
+      },
+    ],
+    [
+      "another file type",
+      async (result: PdfOperationResult) => ({
+        ...result,
+        outputs: result.outputs.map(output => ({ ...output, mimeType: "text/html" })),
+      }),
+    ],
+    [
+      "a link instead of a file",
+      async (result: PdfOperationResult) => {
+        const file = path.join(directory, "storage", result.outputs[0]?.storageKey ?? "");
+        await writeFile(path.join(directory, "secret"), "resultado");
+        await rm(file);
+        await symlink(path.join(directory, "secret"), file);
+        return result;
+      },
+    ],
     ["a partial failure outside compression", async (result: PdfOperationResult) => ({ ...result, failedInputs: 1 })],
   ])("rejects a result that points to %s", async (_label, tamper) => {
     const result = await stored(`${jobId}/output/${randomUUID()}.pdf`);
-    await expect(checkPdfProcessorResult(rotate, [input], await tamper(result)))
-      .rejects.toMatchObject({ code: "PDF_OUTPUT_INVALID" });
+    await expect(checkPdfProcessorResult(rotate, [input], await tamper(result))).rejects.toMatchObject({ code: "PDF_OUTPUT_INVALID" });
   });
 
   it("takes the original name and size of a compressed file from the database", async () => {
     const result = await stored(`${jobId}/output/${randomUUID()}.pdf`);
     const compression = { sourceArtifactId: input.id, sourceName: "outro.pdf", sourceSizeBytes: "1", outcome: "COMPRESSED" };
-    const checked = await checkPdfProcessorResult(
-      { id: jobId, operation: "COMPRESS", options: {} },
-      [input],
-      { ...result, outputs: result.outputs.map((output) => ({ ...output, metadata: { compression } })) },
-    );
+    const checked = await checkPdfProcessorResult({ id: jobId, operation: "COMPRESS", options: {} }, [input], {
+      ...result,
+      outputs: result.outputs.map(output => ({ ...output, metadata: { compression } })),
+    });
 
     expect(checked.outputs[0]?.metadata).toEqual({
       compression: { ...compression, sourceName: "arquivo.pdf", sourceSizeBytes: "100" },

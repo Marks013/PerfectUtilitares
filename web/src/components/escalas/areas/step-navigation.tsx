@@ -19,7 +19,7 @@ export function StepNavigation({
     <div className={styles.navigationFrame}>
       <div className={styles.desktopSectionPicker}>
         <nav aria-label="Etapas do planejamento" className={styles.guidedNavigation}>
-          {steps.map((item) => {
+          {steps.map(item => {
             const panel =
               item.id === "roster"
                 ? visited.has("roster") || visited.has("hours")
@@ -45,17 +45,17 @@ export function StepNavigation({
       </div>
       <div className={styles.mobileSectionPicker}>
         <Field label="Área do planejamento">
-          {(id) => (
+          {id => (
             <select
               id={id}
               className={controlClass}
               value={selectedArea}
-              onChange={(event) => {
-                const next = steps.find((item) => item.id === event.target.value);
+              onChange={event => {
+                const next = steps.find(item => item.id === event.target.value);
                 if (next) selectArea(next.id);
               }}
             >
-              {steps.map((item) => (
+              {steps.map(item => (
                 <option key={item.id} value={item.id}>
                   {item.label}
                 </option>

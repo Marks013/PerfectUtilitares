@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -14,8 +10,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/api/rate-limit")>(),
+vi.mock("@/lib/api/rate-limit", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkSharedRateLimit: vi.fn().mockResolvedValue({ limited: false }),
 }));
 vi.mock("@/lib/prisma", () => ({
@@ -32,8 +28,16 @@ vi.mock("@/lib/prisma", () => ({
 const routePath = "/api/jornada/regras/test-id";
 
 const stored = {
-  id: "rule-id-123", nome: "Jornada salva", duracaoMinutos: 480, horasSemanais: 44, horasMensais: 220,
-  intervaloMin: 60, intervaloMax: 120, limitePeriodoMinutos: 240, diasValidos: ["util"], active: false,
+  id: "rule-id-123",
+  nome: "Jornada salva",
+  duracaoMinutos: 480,
+  horasSemanais: 44,
+  horasMensais: 220,
+  intervaloMin: 60,
+  intervaloMax: 120,
+  limitePeriodoMinutos: 240,
+  diasValidos: ["util"],
+  active: false,
 };
 
 async function patch(body: Record<string, unknown>) {
@@ -41,9 +45,14 @@ async function patch(body: Record<string, unknown>) {
   mocks.auth.mockResolvedValueOnce({ user: { id: "admin-1", role: "ADMIN", status: "ACTIVE" } });
   mocks.update.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => ({ ...stored, ...data }));
   const origin = "http://localhost:3000";
-  return PATCH(new Request(`${origin}/api/jornada/regras/${stored.id}`, {
-    method: "PATCH", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),
-  }), { params: Promise.resolve({ id: stored.id }) });
+  return PATCH(
+    new Request(`${origin}/api/jornada/regras/${stored.id}`, {
+      method: "PATCH",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ id: stored.id }) },
+  );
 }
 
 describe("/api/jornada/regras/test-id route", () => {
@@ -52,23 +61,15 @@ describe("/api/jornada/regras/test-id route", () => {
     { method: "PATCH", handler: PATCH },
     { method: "DELETE", handler: DELETE },
   ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
-  it.each([
-    { method: "POST", handler: POST, allow: "GET, PATCH, DELETE" },
-  ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
-  });
+  it.each([{ method: "POST", handler: POST, allow: "GET, PATCH, DELETE" }])(
+    "returns 405 for unsupported $method requests",
+    async ({ method, handler, allow }) => {
+      await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
+    },
+  );
 
   it("renames a deactivated rule without reactivating it", async () => {
     const response = await patch({ nome: "Novo nome" });

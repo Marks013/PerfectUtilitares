@@ -7,17 +7,12 @@ const REAJUSTE_LOCK_NAMESPACE = 1_381_059_925;
 const LOCK_MAX_WAIT_MS = 5_000;
 const LOCK_TIMEOUT_MS = 15 * 60_000;
 
-export type ReajusteProcessingResult<T> =
-  | { status: "acquired"; value: T }
-  | { status: "busy" }
-  | { status: "unavailable" };
+export type ReajusteProcessingResult<T> = { status: "acquired"; value: T } | { status: "busy" } | { status: "unavailable" };
 
-export async function runWithReajusteProcessingSlot<T>(
-  operation: () => Promise<T>,
-): Promise<ReajusteProcessingResult<T>> {
+export async function runWithReajusteProcessingSlot<T>(operation: () => Promise<T>): Promise<ReajusteProcessingResult<T>> {
   try {
     return await prisma.$transaction(
-      async (tx) => {
+      async tx => {
         for (let slot = 1; slot <= MAX_CONCURRENT_REAJUSTE_JOBS; slot += 1) {
           const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
             SELECT pg_try_advisory_xact_lock(

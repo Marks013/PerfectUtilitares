@@ -22,26 +22,51 @@ const chooseTeam = "Envie o arquivo da equipe em CSV ou XLSX.";
 const emptyUpload = "O arquivo está vazio. Exporte de novo e selecione o novo arquivo.";
 const largeUpload = "O arquivo passa de 512 KB. Exporte um arquivo menor.";
 const unreadableWorkbook = "Não foi possível ler a planilha. Baixe outra em Escalas e preencha a nova cópia.";
-const options = z.object({ branchCode: z.string().trim().min(1).max(60), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
-}), defaultWeeklyHours: z.coerce.number().refine((value): value is 40 | 42 | 44 => [40, 42, 44].includes(value)) });
-
-const absenceOptions = z.object({
+const options = z.object({
   branchCode: z.string().trim().min(1).max(60),
-  startDate: z.string().refine(isAbsenceImportDate),
-  endDate: z.string().refine(isAbsenceImportDate),
-  visibleMonth: z.string().regex(/^(19|20)\d{2}-(0[1-9]|1[0-2])$/).optional(),
-  employees: z.array(z.object({ id: z.string().trim().min(1).max(120), registration: z.string().trim().min(1).max(60) }).strict()).min(1).max(250),
-}).refine((value) => value.endDate >= value.startDate && Date.parse(value.endDate) - Date.parse(value.startDate) <= 41 * 86_400_000);
+  startDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine(value => {
+      const date = new Date(`${value}T00:00:00Z`);
+      return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+    }),
+  defaultWeeklyHours: z.coerce.number().refine((value): value is 40 | 42 | 44 => [40, 42, 44].includes(value)),
+});
+
+const absenceOptions = z
+  .object({
+    branchCode: z.string().trim().min(1).max(60),
+    startDate: z.string().refine(isAbsenceImportDate),
+    endDate: z.string().refine(isAbsenceImportDate),
+    visibleMonth: z
+      .string()
+      .regex(/^(19|20)\d{2}-(0[1-9]|1[0-2])$/)
+      .optional(),
+    employees: z
+      .array(z.object({ id: z.string().trim().min(1).max(120), registration: z.string().trim().min(1).max(60) }).strict())
+      .min(1)
+      .max(250),
+  })
+  .refine(value => value.endDate >= value.startDate && Date.parse(value.endDate) - Date.parse(value.startDate) <= 41 * 86_400_000);
 
 export async function GET() {
   const guard = await requireEscalaAccess();
   if (!guard.ok) return guard.response;
   try {
     await requireEscalaCapability(guard.actor, "import.manage");
-    return new Response(`\uFEFF${ESCALA_IMPORT_TEMPLATE}`, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="modelo-escalas.csv"', "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie" } });
-  } catch (error) { return escalaFailure(error); }
+    return new Response(`\uFEFF${ESCALA_IMPORT_TEMPLATE}`, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="modelo-escalas.csv"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        Vary: "Cookie",
+      },
+    });
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
 export async function POST(request: Request) {
@@ -56,20 +81,28 @@ export async function POST(request: Request) {
   const body = await readMultipartBody(request, 1024 * 1024);
   if (!body.ok) return body.response;
   if (body.data.get("purpose") === "SCHEDULE_XLSX") {
-    const upload = body.data.get("file"), encoded = body.data.get("command");
+    const upload = body.data.get("file"),
+      encoded = body.data.get("command");
     if (!(upload instanceof File)) return jsonError(400, "ESCALA_WORKBOOK_FILE", "Selecione a planilha de folgas.");
     if (!isImportSyncFileSizeAllowed(upload.size)) return jsonError(400, "ESCALA_WORKBOOK_FILE", upload.size ? largeUpload : emptyUpload);
     if (!upload.name.toLowerCase().endsWith(".xlsx")) return jsonError(400, "ESCALA_WORKBOOK_FILE", chooseWorkbook);
     if (!["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream", ""].includes(upload.type)) {
       return jsonError(415, "ESCALA_WORKBOOK_FILE", chooseWorkbook);
     }
-    if (typeof encoded !== "string" || Buffer.byteLength(encoded) > 512 * 1024 || [...body.data.keys()].some(name =>
-      !["file", "command", "purpose"].includes(name) || body.data.getAll(name).length !== 1)) {
+    if (
+      typeof encoded !== "string" ||
+      Buffer.byteLength(encoded) > 512 * 1024 ||
+      [...body.data.keys()].some(name => !["file", "command", "purpose"].includes(name) || body.data.getAll(name).length !== 1)
+    ) {
       return jsonError(400, "ESCALA_WORKBOOK_COMMAND", retryWorkbook);
     }
     try {
       let raw: unknown;
-      try { raw = JSON.parse(encoded); } catch { raw = null; }
+      try {
+        raw = JSON.parse(encoded);
+      } catch {
+        raw = null;
+      }
       const command = scheduleWorkbookCommandSchema.safeParse(raw);
       if (!command.success) return jsonError(400, "ESCALA_WORKBOOK_COMMAND", retryWorkbook);
       return escalaJson(await processScheduleWorkbook(guard.actor, command.data, Buffer.from(await upload.arrayBuffer())));
@@ -80,29 +113,40 @@ export async function POST(request: Request) {
     }
   }
   if (body.data.has("command")) {
-    for (const name of body.data.keys()) if (!["file", "command"].includes(name) || body.data.getAll(name).length !== 1) return jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport);
+    for (const name of body.data.keys())
+      if (!["file", "command"].includes(name) || body.data.getAll(name).length !== 1) return jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport);
     const encoded = body.data.get("command");
     if (typeof encoded !== "string" || encoded.length > 48 * 1024) return jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport);
     let metadata: unknown;
-    try { metadata = JSON.parse(encoded); }
-    catch { return jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport); }
+    try {
+      metadata = JSON.parse(encoded);
+    } catch {
+      return jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport);
+    }
     const command = importSyncCommandSchema.safeParse(metadata);
     if (!command.success) return jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport);
     const upload = body.data.get("file");
     if (!(upload instanceof File)) return jsonError(400, "ESCALA_IMPORT_FILE", "Selecione o arquivo para importar.");
     if (!isImportSyncFileSizeAllowed(upload.size)) return jsonError(400, "ESCALA_IMPORT_FILE", upload.size ? largeUpload : emptyUpload);
     const extension = upload.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : upload.name.toLowerCase().endsWith(".csv") ? "csv" : null;
-    const mimeTypes = extension === "xlsx" ? ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream", ""] : ["text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream", ""];
-    if (!extension || !mimeTypes.includes(upload.type) || (command.data.purpose === "ABSENCES" && extension !== "csv")) return jsonError(415, "ESCALA_IMPORT_TYPE", command.data.purpose === "ABSENCES" ? chooseAbsences : chooseTeam);
+    const mimeTypes =
+      extension === "xlsx"
+        ? ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream", ""]
+        : ["text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream", ""];
+    if (!extension || !mimeTypes.includes(upload.type) || (command.data.purpose === "ABSENCES" && extension !== "csv"))
+      return jsonError(415, "ESCALA_IMPORT_TYPE", command.data.purpose === "ABSENCES" ? chooseAbsences : chooseTeam);
     try {
       await requireEscalaCapability(guard.actor, "import.manage");
       const file: ImportSyncFile = { buffer: Buffer.from(await upload.arrayBuffer()), extension };
-      const result = command.data.action === "PREVIEW_REPLACE"
-        ? { preview: await previewAdminImport(guard.actor, command.data, file) }
-        : await applyAdminImport(guard.actor, command.data, file);
+      const result =
+        command.data.action === "PREVIEW_REPLACE"
+          ? { preview: await previewAdminImport(guard.actor, command.data, file) }
+          : await applyAdminImport(guard.actor, command.data, file);
       await requireEscalaCapability(guard.actor, "import.manage");
       return escalaJson(result);
-    } catch (error) { return escalaFailure(error); }
+    } catch (error) {
+      return escalaFailure(error);
+    }
   }
   if (body.data.has("action")) return jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport);
   const purpose = body.data.get("purpose") ?? "EMPLOYEES";
@@ -110,31 +154,64 @@ export async function POST(request: Request) {
   let employees: unknown;
   if (purpose === "ABSENCES") {
     const value = body.data.get("employees");
-    if (typeof value !== "string" || value.length > 50_000) return jsonError(400, "ESCALA_ABSENCE_OPTIONS", "Selecione uma equipe válida para conferir os afastamentos.");
-    try { employees = JSON.parse(value); } catch { return jsonError(400, "ESCALA_ABSENCE_OPTIONS", "Selecione uma equipe válida para conferir os afastamentos."); }
+    if (typeof value !== "string" || value.length > 50_000)
+      return jsonError(400, "ESCALA_ABSENCE_OPTIONS", "Selecione uma equipe válida para conferir os afastamentos.");
+    try {
+      employees = JSON.parse(value);
+    } catch {
+      return jsonError(400, "ESCALA_ABSENCE_OPTIONS", "Selecione uma equipe válida para conferir os afastamentos.");
+    }
   }
-  const absences = purpose === "ABSENCES" ? absenceOptions.safeParse({ branchCode: body.data.get("branchCode"), startDate: body.data.get("startDate"), endDate: body.data.get("endDate"), visibleMonth: body.data.get("visibleMonth") ?? undefined, employees }) : null;
+  const absences =
+    purpose === "ABSENCES"
+      ? absenceOptions.safeParse({
+          branchCode: body.data.get("branchCode"),
+          startDate: body.data.get("startDate"),
+          endDate: body.data.get("endDate"),
+          visibleMonth: body.data.get("visibleMonth") ?? undefined,
+          employees,
+        })
+      : null;
   if (absences && !absences.success) return jsonError(400, "ESCALA_ABSENCE_OPTIONS", "Confira a equipe e as datas do período (até 42 dias).");
-  const parsed = options.safeParse({ branchCode: body.data.get("branchCode"), startDate: body.data.get("startDate"), defaultWeeklyHours: body.data.get("defaultWeeklyHours") ?? 42 });
+  const parsed = options.safeParse({
+    branchCode: body.data.get("branchCode"),
+    startDate: body.data.get("startDate"),
+    defaultWeeklyHours: body.data.get("defaultWeeklyHours") ?? 42,
+  });
   if (!parsed.success && !absences?.success) return jsonError(400, "ESCALA_IMPORT_OPTIONS", "Confira a filial, a data de início e a jornada semanal.");
   const file = body.data.get("file");
   if (!(file instanceof File)) return jsonError(400, "ESCALA_IMPORT_FILE", "Selecione o arquivo para importar.");
   if (!isImportSyncFileSizeAllowed(file.size)) return jsonError(400, "ESCALA_IMPORT_FILE", file.size ? largeUpload : emptyUpload);
   const extension = file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : file.name.toLowerCase().endsWith(".csv") ? "csv" : null;
-  const mimeTypes = extension === "xlsx" ? ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream", ""] : ["text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream", ""];
-  if (!extension || !mimeTypes.includes(file.type) || (purpose === "ABSENCES" && extension !== "csv")) return jsonError(415, "ESCALA_IMPORT_TYPE", purpose === "ABSENCES" ? chooseAbsences : chooseTeam);
+  const mimeTypes =
+    extension === "xlsx"
+      ? ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream", ""]
+      : ["text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream", ""];
+  if (!extension || !mimeTypes.includes(file.type) || (purpose === "ABSENCES" && extension !== "csv"))
+    return jsonError(415, "ESCALA_IMPORT_TYPE", purpose === "ABSENCES" ? chooseAbsences : chooseTeam);
   try {
     const actor = guard.actor;
     await requireEscalaCapability(actor, "import.manage");
     const branchCode = absences?.success ? absences.data.branchCode : parsed.success ? parsed.data.branchCode : "";
     requireEscalaPermission(await branchPermission(actor, branchCode), "edit");
     const buffer = Buffer.from(await file.arrayBuffer());
-    const preview = absences?.success ? previewFphi105Import(buffer, absences.data) : parsed.success ? await previewEscalaImport(buffer, extension, parsed.data) : null;
+    const preview = absences?.success
+      ? previewFphi105Import(buffer, absences.data)
+      : parsed.success
+        ? await previewEscalaImport(buffer, extension, parsed.data)
+        : null;
     return escalaJson({ preview });
   } catch (error) {
     if (error instanceof XlsxSecurityError) return jsonError(400, error.code, "Não foi possível ler a planilha. Exporte de novo ou use o modelo de equipe.");
-    if (error instanceof TypeError || error instanceof SyntaxError || (error && typeof error === "object" && "code" in error && String(error.code).startsWith("CSV_"))) return jsonError(400, "ESCALA_IMPORT_CONTENT", "Não foi possível ler o arquivo. Exporte de novo sem alterar as colunas.");
+    if (
+      error instanceof TypeError ||
+      error instanceof SyntaxError ||
+      (error && typeof error === "object" && "code" in error && String(error.code).startsWith("CSV_"))
+    )
+      return jsonError(400, "ESCALA_IMPORT_CONTENT", "Não foi possível ler o arquivo. Exporte de novo sem alterar as colunas.");
     return escalaFailure(error);
   }
 }
-export function DELETE() { return methodNotAllowed(["GET", "POST"]); }
+export function DELETE() {
+  return methodNotAllowed(["GET", "POST"]);
+}

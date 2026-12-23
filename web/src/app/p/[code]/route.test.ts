@@ -43,10 +43,7 @@ describe("presence short invitation route", () => {
       expiresAt: new Date("2099-01-01T00:00:00Z"),
     });
 
-    const response = await GET(
-      new Request("https://example.test/p/p_abcdefghijklmnop"),
-      { params: Promise.resolve({ code: "p_abcdefghijklmnop" }) },
-    );
+    const response = await GET(new Request("https://example.test/p/p_abcdefghijklmnop"), { params: Promise.resolve({ code: "p_abcdefghijklmnop" }) });
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("/presenca/casamento/ana");
@@ -54,10 +51,7 @@ describe("presence short invitation route", () => {
   });
 
   it("does not disclose whether a malformed code exists", async () => {
-    const response = await GET(
-      new Request("https://example.test/p/invalido"),
-      { params: Promise.resolve({ code: "invalido" }) },
-    );
+    const response = await GET(new Request("https://example.test/p/invalido"), { params: Promise.resolve({ code: "invalido" }) });
 
     expect(response.status).toBe(307);
     expect(mocks.findUnique).not.toHaveBeenCalled();

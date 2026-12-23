@@ -12,36 +12,63 @@ vi.mock("@/lib/email/resend", () => ({ sendPasswordResetEmail: mocks.send }));
 const now = new Date("2026-11-07T12:00:00.000Z");
 const secret = Buffer.alloc(32, 31);
 const request: RecoveryRequest = {
-  version: 1, requestId: "10a27464-6836-4c27-b2f2-1841c6bec389", userId: "user-1", tenantId: "tenant-1",
-  securityVersion: 1, resetStamp: "a".repeat(64), issuedAt: now.getTime() - 1_000,
+  version: 1,
+  requestId: "10a27464-6836-4c27-b2f2-1841c6bec389",
+  userId: "user-1",
+  tenantId: "tenant-1",
+  securityVersion: 1,
+  resetStamp: "a".repeat(64),
+  issuedAt: now.getTime() - 1_000,
   expiresAt: now.getTime() - 1_000 + PASSWORD_RECOVERY_TTL_MS,
-  baseUrl: "https://app.example.test", from: "sender@example.test",
+  baseUrl: "https://app.example.test",
+  from: "sender@example.test",
 };
 const user = { id: "user-1", tenantId: "tenant-1", status: "ACTIVE", securityVersion: 1, email: "user@example.test", name: "Original Name", role: "OPERATOR" };
 const invitations = new Map<string, Record<string, unknown>>();
 
 beforeEach(() => {
-  vi.clearAllMocks(); invitations.clear();
-  vi.stubEnv("APP_URL", request.baseUrl); vi.stubEnv("RESEND_API_KEY", "test-key"); vi.stubEnv("RESEND_FROM_EMAIL", request.from);
-  mocks.findUser.mockResolvedValue({ ...user }); mocks.send.mockResolvedValue(undefined); mocks.deleteMany.mockResolvedValue({ count: 1 });
+  vi.clearAllMocks();
+  invitations.clear();
+  vi.stubEnv("APP_URL", request.baseUrl);
+  vi.stubEnv("RESEND_API_KEY", "test-key");
+  vi.stubEnv("RESEND_FROM_EMAIL", request.from);
+  mocks.findUser.mockResolvedValue({ ...user });
+  mocks.send.mockResolvedValue(undefined);
+  mocks.deleteMany.mockResolvedValue({ count: 1 });
   mocks.upsert.mockImplementation(async ({ where, create }) => {
     const existing = invitations.get(where.tokenHash);
     if (existing) return existing;
     const row = { id: "invitation-1", ...create, acceptedAt: null };
-    invitations.set(where.tokenHash, row); return row;
+    invitations.set(where.tokenHash, row);
+    return row;
   });
   mocks.readFile.mockResolvedValue(`${secret.toString("base64url")}\n`);
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("password recovery consumer", () => {
   it("stores only a hashed bearer token and uses stable delivery identity", async () => {
     await processPasswordRecovery(request, secret, now);
     const token = recoveryToken(request, secret);
     const hash = createHash("sha256").update(token).digest("hex");
-    expect(invitations.get(hash)).toMatchObject({ resetUserId: user.id, resetStamp: request.resetStamp, tokenHash: hash, expiresAt: new Date(request.expiresAt), purpose: "PASSWORD_RESET" });
+    expect(invitations.get(hash)).toMatchObject({
+      resetUserId: user.id,
+      resetStamp: request.resetStamp,
+      tokenHash: hash,
+      expiresAt: new Date(request.expiresAt),
+      purpose: "PASSWORD_RESET",
+    });
     expect(JSON.stringify(mocks.upsert.mock.calls)).not.toContain(token);
-    expect(mocks.send).toHaveBeenCalledWith({ to: user.email, name: user.name, resetUrl: `${request.baseUrl}/convite/${token}`, from: request.from, idempotencyKey: `password-recovery/${request.requestId}` });
+    expect(mocks.send).toHaveBeenCalledWith({
+      to: user.email,
+      name: user.name,
+      resetUrl: `${request.baseUrl}/convite/${token}`,
+      from: request.from,
+      idempotencyKey: `password-recovery/${request.requestId}`,
+    });
   });
   it("retries ambiguous failures with the same link, expiry and frozen email payload", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -61,27 +88,34 @@ describe("password recovery consumer", () => {
     row.acceptedAt = now;
     mocks.send.mockClear();
     await processPasswordRecovery(request, secret, now);
-    expect(invitations.size).toBe(1); expect(mocks.send).not.toHaveBeenCalled();
+    expect(invitations.size).toBe(1);
+    expect(mocks.send).not.toHaveBeenCalled();
   });
-  it.each([null, { ...user, status: "BLOCKED" }, { ...user, tenantId: "other" }, { ...user, securityVersion: 2 }])("preserves security invalidation: %j", async (found) => {
-    mocks.findUser.mockResolvedValueOnce(found);
-    await processPasswordRecovery(request, secret, now);
-    expect(mocks.upsert).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
-  });
+  it.each([null, { ...user, status: "BLOCKED" }, { ...user, tenantId: "other" }, { ...user, securityVersion: 2 }])(
+    "preserves security invalidation: %j",
+    async found => {
+      mocks.findUser.mockResolvedValueOnce(found);
+      await processPasswordRecovery(request, secret, now);
+      expect(mocks.upsert).not.toHaveBeenCalled();
+      expect(mocks.send).not.toHaveBeenCalled();
+    },
+  );
   it.each([
     { ...request, expiresAt: request.expiresAt + 1 },
     { ...request, resetStamp: "invalid" },
     { ...request, version: 2 },
     { ...request, email: "injected@example.test" },
     { ...request, issuedAt: now.getTime() + 1, expiresAt: now.getTime() + 1 + PASSWORD_RECOVERY_TTL_MS },
-  ])("ignores malformed or future payload without persistence", async (payload) => {
+  ])("ignores malformed or future payload without persistence", async payload => {
     await processPasswordRecovery(payload, secret, now);
-    expect(mocks.findUser).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.findUser).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
   });
   it("does not recreate expired invitations or query accounts for null-user requests", async () => {
     await processPasswordRecovery(request, secret, new Date(request.expiresAt));
     await processPasswordRecovery({ ...request, userId: null, tenantId: null, securityVersion: null, resetStamp: null }, secret, now);
-    expect(mocks.findUser).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.findUser).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
   });
   it("rejects changed origins before creating a link", async () => {
     await expect(processPasswordRecovery({ ...request, baseUrl: "https://attacker.example.test" }, secret, now)).rejects.toThrow("CONFIGURATION_UNAVAILABLE");
@@ -113,8 +147,9 @@ describe("recovery secret and worker registration", () => {
     await expect(readPasswordRecoverySecret()).resolves.toEqual(secret);
     expect(mocks.readFile).toHaveBeenCalledWith("/run/secrets/password_recovery_secret", "utf8");
   });
-  it.each(["short", "!".repeat(43), `${"A".repeat(42)}B`])("rejects malformed dedicated secrets", async (encoded) => {
-    vi.stubEnv("PASSWORD_RECOVERY_SECRET_FILE", "/run/secrets/test"); mocks.readFile.mockResolvedValueOnce(encoded);
+  it.each(["short", "!".repeat(43), `${"A".repeat(42)}B`])("rejects malformed dedicated secrets", async encoded => {
+    vi.stubEnv("PASSWORD_RECOVERY_SECRET_FILE", "/run/secrets/test");
+    mocks.readFile.mockResolvedValueOnce(encoded);
     await expect(readPasswordRecoverySecret()).rejects.toThrow("SECRET_INVALID");
   });
   it("fails readiness instead of silently disabling recovery without a key", async () => {

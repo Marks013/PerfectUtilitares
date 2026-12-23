@@ -22,9 +22,7 @@ export type XlsxSecurityOptions = {
 };
 
 function boundedLimit(value: number | undefined, ceiling: number) {
-  return Number.isSafeInteger(value) && (value ?? 0) > 0
-    ? Math.min(value as number, ceiling)
-    : ceiling;
+  return Number.isSafeInteger(value) && (value ?? 0) > 0 ? Math.min(value as number, ceiling) : ceiling;
 }
 
 export class XlsxSecurityError extends Error {
@@ -51,7 +49,7 @@ function findEndOfCentralDirectory(bytes: Buffer) {
 }
 
 function safeEntryName(nameBytes: Buffer, utf8: boolean) {
-  if (!utf8 && nameBytes.some((byte) => byte > 0x7f)) {
+  if (!utf8 && nameBytes.some(byte => byte > 0x7f)) {
     invalid("há nomes internos com codificação não suportada");
   }
   const name = nameBytes.toString("utf8").replaceAll("\\", "/");
@@ -62,12 +60,7 @@ function safeEntryName(nameBytes: Buffer, utf8: boolean) {
     name.includes("�") ||
     name.startsWith("/") ||
     /^[a-z]:/i.test(name) ||
-    segments.some(
-      (segment, index) =>
-        segment === "." ||
-        segment === ".." ||
-        (segment === "" && index !== segments.length - 1),
-    )
+    segments.some((segment, index) => segment === "." || segment === ".." || (segment === "" && index !== segments.length - 1))
   ) {
     invalid("há um caminho interno inválido ou suspeito");
   }
@@ -87,9 +80,7 @@ function validateStrictProfile(name: string, size: number, allowPrinterSettings 
     normalized.startsWith("xl/oleobjects/") ||
     normalized.startsWith("xl/activex/")
   ) {
-    invalid(
-      "macros, objetos incorporados, conexões e links externos não são aceitos",
-    );
+    invalid("macros, objetos incorporados, conexões e links externos não são aceitos");
   }
 }
 
@@ -102,14 +93,8 @@ type ArchiveEntry = {
 };
 
 function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
-  const maxEntryUncompressedBytes = boundedLimit(
-    options.maxEntryUncompressedBytes,
-    MAX_ENTRY_UNCOMPRESSED_BYTES,
-  );
-  const maxTotalUncompressedBytes = boundedLimit(
-    options.maxTotalUncompressedBytes,
-    MAX_UNCOMPRESSED_BYTES,
-  );
+  const maxEntryUncompressedBytes = boundedLimit(options.maxEntryUncompressedBytes, MAX_ENTRY_UNCOMPRESSED_BYTES);
+  const maxTotalUncompressedBytes = boundedLimit(options.maxTotalUncompressedBytes, MAX_UNCOMPRESSED_BYTES);
   if (bytes.length < 22 || bytes.readUInt32LE(0) !== LOCAL_FILE_SIGNATURE) {
     invalid("o arquivo não possui uma assinatura ZIP/XLSX válida");
   }
@@ -127,11 +112,7 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
   if (diskNumber !== 0 || centralDisk !== 0 || entriesOnDisk !== entryCount) {
     invalid("arquivos ZIP divididos em volumes não são aceitos");
   }
-  if (
-    entryCount === 0xffff ||
-    centralSize === 0xffffffff ||
-    centralOffset === 0xffffffff
-  ) {
+  if (entryCount === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
     invalid("a estrutura ZIP64 não é necessária nem aceita nesta importação");
   }
   if (entryCount === 0 || entryCount > MAX_ZIP_ENTRIES) {
@@ -141,11 +122,7 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
     invalid("o diretório interno é excessivamente grande");
   }
   const centralEnd = centralOffset + centralSize;
-  if (
-    centralOffset < 4 ||
-    centralEnd > eocdOffset ||
-    centralEnd > bytes.length
-  ) {
+  if (centralOffset < 4 || centralEnd > eocdOffset || centralEnd > bytes.length) {
     invalid("o diretório central aponta para uma região inválida");
   }
 
@@ -153,20 +130,13 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
   let totalCompressed = 0;
   let totalUncompressed = 0;
   const names = new Set<string>();
-  const requiredNames = new Set([
-    "[Content_Types].xml",
-    "_rels/.rels",
-    "xl/workbook.xml",
-  ]);
+  const requiredNames = new Set(["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml"]);
   const spans: Array<{ start: number; end: number }> = [];
   let usesLegacyPathSeparators = false;
   const entries: ArchiveEntry[] = [];
 
   for (let index = 0; index < entryCount; index += 1) {
-    if (
-      cursor + 46 > centralEnd ||
-      bytes.readUInt32LE(cursor) !== CENTRAL_FILE_SIGNATURE
-    ) {
+    if (cursor + 46 > centralEnd || bytes.readUInt32LE(cursor) !== CENTRAL_FILE_SIGNATURE) {
       invalid("uma entrada do diretório central está truncada");
     }
 
@@ -183,22 +153,14 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
     const localOffset = bytes.readUInt32LE(cursor + 42);
     const entryEnd = cursor + 46 + nameLength + extraLength + commentLength;
 
-    if (
-      entryEnd > centralEnd ||
-      nameLength === 0 ||
-      nameLength > MAX_ENTRY_NAME_BYTES
-    ) {
+    if (entryEnd > centralEnd || nameLength === 0 || nameLength > MAX_ENTRY_NAME_BYTES) {
       invalid("uma entrada interna possui tamanho ou nome inválido");
     }
     if (diskStart !== 0) invalid("uma entrada referencia outro volume ZIP");
     if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff) {
       invalid("uma entrada usa metadados ZIP64 não permitidos");
     }
-    if (
-      (flags & 0x0001) !== 0 ||
-      (flags & 0x0040) !== 0 ||
-      (flags & 0x2000) !== 0
-    ) {
+    if ((flags & 0x0001) !== 0 || (flags & 0x0040) !== 0 || (flags & 0x2000) !== 0) {
       invalid("conteúdo ZIP criptografado ou mascarado não é aceito");
     }
     if (method !== 0 && method !== 8) {
@@ -223,20 +185,14 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
     if (compressedSize === 0 && uncompressedSize > 0) {
       invalid("um item declara conteúdo sem tamanho compactado");
     }
-    if (
-      compressedSize > 0 &&
-      uncompressedSize / compressedSize > MAX_ENTRY_EXPANSION_RATIO
-    ) {
+    if (compressedSize > 0 && uncompressedSize / compressedSize > MAX_ENTRY_EXPANSION_RATIO) {
       invalid("um item possui razão de expansão excessiva");
     }
     if (method === 0 && compressedSize !== uncompressedSize) {
       invalid("um item armazenado possui tamanhos inconsistentes");
     }
 
-    if (
-      localOffset + 30 > centralOffset ||
-      bytes.readUInt32LE(localOffset) !== LOCAL_FILE_SIGNATURE
-    ) {
+    if (localOffset + 30 > centralOffset || bytes.readUInt32LE(localOffset) !== LOCAL_FILE_SIGNATURE) {
       invalid("uma entrada local está ausente ou fora da região de dados");
     }
     const localFlags = bytes.readUInt16LE(localOffset + 6);
@@ -250,9 +206,7 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
       localMethod !== method ||
       localNameLength !== nameLength ||
       dataEnd > centralOffset ||
-      !bytes
-        .subarray(localOffset + 30, localOffset + 30 + localNameLength)
-        .equals(nameBytes)
+      !bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength).equals(nameBytes)
     ) {
       invalid("os metadados locais e centrais são inconsistentes");
     }
@@ -267,14 +221,9 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
     cursor = entryEnd;
   }
 
-  if (cursor !== centralEnd)
-    invalid("o diretório central contém dados inesperados");
-  if (requiredNames.size > 0)
-    invalid("faltam estruturas obrigatórias de uma planilha XLSX");
-  if (
-    totalCompressed === 0 ||
-    totalUncompressed / totalCompressed > MAX_TOTAL_EXPANSION_RATIO
-  ) {
+  if (cursor !== centralEnd) invalid("o diretório central contém dados inesperados");
+  if (requiredNames.size > 0) invalid("faltam estruturas obrigatórias de uma planilha XLSX");
+  if (totalCompressed === 0 || totalUncompressed / totalCompressed > MAX_TOTAL_EXPANSION_RATIO) {
     invalid("a razão total de expansão é excessiva");
   }
 
@@ -300,10 +249,7 @@ function inspectXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions) {
 }
 
 /** Confere a estrutura do ZIP. Para ler o conteúdo, use o arquivo devolvido por prepareXlsxArchive. */
-export function validateXlsxArchive(
-  bytes: Buffer,
-  options: XlsxSecurityOptions = {},
-) {
+export function validateXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions = {}) {
   const { entries: _entries, ...validation } = inspectXlsxArchive(bytes, options);
   return validation;
 }
@@ -331,10 +277,7 @@ function inflateEntry(bytes: Buffer, entry: ArchiveEntry) {
  * Descompacta cada item dentro do tamanho declarado e devolve um ZIP novo, só com o diretório
  * conferido. É este arquivo que vai para os leitores de planilha, nunca o enviado.
  */
-export function prepareXlsxArchive(
-  bytes: Buffer,
-  options: XlsxSecurityOptions = {},
-) {
+export function prepareXlsxArchive(bytes: Buffer, options: XlsxSecurityOptions = {}) {
   const { entries } = inspectXlsxArchive(bytes, options);
   const canonical: Record<string, Uint8Array> = Object.create(null);
   for (const entry of entries) {

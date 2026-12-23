@@ -13,9 +13,7 @@ import {
 import type { PdfCompressionProfile } from "./compression-analyzer";
 import type { PdfCompressionEffectiveOptions } from "./compression-types";
 
-function options(
-  overrides: Partial<PdfCompressionEffectiveOptions> = {},
-): PdfCompressionEffectiveOptions {
+function options(overrides: Partial<PdfCompressionEffectiveOptions> = {}): PdfCompressionEffectiveOptions {
   return {
     quality: "BALANCED",
     method: "AUTO",
@@ -36,9 +34,7 @@ function options(
   };
 }
 
-function profile(
-  overrides: Partial<PdfCompressionProfile> = {},
-): PdfCompressionProfile {
+function profile(overrides: Partial<PdfCompressionProfile> = {}): PdfCompressionProfile {
   return {
     pageCount: 150,
     sampledPages: [1, 38, 75, 113, 150],
@@ -200,16 +196,11 @@ describe("adaptive PDF compression v4.2", () => {
     expect(args).toContain("--output-type");
     expect(args).toContain("pdf");
     expect(args).not.toContain("--jbig2-lossy");
-    expect(buildOcrMyPdfOptimizerArgs.toString()).not.toContain(
-      "--jbig2-lossy",
-    );
+    expect(buildOcrMyPdfOptimizerArgs.toString()).not.toContain("--jbig2-lossy");
   });
 
   it("exige ganho maior para candidato visual/lossy", () => {
-    const source = readFileSync(
-      new URL("./compression.ts", import.meta.url),
-      "utf8",
-    );
+    const source = readFileSync(new URL("./compression.ts", import.meta.url), "utf8");
     expect(source).toContain("PDF_COMPRESSION_MIN_VISUAL_SAVINGS_RATIO");
     expect(source).toContain("?? 0.03");
     expect(source).toContain("candidate.lossy || candidate.visualTransform");

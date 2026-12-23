@@ -3,24 +3,40 @@ import { EscalaError } from "../errors";
 import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "../validation/labor-rules";
 import type { TurnoClockMarks } from "../shift-catalog/contracts";
 import {
-  clockMinutes, fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, readTurnoClockMarks,
-  TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes,
+  clockMinutes,
+  fitsTurnoWorkBlockLimit,
+  markingKey,
+  markingsFromShift,
+  readTurnoClockMarks,
+  TURNO_WORK_BLOCK_LIMIT_CLOCK,
+  turnoClockMealIssue,
+  turnoClockWorkMinutes,
 } from "../shift-catalog/domain";
 import type { EscalaEmployee, EscalaShift } from "../types";
 
 export function branchWorkforceClockId(branchCode: string, markings: TurnoClockMarks) {
-  return `global-clock-${createHash("sha256").update(`${branchCode}\0${markingKey(markings)}`).digest("hex").slice(0, 24)}`;
+  return `global-clock-${createHash("sha256")
+    .update(`${branchCode}\0${markingKey(markings)}`)
+    .digest("hex")
+    .slice(0, 24)}`;
 }
 
 /** The global workforce stores a sole fixed and original reference after a deliberate choice. */
 export function hasChosenWorkforceShift(person: EscalaEmployee | undefined, shiftId: string): boolean {
-  return person?.scheduleMode === "TIMED" && person.fixedImportedShiftId === shiftId
-    && person.shiftIds.length === 1 && person.shiftIds[0] === shiftId
-    && person.originalShiftIds?.length === 1 && person.originalShiftIds[0] === shiftId;
+  return (
+    person?.scheduleMode === "TIMED" &&
+    person.fixedImportedShiftId === shiftId &&
+    person.shiftIds.length === 1 &&
+    person.shiftIds[0] === shiftId &&
+    person.originalShiftIds?.length === 1 &&
+    person.originalShiftIds[0] === shiftId
+  );
 }
 
 export function confirmedBranchWorkforceMarkings(
-  person: EscalaEmployee | undefined, shift: EscalaShift | undefined, branchCode: string,
+  person: EscalaEmployee | undefined,
+  shift: EscalaShift | undefined,
+  branchCode: string,
 ): TurnoClockMarks | undefined {
   if (!shift || !hasChosenWorkforceShift(person, shift.id)) return undefined;
   const geometry = markingsFromShift(shift);

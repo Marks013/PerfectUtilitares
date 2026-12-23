@@ -64,9 +64,7 @@ describe("checkSharedRateLimit", () => {
   it("fails closed when the shared PostgreSQL bucket is unavailable", async () => {
     prisma.$queryRaw.mockRejectedValue(new Error("database unavailable"));
 
-    await expect(
-      checkSharedRateLimit("pdf:test", { limit: 2, windowMs: 60_000 }),
-    ).rejects.toBeInstanceOf(SharedRateLimitUnavailableError);
+    await expect(checkSharedRateLimit("pdf:test", { limit: 2, windowMs: 60_000 })).rejects.toBeInstanceOf(SharedRateLimitUnavailableError);
   });
 
   it("keeps valid quota decisions when the opportunistic cleanup fails", async () => {
@@ -94,14 +92,19 @@ describe("rate-limit secret boundary", () => {
       expect(checkRateLimit(key, { limit: 1, windowMs: 15 * 60_000 }).limited).toBe(true);
       vi.advanceTimersByTime(15 * 60_000);
       expect(checkRateLimit(key, { limit: 1, windowMs: 15 * 60_000 }).limited).toBe(false);
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not use a public fallback in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("AUTH_SECRET", "");
-    try { expect(() => getHashedRateLimitKey("login-account", "user@example.test")).toThrow(); }
-    finally { vi.unstubAllEnvs(); }
+    try {
+      expect(() => getHashedRateLimitKey("login-account", "user@example.test")).toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it("separates account recovery and login without storing email", () => {
     const login = getHashedRateLimitKey("login-account", "user@example.test");

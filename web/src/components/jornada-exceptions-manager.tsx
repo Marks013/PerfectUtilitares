@@ -5,11 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, ShieldCheck, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import {
-  jornadaExceptionSchema,
-  type JornadaExceptionFormInput,
-  type JornadaExceptionFormValues,
-} from "@/lib/jornada/exception-schema";
+import { jornadaExceptionSchema, type JornadaExceptionFormInput, type JornadaExceptionFormValues } from "@/lib/jornada/exception-schema";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
@@ -55,16 +51,8 @@ function userLabel(user: JornadaException["user"]) {
   return user.name ?? user.email ?? "Usuário";
 }
 
-export function JornadaExceptionsManager({
-  initialExceptions,
-  users,
-}: {
-  initialExceptions: JornadaException[];
-  users: UserOption[];
-}) {
-  const [exceptions, setExceptions] = useState(() =>
-    sortExceptions(initialExceptions),
-  );
+export function JornadaExceptionsManager({ initialExceptions, users }: { initialExceptions: JornadaException[]; users: UserOption[] }) {
+  const [exceptions, setExceptions] = useState(() => sortExceptions(initialExceptions));
   const form = useForm<JornadaExceptionFormInput, unknown, JornadaExceptionFormValues>({
     resolver: zodResolver(jornadaExceptionSchema),
     defaultValues: {
@@ -72,10 +60,7 @@ export function JornadaExceptionsManager({
       userId: users[0]?.id ?? "",
     },
   });
-  const activeUsers = useMemo(
-    () => users.map((user) => ({ value: user.id, label: `${user.name} (${user.email})` })),
-    [users],
-  );
+  const activeUsers = useMemo(() => users.map(user => ({ value: user.id, label: `${user.name} (${user.email})` })), [users]);
 
   const createMutation = useMutation({
     mutationFn: async (values: JornadaExceptionFormValues) => {
@@ -98,7 +83,7 @@ export function JornadaExceptionsManager({
       return (await response.json()) as JornadaException;
     },
     onSuccess(exception) {
-      setExceptions((current) => sortExceptions([exception, ...current]));
+      setExceptions(current => sortExceptions([exception, ...current]));
       form.reset({ ...defaultValues, userId: users[0]?.id ?? "" });
     },
   });
@@ -116,26 +101,19 @@ export function JornadaExceptionsManager({
       return (await response.json()) as JornadaException;
     },
     onSuccess(exception) {
-      setExceptions((current) =>
-        sortExceptions(
-          current.map((item) => (item.id === exception.id ? exception : item)),
-        ),
-      );
+      setExceptions(current => sortExceptions(current.map(item => (item.id === exception.id ? exception : item))));
     },
   });
 
-  const submit = form.handleSubmit((values) => createMutation.mutate(values));
+  const submit = form.handleSubmit(values => createMutation.mutate(values));
 
   return (
     <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold app-text">
-            Exceções autorizadas
-          </h2>
+          <h2 className="text-base font-semibold app-text">Exceções autorizadas</h2>
           <p className="mt-1 max-w-3xl text-sm app-text-muted">
-            Autorize um horário exato para um usuário específico. A exceção
-            respeita o limite de cada período de trabalho da regra ativa.
+            Autorize um horário exato para um usuário específico. A exceção respeita o limite de cada período de trabalho da regra ativa.
           </p>
         </div>
         <ShieldCheck className="size-5 app-text-muted" aria-hidden="true" />
@@ -144,12 +122,8 @@ export function JornadaExceptionsManager({
       <form onSubmit={submit} className="mt-5 grid gap-3 lg:grid-cols-6">
         <label className="block text-sm font-medium app-text lg:col-span-2">
           Usuário autorizado
-          <select
-            {...form.register("userId")}
-            disabled={!activeUsers.length}
-            className={`${textFieldClass} app-disabled-surface`}
-          >
-            {activeUsers.map((user) => (
+          <select {...form.register("userId")} disabled={!activeUsers.length} className={`${textFieldClass} app-disabled-surface`}>
+            {activeUsers.map(user => (
               <option key={user.value} value={user.value}>
                 {user.label}
               </option>
@@ -158,34 +132,18 @@ export function JornadaExceptionsManager({
         </label>
         <label className="block text-sm font-medium app-text lg:col-span-2">
           Nome da exceção
-          <input
-            {...form.register("nome")}
-            className={textFieldClass}
-            placeholder="Ex.: escala autorizada gerência"
-          />
+          <input {...form.register("nome")} className={textFieldClass} placeholder="Ex.: escala autorizada gerência" />
         </label>
         <label className="block text-sm font-medium app-text lg:col-span-2">
           Segunda a sexta
-          <input
-            {...form.register("horarios")}
-            className={textFieldClass}
-            placeholder="08:00 11:30 13:30 18:00"
-          />
+          <input {...form.register("horarios")} className={textFieldClass} placeholder="08:00 11:30 13:30 18:00" />
         </label>
         <label className="block text-sm font-medium app-text lg:col-span-2">
           Sábado opcional
-          <input
-            {...form.register("sabadoHorarios")}
-            className={textFieldClass}
-            placeholder="08:00 12:00"
-          />
+          <input {...form.register("sabadoHorarios")} className={textFieldClass} placeholder="08:00 12:00" />
         </label>
         <label className="flex items-center gap-2 self-end text-sm font-medium app-text">
-          <input
-            type="checkbox"
-            {...form.register("active")}
-            className="size-4 rounded app-border"
-          />
+          <input type="checkbox" {...form.register("active")} className="size-4 rounded app-border" />
           Ativa
         </label>
         <button
@@ -226,35 +184,17 @@ export function JornadaExceptionsManager({
             </tr>
           </thead>
           <tbody>
-            {exceptions.map((exception) => (
+            {exceptions.map(exception => (
               <tr key={exception.id} className="border-t app-border">
                 <td className="px-4 py-3">
-                  <div className="font-medium app-text">
-                    {userLabel(exception.user)}
-                  </div>
-                  {exception.nome ? (
-                    <div className="text-xs app-text-muted">
-                      {exception.nome}
-                    </div>
-                  ) : null}
+                  <div className="font-medium app-text">{userLabel(exception.user)}</div>
+                  {exception.nome ? <div className="text-xs app-text-muted">{exception.nome}</div> : null}
                 </td>
-                <td className="px-4 py-3 font-medium app-text">
-                  {exception.horariosNormalizado}
-                </td>
+                <td className="px-4 py-3 font-medium app-text">{exception.horariosNormalizado}</td>
+                <td className="px-4 py-3">{exception.sabadoNormalizado ?? "-"}</td>
                 <td className="px-4 py-3">
-                  {exception.sabadoNormalizado ?? "-"}
-                </td>
-                <td className="px-4 py-3">
-                  <span
-                    className={
-                      exception.active
-                        ? "inline-flex items-center gap-1 app-text-success"
-                        : "app-text-muted"
-                    }
-                  >
-                    {exception.active ? (
-                      <CheckCircle2 className="size-4" aria-hidden="true" />
-                    ) : null}
+                  <span className={exception.active ? "inline-flex items-center gap-1 app-text-success" : "app-text-muted"}>
+                    {exception.active ? <CheckCircle2 className="size-4" aria-hidden="true" /> : null}
                     {exception.active ? "Ativa" : "Inativa"}
                   </span>
                 </td>

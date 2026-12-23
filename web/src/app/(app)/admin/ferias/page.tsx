@@ -10,11 +10,7 @@ export const metadata = {
 
 export default async function FeriasPage() {
   const session = await auth();
-  if (
-    session?.user.status !== "ACTIVE" ||
-    session.user.role !== "ADMIN" ||
-    !session.user.tenantId
-  ) {
+  if (session?.user.status !== "ACTIVE" || session.user.role !== "ADMIN" || !session.user.tenantId) {
     redirect("/dashboard");
   }
   return (

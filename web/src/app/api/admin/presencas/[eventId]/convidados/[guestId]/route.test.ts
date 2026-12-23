@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
@@ -90,7 +90,7 @@ describe("admin presence guest route", () => {
     ]);
   });
 
-  it.each(["novo@example.com", null])("revoga link, código e sessões ao mudar ou remover o e-mail (%s)", async (email) => {
+  it.each(["novo@example.com", null])("revoga link, código e sessões ao mudar ou remover o e-mail (%s)", async email => {
     const response = await PATCH(
       new Request("http://localhost/api/admin/presencas/event-1/convidados/guest-1", {
         method: "PATCH",
@@ -106,13 +106,18 @@ describe("admin presence guest route", () => {
       { operation: "session-update" },
       { operation: "delivery-update" },
     ]);
-    expect(mocks.guestUpdate).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "guest-1", eventId: "event-1", email: "ana@example.com" },
-      data: expect.objectContaining({
-        email, tokenHash: expect.any(String), shortCodeHash: null, accessVersion: { increment: 1 },
-        tokenRevokedAt: expect.any(Date),
+    expect(mocks.guestUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "guest-1", eventId: "event-1", email: "ana@example.com" },
+        data: expect.objectContaining({
+          email,
+          tokenHash: expect.any(String),
+          shortCodeHash: null,
+          accessVersion: { increment: 1 },
+          tokenRevokedAt: expect.any(Date),
+        }),
       }),
-    }));
+    );
     expect(mocks.sessionUpdateMany).toHaveBeenCalledWith({
       where: { guestId: "guest-1", revokedAt: null },
       data: { revokedAt: expect.any(Date) },
@@ -146,36 +151,54 @@ describe("admin presence guest route", () => {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 60_000);
     let guest = {
-      id: "guest-1", guestSlug: "ana", tokenHash: hashPresenceSecret(oldToken), shortCodeHash: hashPresenceSecret(oldCode) as string | null,
-      tokenRevokedAt: null as Date | null, accessVersion: 1, accessExpiresAt: expiresAt,
+      id: "guest-1",
+      guestSlug: "ana",
+      tokenHash: hashPresenceSecret(oldToken),
+      shortCodeHash: hashPresenceSecret(oldCode) as string | null,
+      tokenRevokedAt: null as Date | null,
+      accessVersion: 1,
+      accessExpiresAt: expiresAt,
       event: { id: "event-1", eventSlug: "evento", status: "PUBLISHED", publicRevision: 5, confirmationDeadline: expiresAt },
     };
     let revokedAt: Date | null = null;
     let update: { tokenHash: string; tokenRevokedAt: Date; shortCodeHash: null; accessVersion: { increment: number } };
     mocks.guestFind
       .mockResolvedValueOnce({ ...guest, email: "ana@example.com", rsvpStatus: "PENDING", adultCount: 0, childCount: 0 })
-      .mockImplementation(async ({ where }) => where.tokenHash === guest.tokenHash && !guest.tokenRevokedAt ? guest : null);
+      .mockImplementation(async ({ where }) => (where.tokenHash === guest.tokenHash && !guest.tokenRevokedAt ? guest : null));
     mocks.guestUpdate.mockImplementation(({ data }) => {
       update = data;
       return { operation: "guest-update" };
     });
-    mocks.transaction.mockImplementation(async (operation) => {
+    mocks.transaction.mockImplementation(async operation => {
       if (typeof operation === "function") {
         return operation({ presenceGuestSession: { deleteMany: mocks.sessionDelete, create: mocks.sessionCreate } });
       }
-      guest = { ...guest, tokenHash: update.tokenHash, shortCodeHash: update.shortCodeHash, accessVersion: guest.accessVersion + update.accessVersion.increment, tokenRevokedAt: update.tokenRevokedAt };
+      guest = {
+        ...guest,
+        tokenHash: update.tokenHash,
+        shortCodeHash: update.shortCodeHash,
+        accessVersion: guest.accessVersion + update.accessVersion.increment,
+        tokenRevokedAt: update.tokenRevokedAt,
+      };
       revokedAt = update.tokenRevokedAt;
       return [guest];
     });
-    mocks.guestFindUnique.mockImplementation(async ({ where }) => where.shortCodeHash === guest.shortCodeHash ? guest : null);
+    mocks.guestFindUnique.mockImplementation(async ({ where }) => (where.shortCodeHash === guest.shortCodeHash ? guest : null));
     mocks.sessionFind.mockImplementation(async () => ({
-      id: "old-session", accessVersion: 1, expiresAt, lastSeenAt: now, revokedAt, guest,
+      id: "old-session",
+      accessVersion: 1,
+      expiresAt,
+      lastSeenAt: now,
+      revokedAt,
+      guest,
     }));
     const response = await PATCH(
       new Request("http://localhost/api/admin/presencas/event-1/convidados/guest-1", {
-        method: "PATCH", headers: { Origin: "http://localhost", "Content-Type": "application/json" },
+        method: "PATCH",
+        headers: { Origin: "http://localhost", "Content-Type": "application/json" },
         body: JSON.stringify({ email: "novo@example.com" }),
-      }), context,
+      }),
+      context,
     );
     expect(response.status).toBe(200);
     const cookie = new Request("http://localhost/presenca/evento/ana", {
@@ -206,10 +229,7 @@ describe("admin presence guest route", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.transaction).toHaveBeenCalledWith([
-      { operation: "guest-update" },
-      { operation: "event-update" },
-    ]);
+    expect(mocks.transaction).toHaveBeenCalledWith([{ operation: "guest-update" }, { operation: "event-update" }]);
     expect(mocks.eventUpdate).toHaveBeenCalledWith({
       where: { id: "event-1" },
       data: { publicRevision: { increment: 1 } },

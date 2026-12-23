@@ -18,7 +18,7 @@ function settingsLines(events?: EventAdjustmentReport) {
   return [
     `Valores unitários — Bônus Sindicato 565: ${unit(events.settings.bonusOldValueCents, events.settings.bonusNewValueCents)} | Indenização Domingo 901: ${unit(events.settings.sundayOldValueCents, events.settings.sundayNewValueCents)}`,
     ...events.settings.historicOverrides.map(
-      (item) =>
+      item =>
         `Histórico ${item.competencyKey.replace("-", "/")} — Bônus Sindicato 565: ${unit(item.bonusOldValueCents, events.settings.bonusNewValueCents)} | Indenização Domingo 901: ${unit(item.sundayOldValueCents, events.settings.sundayNewValueCents)}`,
     ),
   ];
@@ -39,7 +39,7 @@ function table(
   const bottom = doc.page.height - doc.page.margins.bottom - 18;
   const totalWeight = weights.reduce((sum, value) => sum + value, 0);
   let cursor = left;
-  const columns = weights.map((weight) => {
+  const columns = weights.map(weight => {
     const column = { x: cursor, width: (width * weight) / totalWeight };
     cursor += column.width;
     return column;
@@ -52,7 +52,7 @@ function table(
   const font = (bold = false) => doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(7.5);
   function lines(value: string, available: number, bold = false) {
     font(bold);
-    return value.split("\n").flatMap((paragraph) => {
+    return value.split("\n").flatMap(paragraph => {
       const output: string[] = [];
       let current = "";
       for (const word of paragraph.split(" ")) {
@@ -88,7 +88,7 @@ function table(
     });
   }
   function height(values: Cell[], bold = false) {
-    return Math.max(MIN_HEIGHT, ...measure(values, bold).map((cell) => cell.pending.length * LINE_HEIGHT + PADDING * 2));
+    return Math.max(MIN_HEIGHT, ...measure(values, bold).map(cell => cell.pending.length * LINE_HEIGHT + PADDING * 2));
   }
   function keep(required: number) {
     if (y + required > bottom && required <= bottom - bodyTop) page();
@@ -96,11 +96,11 @@ function table(
   function row(values: Cell[], bold = false, header = false) {
     keep(height(values, bold || header));
     const cells = measure(values, bold || header);
-    while (cells.some((cell) => cell.pending.length)) {
+    while (cells.some(cell => cell.pending.length)) {
       if (y + MIN_HEIGHT > bottom) page();
       const count = Math.max(1, Math.floor((bottom - y - PADDING * 2) / LINE_HEIGHT));
-      const portion = cells.map((cell) => ({ ...cell, text: cell.pending.splice(0, count) }));
-      const rowHeight = Math.max(MIN_HEIGHT, ...portion.map((cell) => cell.text.length * LINE_HEIGHT + PADDING * 2));
+      const portion = cells.map(cell => ({ ...cell, text: cell.pending.splice(0, count) }));
+      const rowHeight = Math.max(MIN_HEIGHT, ...portion.map(cell => cell.text.length * LINE_HEIGHT + PADDING * 2));
       for (const cell of portion) {
         doc.rect(cell.x, y, cell.width, rowHeight).fillAndStroke(header ? "#13231f" : bold ? "#e7efec" : striped ? "#f5f8f7" : "#ffffff", "#d7dfdc");
         for (const [lineIndex, line] of cell.text.entries())
@@ -113,7 +113,7 @@ function table(
             });
       }
       y += rowHeight;
-      if (cells.some((cell) => cell.pending.length)) page();
+      if (cells.some(cell => cell.pending.length)) page();
     }
     if (!header && !bold) striped = !striped;
   }
@@ -135,7 +135,7 @@ function table(
       .fillColor("#13231f")
       .text(title, left, y, { width, lineBreak: false });
     y += first ? 23 : 18;
-    info(`Competências: ${report.competencies.map((item) => item.key.replace("-", "/")).join(", ")} | ${report.employeeCount} colaboradores`);
+    info(`Competências: ${report.competencies.map(item => item.key.replace("-", "/")).join(", ")} | ${report.employeeCount} colaboradores`);
     if (first) {
       info(salaryAdvanceScopeLabel(report));
       info(salaryAdvancePercentageLabel(report));
@@ -146,7 +146,7 @@ function table(
     bodyTop = y;
     if (headerGroups) row(headerGroups, true, true);
     row(
-      labels.map((value) => ({ value })),
+      labels.map(value => ({ value })),
       true,
       true,
     );
@@ -195,10 +195,10 @@ export function drawSalaryAdvanceSummary(doc: PDFKit.PDFDocument, summary: Summa
     [65, 330, 100, 90, 95, 110],
     [...settingsLines(events), "Somente as diferenças dos eventos são somadas. Os valores já pagos nas folhas não são somados novamente."],
   );
-  const sumCells = (label: string, values: bigint[]) => [{ value: "" }, { value: label }, ...values.map((value) => ({ value: formatCents(value) }))];
+  const sumCells = (label: string, values: bigint[]) => [{ value: "" }, { value: label }, ...values.map(value => ({ value: formatCents(value) }))];
   for (const group of summary.groups) {
-    const rows = group.employees.map((employee) =>
-      [employee.registration, clean(employee.employeeName), ...totals(employee).map(formatCents)].map((value) => ({ value })),
+    const rows = group.employees.map(employee =>
+      [employee.registration, clean(employee.employeeName), ...totals(employee).map(formatCents)].map(value => ({ value })),
     );
     const subtotal = sumCells("Subtotal da filial", totals(group));
     layout.branch(group.branchAlias, layout.height(rows[0]) + (rows.length === 1 ? layout.height(subtotal, true) : 0));
@@ -216,7 +216,7 @@ function eventCells(event: EventAdjustmentResult, inPayroll: boolean): Cell[] {
     inPayroll ? (event.received ? amount(BigInt(event.paidCents)) : "Sem evento") : "—",
     inPayroll ? String(event.quantity ?? "—") : "—",
     amount(BigInt(event.differenceCents)),
-  ].map((value) => ({ value }));
+  ].map(value => ({ value }));
 }
 
 export function drawSalaryAdvanceEventDetail(doc: PDFKit.PDFDocument, summary: Summary, report: SalaryAdvanceReport, events: EventAdjustmentReport) {
@@ -241,7 +241,7 @@ export function drawSalaryAdvanceEventDetail(doc: PDFKit.PDFDocument, summary: S
     { value: label, span: 3 },
     ...values.map((value, index) => ({ value: amount(value), span: index === 1 || index === 2 ? 3 : 1 })),
   ];
-  const eventEmployees = new Map(events.employees.map((employee) => [employee.registration.replace(/^0+(?=\d)/, ""), employee]));
+  const eventEmployees = new Map(events.employees.map(employee => [employee.registration.replace(/^0+(?=\d)/, ""), employee]));
   for (const [groupIndex, group] of report.groups.entries()) {
     layout.branch(group.branchAlias, MIN_HEIGHT * 2);
     for (const [employeeIndex, employee] of group.employees.entries()) {

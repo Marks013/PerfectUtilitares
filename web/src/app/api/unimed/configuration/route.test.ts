@@ -229,10 +229,7 @@ describe("Unimed configuration API", () => {
   it("requires VIEW permission before reading configuration", async () => {
     mocks.requireUnimedAccess.mockResolvedValue({
       ok: false,
-      response: Response.json(
-        { error: { code: "UNIMED_ACCESS_DENIED" } },
-        { status: 403 },
-      ),
+      response: Response.json({ error: { code: "UNIMED_ACCESS_DENIED" } }, { status: 403 }),
     });
 
     const response = await GET();
@@ -249,10 +246,7 @@ describe("Unimed configuration API", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(mocks.getUnimedConfiguration).toHaveBeenCalledWith(
-      "tenant-12345678",
-      new Date("2026-08-01T00:00:00.000Z"),
-    );
+    expect(mocks.getUnimedConfiguration).toHaveBeenCalledWith("tenant-12345678", new Date("2026-08-01T00:00:00.000Z"));
     expect(body).toMatchObject({
       ageBrackets: [
         {
@@ -328,10 +322,7 @@ describe("Unimed configuration API", () => {
   it("requires MANAGE_CONFIG permission for updates", async () => {
     mocks.requireUnimedAccess.mockResolvedValue({
       ok: false,
-      response: Response.json(
-        { error: { code: "UNIMED_FORBIDDEN" } },
-        { status: 403 },
-      ),
+      response: Response.json({ error: { code: "UNIMED_FORBIDDEN" } }, { status: 403 }),
     });
 
     const response = await PUT(putRequest(validConfiguration));
@@ -349,9 +340,7 @@ describe("Unimed configuration API", () => {
   });
 
   it("enforces JSON content type and the 128KB body limit", async () => {
-    const wrongType = await PUT(
-      putRequest(validConfiguration, { contentType: "text/plain" }),
-    );
+    const wrongType = await PUT(putRequest(validConfiguration, { contentType: "text/plain" }));
     const oversized = await PUT(
       putRequest(validConfiguration, {
         contentLength: String(128 * 1024 + 1),
@@ -395,10 +384,7 @@ describe("Unimed configuration API", () => {
     const response = await PUT(
       putRequest({
         ...validConfiguration,
-        addonPrices: [
-          validConfiguration.addonPrices[0],
-          { ...validConfiguration.addonPrices[0], amount: 20 },
-        ],
+        addonPrices: [validConfiguration.addonPrices[0], { ...validConfiguration.addonPrices[0], amount: 20 }],
       }),
     );
 
@@ -443,9 +429,7 @@ describe("Unimed configuration API", () => {
   });
 
   it("returns a generic error when persistence fails", async () => {
-    mocks.saveUnimedConfiguration.mockRejectedValue(
-      new Error("tenant-12345678 database password secret"),
-    );
+    mocks.saveUnimedConfiguration.mockRejectedValue(new Error("tenant-12345678 database password secret"));
 
     const response = await PUT(putRequest(validConfiguration));
     const text = await response.text();

@@ -18,10 +18,13 @@ const mocks = vi.hoisted(() => ({
   validateStructural: vi.fn(),
 }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn }));
-vi.mock("node:fs/promises", async (original) => ({
-  ...await original<typeof import("node:fs/promises")>(),
-  copyFile: mocks.copy, readFile: mocks.read, rename: mocks.rename,
-  rm: mocks.remove, stat: mocks.stat,
+vi.mock("node:fs/promises", async original => ({
+  ...(await original<typeof import("node:fs/promises")>()),
+  copyFile: mocks.copy,
+  readFile: mocks.read,
+  rename: mocks.rename,
+  rm: mocks.remove,
+  stat: mocks.stat,
 }));
 vi.mock("./compression-analyzer", () => ({ analyzePdfCompressionProfile: mocks.analyze }));
 vi.mock("./compression-semantic", () => ({ validateSemanticCandidate: vi.fn() }));
@@ -39,17 +42,28 @@ vi.mock("./storage", () => ({
 }));
 
 const options: PdfCompressionOptions = {
-  colorMode: "KEEP_DETECTED", dpi: 144, imageQuality: 75, monochromeThreshold: 160,
-  method: "AUTO", quality: "BALANCED", userOverrides: NO_PDF_COMPRESSION_OVERRIDES,
-  allowSemanticLoss: false, preserveTextLayer: true,
+  colorMode: "KEEP_DETECTED",
+  dpi: 144,
+  imageQuality: 75,
+  monochromeThreshold: 160,
+  method: "AUTO",
+  quality: "BALANCED",
+  userOverrides: NO_PDF_COMPRESSION_OVERRIDES,
+  allowSemanticLoss: false,
+  preserveTextLayer: true,
 };
-const run = (method = options.method) => compressPdfFile({
-  inputStorageKey: "original.pdf", jobId: "job-1", outputName: "output.pdf",
-  options: { ...options, method },
-});
-const toolMock = () => Object.assign(new EventEmitter(), {
-  stderr: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }), kill: vi.fn(),
-});
+const run = (method = options.method) =>
+  compressPdfFile({
+    inputStorageKey: "original.pdf",
+    jobId: "job-1",
+    outputName: "output.pdf",
+    options: { ...options, method },
+  });
+const toolMock = () =>
+  Object.assign(new EventEmitter(), {
+    stderr: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }),
+    kill: vi.fn(),
+  });
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -71,7 +85,7 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe("structural compression outcome", () => {
-  it.each(["AUTO", "LOSSLESS"] as const)("keeps qpdf timeout retryable in %s", async (method) => {
+  it.each(["AUTO", "LOSSLESS"] as const)("keeps qpdf timeout retryable in %s", async method => {
     vi.useFakeTimers();
     const child = toolMock();
     mocks.spawn.mockReturnValue(child);
@@ -88,7 +102,8 @@ describe("structural compression outcome", () => {
   it("keeps a validated candidate with insufficient savings separate from a tool failure", async () => {
     mocks.stat.mockResolvedValueOnce({ size: 1_000 }).mockResolvedValueOnce({ size: 997 });
     await expect(run()).resolves.toMatchObject({
-      outcome: "UNCHANGED", planReason: expect.stringContaining("ganho mínimo"),
+      outcome: "UNCHANGED",
+      planReason: expect.stringContaining("ganho mínimo"),
     });
     expect(mocks.validateStructural).toHaveBeenCalledOnce();
     expect(mocks.copy).toHaveBeenCalledExactlyOnceWith("original.pdf", "output.tmp");
@@ -97,7 +112,8 @@ describe("structural compression outcome", () => {
   it("keeps the original and discloses structural rejection in automatic mode", async () => {
     mocks.validateStructural.mockRejectedValueOnce(new PdfToolError("PDF_STRUCTURAL_INTEGRITY_FAILED", "rejected"));
     await expect(run()).resolves.toMatchObject({
-      outcome: "UNCHANGED", planReason: expect.stringContaining("verificação de integridade"),
+      outcome: "UNCHANGED",
+      planReason: expect.stringContaining("verificação de integridade"),
     });
     expect(mocks.copy).toHaveBeenCalledExactlyOnceWith("original.pdf", "output.tmp");
     expect(mocks.rename).not.toHaveBeenCalled();
@@ -106,7 +122,8 @@ describe("structural compression outcome", () => {
   it("preserves a signed PDF without running qpdf", async () => {
     mocks.signature.mockReturnValue(true);
     await expect(run()).resolves.toMatchObject({
-      outcome: "UNCHANGED", planReason: expect.stringContaining("assinatura digital"),
+      outcome: "UNCHANGED",
+      planReason: expect.stringContaining("assinatura digital"),
     });
     expect(mocks.spawn).not.toHaveBeenCalled();
     expect(mocks.copy).toHaveBeenCalledExactlyOnceWith("original.pdf", "output.tmp");

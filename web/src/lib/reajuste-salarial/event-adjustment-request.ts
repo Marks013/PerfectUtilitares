@@ -39,7 +39,11 @@ export function parseEventAdjustmentSettings(formData: FormData): EventAdjustmen
   let overrides: unknown = [];
   if (encoded !== null && encoded !== "") {
     if (typeof encoded !== "string" || encoded.length > 4096) return invalid("As exceções por competência são inválidas.");
-    try { overrides = JSON.parse(encoded); } catch { return invalid("As exceções por competência são inválidas."); }
+    try {
+      overrides = JSON.parse(encoded);
+    } catch {
+      return invalid("As exceções por competência são inválidas.");
+    }
   }
   if (!Array.isArray(overrides) || overrides.length > MAX_FILES) return invalid("Informe no máximo uma exceção por competência enviada.");
   const seen = new Set<string>();
@@ -60,7 +64,11 @@ export function parseEventAdjustmentSettings(formData: FormData): EventAdjustmen
 }
 
 export function validateEventAdjustmentFiles(values: FormDataEntryValue[]) {
-  if (values.length < MIN_FILES || values.length > MAX_FILES || values.some((value) => typeof value !== "object" || !value || !("arrayBuffer" in value) || !("name" in value) || !("size" in value))) {
+  if (
+    values.length < MIN_FILES ||
+    values.length > MAX_FILES ||
+    values.some(value => typeof value !== "object" || !value || !("arrayBuffer" in value) || !("name" in value) || !("size" in value))
+  ) {
     throw new SalaryAdjustmentError("REAJUSTE_WORKBOOK_INVALID", `Envie de ${MIN_FILES} a ${MAX_FILES} arquivos .xlsx.`);
   }
   const files = values as File[];
@@ -72,15 +80,19 @@ export function validateEventAdjustmentFiles(values: FormDataEntryValue[]) {
     if (file.size > MAX_FILE_BYTES) throw new SalaryAdjustmentError("REAJUSTE_ROW_LIMIT_EXCEEDED", "Um arquivo ultrapassa o limite de 10 MB.", [], 413);
     totalBytes += file.size;
   }
-  if (totalBytes > MAX_TOTAL_FILE_BYTES) throw new SalaryAdjustmentError("REAJUSTE_ROW_LIMIT_EXCEEDED", "O conjunto de arquivos ultrapassa o limite de 20 MB.", [], 413);
-  const withCompetency = files.map((file) => ({ file, competency: parseCompetencyFileName(file.name) }));
-  const competencies = sortAndValidateCompetencies(withCompetency.map((item) => item.competency));
-  const byKey = new Map(withCompetency.map((item) => [item.competency.key, item.file]));
-  return { files: competencies.map((competency) => {
-    const file = byKey.get(competency.key);
-    if (!file) return invalid("Não foi possível localizar um arquivo da competência.");
-    return { file, competency };
-  }), totalBytes };
+  if (totalBytes > MAX_TOTAL_FILE_BYTES)
+    throw new SalaryAdjustmentError("REAJUSTE_ROW_LIMIT_EXCEEDED", "O conjunto de arquivos ultrapassa o limite de 20 MB.", [], 413);
+  const withCompetency = files.map(file => ({ file, competency: parseCompetencyFileName(file.name) }));
+  const competencies = sortAndValidateCompetencies(withCompetency.map(item => item.competency));
+  const byKey = new Map(withCompetency.map(item => [item.competency.key, item.file]));
+  return {
+    files: competencies.map(competency => {
+      const file = byKey.get(competency.key);
+      if (!file) return invalid("Não foi possível localizar um arquivo da competência.");
+      return { file, competency };
+    }),
+    totalBytes,
+  };
 }
 
 export async function parseEventAdjustmentFiles(validated: ReturnType<typeof validateEventAdjustmentFiles>) {

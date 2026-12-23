@@ -11,8 +11,18 @@ describe("operational UI HTTP contract", () => {
   });
   it("queries the exact approved technical period, discards revoked/other-period policies and keeps model labels", async () => {
     const target = { branchCode: "07", startDate: "2026-11-30", endDate: "2027-01-03" };
-    const policy = { ...target, id: "approved", version: 2, approvedAt: "2026-11-13", revokedAt: null, visibleMonth: "2026-12", regimeModels: [{ id: "model", label: "Caixa manhã" }] };
-    const send = vi.fn<typeof fetch>(async () => Response.json({ policies: [policy, { ...policy, id: "revoked", revokedAt: "2026-11-14" }, { ...policy, id: "other", branchCode: "08" }] }));
+    const policy = {
+      ...target,
+      id: "approved",
+      version: 2,
+      approvedAt: "2026-11-13",
+      revokedAt: null,
+      visibleMonth: "2026-12",
+      regimeModels: [{ id: "model", label: "Caixa manhã" }],
+    };
+    const send = vi.fn<typeof fetch>(async () =>
+      Response.json({ policies: [policy, { ...policy, id: "revoked", revokedAt: "2026-11-14" }, { ...policy, id: "other", branchCode: "08" }] }),
+    );
     expect(await approvedPoliciesFor(target, new AbortController().signal, send)).toEqual([policy]);
     expect(String(send.mock.calls[0][0])).toContain("startDate=2026-11-30");
     expect(String(send.mock.calls[0][0])).toContain("endDate=2027-01-03");
@@ -28,8 +38,10 @@ describe("operational UI HTTP contract", () => {
     expect(JSON.parse(send.mock.calls[0]?.[1]?.body as string)).toEqual(command);
   });
   it("preserves structured approval and permission errors instead of claiming save succeeded", async () => {
-    await expect(operationalCommand({ action: "CREATE_APPROVED", approvedPolicyVersionId: "revoked" }, undefined,
-      async () => Response.json({ error: { code: "ESCALA_CONFIG_REVOKED", message: "Configuração revogada." } }, { status: 409 })))
-      .rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED", status: 409 });
+    await expect(
+      operationalCommand({ action: "CREATE_APPROVED", approvedPolicyVersionId: "revoked" }, undefined, async () =>
+        Response.json({ error: { code: "ESCALA_CONFIG_REVOKED", message: "Configuração revogada." } }, { status: 409 }),
+      ),
+    ).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED", status: 409 });
   });
 });

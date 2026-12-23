@@ -56,8 +56,13 @@ describe("branch profile", () => {
 
   it("recomputes a calendar carried with the legacy city when the stamped profile names another city", async () => {
     const { withBranchProfile } = await import("./branch-profile.server");
-    const carried = applyLocalHolidayCalendar({ branchCode: "08", startDate: "2026-06-01", endDate: "2026-07-31", demands: [],
-      policy: { calendarMode: "LOCAL", holidayDates: [], closedDates: [], authorizedHolidayDates: [] } } as never);
+    const carried = applyLocalHolidayCalendar({
+      branchCode: "08",
+      startDate: "2026-06-01",
+      endDate: "2026-07-31",
+      demands: [],
+      policy: { calendarMode: "LOCAL", holidayDates: [], closedDates: [], authorizedHolidayDates: [] },
+    } as never);
     expect(carried.policy.holidayDates).toContain("2026-06-26");
     prismaMock.escalaBranchProfile.findUnique.mockResolvedValueOnce({ municipality: "ICARAIMA", closesOnSunday: true });
     const stamped = await withBranchProfile("tenant-a", carried);

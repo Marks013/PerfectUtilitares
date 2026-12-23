@@ -8,25 +8,42 @@ import { ShiftSwap } from "./shift-swap";
 import { ShiftSwapReviewFeedback, ShiftSwapSearchFeedback } from "./shift-swap-feedback";
 
 const administrator: EscalaClientAccess = {
-  channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [],
+  channel: "ACCOUNT",
+  roleLabel: "Administrador",
+  administrator: true,
+  allBranches: true,
+  branches: [],
 };
 const operator: EscalaClientAccess = {
-  channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+  channel: "USERNAME",
+  roleLabel: "Operador",
+  administrator: false,
+  allBranches: false,
   branches: [{ code: "07", label: "Filial 07", capabilities: ["workspace.read", "workspace.save", "shift.manage"] }],
 };
 
 function fixture(initialDate?: string, closedSunday = false, manualShiftOverrides?: EscalaManualShiftOverride[]) {
   const input = newInput("07", "Filial 07", "2026-12", 42);
   const employee: EscalaEmployee = {
-    ...newEmployee(42, input.shifts[0].id), id: "employee", registration: "007", name: "Pessoa de teste",
-    activeFrom: "2026-12-08", activeUntil: "2026-12-20", manualShiftOverrides,
+    ...newEmployee(42, input.shifts[0].id),
+    id: "employee",
+    registration: "007",
+    name: "Pessoa de teste",
+    activeFrom: "2026-12-08",
+    activeUntil: "2026-12-20",
+    manualShiftOverrides,
   };
   if (closedSunday) {
     input.policy.closedDates.push("2026-12-13");
     input.assignments.push({ employeeId: employee.id, date: "2026-12-13", kind: "OFF" });
   }
   const workspace: EscalaWorkspace = {
-    id: "workspace", revision: 3, status: "DRAFT", updatedAt: "2026-11-23T10:00:00Z", canEdit: true, canPublish: true,
+    id: "workspace",
+    revision: 3,
+    status: "DRAFT",
+    updatedAt: "2026-11-23T10:00:00Z",
+    canEdit: true,
+    canPublish: true,
     input: { ...input, employees: [employee] },
     validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null },
   };
@@ -34,13 +51,19 @@ function fixture(initialDate?: string, closedSunday = false, manualShiftOverride
 }
 
 function render(access: EscalaClientAccess, initialDate?: string, closedSunday = false, manualShiftOverrides?: EscalaManualShiftOverride[]) {
-  return renderToStaticMarkup(<EscalaAccessProvider value={access}>
-    <ShiftSwap {...fixture(initialDate, closedSunday, manualShiftOverrides)} />
-  </EscalaAccessProvider>);
+  return renderToStaticMarkup(
+    <EscalaAccessProvider value={access}>
+      <ShiftSwap {...fixture(initialDate, closedSunday, manualShiftOverrides)} />
+    </EscalaAccessProvider>,
+  );
 }
 
 const override: EscalaManualShiftOverride = {
-  catalogCode: 1512, shiftId: "manual", effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-20", continues: true,
+  catalogCode: 1512,
+  shiftId: "manual",
+  effectiveFrom: "2026-12-13",
+  effectiveUntil: "2026-12-20",
+  continues: true,
   markings: ["09:00", "13:00", "14:00", "18:24"],
 };
 // Busca, conferência, confirmação, recusas e cancelamento são exercitados em e2e/escalas-grade-base.spec.ts.
@@ -59,8 +82,14 @@ describe("alteração de horário a partir de uma data", () => {
   });
 
   it("mostra o código da folha como consulta mesmo quando é o único resultado e a escrita está pausada", () => {
-    const feedback = <ShiftSwapSearchFeedback validatorSearchAvailable={false} empty searching
-      currentPayrollReference={{ code: "0003", markings: ["13:00", "19:00", "00:00", "00:00"] }} />;
+    const feedback = (
+      <ShiftSwapSearchFeedback
+        validatorSearchAvailable={false}
+        empty
+        searching
+        currentPayrollReference={{ code: "0003", markings: ["13:00", "19:00", "00:00", "00:00"] }}
+      />
+    );
     const html = renderToStaticMarkup(feedback);
     expect(html).toContain('role="status"');
     expect(html).toContain("Código da folha do horário atual:");
@@ -69,8 +98,7 @@ describe("alteração de horário a partir de uma data", () => {
     expect(html).toContain("Para trocar, busque outro turno.");
     expect(html).toContain("códigos da folha estão pausadas");
     expect(html).not.toMatch(/Nenhum turno encontrado|<input|<button|00:00/);
-    expect(renderToStaticMarkup(<ShiftSwapSearchFeedback {...feedback.props} quiet />))
-      .toContain("0003 · 13:00–19:00");
+    expect(renderToStaticMarkup(<ShiftSwapSearchFeedback {...feedback.props} quiet />)).toContain("0003 · 13:00–19:00");
   });
 
   it("avisa sobre pendências anteriores sem apresentar um impedimento de troca", () => {
@@ -81,10 +109,15 @@ describe("alteração de horário a partir de uma data", () => {
 
   it("mostra o impedimento uma vez e mantém as datas consultáveis", () => {
     const message = "Descanso insuficiente entre jornadas.";
-    const html = renderToStaticMarkup(<ShiftSwapReviewFeedback canApply={false} validationIssues={[
-      { code: "INTER_SHIFT_REST", date: "2026-12-15", message },
-      { code: "INTER_SHIFT_REST", date: "2026-12-16", message },
-    ]} />);
+    const html = renderToStaticMarkup(
+      <ShiftSwapReviewFeedback
+        canApply={false}
+        validationIssues={[
+          { code: "INTER_SHIFT_REST", date: "2026-12-15", message },
+          { code: "INTER_SHIFT_REST", date: "2026-12-16", message },
+        ]}
+      />,
+    );
     expect(html.split(message)).toHaveLength(2);
     expect(html).toContain('role="alert"');
     expect(html).toContain("Conferir 2 datas");
@@ -128,8 +161,12 @@ describe("alteração de horário a partir de uma data", () => {
     expect(html).toContain("sem cadastrar ou atribuir outro código");
     expect(html).not.toContain("Confirmar remoção da alteração manual");
     const props = fixture("2026-12-17", true, [override]);
-    expect(renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
-      <ShiftSwap {...props} workspace={{ ...props.workspace, status: "PUBLISHED" }} />
-    </EscalaAccessProvider>)).toMatch(/<button[^>]+disabled=""[^>]*>Conferir remoção de 13\/12\/2026 a 20\/12\/2026<\/button>/);
+    expect(
+      renderToStaticMarkup(
+        <EscalaAccessProvider value={administrator}>
+          <ShiftSwap {...props} workspace={{ ...props.workspace, status: "PUBLISHED" }} />
+        </EscalaAccessProvider>,
+      ),
+    ).toMatch(/<button[^>]+disabled=""[^>]*>Conferir remoção de 13\/12\/2026 a 20\/12\/2026<\/button>/);
   });
 });

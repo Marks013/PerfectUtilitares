@@ -2,11 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import type { JornadaValidationResult } from "./types";
 
-export function toJornadaHistoryData(
-  result: JornadaValidationResult,
-  horariosOriginal: string,
-  userId: string,
-) {
+export function toJornadaHistoryData(result: JornadaValidationResult, horariosOriginal: string, userId: string) {
   return {
     userId,
     horariosOriginal,
@@ -30,7 +26,8 @@ export async function saveJornadaHistoryPair(
   // A retry belongs to this account, these inputs and this exact calculation.
   const group = createHash("sha256")
     .update(JSON.stringify([requestId ?? randomUUID(), modo, pair]))
-    .digest("hex").slice(0, 23);
+    .digest("hex")
+    .slice(0, 23);
   // The existing history export accepts CUID-shaped identifiers only.
   const ids = [`c${group}1`, `c${group}2`];
   const incomplete = new Error("Incomplete history pair");

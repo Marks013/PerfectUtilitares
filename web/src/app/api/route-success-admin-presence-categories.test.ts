@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
@@ -78,7 +78,7 @@ describe("route-success: admin presence gift categories", () => {
     },
   ] as const;
 
-  it.each(routeCases)("returns 2xx for $route", async (routeCase) => {
+  it.each(routeCases)("returns 2xx for $route", async routeCase => {
     let response: Response;
     if (routeCase.route.endsWith("categorias-presentes/route.ts")) {
       mocks.categoryAggregate.mockResolvedValue({ _max: { position: 0 } });

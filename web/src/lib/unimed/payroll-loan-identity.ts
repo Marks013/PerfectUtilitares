@@ -14,8 +14,12 @@ type LoanIdentity = {
 };
 
 export function normalizedPayrollName(value: string) {
-  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim()
-    .replace(/\s+/g, " ").toLocaleUpperCase("pt-BR");
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleUpperCase("pt-BR");
 }
 
 function cnpjDigits(value: string | null) {
@@ -45,19 +49,18 @@ function uniqueBy<T>(rows: T[], key: (row: T) => string | null) {
 }
 
 export function createPayrollLoanMatcher(holders: Holder[]) {
-  const byCpf = uniqueBy(holders, (row) => row.cpf);
-  const byRegistration = uniqueBy(holders, (row) => companyRegistrationKey(row.registration, row.companyCnpj));
+  const byCpf = uniqueBy(holders, row => row.cpf);
+  const byRegistration = uniqueBy(holders, row => companyRegistrationKey(row.registration, row.companyCnpj));
   return (loan: LoanIdentity) => {
     const name = normalizedPayrollName(loan.employeeName);
     const registration = companyRegistrationKey(loan.registration, loan.companyCnpj);
     const registrationHolder = registration ? byRegistration.get(registration) : undefined;
     const beneficiary = loan.cpfNormalized
-      ? byCpf.get(loan.cpfNormalized) ?? undefined
-      : name && registrationHolder?.cpf &&
-        name === normalizedPayrollName(registrationHolder.fullName)
+      ? (byCpf.get(loan.cpfNormalized) ?? undefined)
+      : name && registrationHolder?.cpf && name === normalizedPayrollName(registrationHolder.fullName)
         ? registrationHolder
         : undefined;
-    const matchMethod = beneficiary ? loan.cpfNormalized ? "CPF" : "REGISTRATION" : null;
+    const matchMethod = beneficiary ? (loan.cpfNormalized ? "CPF" : "REGISTRATION") : null;
     return { beneficiary, matchMethod, cpfNormalized: loan.cpfNormalized ?? beneficiary?.cpf ?? null };
   };
 }

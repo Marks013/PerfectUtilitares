@@ -4,9 +4,11 @@ import { planPeriod } from "./plan-selector";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 
 function latest(plans: readonly WorkspaceSummary[]) {
-  return plans.map(plan => ({ plan, month: planPeriod(plan).key }))
-    .sort((a, b) => b.month.localeCompare(a.month) || b.plan.input.endDate.localeCompare(a.plan.input.endDate)
-      || b.plan.updatedAt.localeCompare(a.plan.updatedAt))[0];
+  return plans
+    .map(plan => ({ plan, month: planPeriod(plan).key }))
+    .sort(
+      (a, b) => b.month.localeCompare(a.month) || b.plan.input.endDate.localeCompare(a.plan.input.endDate) || b.plan.updatedAt.localeCompare(a.plan.updatedAt),
+    )[0];
 }
 
 function monthAfter(month: string): string {

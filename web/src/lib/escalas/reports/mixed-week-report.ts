@@ -13,10 +13,13 @@ export function mixedWeeklyApplication(input: EscalaInput, employee: EscalaEmplo
   for (const date of [...new Set(dates)].sort()) {
     const start = weekStart(date, input);
     const actual = weeks.get(start) ?? [];
-    actual.push(date); weeks.set(start, actual);
+    actual.push(date);
+    weeks.set(start, actual);
   }
-  return [...weeks].map(([start, actual]) => {
-    const days = actual.map(date => `${weekdays[dayOfWeek(date)]} ${date.slice(8)}`).join(", ");
-    return `${dayMonth(start)}–${dayMonth(planningWeekEnd(start, input))}: ${actual.length} ${actual.length === 1 ? "dia" : "dias"} · ${days}`;
-  }).join("\n");
+  return [...weeks]
+    .map(([start, actual]) => {
+      const days = actual.map(date => `${weekdays[dayOfWeek(date)]} ${date.slice(8)}`).join(", ");
+      return `${dayMonth(start)}–${dayMonth(planningWeekEnd(start, input))}: ${actual.length} ${actual.length === 1 ? "dia" : "dias"} · ${days}`;
+    })
+    .join("\n");
 }

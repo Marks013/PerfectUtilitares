@@ -4,24 +4,14 @@ import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/passw
 
 const BOOTSTRAP_ADMIN_PASSWORD_MIN_LENGTH = 20;
 
-const rejectedBootstrapPasswords = new Set([
-  "admin123",
-  "administrador",
-  "password",
-  "perfectutilitares",
-]);
+const rejectedBootstrapPasswords = new Set(["admin123", "administrador", "password", "perfectutilitares"]);
 
 export function validateBootstrapAdminPassword(value: string | undefined) {
   if (!value) {
-    throw new Error(
-      "ADMIN_PASSWORD é obrigatório somente para criar o administrador inicial.",
-    );
+    throw new Error("ADMIN_PASSWORD é obrigatório somente para criar o administrador inicial.");
   }
 
-  if (
-    value.length < BOOTSTRAP_ADMIN_PASSWORD_MIN_LENGTH ||
-    value.length > BCRYPT_PASSWORD_MAX_LENGTH || !fitsBcryptPassword(value)
-  ) {
+  if (value.length < BOOTSTRAP_ADMIN_PASSWORD_MIN_LENGTH || value.length > BCRYPT_PASSWORD_MAX_LENGTH || !fitsBcryptPassword(value)) {
     throw new Error(
       `ADMIN_PASSWORD deve ter pelo menos ${BOOTSTRAP_ADMIN_PASSWORD_MIN_LENGTH} caracteres e no máximo ${BCRYPT_PASSWORD_MAX_LENGTH} bytes em UTF-8.`,
     );
@@ -43,10 +33,7 @@ type EnsureBootstrapAdminInput = {
   hashPassword?: (password: string) => Promise<string>;
 };
 
-export async function ensureBootstrapAdmin(
-  prisma: AdminSeedPrisma,
-  input: EnsureBootstrapAdminInput,
-) {
+export async function ensureBootstrapAdmin(prisma: AdminSeedPrisma, input: EnsureBootstrapAdminInput) {
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
   });
@@ -56,8 +43,7 @@ export async function ensureBootstrapAdmin(
   }
 
   const password = validateBootstrapAdminPassword(input.password);
-  const hashPassword =
-    input.hashPassword ?? ((plainText: string) => hash(plainText, 12));
+  const hashPassword = input.hashPassword ?? ((plainText: string) => hash(plainText, 12));
   const user = await prisma.user.create({
     data: {
       tenantId: input.tenantId,

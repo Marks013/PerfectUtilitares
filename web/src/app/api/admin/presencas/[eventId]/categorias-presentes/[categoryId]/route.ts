@@ -45,7 +45,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   const { eventId, categoryId } = await context.params;
   if (!(await ownedCategory(eventId, categoryId, tenantId))) return jsonError(404, "GIFT_CATEGORY_NOT_FOUND", "Categoria não encontrada.");
   try {
-    const category = await prisma.$transaction(async (tx) => {
+    const category = await prisma.$transaction(async tx => {
       const updated = await tx.presenceGiftCategory.update({
         where: { id: categoryId },
         data: {
@@ -59,7 +59,8 @@ export async function PATCH(request: Request, context: RouteContext) {
     });
     return NextResponse.json(category, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return jsonError(409, "GIFT_CATEGORY_EXISTS", "Já existe uma categoria com este nome.");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+      return jsonError(409, "GIFT_CATEGORY_EXISTS", "Já existe uma categoria com este nome.");
     throw error;
   }
 }
@@ -78,10 +79,16 @@ export async function DELETE(request: Request, context: RouteContext) {
   await prisma.$transaction([
     prisma.presenceGiftCategory.delete({ where: { id: categoryId } }),
     prisma.presenceEvent.update({ where: { id: eventId }, data: { publicRevision: { increment: 1 } } }),
-    prisma.presenceActivity.create({ data: { eventId, actorUserId: guard.session.user.id, action: "DELETE", entityType: "PresenceGiftCategory", entityId: categoryId } }),
+    prisma.presenceActivity.create({
+      data: { eventId, actorUserId: guard.session.user.id, action: "DELETE", entityType: "PresenceGiftCategory", entityId: categoryId },
+    }),
   ]);
   return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-export function GET() { return methodNotAllowed(["PATCH", "DELETE"]); }
-export function POST() { return methodNotAllowed(["PATCH", "DELETE"]); }
+export function GET() {
+  return methodNotAllowed(["PATCH", "DELETE"]);
+}
+export function POST() {
+  return methodNotAllowed(["PATCH", "DELETE"]);
+}

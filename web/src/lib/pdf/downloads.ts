@@ -9,9 +9,6 @@ export function createAttachmentHeader(fileName: string) {
   return `attachment; filename="${safeName || "documento.pdf"}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
-export function uniqueDownloadName(
-  fileName: string,
-  usedNames: Set<string>,
-) {
+export function uniqueDownloadName(fileName: string, usedNames: Set<string>) {
   return uniqueZipEntryName(path.win32.basename(fileName) || "documento.pdf", usedNames);
 }

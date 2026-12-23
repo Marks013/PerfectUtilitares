@@ -80,18 +80,18 @@ export function validateEmployee(
     detail?: Pick<EscalaIssue, "periodStart" | "periodEnd" | "actualMinutes" | "referenceMinutes">,
   ) => issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}), ...detail });
   const all = [
-    ...new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? []), ...current].map((item) => [item.date, item])).values(),
+    ...new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? []), ...current].map(item => [item.date, item])).values(),
   ].sort((left, right) => left.date.localeCompare(right.date));
-  const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
-  const publishedHistory = new Map((person.planningHistory ?? []).map((entry) => [entry.date, entry]));
-  const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
+  const byDate = new Map(all.map(assignment => [assignment.date, assignment]));
+  const publishedHistory = new Map((person.planningHistory ?? []).map(entry => [entry.date, entry]));
+  const reservedOffDates = new Set(reservations.map(assignment => assignment.date));
   const closedHolidays = operationalClosedHolidayDates(input);
   const officialClosed = closedHolidayDates(input);
   const holidayUsesSundayRest = (date: string) =>
     dayOfWeek(date) === 6 &&
     (officialClosed.has(date) || (!closedHolidays.has(date) && isPlanningClosedHoliday(date) && (date < input.startDate || date > input.endDate)));
   const approvedHolidayRests = new Set(
-    current.filter((entry) => entry.kind === "HOLIDAY" && entry.holidayRestApproved && closedHolidays.has(entry.date)).map((entry) => entry.date),
+    current.filter(entry => entry.kind === "HOLIDAY" && entry.holidayRestApproved && closedHolidays.has(entry.date)).map(entry => entry.date),
   );
   // This projection comes only from date-matched published decisions, not from attendance history.
   for (const entry of [...(person.planningHistory ?? []), ...(person.planningFuture ?? [])]) {
@@ -133,16 +133,16 @@ export function validateEmployee(
     if (usesMixed42Week(input, person, week) && isMixed42LongShift(journey.shift)) longByWeek.set(week, (longByWeek.get(week) ?? 0) + 1);
     if (!untimed && visible.has(date)) workedMinutes += journey.minutes;
   }
-  const monthly = current.filter((assignment) => visible.has(assignment.date));
+  const monthly = current.filter(assignment => visible.has(assignment.date));
   const allWork = [...journeys].sort((left, right) => left.start - right.start);
-  const ordinaryRests = new Set(monthly.filter((entry) => entry.kind === "OFF").map((entry) => entry.date));
+  const ordinaryRests = new Set(monthly.filter(entry => entry.kind === "OFF").map(entry => entry.date));
   const holidayOffDays = new Set(
-    monthly.filter((entry) => entry.kind === "HOLIDAY" && approvedHolidayRests.has(entry.date) && !ordinaryRests.has(entry.date)).map((entry) => entry.date),
+    monthly.filter(entry => entry.kind === "HOLIDAY" && approvedHolidayRests.has(entry.date) && !ordinaryRests.has(entry.date)).map(entry => entry.date),
   ).size;
   const summary: EscalaEmployeeSummary = {
     employeeId: person.id,
     workedMinutes,
-    workDays: monthly.filter((assignment) => assignment.kind === "WORK" || assignment.kind === "DUTY").length,
+    workDays: monthly.filter(assignment => assignment.kind === "WORK" || assignment.kind === "DUTY").length,
     offDays: ordinaryRests.size + holidayOffDays,
     ...(holidayOffDays ? { holidayOffDays } : {}),
     maxStreak: 0,
@@ -150,7 +150,7 @@ export function validateEmployee(
   };
   if (person.planningEnabled === false) {
     // In clock-only mode these are preserved historical cells, never current staffing contributions.
-    if (input.generationMode !== "HOURS_ONLY" && current.some((entry) => !entry.locked && entry.kind !== "ABSENCE" && entry.kind !== "HOLIDAY"))
+    if (input.generationMode !== "HOURS_ONLY" && current.some(entry => !entry.locked && entry.kind !== "ABSENCE" && entry.kind !== "HOLIDAY"))
       issue("DISABLED_ASSIGNMENT", "Há atribuições para uma pessoa fora da geração. Remova as atribuições ou inclua a pessoa na proposta.");
     return { issues, summary };
   }
@@ -175,7 +175,7 @@ export function validateEmployee(
     }
   if (!fixedWeekend && enforceRestSpacing) {
     const { longWindows, boundaryTriples } = regularRestQuality(input, person, current, restProtection?.lockedDays);
-    const overlapsWorkbook = (date: string) => [date, addDays(date, 1), addDays(date, 2)].some((day) => !outsideWorkbook(day));
+    const overlapsWorkbook = (date: string) => [date, addDays(date, 1), addDays(date, 2)].some(day => !outsideWorkbook(day));
     for (const date of longWindows.filter(overlapsWorkbook)) {
       // Historical drafts stay readable/exportable; every newly generated proposal adopts this criterion.
       const end = addDays(date, 2);
@@ -234,9 +234,9 @@ export function validateEmployee(
   const historyStart = person.activeFrom > addDays(input.startDate, -21) ? person.activeFrom : addDays(input.startDate, -21);
   const historyEnd = addDays(input.startDate, -1);
   if (!rotationStart && historyStart <= historyEnd) {
-    const required = dateRange(historyStart, historyEnd).filter((day) => isActive(person, day));
-    const actualDates = new Set(person.history.map((assignment) => assignment.date));
-    const missing = required.some((day) => !actualDates.has(day));
+    const required = dateRange(historyStart, historyEnd).filter(day => isActive(person, day));
+    const actualDates = new Set(person.history.map(assignment => assignment.date));
+    const missing = required.some(day => !actualDates.has(day));
     if (required.length && (!person.historyKnown || missing))
       issue(
         "HISTORY_UNVERIFIED",
@@ -256,7 +256,7 @@ export function validateEmployee(
     // the continuity and weekly-minute checks below.
     if (outsideWorkbook(day)) {
       if (assignment?.kind === "OFF" || assignment?.kind === "ABSENCE" || assignment?.kind === "HOLIDAY") {
-        const crossing = allWork.find((journey) => !outsideWorkbook(journey.assignment.date) && journey.occupiedDates.includes(day));
+        const crossing = allWork.find(journey => !outsideWorkbook(journey.assignment.date) && journey.occupiedDates.includes(day));
         if (crossing) {
           const code = assignment.kind === "OFF" ? "OFF_OCCUPIED" : assignment.kind === "ABSENCE" ? "ABSENCE_OCCUPIED" : "HOLIDAY_OCCUPIED";
           const marking = assignment.kind === "OFF" ? "uma folga" : assignment.kind === "ABSENCE" ? "um afastamento" : "um feriado fechado";
@@ -277,7 +277,7 @@ export function validateEmployee(
       !person.shiftIds.includes(assignment.shiftId ?? "") &&
       manualShiftAt(person, day) !== assignment.shiftId &&
       !lockedClock &&
-      !isSaturdayClockDay(person, assignment, new Map(input.shifts.map((shift) => [shift.id, shift])))
+      !isSaturdayClockDay(person, assignment, new Map(input.shifts.map(shift => [shift.id, shift])))
     )
       issue("SHIFT_NOT_ALLOWED", "Turno não autorizado para este colaborador.", day);
     if ((assignment.kind === "DUTY") !== untimed && (assignment.kind === "DUTY" || assignment.kind === "WORK"))
@@ -300,11 +300,11 @@ export function validateEmployee(
       !preservesLegacyClosedSundayRest(input.generationMode, assignment, closedHolidays, officialClosed)
     )
       issue("HOLIDAY_CLOSURE", "A loja fecha neste feriado. Gere a proposta para marcar FE, sem usar a folga semanal nem inventar horas trabalhadas.", day);
-    if (assignment.kind === "HOLIDAY" && allWork.some((journey) => journey.occupiedDates.includes(day)))
+    if (assignment.kind === "HOLIDAY" && allWork.some(journey => journey.occupiedDates.includes(day)))
       issue("HOLIDAY_OCCUPIED", "Há uma jornada anterior entrando no feriado fechado. Ajuste o dia anterior antes de aplicar.", day);
-    if (assignment.kind === "OFF" && allWork.some((journey) => journey.assignment.date !== day && journey.occupiedDates.includes(day)))
+    if (assignment.kind === "OFF" && allWork.some(journey => journey.assignment.date !== day && journey.occupiedDates.includes(day)))
       issue("OFF_OCCUPIED", "O dia marcado como folga ainda contém trabalho de uma jornada anterior.", day);
-    if (assignment.kind === "ABSENCE" && allWork.some((journey) => journey.occupiedDates.includes(day)))
+    if (assignment.kind === "ABSENCE" && allWork.some(journey => journey.occupiedDates.includes(day)))
       issue(
         "ABSENCE_OCCUPIED",
         "O afastamento coincide com trabalho de uma jornada que atravessa a meia-noite. Ajuste o horário ou o dia anterior; o afastamento deve permanecer preservado.",
@@ -354,15 +354,15 @@ export function validateEmployee(
       );
   }
   const occupied = new Set([
-    ...allWork.flatMap((journey) => journey.occupiedDates),
-    ...all.filter((assignment) => assignment.kind === "DUTY").map((assignment) => assignment.date),
+    ...allWork.flatMap(journey => journey.occupiedDates),
+    ...all.filter(assignment => assignment.kind === "DUTY").map(assignment => assignment.date),
   ]);
   const civilWorkbookDates = input.scheduleWorkbookDates
-    ? new Set([...visible, ...allWork.filter((journey) => visible.has(journey.assignment.date)).flatMap((journey) => journey.occupiedDates)])
+    ? new Set([...visible, ...allWork.filter(journey => visible.has(journey.assignment.date)).flatMap(journey => journey.occupiedDates)])
     : visible;
   let sundayStreak = 0;
   const continuityEnd = all.reduce((end, assignment) => (assignment.date > end ? assignment.date : end), input.endDate);
-  for (const day of dateRange(rotationStart ?? addDays(input.startDate, -21), continuityEnd).filter((day) => dayOfWeek(day) === 6)) {
+  for (const day of dateRange(rotationStart ?? addDays(input.startDate, -21), continuityEnd).filter(day => dayOfWeek(day) === 6)) {
     const assignment = byDate.get(day);
     if (occupied.has(day)) sundayStreak++;
     else if (assignment?.kind === "OFF") sundayStreak = 0;
@@ -401,8 +401,8 @@ export function validateEmployee(
   }
   // Explain real availability once per interval. Month clipping is not partial employment.
   const absences = current
-    .filter((entry) => entry.kind === "ABSENCE" && isActive(person, entry.date) && !outsideWorkbook(entry.date))
-    .map((entry) => entry.date)
+    .filter(entry => entry.kind === "ABSENCE" && isActive(person, entry.date) && !outsideWorkbook(entry.date))
+    .map(entry => entry.date)
     .sort();
   for (let index = 0; index < absences.length; ) {
     const first = absences[index];
@@ -449,40 +449,40 @@ export function validateEmployee(
   const weeks = planningWeekDates(input);
   for (const week of weeks) {
     const start = week[0];
-    const activeWeek = week.filter((day) => isActive(person, day));
-    const active = activeWeek.filter((day) => !outsideWorkbook(day));
+    const activeWeek = week.filter(day => isActive(person, day));
+    const active = activeWeek.filter(day => !outsideWorkbook(day));
     if (!active.length) continue;
     // The saved days contribute to a real weekly ceiling, but cannot complete the workbook's 5×2 distribution.
     const wholeActiveWeek = active.length === activeWeek.length;
-    const entries = active.map((day) => byDate.get(day));
+    const entries = active.map(day => byDate.get(day));
     const minutes = minutesByWeek.get(start) ?? 0;
     const target = effectiveWeeklyMinutes(person, start, input) / 60;
     const first = planningWeekStart(start, convention),
       last = planningWeekEnd(start, convention);
     const boundaryDays =
       monthlyPeriod && week.length < 7 && (!cutover || start !== input.startDate)
-        ? dateRange(first, last).filter((day) => day < input.startDate || day > input.endDate)
+        ? dateRange(first, last).filter(day => day < input.startDate || day > input.endDate)
         : [];
-    const boundaryEntries = boundaryDays.flatMap((day) => {
+    const boundaryEntries = boundaryDays.flatMap(day => {
       const entry = byDate.get(day);
       return entry && isActive(person, day) ? [entry] : [];
     });
-    const boundaryWork = boundaryEntries.filter((entry) => entry.kind === "WORK" || entry.kind === "DUTY");
+    const boundaryWork = boundaryEntries.filter(entry => entry.kind === "WORK" || entry.kind === "DUTY");
     // Never fill missing records by inference. Once the whole week is known,
     // apply the same availability rules used within a month.
     const completeBoundary =
       boundaryDays.length > 0 && boundaryEntries.length === boundaryDays.length && active.length === week.length && entries.every(Boolean);
     const weeklyEntries = completeBoundary ? [...entries, ...boundaryEntries] : entries;
-    const boundaryDates = new Set(boundaryWork.map((entry) => entry.date));
-    const boundaryJourneys = boundaryDates.size ? journeys.filter((journey) => boundaryDates.has(journey.assignment.date)) : [];
+    const boundaryDates = new Set(boundaryWork.map(entry => entry.date));
+    const boundaryJourneys = boundaryDates.size ? journeys.filter(journey => boundaryDates.has(journey.assignment.date)) : [];
     const boundaryMinutes = boundaryJourneys.reduce((total, journey) => total + journey.minutes, 0);
     const weeklyCeiling = Math.min(target, input.policy.weeklyLimit) * 60;
     const weeklyBudget = Math.max(0, weeklyCeiling - boundaryMinutes);
     if (!untimed && target > input.policy.weeklyLimit) issue("CONTRACT_LIMIT", "Carga contratual efetiva superior ao limite normativo cadastrado.", start);
     const weekPeriod = { periodEnd: completeBoundary ? last : (week.at(-1) ?? start), ...(completeBoundary ? { periodStart: first } : {}) };
-    const work = entries.filter((entry) => entry?.kind === "WORK" || entry?.kind === "DUTY").length;
-    const offs = entries.flatMap((entry) => (entry?.kind === "OFF" ? [entry.date] : []));
-    const singleRestAllowed = canUseSingleRestDecemberWeek(input, person, week, (day) => {
+    const work = entries.filter(entry => entry?.kind === "WORK" || entry?.kind === "DUTY").length;
+    const offs = entries.flatMap(entry => (entry?.kind === "OFF" ? [entry.date] : []));
+    const singleRestAllowed = canUseSingleRestDecemberWeek(input, person, week, day => {
       const entry = byDate.get(day);
       return !entry || entry.kind === "ABSENCE" || entry.kind === "HOLIDAY" || closedDates.has(day);
     });
@@ -496,8 +496,8 @@ export function validateEmployee(
       weeklyBudget === 2520 &&
       minutes === 3024 &&
       entries.every(
-        (entry) =>
-          entry?.kind === "OFF" || (entry?.kind === "WORK" && journeys.some((journey) => journey.assignment.date === entry.date && journey.minutes === 504)),
+        entry =>
+          entry?.kind === "OFF" || (entry?.kind === "WORK" && journeys.some(journey => journey.assignment.date === entry.date && journey.minutes === 504)),
       );
     const weeklyMinutes = minutes + (completeBoundary ? boundaryMinutes : 0);
     const referenceMinutes = completeBoundary ? weeklyCeiling : weeklyBudget;
@@ -524,32 +524,32 @@ export function validateEmployee(
         );
       }
     }
-    if (entries.some((entry) => !entry)) continue;
-    const savedWork = activeWeek.filter((day) => {
+    if (entries.some(entry => !entry)) continue;
+    const savedWork = activeWeek.filter(day => {
       if (!outsideWorkbook(day)) return false;
       const kind = byDate.get(day)?.kind;
       return kind === "WORK" || kind === "DUTY";
     }).length;
-    const approvedRests = weeklyEntries.filter((entry) => entry?.kind === "HOLIDAY" && approvedHolidayRests.has(entry.date)).length;
+    const approvedRests = weeklyEntries.filter(entry => entry?.kind === "HOLIDAY" && approvedHolidayRests.has(entry.date)).length;
     const closedWeekdays = fixedWeekend
       ? [...active, ...(completeBoundary ? boundaryDays : [])].filter(
-          (day) => dayOfWeek(day) < 5 && (closedDates.has(day) || byDate.get(day)?.kind === "HOLIDAY") && !approvedHolidayRests.has(day),
+          day => dayOfWeek(day) < 5 && (closedDates.has(day) || byDate.get(day)?.kind === "HOLIDAY") && !approvedHolidayRests.has(day),
         ).length
       : weeklyEntries.filter(
-          (entry) =>
+          entry =>
             entry?.kind === "HOLIDAY" &&
             (boundaryDays.includes(entry.date) || closedHolidays.has(entry.date)) &&
             !holidayUsesSundayRest(entry.date) &&
             !approvedHolidayRests.has(entry.date),
         ).length;
     const closedSundays = weeklyEntries.filter(
-      (entry) => entry?.kind === "HOLIDAY" && holidayUsesSundayRest(entry.date) && !approvedHolidayRests.has(entry.date),
+      entry => entry?.kind === "HOLIDAY" && holidayUsesSundayRest(entry.date) && !approvedHolidayRests.has(entry.date),
     ).length;
     const firstCutoverWeek = cutover && start === input.startDate;
     const regularWork = Math.max(0, (firstCutoverWeek ? 3 : 5) - closedWeekdays),
       regularOff = Math.max(0, 2 - closedSundays);
-    const absence = weeklyEntries.some((entry) => entry?.kind === "ABSENCE");
-    const priorOff = completeBoundary ? boundaryEntries.filter((entry) => entry.kind === "OFF").length : 0;
+    const absence = weeklyEntries.some(entry => entry?.kind === "ABSENCE");
+    const priorOff = completeBoundary ? boundaryEntries.filter(entry => entry.kind === "OFF").length : 0;
     // The new month must not make up days that cannot be recovered from a
     // published opening week with a closed holiday and excess prior rest.
     const publishedExtraOff =
@@ -560,7 +560,7 @@ export function validateEmployee(
       !approvedRests &&
       closedWeekdays > 0 &&
       priorOff > regularOff &&
-      boundaryEntries.every((entry) => {
+      boundaryEntries.every(entry => {
         const published = publishedHistory.get(entry.date);
         return entry.date < input.startDate && published?.locked === true && published.kind === entry.kind && published.shiftId === entry.shiftId;
       })
@@ -572,7 +572,7 @@ export function validateEmployee(
     const enforceRestCount = wholeActiveWeek && (!limitedAvailability || (firstCutoverWeek && active.length === week.length && !absence));
     if (usesMixed42Week(input, person, start)) {
       const long = longByWeek.get(start) ?? 0;
-      const boundaryLong = boundaryJourneys.filter((journey) => isMixed42LongShift(journey.shift)).length;
+      const boundaryLong = boundaryJourneys.filter(journey => isMixed42LongShift(journey.shift)).length;
       if (long + boundaryLong > 2) {
         const neighboring = boundaryLong ? " A contagem inclui os dias de 9h já registrados no período vizinho." : "";
         issue("MIXED_42_WEEK", `A jornada mista permite até dois dias de 9h na mesma semana.${neighboring}`, start, "ERROR", weekPeriod);
@@ -614,7 +614,7 @@ export function validateEmployee(
       issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
     }
     // O afastamento substitui trabalho ou folga: os dias que sobram continuam com no máximo as folgas da semana.
-    const absentDays = weeklyEntries.filter((entry) => entry?.kind === "ABSENCE").length;
+    const absentDays = weeklyEntries.filter(entry => entry?.kind === "ABSENCE").length;
     const dueWork = Math.max(0, regularWork - absentDays);
     if (
       absentDays &&
@@ -634,14 +634,14 @@ export function validateEmployee(
       );
     }
     const fullWorkWeek = fixedWeekend
-      ? (completeBoundary || active.length === 7) && !weeklyEntries.some((entry) => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
+      ? (completeBoundary || active.length === 7) && !weeklyEntries.some(entry => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
       : !limitedAvailability;
     if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !extraRest && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) {
       const weekDays = new Set(completeBoundary ? [...active, ...boundaryDays] : active);
       issue(
         "WEEKLY_MINUTES",
         weeklyMinutesMessage(
-          journeys.filter((journey) => weekDays.has(journey.assignment.date)).map((journey) => journey.minutes),
+          journeys.filter(journey => weekDays.has(journey.assignment.date)).map(journey => journey.minutes),
           weeklyMinutes,
           target * 60,
         ),
@@ -659,12 +659,12 @@ export function validateEmployee(
       );
     if (fixedWeekend || person.offPattern !== "CONSECUTIVE") continue;
     const examinedDays = [...activeWeek, ...(completeBoundary ? boundaryDays : [])];
-    const regularRests = examinedDays.filter((day) => {
+    const regularRests = examinedDays.filter(day => {
       const kind = byDate.get(day)?.kind;
       return kind === "OFF" || (kind === "HOLIDAY" && (holidayUsesSundayRest(day) || approvedHolidayRests.has(day)));
     });
     if (regularRests.length === 2) {
-      for (const off of regularRests.filter((day) => activeWeek.includes(day) && !outsideWorkbook(day))) {
+      for (const off of regularRests.filter(day => activeWeek.includes(day) && !outsideWorkbook(day))) {
         const before = addDays(off, -1);
         const after = addDays(off, 1);
         if (isRegularRest(before) || isRegularRest(after) || (reservedOffDates.has(after) && !byDate.has(after))) continue;
@@ -677,7 +677,7 @@ export function validateEmployee(
   for (const future of person.planningFuture ?? []) {
     // Future commitments are relevant only after this plan; stale overlaps must not contradict its current grid.
     if (future.date <= input.endDate) continue;
-    if (future.kind === "OFF" && allWork.some((journey) => journey.assignment.date <= input.endDate && journey.occupiedDates.includes(future.date)))
+    if (future.kind === "OFF" && allWork.some(journey => journey.assignment.date <= input.endDate && journey.occupiedDates.includes(future.date)))
       issue("OFF_OCCUPIED", "Uma jornada deste período ocupa uma folga já publicada no próximo período.", future.date);
   }
   if (person.offPattern === "CONSECUTIVE") {

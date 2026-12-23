@@ -9,17 +9,25 @@ import { buildEscalaSchedule } from "../presentation";
 import type { EscalaEmployee, EscalaWorkspace } from "../types";
 import { buildTeamVacationAdvice, type VacationAdviceDay, vacationStartRestrictions } from "./vacation-advice";
 
-const width = 595, height = 842, margin = 34, contentWidth = width - margin * 2;
+const width = 595,
+  height = 842,
+  margin = 34,
+  contentWidth = width - margin * 2;
 const textColor = rgb(0.12, 0.18, 0.26);
 const blue = rgb(0.12, 0.27, 0.4);
 const divider = rgb(0.85, 0.88, 0.91);
-const muted = rgb(0.30, 0.36, 0.43);
+const muted = rgb(0.3, 0.36, 0.43);
 const softBlue = rgb(0.93, 0.95, 0.97);
-const green = rgb(0.10, 0.35, 0.25);
+const green = rgb(0.1, 0.35, 0.25);
 const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 const restrictionLabels = {
-  SATURDAY_START: "início no sábado", SUNDAY_START: "início no domingo", OFF: "folga", FIXED_REST: "folga fixa",
-  CLOSURE: "fechamento", HOLIDAY: "feriado", ABSENCE: "afastamento",
+  SATURDAY_START: "início no sábado",
+  SUNDAY_START: "início no domingo",
+  OFF: "folga",
+  FIXED_REST: "folga fixa",
+  CLOSURE: "fechamento",
+  HOLIDAY: "feriado",
+  ABSENCE: "afastamento",
 } as const;
 type PersonAdvice = { employee: EscalaEmployee; days: VacationAdviceDay[] };
 
@@ -39,7 +47,11 @@ function lineWrapper(font: PDFFont) {
     let line = "";
     for (const word of words) {
       if ([...word].some(character => !characters.has(character.codePointAt(0) ?? 0))) {
-        throw new EscalaError(422, "ESCALA_VACATION_FONT_UNSUPPORTED", "Um caractere do cadastro não pode ser impresso neste PDF. Confira o nome ou solicite suporte.");
+        throw new EscalaError(
+          422,
+          "ESCALA_VACATION_FONT_UNSUPPORTED",
+          "Um caractere do cadastro não pode ser impresso neste PDF. Confira o nome ou solicite suporte.",
+        );
       }
       const joined = line ? `${line} ${word}` : word;
       if (font.widthOfTextAtSize(joined, size) <= maxWidth) {
@@ -78,21 +90,28 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promi
     group.push(advice);
     sectors.set(employee.sector, group);
   }
-  const summary: [number, string][] = [[0, "Com data sugerida"], [0, "Sem sugestão, a conferir"], [0, "Só datas a evitar"]];
-  for (const people of sectors.values()) for (const { days } of people) {
-    const status = days.some(day => day.status === "suggested") ? 0 : days.some(day => day.status === "unknown") ? 1 : 2;
-    summary[status][0]++;
-  }
+  const summary: [number, string][] = [
+    [0, "Com data sugerida"],
+    [0, "Sem sugestão, a conferir"],
+    [0, "Só datas a evitar"],
+  ];
+  for (const people of sectors.values())
+    for (const { days } of people) {
+      const status = days.some(day => day.status === "suggested") ? 0 : days.some(day => day.status === "unknown") ? 1 : 2;
+      summary[status][0]++;
+    }
   const document = await PDFDocument.create();
   document.setTitle("Consulta de início de férias");
   document.registerFontkit(fontkit);
   const directory = join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts");
   const [regularBytes, boldBytes] = await Promise.all([
-    readFile(join(directory, "LiberationSans-Regular.ttf")), readFile(join(directory, "LiberationSans-Bold.ttf")),
+    readFile(join(directory, "LiberationSans-Regular.ttf")),
+    readFile(join(directory, "LiberationSans-Bold.ttf")),
   ]);
   const regular = await document.embedFont(regularBytes, { subset: true });
   const bold = await document.embedFont(boldBytes, { subset: true });
-  const wrap = lineWrapper(regular), wrapBold = lineWrapper(bold);
+  const wrap = lineWrapper(regular),
+    wrapBold = lineWrapper(bold);
   const branch = input.branchName?.trim() ? `Filial ${input.branchCode} - ${input.branchName}` : `Filial ${input.branchCode}`;
   const period = `${dateLabel(firstDate)} a ${dateLabel(lastDate)}`;
   const source = `Revisão ${revision} · ${status === "PUBLISHED" ? "Publicada" : "Rascunho salvo"}`;
@@ -116,20 +135,19 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promi
       text("COLABORADORES POR RESULTADO", 8, bold, muted);
       page.drawRectangle({ x: margin, y: y - 38, width: contentWidth, height: 46, color: softBlue });
       for (const [index, [number, label]] of summary.entries()) {
-        const x = margin + 10 + index * contentWidth / 3;
+        const x = margin + 10 + (index * contentWidth) / 3;
         page.drawText(String(number), { x, y: y - 10, size: 15, font: bold, color: blue });
         page.drawText(label, { x, y: y - 26, size: 9, font: regular, color: textColor });
       }
       y -= 51;
-      for (const line of wrap(
-        `Consulta orientativa. ${vacationStartRestrictions} Não avalia a cobertura da equipe nem aprova férias.`,
-        9, contentWidth,
-      )) text(line, 9, regular, muted);
+      for (const line of wrap(`Consulta orientativa. ${vacationStartRestrictions} Não avalia a cobertura da equipe nem aprova férias.`, 9, contentWidth))
+        text(line, 9, regular, muted);
     }
     y -= 12;
   };
 
-  const nameWidth = 174, gutter = 14;
+  const nameWidth = 174,
+    gutter = 14;
   const datesX = margin + nameWidth + gutter;
   const datesWidth = contentWidth - nameWidth - gutter;
   const sectorHeading = (lines: string[]) => {
@@ -154,19 +172,28 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promi
       const suggestions = days.filter(day => day.status === "suggested");
       const pending = days.filter(day => day.status === "unknown");
       const avoid = days.filter(day => day.status === "avoid");
-      const reasons = new Set(avoid.flatMap(day => day.reasons.flatMap(reason =>
-        reason.type === "UNKNOWN" ? [] : [restrictionLabels[reason.type]])));
+      const reasons = new Set(avoid.flatMap(day => day.reasons.flatMap(reason => (reason.type === "UNKNOWN" ? [] : [restrictionLabels[reason.type]]))));
       const name = wrapBold(`${employee.registration} - ${employee.name}`, 10, nameWidth);
       const work = wrap(employee.role, 9, nameWidth);
       const label = suggestions.length ? "Início sugerido" : pending.length ? "A conferir" : "Só datas a evitar";
       const rows = [
         ...(suggestions.length ? [{ content: suggestions.map(day => shortDay(day.date)).join(", "), color: textColor }] : []),
-        ...(pending.length ? [{
-          content: `${pending.length} ${pending.length === 1 ? "data a conferir" : "datas a conferir"}: faltam marcações ou confirmação do vínculo.`, color: muted,
-        }] : []),
-        ...(avoid.length ? [{
-          content: `Evite iniciar em ${avoid.length} ${avoid.length === 1 ? "data" : "datas"}: ${[...reasons].join(", ")}.`, color: muted,
-        }] : []),
+        ...(pending.length
+          ? [
+              {
+                content: `${pending.length} ${pending.length === 1 ? "data a conferir" : "datas a conferir"}: faltam marcações ou confirmação do vínculo.`,
+                color: muted,
+              },
+            ]
+          : []),
+        ...(avoid.length
+          ? [
+              {
+                content: `Evite iniciar em ${avoid.length} ${avoid.length === 1 ? "data" : "datas"}: ${[...reasons].join(", ")}.`,
+                color: muted,
+              },
+            ]
+          : []),
       ].flatMap(({ content, color }) => wrap(content, 9, datesWidth).map(value => ({ value, color })));
       const rowHeight = Math.max(name.length * 14 + work.length * 13, 14 + rows.length * 13) + 9;
       const headingHeight = index === 0 ? heading.length * 15 + 22 : 0;

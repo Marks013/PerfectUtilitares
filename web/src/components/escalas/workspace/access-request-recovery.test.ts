@@ -9,7 +9,12 @@ describe("bounded access and approval requests", () => {
   it("ends a hung login even when the transport ignores abort and permits a fresh attempt", async () => {
     vi.useFakeTimers();
     let release: (response: Response) => void = () => undefined;
-    const send = vi.fn<typeof fetch>(() => new Promise(resolve => { release = resolve; }));
+    const send = vi.fn<typeof fetch>(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        }),
+    );
     const pending = startOperatorSession("A", send);
     const rejected = expect(pending).rejects.toThrow("demorou");
     await vi.advanceTimersByTimeAsync(ESCALA_ACCESS_REQUEST_TIMEOUT_MS);
@@ -22,9 +27,17 @@ describe("bounded access and approval requests", () => {
   it("invalidates an explicitly cancelled login before a delayed success can be accepted", async () => {
     const abort = new AbortController();
     let release: (response: Response) => void = () => undefined;
-    const pending = startOperatorSession("A", () => new Promise(resolve => { release = resolve; }), abort.signal);
+    const pending = startOperatorSession(
+      "A",
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        }),
+      abort.signal,
+    );
     const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
-    abort.abort(); await rejected;
+    abort.abort();
+    await rejected;
     release(success());
     expect((await startOperatorSession("B", async () => success())).context.roleLabel).toBe("Filial B");
   });

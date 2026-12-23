@@ -1,12 +1,7 @@
 import { createHash } from "node:crypto";
 import { PDFDocument, type PDFImage } from "pdf-lib";
 import sharp from "sharp";
-import {
-  JPG_TO_PDF_PRINT_DPI,
-  MAX_PDF_IMAGE_BATCH_PIXELS,
-  MAX_PDF_IMAGE_PIXELS,
-  type JpgToPdfImageMode,
-} from "@/lib/pdf/constants";
+import { JPG_TO_PDF_PRINT_DPI, MAX_PDF_IMAGE_BATCH_PIXELS, MAX_PDF_IMAGE_PIXELS, type JpgToPdfImageMode } from "@/lib/pdf/constants";
 import { throwIfPdfExecutionAborted } from "@/lib/pdf/execution-abort";
 import { resolvePdfStorageKey } from "@/lib/pdf/storage";
 
@@ -47,10 +42,7 @@ export async function buildPdfFromImages({
     const pixels = width * height;
     batchPixels += pixels;
     if (pixels > MAX_PDF_IMAGE_PIXELS || batchPixels > MAX_PDF_IMAGE_BATCH_PIXELS) {
-      throw Object.assign(
-        new Error("A resolução das imagens excede o limite. Reduza as dimensões ou divida o lote."),
-        { code: "PDF_IMAGE_PIXEL_LIMIT" },
-      );
+      throw Object.assign(new Error("A resolução das imagens excede o limite. Reduza as dimensões ou divida o lote."), { code: "PDF_IMAGE_PIXEL_LIMIT" });
     }
     const rotated = (metadata.orientation ?? 0) >= 5;
     images.push({ path, width: rotated ? height : width, height: rotated ? width : height });
@@ -62,10 +54,7 @@ export async function buildPdfFromImages({
     throwIfPdfExecutionAborted();
     const dimensions =
       pageSize === "IMAGE"
-        ? ([
-            Math.max(1, imageWidth * 0.75 + margin * 2),
-            Math.max(1, imageHeight * 0.75 + margin * 2),
-          ] as [number, number])
+        ? ([Math.max(1, imageWidth * 0.75 + margin * 2), Math.max(1, imageHeight * 0.75 + margin * 2)] as [number, number])
         : imageWidth > imageHeight
           ? A4.landscape
           : A4.portrait;
@@ -81,9 +70,7 @@ export async function buildPdfFromImages({
         withoutEnlargement: true,
       });
     }
-    const jpeg = await pipeline
-      .jpeg({ chromaSubsampling: "4:4:4", mozjpeg: true, quality: imageMode === "PRINT" ? 88 : 92 })
-      .toBuffer();
+    const jpeg = await pipeline.jpeg({ chromaSubsampling: "4:4:4", mozjpeg: true, quality: imageMode === "PRINT" ? 88 : 92 }).toBuffer();
     throwIfPdfExecutionAborted();
     // Compare normalized output, including orientation, flattening and print scaling.
     const digest = createHash("sha256").update(jpeg).digest("hex");
@@ -92,10 +79,7 @@ export async function buildPdfFromImages({
       image = await document.embedJpg(jpeg);
       embeddedImages.set(digest, image);
     }
-    const scale = Math.min(
-      availableWidth / imageWidth,
-      availableHeight / imageHeight,
-    );
+    const scale = Math.min(availableWidth / imageWidth, availableHeight / imageHeight);
     const width = imageWidth * scale;
     const height = imageHeight * scale;
 

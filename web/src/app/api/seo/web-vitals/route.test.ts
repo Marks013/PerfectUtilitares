@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectOriginRequired,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectOriginRequired, type TestRouteHandler } from "@/test/api-route-contract";
 
 const mocks = vi.hoisted(() => ({ upsert: vi.fn() }));
 
@@ -21,11 +17,7 @@ describe("/api/seo/web-vitals route", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("rejects POST requests without a trusted origin", async () => {
-    await expectOriginRequired(
-      POST as unknown as TestRouteHandler,
-      "POST",
-      routePath,
-    );
+    await expectOriginRequired(POST as unknown as TestRouteHandler, "POST", routePath);
   });
 
   it("stores a valid public metric without identity data", async () => {
@@ -91,11 +83,6 @@ describe("/api/seo/web-vitals route", () => {
   });
 
   it("returns 405 for GET", async () => {
-    await expectMethodNotAllowed(
-      GET as unknown as TestRouteHandler,
-      "GET",
-      routePath,
-      "POST",
-    );
+    await expectMethodNotAllowed(GET as unknown as TestRouteHandler, "GET", routePath, "POST");
   });
 });

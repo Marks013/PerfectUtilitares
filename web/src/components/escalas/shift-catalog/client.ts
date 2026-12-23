@@ -1,20 +1,36 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 
 class CatalogRequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 export const CATALOG_REQUEST_TIMEOUT_MS = 15_000;
 
-async function bounded<T>(signal: AbortSignal | null | undefined, operation: (signal: AbortSignal) => Promise<T>,
-  timeoutMs = CATALOG_REQUEST_TIMEOUT_MS): Promise<T> {
+async function bounded<T>(
+  signal: AbortSignal | null | undefined,
+  operation: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = CATALOG_REQUEST_TIMEOUT_MS,
+): Promise<T> {
   const deadline = new AbortController();
   const combined = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
   const timer = setTimeout(() => deadline.abort(new DOMException("A consulta demorou além do esperado. Tente novamente.", "TimeoutError")), timeoutMs);
   let onAbort: () => void = () => undefined;
-  const cancelled = new Promise<never>((_, reject) => { onAbort = () => reject(combined.reason); combined.addEventListener("abort", onAbort, { once: true }); });
-  try { combined.throwIfAborted(); return await Promise.race([operation(combined), cancelled]); }
-  finally { clearTimeout(timer); combined.removeEventListener("abort", onAbort); }
+  const cancelled = new Promise<never>((_, reject) => {
+    onAbort = () => reject(combined.reason);
+    combined.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    combined.throwIfAborted();
+    return await Promise.race([operation(combined), cancelled]);
+  } finally {
+    clearTimeout(timer);
+    combined.removeEventListener("abort", onAbort);
+  }
 }
 
 async function readJson<T>(response: Response, signal: AbortSignal): Promise<T> {
@@ -24,14 +40,27 @@ async function readJson<T>(response: Response, signal: AbortSignal): Promise<T> 
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
     const error = body && typeof body === "object" && "error" in body ? body.error : null;
-    const message = error && typeof error === "object" && "message" in error && typeof error.message === "string"
-      ? error.message : "Não foi possível concluir a solicitação. Confira os dados e tente novamente.";
+    const message =
+      error && typeof error === "object" && "message" in error && typeof error.message === "string"
+        ? error.message
+        : "Não foi possível concluir a solicitação. Confira os dados e tente novamente.";
     const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : null;
-    const catalogConflict = code === "TURNO_DUPLICATE" || code === "TURNO_ARCHIVED" || code === "TURNO_CODE_LIMIT"
-      || code === "TURNO_PAYROLL_CUTOVER_PAUSED" || code === "TURNO_PAYROLL_LINK_ONLY" || code === "TURNO_PAYROLL_COPY_STALE"
-      || code === "TURNO_CODE_IN_USE" || code === "TURNO_CATALOG_STALE" || code === "TURNO_IN_USE"
-      || code === "TURNO_MAINTENANCE_BUSY" || code === "TURNO_MAINTENANCE_BLOCKED";
-    throw new CatalogRequestError(response.status, response.status === 409 && !catalogConflict ? `${message} Atualize a revisão e confira novamente.` : message);
+    const catalogConflict =
+      code === "TURNO_DUPLICATE" ||
+      code === "TURNO_ARCHIVED" ||
+      code === "TURNO_CODE_LIMIT" ||
+      code === "TURNO_PAYROLL_CUTOVER_PAUSED" ||
+      code === "TURNO_PAYROLL_LINK_ONLY" ||
+      code === "TURNO_PAYROLL_COPY_STALE" ||
+      code === "TURNO_CODE_IN_USE" ||
+      code === "TURNO_CATALOG_STALE" ||
+      code === "TURNO_IN_USE" ||
+      code === "TURNO_MAINTENANCE_BUSY" ||
+      code === "TURNO_MAINTENANCE_BLOCKED";
+    throw new CatalogRequestError(
+      response.status,
+      response.status === 409 && !catalogConflict ? `${message} Atualize a revisão e confira novamente.` : message,
+    );
   }
   if (!body || typeof body !== "object") throw new CatalogRequestError(response.status, "O servidor não confirmou a operação. Atualize e confira o resultado.");
   return body as T;

@@ -37,51 +37,108 @@ export function CatalogManagement() {
 
   async function create() {
     if (!markings || overLimit || shortMeal || busy) return;
-    await task.run("Salvando horário…", signal => catalogPost<TurnoCatalogEntryDto>("/api/escalas/turnos", {
-      action: "CREATE_CATALOG", markings,
-    }, signal), entry => {
-      setNotice(`Horário ${entry.name} cadastrado. Código automático: ${entry.code}.`);
-      reset();
-      changed();
-    }, { focusOnError: true });
+    await task.run(
+      "Salvando horário…",
+      signal =>
+        catalogPost<TurnoCatalogEntryDto>(
+          "/api/escalas/turnos",
+          {
+            action: "CREATE_CATALOG",
+            markings,
+          },
+          signal,
+        ),
+      entry => {
+        setNotice(`Horário ${entry.name} cadastrado. Código automático: ${entry.code}.`);
+        reset();
+        changed();
+      },
+      { focusOnError: true },
+    );
   }
 
-  return <>
-    {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>{task.error}</div>}
-    <ShiftRegistry key={listVersion} task={task} />
-    <details className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Cadastrar novo horário de Escalas</summary>
-    <p className={styles.muted}>Cada horário é cadastrado uma só vez no sistema. O código é automático e compartilhado por todas as empresas.</p>
-    <form className={styles.stackSmall} onSubmit={handleSubmit(create)}>
-      <fieldset className={styles.stackSmall} disabled={busy}>
-        <legend className={styles.sectionTitle}>Novo horário</legend>
-        <Field label="Preencher pelo nome do horário" hint="Opcional. Digite ou cole, por exemplo: 08:00 12:00 14:00 18:24.">{id => <input
-          id={id} className={controlClass} value={name} maxLength={48} onChange={event => {
-            const value = event.target.value;
-            setValue("name", value);
-            const match = readTurnoClockMarks(value);
-            if (match) setValue("marks", match[2] === "00:00" && match[3] === "00:00" ? [match[0], match[1], "", ""] : match);
-          }} />}</Field>
-        <div className={styles.formGrid}>
-          {labels.map((label, index) => <Field key={label} label={index === 1 && simple ? "Saída ou início do intervalo" : label}>{id => <input
-            id={id} className={controlClass} type="time" value={marks[index]} onChange={event => {
-              const next = [...marks] as [string, string, string, string];
-              next[index] = event.target.value;
-              setValue("marks", next);
-            }} />}</Field>)}
+  return (
+    <>
+      {task.error && (
+        <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>
+          {task.error}
         </div>
-        <p className={styles.muted}>{simple ? "Sem intervalo? Preencha somente Entrada e Saída." : entered && left && returned && ended
-          ? markings ? `Intervalo não remunerado: ${left} a ${returned}.` : "Confira a ordem da entrada, saída, retorno e saída final."
-          : "Preencha as quatro marcações para um horário com intervalo."}</p>
-        {markings && <p role="status">Tempo trabalhado: <strong>{durationLabel(markings)}</strong>. Limite: {TURNO_WORK_BLOCK_LIMIT_CLOCK} por período.</p>}
-        {overLimit && <p role="alert" className={styles.errorText}>Reduza o período que passa de {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>}
-        {shortMeal && <p role="alert" className={styles.errorText}>{shortMeal}</p>}
-        <button type="submit" className={primaryClass} disabled={!markings || overLimit || Boolean(shortMeal)}>Cadastrar horário</button>
-      </fieldset>
-    </form>
-    {notice && <p role="status">{notice}</p>}
-    </details>
-    <CatalogMaintenancePanel sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={changed} />
-    {task.busy && <p role="status">{task.busy}</p>}
-  </>;
+      )}
+      <ShiftRegistry key={listVersion} task={task} />
+      <details className={panelClass}>
+        <summary className={styles.disclosureTrigger}>Cadastrar novo horário de Escalas</summary>
+        <p className={styles.muted}>Cada horário é cadastrado uma só vez no sistema. O código é automático e compartilhado por todas as empresas.</p>
+        <form className={styles.stackSmall} onSubmit={handleSubmit(create)}>
+          <fieldset className={styles.stackSmall} disabled={busy}>
+            <legend className={styles.sectionTitle}>Novo horário</legend>
+            <Field label="Preencher pelo nome do horário" hint="Opcional. Digite ou cole, por exemplo: 08:00 12:00 14:00 18:24.">
+              {id => (
+                <input
+                  id={id}
+                  className={controlClass}
+                  value={name}
+                  maxLength={48}
+                  onChange={event => {
+                    const value = event.target.value;
+                    setValue("name", value);
+                    const match = readTurnoClockMarks(value);
+                    if (match) setValue("marks", match[2] === "00:00" && match[3] === "00:00" ? [match[0], match[1], "", ""] : match);
+                  }}
+                />
+              )}
+            </Field>
+            <div className={styles.formGrid}>
+              {labels.map((label, index) => (
+                <Field key={label} label={index === 1 && simple ? "Saída ou início do intervalo" : label}>
+                  {id => (
+                    <input
+                      id={id}
+                      className={controlClass}
+                      type="time"
+                      value={marks[index]}
+                      onChange={event => {
+                        const next = [...marks] as [string, string, string, string];
+                        next[index] = event.target.value;
+                        setValue("marks", next);
+                      }}
+                    />
+                  )}
+                </Field>
+              ))}
+            </div>
+            <p className={styles.muted}>
+              {simple
+                ? "Sem intervalo? Preencha somente Entrada e Saída."
+                : entered && left && returned && ended
+                  ? markings
+                    ? `Intervalo não remunerado: ${left} a ${returned}.`
+                    : "Confira a ordem da entrada, saída, retorno e saída final."
+                  : "Preencha as quatro marcações para um horário com intervalo."}
+            </p>
+            {markings && (
+              <p role="status">
+                Tempo trabalhado: <strong>{durationLabel(markings)}</strong>. Limite: {TURNO_WORK_BLOCK_LIMIT_CLOCK} por período.
+              </p>
+            )}
+            {overLimit && (
+              <p role="alert" className={styles.errorText}>
+                Reduza o período que passa de {TURNO_WORK_BLOCK_LIMIT_CLOCK}.
+              </p>
+            )}
+            {shortMeal && (
+              <p role="alert" className={styles.errorText}>
+                {shortMeal}
+              </p>
+            )}
+            <button type="submit" className={primaryClass} disabled={!markings || overLimit || Boolean(shortMeal)}>
+              Cadastrar horário
+            </button>
+          </fieldset>
+        </form>
+        {notice && <p role="status">{notice}</p>}
+      </details>
+      <CatalogMaintenancePanel sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={changed} />
+      {task.busy && <p role="status">{task.busy}</p>}
+    </>
+  );
 }

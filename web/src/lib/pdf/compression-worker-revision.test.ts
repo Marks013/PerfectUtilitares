@@ -4,11 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  currentPdfCompressionRevision,
-  pdfWorkerHeartbeatPath,
-  readPdfWorkerCompatibility,
-} from "./compression-worker-revision";
+import { currentPdfCompressionRevision, pdfWorkerHeartbeatPath, readPdfWorkerCompatibility } from "./compression-worker-revision";
 import { PDF_COMPRESSION_PROTOCOL_REVISION } from "./compression-types";
 
 const directories: string[] = [];
@@ -19,23 +15,14 @@ const originalRevision = process.env.SOURCE_REVISION;
 afterEach(async () => {
   process.env.PDF_WORKER_HEARTBEAT_PATH = originalHeartbeat;
   process.env.SOURCE_REVISION = originalRevision;
-  await Promise.all(
-    heartbeatFiles.splice(0).map((file) => rm(file, { force: true })),
-  );
-  await Promise.all(
-    directories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(heartbeatFiles.splice(0).map(file => rm(file, { force: true })));
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
 async function heartbeatFile() {
   const directory = await mkdtemp(path.join(tmpdir(), "pdf-worker-revision-"));
   directories.push(directory);
-  process.env.PDF_WORKER_HEARTBEAT_PATH = path.join(
-    directory,
-    `heartbeat-${randomUUID()}.json`,
-  );
+  process.env.PDF_WORKER_HEARTBEAT_PATH = path.join(directory, `heartbeat-${randomUUID()}.json`);
   const file = pdfWorkerHeartbeatPath();
   heartbeatFiles.push(file);
   await mkdir(path.dirname(file), { recursive: true });

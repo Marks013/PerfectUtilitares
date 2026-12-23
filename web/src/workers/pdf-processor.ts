@@ -1,15 +1,11 @@
 import { chmod, rm } from "node:fs/promises";
-import {
-  currentPdfCompressionProtocolRevision,
-  currentPdfCompressionRevision,
-} from "@/lib/pdf/compression-worker-revision";
+import { currentPdfCompressionProtocolRevision, currentPdfCompressionRevision } from "@/lib/pdf/compression-worker-revision";
 import { createPdfProcessorServer, drainPdfProcessorServer } from "@/lib/pdf/processor-server";
 
 const socketPath = process.env.PDF_PROCESSOR_SOCKET?.trim();
 if (!socketPath) throw new Error("PDF_PROCESSOR_SOCKET ausente.");
 // A credential here would defeat the isolation: refuse to start with one.
-const forbidden = ["DATABASE_URL", "RESEND_API_KEY", "SMTP_PASSWORD", "PASSWORD_RECOVERY_SECRET_FILE", "AUTH_SECRET"]
-  .filter((name) => process.env[name]);
+const forbidden = ["DATABASE_URL", "RESEND_API_KEY", "SMTP_PASSWORD", "PASSWORD_RECOVERY_SECRET_FILE", "AUTH_SECRET"].filter(name => process.env[name]);
 if (process.env.NODE_ENV === "production" && forbidden.length) {
   throw new Error(`O processador de PDF não pode receber credenciais: ${forbidden.join(", ")}.`);
 }

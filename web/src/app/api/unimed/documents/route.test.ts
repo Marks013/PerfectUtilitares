@@ -19,9 +19,8 @@ vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
 }));
 
-vi.mock("@/lib/unimed/document-pdf", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/unimed/document-pdf")>();
+vi.mock("@/lib/unimed/document-pdf", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/unimed/document-pdf")>();
   return {
     ...actual,
     queueUnimedDocumentPdf: mocks.queueUnimedDocumentPdf,
@@ -99,9 +98,7 @@ describe("Unimed documents API", () => {
   });
 
   it("checks same-origin before document permission", async () => {
-    const response = await POST(
-      documentRequest(validInput, { origin: "https://attacker.test" }),
-    );
+    const response = await POST(documentRequest(validInput, { origin: "https://attacker.test" }));
 
     expect(response.status).toBe(403);
     expect(mocks.requireUnimedAccess).not.toHaveBeenCalled();
@@ -111,10 +108,7 @@ describe("Unimed documents API", () => {
   it("requires GENERATE_DOCUMENT permission", async () => {
     mocks.requireUnimedAccess.mockResolvedValue({
       ok: false,
-      response: Response.json(
-        { error: { code: "UNIMED_FORBIDDEN" } },
-        { status: 403 },
-      ),
+      response: Response.json({ error: { code: "UNIMED_FORBIDDEN" } }, { status: 403 }),
     });
 
     const response = await POST(documentRequest(validInput));
@@ -125,9 +119,7 @@ describe("Unimed documents API", () => {
   });
 
   it("enforces JSON content type and 8KB body limit", async () => {
-    const wrongType = await POST(
-      documentRequest(validInput, { contentType: "text/plain" }),
-    );
+    const wrongType = await POST(documentRequest(validInput, { contentType: "text/plain" }));
     const oversized = await POST(
       documentRequest(validInput, {
         contentLength: String(8 * 1024 + 1),
@@ -140,13 +132,9 @@ describe("Unimed documents API", () => {
   });
 
   it("requires explicit confirmation and rejects unsupported reasons with 422", async () => {
-    const missingConfirmation = await POST(
-      documentRequest({ ...validInput, confirmed: false }),
-    );
+    const missingConfirmation = await POST(documentRequest({ ...validInput, confirmed: false }));
     mocks.findReason.mockResolvedValueOnce({ documentKind: "NONE" });
-    const unsupportedReason = await POST(
-      documentRequest({ ...validInput, reasonCode: 3 }),
-    );
+    const unsupportedReason = await POST(documentRequest({ ...validInput, reasonCode: 3 }));
 
     expect(missingConfirmation.status).toBe(400);
     await expect(missingConfirmation.json()).resolves.toMatchObject({
@@ -160,9 +148,7 @@ describe("Unimed documents API", () => {
   });
 
   it("requires selected dependents for a dependent exclusion document", async () => {
-    const response = await POST(
-      documentRequest({ ...validInput, dependentIds: [], reasonCode: 1 }),
-    );
+    const response = await POST(documentRequest({ ...validInput, dependentIds: [], reasonCode: 1 }));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
@@ -184,9 +170,7 @@ describe("Unimed documents API", () => {
     const response = await POST(documentRequest({ ...validInput, reasonCode }));
 
     expect(response.status).toBe(202);
-    expect(mocks.queueUnimedDocumentPdf).toHaveBeenCalledWith(
-      expect.objectContaining({ documentKind, reasonCode }),
-    );
+    expect(mocks.queueUnimedDocumentPdf).toHaveBeenCalledWith(expect.objectContaining({ documentKind, reasonCode }));
   });
 
   it("queues PDF conversion without returning DOCX or beneficiary data", async () => {
@@ -277,9 +261,7 @@ describe("Unimed documents API", () => {
   });
 
   it("returns safe structured template errors", async () => {
-    mocks.queueUnimedDocumentPdf.mockRejectedValue(
-      new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_UNVERIFIED", 503),
-    );
+    mocks.queueUnimedDocumentPdf.mockRejectedValue(new UnimedDocumentError("UNIMED_DOCUMENT_TEMPLATE_UNVERIFIED", 503));
 
     const response = await POST(documentRequest(validInput));
     const text = await response.text();
@@ -291,11 +273,7 @@ describe("Unimed documents API", () => {
 
   it("returns a safe structured error when the PDF queue is unavailable", async () => {
     mocks.queueUnimedDocumentPdf.mockRejectedValue(
-      new UnimedDocumentPdfError(
-        "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
-        503,
-        "A conversão está temporariamente indisponível.",
-      ),
+      new UnimedDocumentPdfError("UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE", 503, "A conversão está temporariamente indisponível."),
     );
 
     const response = await POST(documentRequest(validInput));
@@ -307,9 +285,7 @@ describe("Unimed documents API", () => {
   });
 
   it("does not expose unexpected errors or PII", async () => {
-    mocks.queueUnimedDocumentPdf.mockRejectedValue(
-      new Error("Pessoa Privada 52998224725 /secret/template.docx"),
-    );
+    mocks.queueUnimedDocumentPdf.mockRejectedValue(new Error("Pessoa Privada 52998224725 /secret/template.docx"));
 
     const response = await POST(documentRequest(validInput));
     const text = await response.text();

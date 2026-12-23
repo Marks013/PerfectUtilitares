@@ -14,23 +14,15 @@ type HistoricoPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-function getParam(
-  params: Record<string, string | string[] | undefined>,
-  key: string,
-) {
+function getParam(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
   return Array.isArray(value) ? value[0] : value;
 }
 
-export default async function HistoricoPage({
-  searchParams,
-}: HistoricoPageProps) {
+export default async function HistoricoPage({ searchParams }: HistoricoPageProps) {
   const session = await auth();
 
-  if (
-    session?.user.status !== "ACTIVE" ||
-    session.user.role !== "ADMIN"
-  ) {
+  if (session?.user.status !== "ACTIVE" || session.user.role !== "ADMIN") {
     redirect("/dashboard");
   }
 
@@ -69,37 +61,23 @@ export default async function HistoricoPage({
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold app-text">Histórico</h1>
-        <p className="mt-1 text-sm app-text-muted">
-          Histórico global de validações.
-        </p>
+        <p className="mt-1 text-sm app-text-muted">Histórico global de validações.</p>
       </div>
 
       <form className="grid gap-3 app-radius-lg border app-border app-bg-card p-4 app-shadow md:grid-cols-[1fr_180px_auto]">
         <label className="block text-sm font-medium app-text">
           Busca
-          <input
-            name="q"
-            defaultValue={busca}
-            className={textFieldClass}
-            placeholder="Horário, código ou mensagem"
-          />
+          <input name="q" defaultValue={busca} className={textFieldClass} placeholder="Horário, código ou mensagem" />
         </label>
         <label className="block text-sm font-medium app-text">
           Status
-          <select
-            name="status"
-            defaultValue={status}
-            className={textFieldClass}
-          >
+          <select name="status" defaultValue={status} className={textFieldClass}>
             <option value="todos">Todos</option>
             <option value="validas">Válidas</option>
             <option value="invalidas">Inválidas</option>
           </select>
         </label>
-        <button
-          type="submit"
-          className="self-end app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action"
-        >
+        <button type="submit" className="self-end app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action">
           Filtrar
         </button>
       </form>
@@ -109,7 +87,7 @@ export default async function HistoricoPage({
       </div>
 
       <JornadaHistoryTable
-        items={historico.map((item) => ({
+        items={historico.map(item => ({
           id: item.id,
           createdAt: item.createdAt.toISOString(),
           horariosNormalizado: item.horariosNormalizado,

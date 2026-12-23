@@ -60,13 +60,13 @@ export function previewOperatorBranchAccess(grants: readonly BranchGrant[], acti
         id: previewId,
         tenantId: previewId,
         active,
-        branchGrants: grants.map((grant) => ({ ...grant, operatorId: previewId, tenantId: previewId })),
+        branchGrants: grants.map(grant => ({ ...grant, operatorId: previewId, tenantId: previewId })),
       },
     },
     "workspace.read",
   );
   const readable = new Set(scope.kind === "branches" ? scope.branchCodes : []);
-  return grants.map((grant) => {
+  return grants.map(grant => {
     const branch = canonicalBranchCode(grant.branchCode);
     const availability = !branch
       ? "Informe o código da filial."
@@ -84,8 +84,8 @@ export function previewOperatorBranchAccess(grants: readonly BranchGrant[], acti
     const requirements = grant.active
       ? actionRequirements.flatMap(([action, ...dependencies]) => {
           if (!grant.capabilities.includes(action)) return [];
-          const missing = dependencies.filter((capability) => !grant.capabilities.includes(capability));
-          return missing.length ? [`${capabilityLabels[action]} requer: ${missing.map((capability) => capabilityLabels[capability]).join("; ")}.`] : [];
+          const missing = dependencies.filter(capability => !grant.capabilities.includes(capability));
+          return missing.length ? [`${capabilityLabels[action]} requer: ${missing.map(capability => capabilityLabels[capability]).join("; ")}.`] : [];
         })
       : [];
     return { availability, requirements };
@@ -95,11 +95,11 @@ export function previewOperatorBranchAccess(grants: readonly BranchGrant[], acti
 export function operatorBranchGrantsForCommand(
   grants: EscalaOperatorView["branchGrants"],
 ): Extract<EscalaOperatorAdminHttpCommand, { action: "REPLACE_BRANCH_GRANTS" }>["branchGrants"] {
-  return grants.map((grant) => ({
+  return grants.map(grant => ({
     branchCode: grant.branchCode,
     active: grant.active,
-    capabilities: grant.capabilities.map((capability) => {
-      const allowed = ESCALA_OPERATOR_CAPABILITIES.find((value) => value === capability);
+    capabilities: grant.capabilities.map(capability => {
+      const allowed = ESCALA_OPERATOR_CAPABILITIES.find(value => value === capability);
       if (!allowed)
         throw new Error(
           `A filial ${grant.branchCode || "sem código"} contém a permissão ${capability}, que não pode ser concedida a operadores. A seleção foi preservada; confira o cadastro antes de substituir as permissões.`,
@@ -129,7 +129,7 @@ function OperatorEditor({
       username: operator?.username ?? "",
       displayName: operator?.displayName ?? "",
       active: operator?.active ?? true,
-      grants: operator?.branchGrants.map((grant) => ({ ...grant, capabilities: [...grant.capabilities], key: grant.branchCode })) ?? [],
+      grants: operator?.branchGrants.map(grant => ({ ...grant, capabilities: [...grant.capabilities], key: grant.branchCode })) ?? [],
     },
   });
   const { username, displayName, active, grants } = useWatch({ control }) as EditorValues;
@@ -157,7 +157,7 @@ function OperatorEditor({
       setError("Preencha o nome de entrada e o nome de exibição.");
       return false;
     }
-    if (!operator && grants.some((grant) => !grant.branchCode.trim())) {
+    if (!operator && grants.some(grant => !grant.branchCode.trim())) {
       setError("Informe o código de cada filial antes de cadastrar.");
       return false;
     }
@@ -166,7 +166,7 @@ function OperatorEditor({
   };
   const branchName = (grant: BranchGrant, index: number) => grant.branchCode.trim() || `nova ${index + 1}`;
   const change = (at: number, next: (grant: BranchGrant) => Partial<BranchGrant>) =>
-    setGrants((previous) => previous.map((grant, index) => (index === at ? { ...grant, ...next(grant) } : grant)));
+    setGrants(previous => previous.map((grant, index) => (index === at ? { ...grant, ...next(grant) } : grant)));
   return (
     <div className={styles.stackSmall}>
       <form
@@ -182,16 +182,10 @@ function OperatorEditor({
       >
         <fieldset disabled={busy || grantsDirty} className={styles.formGrid}>
           <Field label="Nome usado para entrar">
-            {(id) => (
-              <input id={id} {...register("username")} className={controlClass} required maxLength={160} autoComplete="off" />
-            )}
+            {id => <input id={id} {...register("username")} className={controlClass} required maxLength={160} autoComplete="off" />}
           </Field>
-          <Field label="Nome de exibição">
-            {(id) => (
-              <input id={id} {...register("displayName")} className={controlClass} required maxLength={120} />
-            )}
-          </Field>
-          <Check label="Acesso ativo" checked={active} onChange={(value) => setValue("active", value)} />
+          <Field label="Nome de exibição">{id => <input id={id} {...register("displayName")} className={controlClass} required maxLength={120} />}</Field>
+          <Check label="Acesso ativo" checked={active} onChange={value => setValue("active", value)} />
         </fieldset>
         {error && (
           <p role="alert" className={styles.errorText}>
@@ -217,23 +211,23 @@ function OperatorEditor({
                   {grants.map((grant, index) => (
                     <th scope="col" key={grant.key}>
                       <Field label={`Código da filial ${index + 1}`}>
-                        {(id) => (
+                        {id => (
                           <input
                             id={id}
                             className={controlClass}
                             required
                             maxLength={160}
                             value={grant.branchCode}
-                            onChange={(event) => change(index, () => ({ branchCode: event.target.value }))}
+                            onChange={event => change(index, () => ({ branchCode: event.target.value }))}
                           />
                         )}
                       </Field>
-                      <Check label="Vínculo ativo" checked={grant.active} onChange={(value) => change(index, () => ({ active: value }))} />
+                      <Check label="Vínculo ativo" checked={grant.active} onChange={value => change(index, () => ({ active: value }))} />
                       <button
                         type="button"
                         className={buttonClass}
                         aria-label={`Retirar a filial ${branchName(grant, index)} desta seleção`}
-                        onClick={() => setGrants((previous) => previous.filter((_, at) => at !== index))}
+                        onClick={() => setGrants(previous => previous.filter((_, at) => at !== index))}
                       >
                         Retirar
                       </button>
@@ -241,7 +235,7 @@ function OperatorEditor({
                   ))}
                 </tr>
               </thead>
-              {operatorCapabilityGroups.map((group) => (
+              {operatorCapabilityGroups.map(group => (
                 <tbody key={group.label}>
                   <tr>
                     <th scope="rowgroup" colSpan={grants.length + 1}>
@@ -249,7 +243,7 @@ function OperatorEditor({
                       {"hint" in group && <p>{group.hint}</p>}
                     </th>
                   </tr>
-                  {group.capabilities.map((capability) => (
+                  {group.capabilities.map(capability => (
                     <tr key={capability}>
                       <th scope="row">{capabilityLabels[capability]}</th>
                       {grants.map((grant, index) => (
@@ -259,10 +253,10 @@ function OperatorEditor({
                             className={styles.checkInput}
                             aria-label={`${capabilityLabels[capability]} · filial ${branchName(grant, index)}`}
                             checked={grant.capabilities.includes(capability)}
-                            onChange={(event) => {
+                            onChange={event => {
                               const enabled = event.target.checked;
-                              change(index, (item) => ({
-                                capabilities: enabled ? [...item.capabilities, capability] : item.capabilities.filter((value) => value !== capability),
+                              change(index, item => ({
+                                capabilities: enabled ? [...item.capabilities, capability] : item.capabilities.filter(value => value !== capability),
                               }));
                             }}
                           />
@@ -284,7 +278,7 @@ function OperatorEditor({
             </p>
             {accessPreview[index].requirements.length > 0 && (
               <ul>
-                {accessPreview[index].requirements.map((note) => (
+                {accessPreview[index].requirements.map(note => (
                   <li key={note}>{note}</li>
                 ))}
               </ul>
@@ -296,7 +290,7 @@ function OperatorEditor({
             type="button"
             className={buttonClass}
             disabled={grants.length >= 256}
-            onClick={() => setGrants((previous) => [...previous, { key: crypto.randomUUID(), branchCode: "", active: true, capabilities: [] }])}
+            onClick={() => setGrants(previous => [...previous, { key: crypto.randomUUID(), branchCode: "", active: true, capabilities: [] }])}
           >
             Adicionar filial
           </button>
@@ -305,7 +299,7 @@ function OperatorEditor({
               type="button"
               className={primaryClass}
               onClick={() => {
-                if (grants.some((grant) => !grant.branchCode.trim())) {
+                if (grants.some(grant => !grant.branchCode.trim())) {
                   setError("Informe o código de cada filial antes de salvar.");
                   return;
                 }
@@ -362,8 +356,8 @@ function Administration() {
     mutationFn: (command: EscalaOperatorAdminHttpCommand) => requestAdministration(command, lifetime.current.signal),
     onSuccess: (result, command) => {
       if (command.action === "CREATE_OPERATOR") {
-        const previousIds = new Set(queryClient.getQueryData<EscalaAdministrationView>(adminKey)?.operators.map((item) => item.id));
-        const created = result.operators.find((item) => !previousIds.has(item.id));
+        const previousIds = new Set(queryClient.getQueryData<EscalaAdministrationView>(adminKey)?.operators.map(item => item.id));
+        const created = result.operators.find(item => !previousIds.has(item.id));
         if (created) setSelected(created.id);
       }
       queryClient.setQueryData(adminKey, result);
@@ -380,7 +374,8 @@ function Administration() {
   const busy = list.isFetching || change.isPending;
   const failure = change.isError ? change.error : !busy && list.isError ? list.error : null;
   const error = failure ? describeAccessError(failure) : "";
-  const notice = busy || failure ? "" : change.isSuccess ? "Alteração confirmada. Confira a lista atualizada abaixo." : list.isSuccess ? "Acessos carregados." : "";
+  const notice =
+    busy || failure ? "" : change.isSuccess ? "Alteração confirmada. Confira a lista atualizada abaixo." : list.isSuccess ? "Acessos carregados." : "";
 
   function send(command: EscalaOperatorAdminHttpCommand) {
     if (running.current || list.isFetching) return;
@@ -394,12 +389,12 @@ function Administration() {
     void list.refetch();
   }
 
-  const operator = view?.operators.find((item) => item.id === selected);
+  const operator = view?.operators.find(item => item.id === selected);
   const open = selected !== null && Boolean(view) && (selected === NEW || Boolean(operator));
   const close = () => {
     setSelected(null);
     setEditingDirty(false);
-    setEditorReset((value) => value + 1);
+    setEditorReset(value => value + 1);
   };
   const scoped = view?.policy.mode === "SCOPED";
   const feedback = (
@@ -465,14 +460,14 @@ function Administration() {
                   </tr>
                 </thead>
                 <tbody>
-                  {view.operators.map((item) => (
+                  {view.operators.map(item => (
                     <tr key={item.id}>
                       <th scope="row">{item.displayName}</th>
                       <td>{item.username}</td>
                       <td>
                         {item.branchGrants
-                          .filter((grant) => grant.active)
-                          .map((grant) => grant.branchCode)
+                          .filter(grant => grant.active)
+                          .map(grant => grant.branchCode)
                           .join(", ") || "Nenhuma"}
                       </td>
                       <td>{item.active ? "Ativo" : "Inativo"}</td>

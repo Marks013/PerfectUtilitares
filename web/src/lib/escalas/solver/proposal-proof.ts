@@ -3,8 +3,15 @@ import { EscalaError } from "../errors";
 import { stableEscalaJson } from "../operational-input-policy";
 import type { EscalaInput } from "../types";
 
-export type EscalaProposalScope = { tenantId: string; principal: string; session: string;
-  workspaceId: string; revision: number; approvalId: string | null; accessVersion: string };
+export type EscalaProposalScope = {
+  tenantId: string;
+  principal: string;
+  session: string;
+  workspaceId: string;
+  revision: number;
+  approvalId: string | null;
+  accessVersion: string;
+};
 function secret() {
   const value = process.env.UNIMED_ACCESS_COOKIE_SECRET?.trim();
   if (!value || value.length < 32) throw new EscalaError(503, "ESCALA_ACCESS_UNAVAILABLE", "A assinatura de propostas não está disponível.");
@@ -25,8 +32,14 @@ export function verifyEscalaProposal(proof: string, scope: EscalaProposalScope, 
     const received = Buffer.from(signature);
     if (expected.length !== received.length || !timingSafeEqual(expected, received)) throw new Error("signature");
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-    valid = payload.v === 1 && payload.expires > now && payload.expires <= now + 15 * 60_000
-      && payload.hash === digest(input) && stableEscalaJson(payload.scope) === stableEscalaJson(scope);
-  } catch { valid = false; }
+    valid =
+      payload.v === 1 &&
+      payload.expires > now &&
+      payload.expires <= now + 15 * 60_000 &&
+      payload.hash === digest(input) &&
+      stableEscalaJson(payload.scope) === stableEscalaJson(scope);
+  } catch {
+    valid = false;
+  }
   if (!valid) throw new EscalaError(409, "ESCALA_PROPOSAL_INVALID", "A proposta expirou ou não corresponde a este acesso e revisão. Gere outra proposta.");
 }

@@ -7,7 +7,10 @@ const db = vi.hoisted(() => {
 });
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
-afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
 it("previews both counts without reading session tokens or deleting data", async () => {
   db.escalaSolveOperation.count.mockResolvedValue(120);
   db.escalaModuleSession.count.mockResolvedValue(9);
@@ -28,10 +31,13 @@ it("bounds each pass across owners, rechecks expiry and final states and is safe
   expect(await cleanupExpiredEscalaOperations()).toEqual({ solves: 1, sessions: 1 });
   expect(await cleanupExpiredEscalaOperations()).toEqual({ solves: 0, sessions: 0 });
   for (const [model, table] of Object.entries(db)) {
-    const where = model === "escalaSolveOperation" ? {
-      state: { in: ["CANCELLED", "COMPLETED", "FAILED", "TIMED_OUT"] },
-      expiresAt: { lt: new Date("2027-01-30T00:00:00Z") },
-    } : { expiresAt: { lt: new Date("2027-01-01T00:00:00Z") } };
+    const where =
+      model === "escalaSolveOperation"
+        ? {
+            state: { in: ["CANCELLED", "COMPLETED", "FAILED", "TIMED_OUT"] },
+            expiresAt: { lt: new Date("2027-01-30T00:00:00Z") },
+          }
+        : { expiresAt: { lt: new Date("2027-01-01T00:00:00Z") } };
     expect(table.findMany).toHaveBeenCalledWith({ where, orderBy: [{ expiresAt: "asc" }, { id: "asc" }], select: { id: true }, take: 100 });
     expect(table.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { ...where, id: { in: ["a", "b"] } } });
   }

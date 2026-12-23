@@ -10,18 +10,22 @@ export const invitationDesigns = [
   { name: "Minimalista", cover: "NONE", preset: "ELEGANT", accent: "BLUE", typography: "CLASSIC", layout: "POSTCARD", alignment: "CENTER" },
 ] as const;
 
-export function applyDesign(theme: PresenceTheme, design: typeof invitationDesigns[number]): PresenceTheme {
+export function applyDesign(theme: PresenceTheme, design: (typeof invitationDesigns)[number]): PresenceTheme {
   const { cover, preset, accent, typography, layout, alignment } = design;
-  return { ...theme, cover, preset, accent, typography, layout, alignment,
-    coverPhotoId: undefined, focusX: undefined, focusY: undefined, zoom: undefined };
+  return { ...theme, cover, preset, accent, typography, layout, alignment, coverPhotoId: undefined, focusX: undefined, focusY: undefined, zoom: undefined };
 }
 
 const defaultZone = "America/Sao_Paulo";
 
 export function eventLocalTime(instant: string | Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
   }).formatToParts(new Date(instant));
   const fields = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
   return `${fields.year}-${fields.month}-${fields.day}T${fields.hour}:${fields.minute}`;
@@ -57,7 +61,7 @@ export function invitationDraft(detail?: PresenceEventDetail, duplicate = false,
     return `${eventLocalTime(new Date(now + days * day), timeZone).slice(0, 10)}T18:00`;
   }
   return {
-    title: duplicate && detail ? `${detail.title.slice(0, 112)} (cópia)` : detail?.title ?? "",
+    title: duplicate && detail ? `${detail.title.slice(0, 112)} (cópia)` : (detail?.title ?? ""),
     eventSlug: source?.eventSlug ?? "",
     description: detail?.description ?? "",
     startsAt: source ? eventLocalTime(source.startsAt, timeZone) : suggestedDate(30),

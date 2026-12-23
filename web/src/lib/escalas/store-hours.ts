@@ -19,9 +19,10 @@ export function fitsStoreClosing(shift: EscalaShift, closing: number): boolean {
 
 export function storeClosingIssueMessage(input: Pick<EscalaInput, "branchCode" | "storeClosingMinutes">, shift?: EscalaShift): string {
   const finish = shift && Math.max(...shift.segments.map(segment => segment.end));
-  const ending = finish !== undefined && Number.isFinite(finish)
-    ? `O horário termina às ${escalaDuration(finish % 1440)}${finish >= 1440 ? " do dia seguinte" : ""}.`
-    : "O horário termina após o fechamento.";
+  const ending =
+    finish !== undefined && Number.isFinite(finish)
+      ? `O horário termina às ${escalaDuration(finish % 1440)}${finish >= 1440 ? " do dia seguinte" : ""}.`
+      : "O horário termina após o fechamento.";
   return `${ending} O fechamento configurado é às ${storeClosingLabel(input)}.`;
 }
 
@@ -34,10 +35,18 @@ export function workAfterStoreClosing(input: EscalaInput): EscalaInput["assignme
   return input.assignments.filter(day => {
     const person = people.get(day.employeeId);
     const shift = shifts.get(day.shiftId ?? "");
-    return day.kind === "WORK" && day.date >= input.startDate && day.date <= input.endDate && !history.has(day.date)
-      && person && isEscalaPlanningParticipant(person) && day.date >= person.activeFrom
-      && (!person.activeUntil || day.date <= person.activeUntil)
-      && shift && !fitsStoreClosing(shift, closing);
+    return (
+      day.kind === "WORK" &&
+      day.date >= input.startDate &&
+      day.date <= input.endDate &&
+      !history.has(day.date) &&
+      person &&
+      isEscalaPlanningParticipant(person) &&
+      day.date >= person.activeFrom &&
+      (!person.activeUntil || day.date <= person.activeUntil) &&
+      shift &&
+      !fitsStoreClosing(shift, closing)
+    );
   });
 }
 

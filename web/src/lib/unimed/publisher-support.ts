@@ -1,10 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import type {
-  ParsedAddress,
-  ParsedBeneficiary,
-  ParsedInvoiceItem,
-  ParsedUnimedSource,
-} from "@/lib/unimed/importer";
+import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem, ParsedUnimedSource } from "@/lib/unimed/importer";
 import type { CoreImportSource } from "@/lib/unimed/publisher-maintenance";
 import type { UnimedReconciliation } from "@/lib/unimed/reconcile";
 
@@ -65,9 +60,7 @@ export function dateOnly(value: string) {
 }
 
 export function sourceWarningCount<T>(source: ParsedUnimedSource<T>) {
-  return source.diagnostics.filter(
-    (diagnostic) => diagnostic.severity === "WARNING",
-  ).length;
+  return source.diagnostics.filter(diagnostic => diagnostic.severity === "WARNING").length;
 }
 
 export function sourceSummary<T>(source: ParsedUnimedSource<T>) {
@@ -97,24 +90,15 @@ export function readSnapshot<T>(payload: Prisma.JsonValue): ParsedUnimedSource<T
     !("checksum" in payload) ||
     typeof payload.checksum !== "string"
   ) {
-    throw new UnimedPublishError(
-      "IMPORT_REJECTED",
-      "O snapshot normalizado da competência está inválido.",
-    );
+    throw new UnimedPublishError("IMPORT_REJECTED", "O snapshot normalizado da competência está inválido.");
   }
   return payload as unknown as ParsedUnimedSource<T>;
 }
 
-export function requireMapValue<K, V>(
-  map: ReadonlyMap<K, V>,
-  key: K,
-): V {
+export function requireMapValue<K, V>(map: ReadonlyMap<K, V>, key: K): V {
   const value = map.get(key);
   if (value === undefined) {
-    throw new UnimedPublishError(
-      "IMPORT_REJECTED",
-      "A publicação encontrou dados internos inconsistentes.",
-    );
+    throw new UnimedPublishError("IMPORT_REJECTED", "A publicação encontrou dados internos inconsistentes.");
   }
   return value;
 }

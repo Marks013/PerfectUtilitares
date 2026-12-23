@@ -9,7 +9,7 @@ import { newEmployee, newInput } from "../workspace/workspace-model";
 // Keep real markup and event handlers while exercising consultation state without a DOM dependency.
 const state = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, refs: [] as { current: unknown }[], refCursor: 0 }));
 vi.mock("react", async original => ({
-  ...await original<typeof import("react")>(),
+  ...(await original<typeof import("react")>()),
   useId: () => "vacation",
   useMemo: <T,>(create: () => T) => create(),
   useEffect: () => undefined,
@@ -21,20 +21,36 @@ vi.mock("react", async original => ({
   useState: <T,>(initial: T) => {
     const slot = state.cursor++;
     if (!(slot in state.values)) state.values[slot] = initial;
-    return [state.values[slot], (value: T) => { state.values[slot] = value; }];
+    return [
+      state.values[slot],
+      (value: T) => {
+        state.values[slot] = value;
+      },
+    ];
   },
 }));
 
 const fixture = () => {
   const input = newInput("01", "Filial sintética", "2026-12", 42);
   const employee = {
-    ...newEmployee(42, "clock"), id: "person", registration: "1", name: "Pessoa sintética",
-    activeFrom: "2020-01-01", sector: "Caixa", fixedOffDays: [6 as const],
+    ...newEmployee(42, "clock"),
+    id: "person",
+    registration: "1",
+    name: "Pessoa sintética",
+    activeFrom: "2020-01-01",
+    sector: "Caixa",
+    fixedOffDays: [6 as const],
   };
   input.employees = [employee];
   input.assignments = [{ employeeId: employee.id, date: "2026-12-11", kind: "OFF" }];
   const workspace: EscalaWorkspace = {
-    id: "saved-01", revision: 4, input, status: "DRAFT", canEdit: true, canPublish: false, updatedAt: "2026-12-01",
+    id: "saved-01",
+    revision: 4,
+    input,
+    status: "DRAFT",
+    canEdit: true,
+    canPublish: false,
+    updatedAt: "2026-12-01",
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
   };
   return { input, employee, workspace };
@@ -47,14 +63,21 @@ function findControl(node: ReactNode, predicate: (props: Control) => boolean): C
   return predicate(node.props) ? node.props : findControl(node.props.children, predicate);
 }
 
-beforeEach(() => { state.values = []; state.refs = []; });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+  state.values = [];
+  state.refs = [];
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("vacation consultation", () => {
   const prepare = (scenario = fixture()) => {
     const { input, employee } = scenario;
     return () => {
-      state.cursor = 0; state.refCursor = 0;
+      state.cursor = 0;
+      state.refCursor = 0;
       return VacationAdvisor({ input, employee, initialDate: "2026-12-01", onClose: vi.fn() });
     };
   };
@@ -114,18 +137,22 @@ describe("vacation consultation", () => {
   it("labels a closed holiday with carried rest as FE*", () => {
     const scenario = fixture();
     scenario.input.assignments.push({
-      employeeId: scenario.employee.id, date: "2026-12-25", kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true,
+      employeeId: scenario.employee.id,
+      date: "2026-12-25",
+      kind: "HOLIDAY",
+      monthlyCarry: true,
+      carriedHolidayRest: true,
     });
     const html = renderToStaticMarkup(prepare(scenario)());
     const holiday = html.match(/<button[^>]*data-date="2026-12-25"[^>]*>.*?<\/button>/)?.[0];
     expect(holiday).toMatch(/data-advice="avoid".*Feriado com fechamento e folga herdada.*>FE\*<\/span>/);
   });
-
 });
 
 describe("download direto das sugestões de férias", () => {
   function renderPanel(report: Parameters<typeof VacationReportDownload>[0]) {
-    state.cursor = 0; state.refCursor = 0;
+    state.cursor = 0;
+    state.refCursor = 0;
     return VacationReportDownload(report);
   }
 
@@ -151,7 +178,8 @@ describe("download direto das sugestões de férias", () => {
     downloadButton(tree)?.onClick?.();
     await vi.waitFor(() => expect(anchor.click).toHaveBeenCalledOnce());
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/escalas/vacation-report?id=saved-01&revision=4", {
-      cache: "no-store", signal: expect.any(AbortSignal),
+      cache: "no-store",
+      signal: expect.any(AbortSignal),
     });
     expect(report.isCurrent).toHaveBeenCalledWith(workspace);
     expect(anchor.download).toBe("ferias-equipe-filial-01-r4.pdf");
@@ -162,10 +190,13 @@ describe("download direto das sugestões de férias", () => {
     let current = true;
     const report = { workspace, isCurrent: () => current };
     const createUrl = vi.spyOn(URL, "createObjectURL");
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      current = false;
-      return new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } });
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        current = false;
+        return new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } });
+      }),
+    );
     downloadButton(renderPanel(report))?.onClick?.();
     await vi.waitFor(() => expect(renderToStaticMarkup(renderPanel(report))).toContain("A revisão mudou."));
     expect(createUrl).not.toHaveBeenCalled();

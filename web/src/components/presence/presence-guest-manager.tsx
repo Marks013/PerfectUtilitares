@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  ChevronDown, Clipboard, Download, Link2, Mail, Pencil, Plus, QrCode, Save, Search, Send, Trash2, Users,
-} from "lucide-react";
+import { ChevronDown, Clipboard, Download, Link2, Mail, Pencil, Plus, QrCode, Save, Search, Send, Trash2, Users } from "lucide-react";
 import { useForm } from "react-hook-form";
 import {
   AlertDialog,
@@ -17,12 +15,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { invitationQrGraphic } from "./invitation-qr";
-import {
-  deliveryLabel,
-  rsvpLabel,
-  type PresenceEventDetail,
-  type RsvpStatus,
-} from "./presence-admin-model";
+import { deliveryLabel, rsvpLabel, type PresenceEventDetail, type RsvpStatus } from "./presence-admin-model";
 import styles from "./presence-guest-manager.module.css";
 
 type Guest = PresenceEventDetail["guests"][number];
@@ -47,7 +40,13 @@ function searchText(value: string) {
   return value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
 }
 
-function ConfirmAction({ trigger, title, description, label, onConfirm }: {
+function ConfirmAction({
+  trigger,
+  title,
+  description,
+  label,
+  onConfirm,
+}: {
   trigger: ReactNode;
   title: string;
   description: ReactNode;
@@ -72,7 +71,13 @@ function ConfirmAction({ trigger, title, description, label, onConfirm }: {
 }
 
 /** New guests clear the fields once created; saved guests are remounted when the server values change. */
-function GuestForm({ guest, busy, label, icon, onSubmit }: {
+function GuestForm({
+  guest,
+  busy,
+  label,
+  icon,
+  onSubmit,
+}: {
   guest?: Guest;
   busy: boolean;
   label: string;
@@ -84,10 +89,7 @@ function GuestForm({ guest, busy, label, icon, onSubmit }: {
     defaultValues: { name: guest?.name ?? "", email: guest?.email ?? "", guestSlug: guest?.guestSlug ?? "" },
   });
   return (
-    <form
-      className={styles.form}
-      onSubmit={handleSubmit((values) => onSubmit(values, () => reset()))}
-    >
+    <form className={styles.form} onSubmit={handleSubmit(values => onSubmit(values, () => reset()))}>
       <label>
         Nome
         <input {...register("name")} required maxLength={120} />
@@ -139,13 +141,15 @@ function PrivateLink({ link }: { link: string }) {
           spellCheck={false}
           autoComplete="off"
           value={link}
-          onFocus={(event) => event.currentTarget.select()}
+          onFocus={event => event.currentTarget.select()}
         />
         <button type="button" className={styles.button} onClick={() => void copyLink()}>
           <Clipboard aria-hidden="true" /> Copiar link
         </button>
       </div>
-      <p role="status" className={styles.secondaryText}>{feedback}</p>
+      <p role="status" className={styles.secondaryText}>
+        {feedback}
+      </p>
       {qr ? (
         <details className={styles.qr}>
           <summary className={styles.button}>
@@ -153,12 +157,7 @@ function PrivateLink({ link }: { link: string }) {
             <ChevronDown aria-hidden="true" className={styles.chevron} />
           </summary>
           <div className={styles.qrPreview}>
-            <svg
-              viewBox={`0 0 ${qr.size} ${qr.size}`}
-              shapeRendering="crispEdges"
-              role="img"
-              aria-label="QR Code do link privado do convite"
-            >
+            <svg viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" role="img" aria-label="QR Code do link privado do convite">
               <rect width={qr.size} height={qr.size} fill="#fff" />
               <path d={qr.path} fill="#000" />
             </svg>
@@ -174,16 +173,7 @@ function PrivateLink({ link }: { link: string }) {
   );
 }
 
-export function PresenceGuestManager({
-  detail,
-  busy,
-  latestLink,
-  onCreate,
-  onSave,
-  onAction,
-  onSend,
-  onRetry,
-}: PresenceGuestManagerProps) {
+export function PresenceGuestManager({ detail, busy, latestLink, onCreate, onSave, onAction, onSend, onRetry }: PresenceGuestManagerProps) {
   const id = useId();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<RsvpStatus | "ALL">("ALL");
@@ -193,16 +183,14 @@ export function PresenceGuestManager({
   const expired = Date.parse(detail.confirmationDeadline) < Date.now();
   const published = detail.status === "PUBLISHED" && !expired;
   const term = searchText(search.trim());
-  const visibleGuests = detail.guests.filter((guest) =>
-    (filter === "ALL" || filter === guest.rsvpStatus)
-    && [guest.name, guest.email ?? "", guest.guestSlug].some((value) => searchText(value).includes(term)),
+  const visibleGuests = detail.guests.filter(
+    guest =>
+      (filter === "ALL" || filter === guest.rsvpStatus) && [guest.name, guest.email ?? "", guest.guestSlug].some(value => searchText(value).includes(term)),
   );
-  const emailGuests = visibleGuests.filter((guest) => guest.email);
-  const eligibleIds = emailGuests
-    .filter((guest) => includeResponded || guest.rsvpStatus === "PENDING")
-    .map((guest) => guest.id);
+  const emailGuests = visibleGuests.filter(guest => guest.email);
+  const eligibleIds = emailGuests.filter(guest => includeResponded || guest.rsvpStatus === "PENDING").map(guest => guest.id);
   const eligibleSet = new Set(eligibleIds);
-  const selectedIds = selection.filter((guestId) => eligibleSet.has(guestId));
+  const selectedIds = selection.filter(guestId => eligibleSet.has(guestId));
 
   return (
     <div className={styles.manager}>
@@ -230,8 +218,8 @@ export function PresenceGuestManager({
         </div>
         {detail.guests.length > 0 ? (
           <p className={styles.qrHint}>
-            Para gerar um novo QR individual, abra “Editar convite” na pessoa desejada e selecione “Renovar link”.
-            A renovação invalida o link e o QR anteriores.
+            Para gerar um novo QR individual, abra “Editar convite” na pessoa desejada e selecione “Renovar link”. A renovação invalida o link e o QR
+            anteriores.
           </p>
         ) : null}
         <div className={styles.filters}>
@@ -242,7 +230,7 @@ export function PresenceGuestManager({
               type="search"
               value={search}
               placeholder="Buscar por nome, e-mail ou identificação"
-              onChange={(event) => {
+              onChange={event => {
                 setSearch(event.target.value);
                 setSelection([]);
               }}
@@ -252,7 +240,7 @@ export function PresenceGuestManager({
             <span className="sr-only">Filtrar respostas</span>
             <select
               value={filter}
-              onChange={(event) => {
+              onChange={event => {
                 setFilter(event.target.value as typeof filter);
                 setSelection([]);
               }}
@@ -267,14 +255,14 @@ export function PresenceGuestManager({
         {published && emailGuests.length > 0 ? (
           <div className={styles.batch}>
             <div className={styles.batchOptions}>
-              {emailGuests.some((guest) => guest.rsvpStatus !== "PENDING") ? (
+              {emailGuests.some(guest => guest.rsvpStatus !== "PENDING") ? (
                 <label className={styles.checkLabel}>
                   <input
                     type="checkbox"
                     className={styles.checkbox}
                     checked={includeResponded}
                     disabled={mutating}
-                    onChange={(event) => {
+                    onChange={event => {
                       setIncludeResponded(event.target.checked);
                       setSelection([]);
                     }}
@@ -295,7 +283,9 @@ export function PresenceGuestManager({
                 >
                   {eligibleIds.length > MAX_DELIVERY_BATCH_SIZE
                     ? `Selecionar os primeiros ${MAX_DELIVERY_BATCH_SIZE}`
-                    : includeResponded ? "Selecionar com e-mail" : "Selecionar pendentes com e-mail"}
+                    : includeResponded
+                      ? "Selecionar com e-mail"
+                      : "Selecionar pendentes com e-mail"}
                 </button>
               )}
               <span className={styles.secondaryText} role="status">
@@ -319,14 +309,16 @@ export function PresenceGuestManager({
             />
           </div>
         ) : null}
-        {!published && detail.guests.some((guest) => guest.email) ? (
-          <p className={styles.sendHint}>{expired
-            ? "O prazo de confirmação terminou. Ajuste a data em Convite para retomar os envios."
-            : "Publique o evento para enviar os convites por e-mail."}</p>
+        {!published && detail.guests.some(guest => guest.email) ? (
+          <p className={styles.sendHint}>
+            {expired
+              ? "O prazo de confirmação terminou. Ajuste a data em Convite para retomar os envios."
+              : "Publique o evento para enviar os convites por e-mail."}
+          </p>
         ) : null}
         {visibleGuests.length ? (
           <ul className={styles.rows}>
-            {visibleGuests.map((guest) => (
+            {visibleGuests.map(guest => (
               <GuestRow
                 key={guest.id}
                 guest={guest}
@@ -335,11 +327,7 @@ export function PresenceGuestManager({
                 mutating={mutating}
                 selected={selectedIds.includes(guest.id)}
                 selectionFull={selectedIds.length >= MAX_DELIVERY_BATCH_SIZE}
-                onToggle={() => setSelection(
-                  selectedIds.includes(guest.id)
-                    ? selectedIds.filter((guestId) => guestId !== guest.id)
-                    : [...selectedIds, guest.id],
-                )}
+                onToggle={() => setSelection(selectedIds.includes(guest.id) ? selectedIds.filter(guestId => guestId !== guest.id) : [...selectedIds, guest.id])}
                 onSave={onSave}
                 onAction={onAction}
                 onSend={onSend}
@@ -348,9 +336,7 @@ export function PresenceGuestManager({
             ))}
           </ul>
         ) : (
-          <p className={styles.empty}>
-            {detail.guests.length ? "Nenhum convite corresponde aos filtros." : "Adicione a primeira pessoa convidada."}
-          </p>
+          <p className={styles.empty}>{detail.guests.length ? "Nenhum convite corresponde aos filtros." : "Adicione a primeira pessoa convidada."}</p>
         )}
       </section>
     </div>
@@ -389,20 +375,16 @@ function GuestRow({
       <div className={styles.rowMain}>
         {selectable ? (
           <label className={styles.selectTarget}>
-            <input
-              type="checkbox"
-              className={styles.checkbox}
-              checked={selected}
-              disabled={mutating || (selectionFull && !selected)}
-              onChange={onToggle}
-            />
+            <input type="checkbox" className={styles.checkbox} checked={selected} disabled={mutating || (selectionFull && !selected)} onChange={onToggle} />
             <span className="sr-only">Selecionar convite de {guest.name}</span>
           </label>
         ) : null}
         <div className={styles.guestInfo}>
           <div className={styles.guestName}>
             <strong>{guest.name}</strong>
-            <span className={styles.badge} data-status={guest.rsvpStatus}>{rsvpLabel[guest.rsvpStatus]}</span>
+            <span className={styles.badge} data-status={guest.rsvpStatus}>
+              {rsvpLabel[guest.rsvpStatus]}
+            </span>
           </div>
           <p className={styles.secondaryText}>
             {guest.email || `/${guest.guestSlug}`}
@@ -427,7 +409,11 @@ function GuestRow({
               </button>
             }
             title="Enviar este convite por e-mail?"
-            description={<>Destinatário: <strong>{guest.name}</strong>. Total: 1 convite. O envio pode substituir o link privado anterior.</>}
+            description={
+              <>
+                Destinatário: <strong>{guest.name}</strong>. Total: 1 convite. O envio pode substituir o link privado anterior.
+              </>
+            }
             label="Confirmar envio"
             onConfirm={() => {
               if (mutating || !eligible) return;
@@ -451,7 +437,7 @@ function GuestRow({
           busy={mutating}
           icon={<Save aria-hidden="true" />}
           label="Salvar convite"
-          onSubmit={(values) => onSave(guest.id, values)}
+          onSubmit={values => onSave(guest.id, values)}
         />
         <div className={styles.actions}>
           <button type="button" className={styles.button} onClick={() => void onAction(guest.id, "reset")} disabled={mutating}>
@@ -467,7 +453,11 @@ function GuestRow({
               </button>
             }
             title="Renovar o link privado?"
-            description={<>O link anterior de <strong>{guest.name}</strong> perderá a validade.</>}
+            description={
+              <>
+                O link anterior de <strong>{guest.name}</strong> perderá a validade.
+              </>
+            }
             label="Renovar link"
             onConfirm={() => void onAction(guest.id, "link")}
           />
@@ -478,7 +468,11 @@ function GuestRow({
               </button>
             }
             title="Excluir convite?"
-            description={<>O acesso de <strong>{guest.name}</strong> e suas reservas serão removidos.</>}
+            description={
+              <>
+                O acesso de <strong>{guest.name}</strong> e suas reservas serão removidos.
+              </>
+            }
             label="Excluir convite"
             onConfirm={() => void onAction(guest.id, "delete")}
           />

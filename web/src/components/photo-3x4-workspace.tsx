@@ -40,23 +40,8 @@ export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
     setWorkPreview,
     setWorkProgress,
   });
-  const {
-    clearResults,
-    singlePhotoMutation,
-    zipMutation,
-    processZip,
-    processPhotoFile,
-    processingFileKey,
-    singleResult,
-    zipResult,
-  } = processing;
-  const {
-    detectFace,
-    detectFacesInBatch,
-    isDetectingFace,
-    isDetectingBatchFaces,
-    cancelDetection,
-  } = usePhotoFaceDetection({
+  const { clearResults, singlePhotoMutation, zipMutation, processZip, processPhotoFile, processingFileKey, singleResult, zipResult } = processing;
+  const { detectFace, detectFacesInBatch, isDetectingFace, isDetectingBatchFaces, cancelDetection } = usePhotoFaceDetection({
     editor,
     clearResults,
     setWorkPreview,
@@ -79,29 +64,20 @@ export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
     return () => subscription.unsubscribe();
   }, [form]);
 
-  const visibleEditor = workPreview
-    ? getEditorState(editorStates, workPreview.key)
-    : selectedEditor;
+  const visibleEditor = workPreview ? getEditorState(editorStates, workPreview.key) : selectedEditor;
   const watchedQuality = form.watch("quality");
   const watchedAddBorder = form.watch("addBorder");
   const watchedBorderWidth = form.watch("borderWidth");
   const watchedBorderColor = form.watch("borderColor");
   const previewFilter = `brightness(${Number(visibleEditor.brightness || PHOTO_DEFAULTS.brightness)}) contrast(${Number(visibleEditor.contrast || PHOTO_DEFAULTS.contrast)})`;
-  const previewBorderWidth = watchedAddBorder
-    ? Math.max(1, Number(watchedBorderWidth || PHOTO_DEFAULTS.borderWidth))
-    : 0;
-  const previewBorderColor =
-    watchedBorderColor === "white" ? "#ffffff" : "#111827";
-  const cropAreaBorderWidth = watchedAddBorder
-    ? Math.min(14, Math.max(2, Math.round(previewBorderWidth / 2)))
-    : 1;
+  const previewBorderWidth = watchedAddBorder ? Math.max(1, Number(watchedBorderWidth || PHOTO_DEFAULTS.borderWidth)) : 0;
+  const previewBorderColor = watchedBorderColor === "white" ? "#ffffff" : "#111827";
+  const cropAreaBorderWidth = watchedAddBorder ? Math.min(14, Math.max(2, Math.round(previewBorderWidth / 2))) : 1;
   const cropModeDescription =
     selectedEditor.cropMode === "manual"
       ? "Arraste a foto ou use o zoom para ajustar o enquadramento."
       : "O recorte automático centraliza a foto. Use a detecção de rosto para ajustar o enquadramento.";
-  const progressPercent = workProgress
-    ? Math.round((workProgress.current / Math.max(1, workProgress.total)) * 100)
-    : 0;
+  const progressPercent = workProgress ? Math.round((workProgress.current / Math.max(1, workProgress.total)) * 100) : 0;
 
   function resetAdjustments() {
     resetWork();
@@ -110,7 +86,7 @@ export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
     setCropGeometry({ key: null, mediaSize: null, cropSize: null });
 
     if (selectedKey) {
-      setEditorStates((current) => {
+      setEditorStates(current => {
         const nextStates = { ...current };
         delete nextStates[selectedKey];
         return nextStates;
@@ -126,11 +102,7 @@ export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
     });
   }
 
-  const isBusy =
-    singlePhotoMutation.isPending ||
-    zipMutation.isPending ||
-    isDetectingFace ||
-    isDetectingBatchFaces;
+  const isBusy = singlePhotoMutation.isPending || zipMutation.isPending || isDetectingFace || isDetectingBatchFaces;
 
   return {
     clearFiles,
@@ -177,10 +149,6 @@ export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
   };
 }
 
-export function Photo3x4Workspace(
-  props: Parameters<typeof usePhoto3x4WorkspaceController>[0],
-) {
-  return (
-    <Photo3x4WorkspaceView model={usePhoto3x4WorkspaceController(props)} />
-  );
+export function Photo3x4Workspace(props: Parameters<typeof usePhoto3x4WorkspaceController>[0]) {
+  return <Photo3x4WorkspaceView model={usePhoto3x4WorkspaceController(props)} />;
 }

@@ -2,9 +2,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { WorkforcePendingPeople, WorkforceSkippedPeople } from "./workforce-skipped-people";
 
-const person = { registration: "0007", name: "Pessoa Exemplo", date: "2026-12-19",
+const person = {
+  registration: "0007",
+  name: "Pessoa Exemplo",
+  date: "2026-12-19",
   dates: ["2026-12-21", "2026-12-19", "2026-12-20", "2026-12-23"],
-  message: "O afastamento da base conflita com um dia bloqueado.", action: "Compare o afastamento." };
+  message: "O afastamento da base conflita com um dia bloqueado.",
+  action: "Compare o afastamento.",
+};
 
 describe("pessoas mantidas como estão na atualização da equipe", () => {
   it("lista matrícula, nome, todos os dias e o motivo de cada pessoa", () => {

@@ -22,7 +22,8 @@ describe("recovery navigation after the destination is mounted", () => {
     const entries: Record<string, ReturnType<typeof node>> = {};
     const document = documentWith(entries);
     expect(revealRecoveryTarget("coverage", document)).toBe(false);
-    const details = node("DETAILS"), summary = node("SUMMARY", details as unknown as HTMLElement);
+    const details = node("DETAILS"),
+      summary = node("SUMMARY", details as unknown as HTMLElement);
     details.querySelector.mockReturnValue(summary as unknown as HTMLElement);
     entries["escala-coverage-required"] = details;
     expect(revealRecoveryTarget("coverage", document)).toBe(true);
@@ -30,7 +31,8 @@ describe("recovery navigation after the destination is mounted", () => {
     expect(summary.focus).toHaveBeenCalled();
   });
   it("opens the same destination again after the user closes it", () => {
-    const details = node("DETAILS"), summary = node("SUMMARY", details as unknown as HTMLElement);
+    const details = node("DETAILS"),
+      summary = node("SUMMARY", details as unknown as HTMLElement);
     details.querySelector.mockReturnValue(summary as unknown as HTMLElement);
     const document = documentWith({ "escala-coverage-required": details });
     expect(revealRecoveryTarget("coverage", document)).toBe(true);
@@ -48,7 +50,8 @@ describe("recovery navigation after the destination is mounted", () => {
     expect(entries["escala-employee-editor"].focus).toHaveBeenCalled();
   });
   it("reveals the short-meal option and the exact coverage workspace", () => {
-    const intervals = node("DETAILS"), timeline = node("SECTION");
+    const intervals = node("DETAILS"),
+      timeline = node("SECTION");
     const doc = documentWith({ "escala-short-meal": intervals, "escala-coverage-timeline": timeline });
     expect(revealRecoveryTarget("intervals", doc)).toBe(true);
     expect(intervals.open).toBe(true);
@@ -57,7 +60,9 @@ describe("recovery navigation after the destination is mounted", () => {
     expect(timeline.focus).toHaveBeenCalled();
   });
   it("opens editable mandatory minima when only sector and date identify the conflict", () => {
-    const details = node("DETAILS"), timeline = node("SECTION"), summary = node("SUMMARY");
+    const details = node("DETAILS"),
+      timeline = node("SECTION"),
+      summary = node("SUMMARY");
     details.querySelector.mockReturnValue(summary as unknown as HTMLElement);
     const doc = documentWith({ "escala-coverage-required": details, "escala-coverage-timeline": timeline });
     expect(revealRecoveryTarget("coverage", doc, { sector: "Loja", date: "2026-11-02" })).toBe(true);
@@ -68,7 +73,8 @@ describe("recovery navigation after the destination is mounted", () => {
   it("focuses the coverage disclosure when the editing panel is mounted but hidden", () => {
     const inactive = { ...node("SECTION"), hidden: true, inert: true };
     const edit = node("DETAILS", inactive as unknown as HTMLElement);
-    const coverage = node("DETAILS"), summary = node("SUMMARY");
+    const coverage = node("DETAILS"),
+      summary = node("SUMMARY");
     coverage.querySelector.mockReturnValue(summary as unknown as HTMLElement);
     const doc = documentWith({ "escala-coverage-required": edit, "escala-coverage": coverage });
     expect(revealRecoveryTarget("coverage", doc, { sector: "Loja", date: "2026-11-02" })).toBe(true);
@@ -95,7 +101,8 @@ describe("recovery navigation after the destination is mounted", () => {
   it("targets the authorized administrator editor with filters even if the conflict includes a clock", () => {
     const minima = { coverageView: "minima", start: 450 } as const;
     const timeline = { coverageView: "timeline" } as const;
-    const editor = node("DETAILS"), display = node("SECTION");
+    const editor = node("DETAILS"),
+      display = node("SECTION");
     expect(recoveryArea("coverage", minima)).toBe("adjustments");
     expect(recoveryArea("coverage", timeline)).toBe("coverage");
     expect(revealRecoveryTarget("coverage", documentWith({ "escala-coverage": display }), minima)).toBe(false);

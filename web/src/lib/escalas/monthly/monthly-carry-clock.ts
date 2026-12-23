@@ -14,8 +14,8 @@ export function inheritedMonthlyClocks(input: EscalaInput, source: EscalaInput =
     forWorker: (person: EscalaEmployee) => person,
     accepts: (_rows: readonly EscalaAssignment[]) => true,
   };
-  if (input.generationMode === "HOURS_ONLY" || (!previousClocks?.size
-    && !source.assignments.some(day => day.monthlyCarry && day.kind === "WORK"))) return unchanged;
+  if (input.generationMode === "HOURS_ONLY" || (!previousClocks?.size && !source.assignments.some(day => day.monthlyCarry && day.kind === "WORK")))
+    return unchanged;
   const visible = new Set(visibleDates(input));
   const originalClocks = new Map(source.shifts.map(shift => [shift.id, preparedShiftSignature(shift)]));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -32,9 +32,11 @@ export function inheritedMonthlyClocks(input: EscalaInput, source: EscalaInput =
     const current = prepared.get(key(day));
     const proof = evidence.get(person.id) ?? new Set<string | undefined>();
     // A changed geometry is not evidence for the previous or the replacement clock.
-    proof.add(signature && current?.kind === "WORK" && current.monthlyCarry && current.shiftId === day.shiftId
-      && clocks.get(day.shiftId ?? "") === signature
-      ? signature : undefined);
+    proof.add(
+      signature && current?.kind === "WORK" && current.monthlyCarry && current.shiftId === day.shiftId && clocks.get(day.shiftId ?? "") === signature
+        ? signature
+        : undefined,
+    );
     evidence.set(person.id, proof);
   }
   // Never replace a present (including conflicting) explicit carry with softer source evidence.
@@ -47,16 +49,22 @@ export function inheritedMonthlyClocks(input: EscalaInput, source: EscalaInput =
   for (const [id, proof] of evidence) {
     const person = people.get(id);
     const [geometry] = proof;
-    if (!person || person.planningEnabled === false || person.fixedImportedShiftId || usesMixed42(input, person)
-      || proof.size !== 1 || !geometry) continue;
+    if (!person || person.planningEnabled === false || person.fixedImportedShiftId || usesMixed42(input, person) || proof.size !== 1 || !geometry) continue;
     const base = new Set(person.manualShiftBaseIds ?? person.shiftIds);
     const approved = person.shiftIds.find(shiftId => base.has(shiftId) && clocks.get(shiftId) === geometry);
     const shift = approved && shifts.get(approved);
     if (!approved || !shift) continue;
     const minutes = shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0);
     // The private domain also covers technical padding; don't rule out a necessary duration at a regime change.
-    if (weeks.some(week => week.endDate >= person.activeFrom && (!person.activeUntil || person.activeUntil >= week.startDate)
-      && effectiveWeeklyMinutes(person, week.startDate, input) !== minutes * 5)) continue;
+    if (
+      weeks.some(
+        week =>
+          week.endDate >= person.activeFrom &&
+          (!person.activeUntil || person.activeUntil >= week.startDate) &&
+          effectiveWeeklyMinutes(person, week.startDate, input) !== minutes * 5,
+      )
+    )
+      continue;
     domains.set(id, { id: approved, geometry });
   }
   if (!domains.size) return unchanged;
@@ -67,14 +75,15 @@ export function inheritedMonthlyClocks(input: EscalaInput, source: EscalaInput =
       const domain = domains.get(person.id);
       return domain ? { ...person, fixedImportedShiftId: domain.id } : person;
     },
-    accepts: (rows: readonly EscalaAssignment[]) => rows.every(day => {
-      const domain = domains.get(day.employeeId);
-      if (!domain || day.kind !== "WORK" || !visible.has(day.date)) return true;
-      const person = people.get(day.employeeId);
-      const manual = person && manualShift(person, day.date);
-      if (manual) return day.shiftId === manual;
-      if (day.shiftId && trusted.get(key(day)) === day.shiftId) return true;
-      return day.shiftId !== undefined && clocks.get(day.shiftId) === domain.geometry;
-    }),
+    accepts: (rows: readonly EscalaAssignment[]) =>
+      rows.every(day => {
+        const domain = domains.get(day.employeeId);
+        if (!domain || day.kind !== "WORK" || !visible.has(day.date)) return true;
+        const person = people.get(day.employeeId);
+        const manual = person && manualShift(person, day.date);
+        if (manual) return day.shiftId === manual;
+        if (day.shiftId && trusted.get(key(day)) === day.shiftId) return true;
+        return day.shiftId !== undefined && clocks.get(day.shiftId) === domain.geometry;
+      }),
   };
 }

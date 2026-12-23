@@ -2,19 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import {
-  parseCodigoCsvBuffer,
-  parseCodigoImportBuffer,
-  parseCodigoJson,
-  parseCodigoXlsxBuffer,
-} from "./importer";
+import { parseCodigoCsvBuffer, parseCodigoImportBuffer, parseCodigoJson, parseCodigoXlsxBuffer } from "./importer";
 import { normalizarHorarios } from "./horario-normalizer";
 
 describe("normalizarHorarios", () => {
   it("replica o comportamento do HorarioNormalizer legado", () => {
-    expect(normalizarHorarios(" 06:00\t10:00  12:00 15:20 ")).toBe(
-      "06:00 10:00 12:00 15:20",
-    );
+    expect(normalizarHorarios(" 06:00\t10:00  12:00 15:20 ")).toBe("06:00 10:00 12:00 15:20");
   });
 });
 
@@ -24,9 +17,12 @@ describe("codigo import parser", () => {
     const sheetPath = "xl/worksheets/sheet1.xml";
     const sheet = workbook[sheetPath] && strFromU8(workbook[sheetPath]);
     if (!sheet) throw new Error("A planilha do cenário de teste não foi encontrada.");
-    workbook[sheetPath] = strToU8(sheet.replace(/(<c r="A3" s="1"><v>)\d+(<\/v>)/, (_, before, after) => `${before}7${after}`)
-      .replace(/<c r="A4"[^>]*><v>\d+<\/v><\/c>/, '<c r="A4" t="inlineStr"><is><t>0008</t></is></c>')
-      .replace(/<c r="A5"[^>]*><v>\d+<\/v><\/c>/, '<c r="A5"><v>9.25</v></c>'));
+    workbook[sheetPath] = strToU8(
+      sheet
+        .replace(/(<c r="A3" s="1"><v>)\d+(<\/v>)/, (_, before, after) => `${before}7${after}`)
+        .replace(/<c r="A4"[^>]*><v>\d+<\/v><\/c>/, '<c r="A4" t="inlineStr"><is><t>0008</t></is></c>')
+        .replace(/<c r="A5"[^>]*><v>\d+<\/v><\/c>/, '<c r="A5"><v>9.25</v></c>'),
+    );
 
     const result = await parseCodigoXlsxBuffer(Buffer.from(zipSync(workbook)));
     expect(result.importaveis.slice(0, 2)).toMatchObject([
@@ -58,32 +54,23 @@ describe("codigo import parser", () => {
   });
 
   it("importa CSV com separador variavel", () => {
-    const result = parseCodigoCsvBuffer(
-      Buffer.from("Horario;Descricao\n1038;06:00 10:00 12:00 15:20\n"),
-    );
+    const result = parseCodigoCsvBuffer(Buffer.from("Horario;Descricao\n1038;06:00 10:00 12:00 15:20\n"));
 
     expect(result.importaveis).toHaveLength(1);
     expect(result.importaveis[0]?.codigo).toBe("1038");
   });
 
   it("importa JSON canonico e legado", () => {
-    const canonical = parseCodigoJson([
-      { codigo: "1038", horariosOriginal: "06:00 10:00 12:00 15:20" },
-    ]);
+    const canonical = parseCodigoJson([{ codigo: "1038", horariosOriginal: "06:00 10:00 12:00 15:20" }]);
     const legacy = parseCodigoJson({
       "06:00 10:00 12:00 15:20": "1038",
     });
 
-    expect(canonical.importaveis[0]?.horariosNormalizado).toBe(
-      legacy.importaveis[0]?.horariosNormalizado,
-    );
+    expect(canonical.importaveis[0]?.horariosNormalizado).toBe(legacy.importaveis[0]?.horariosNormalizado);
   });
 
   it("lê arquivo JSON salvo com BOM", async () => {
-    const result = await parseCodigoImportBuffer(
-      Buffer.from('\uFEFF[{"codigo":"1038","horariosOriginal":"06:00 10:00 12:00 15:20"}]'),
-      "codigos.json",
-    );
+    const result = await parseCodigoImportBuffer(Buffer.from('\uFEFF[{"codigo":"1038","horariosOriginal":"06:00 10:00 12:00 15:20"}]'), "codigos.json");
 
     expect(result.importaveis).toMatchObject([{ codigo: "1038", origem: "JSON" }]);
   });

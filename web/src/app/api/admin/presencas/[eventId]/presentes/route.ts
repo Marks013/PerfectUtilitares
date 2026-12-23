@@ -9,12 +9,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import {
-  PRESENCE_GIFT_LIMIT,
-  presenceGiftCreateSchema,
-  presenceGiftOrderSchema,
-  zodPresenceIssues,
-} from "@/lib/presence/schema";
+import { PRESENCE_GIFT_LIMIT, presenceGiftCreateSchema, presenceGiftOrderSchema, zodPresenceIssues } from "@/lib/presence/schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -69,67 +64,65 @@ export async function POST(request: Request, context: RouteContext) {
     });
     if (!guest) return jsonError(400, "INVALID_GIFT_GUEST", "Selecione uma pessoa deste evento.");
   }
-  const gift = await prisma.$transaction(async (transaction) => {
-    // Updating the event first locks its row, so concurrent creations count in turn.
-    await transaction.presenceEvent.update({
-      where: { id: eventId },
-      data: { publicRevision: { increment: 1 } },
-    });
-    const last = await transaction.presenceGift.aggregate({
-      where: { eventId },
-      _max: { position: true },
-      _count: true,
-    });
-    if (last._count >= PRESENCE_GIFT_LIMIT) throw new GiftLimitError();
-    const created = await transaction.presenceGift.create({
-      data: {
-        eventId,
-        ...parsed.data,
-        reservedManually:
-          parsed.data.reservedManually && !parsed.data.reservedByGuestId,
-        reservedAt:
-          parsed.data.reservedManually || parsed.data.reservedByGuestId
-            ? new Date()
-            : null,
-        position: (last._max.position ?? -1) + 1,
-      },
-      select: {
-        id: true,
-        categoryId: true,
-        emoji: true,
-        title: true,
-        description: true,
-        externalUrl: true,
-        position: true,
-        active: true,
-        quantity: true,
-        reservedManually: true,
-        reservedAt: true,
-      },
-    });
-    if (parsed.data.reservedByGuestId) {
-      await transaction.presenceGiftReservation.create({
+  const gift = await prisma
+    .$transaction(async transaction => {
+      // Updating the event first locks its row, so concurrent creations count in turn.
+      await transaction.presenceEvent.update({
+        where: { id: eventId },
+        data: { publicRevision: { increment: 1 } },
+      });
+      const last = await transaction.presenceGift.aggregate({
+        where: { eventId },
+        _max: { position: true },
+        _count: true,
+      });
+      if (last._count >= PRESENCE_GIFT_LIMIT) throw new GiftLimitError();
+      const created = await transaction.presenceGift.create({
         data: {
-          giftId: created.id,
-          guestId: parsed.data.reservedByGuestId,
-          reservedAt: created.reservedAt ?? new Date(),
+          eventId,
+          ...parsed.data,
+          reservedManually: parsed.data.reservedManually && !parsed.data.reservedByGuestId,
+          reservedAt: parsed.data.reservedManually || parsed.data.reservedByGuestId ? new Date() : null,
+          position: (last._max.position ?? -1) + 1,
+        },
+        select: {
+          id: true,
+          categoryId: true,
+          emoji: true,
+          title: true,
+          description: true,
+          externalUrl: true,
+          position: true,
+          active: true,
+          quantity: true,
+          reservedManually: true,
+          reservedAt: true,
         },
       });
-    }
-    await transaction.presenceActivity.create({
-      data: {
-        eventId,
-        actorUserId: guard.session.user.id,
-        action: "CREATE",
-        entityType: "PresenceGift",
-        entityId: created.id,
-      },
+      if (parsed.data.reservedByGuestId) {
+        await transaction.presenceGiftReservation.create({
+          data: {
+            giftId: created.id,
+            guestId: parsed.data.reservedByGuestId,
+            reservedAt: created.reservedAt ?? new Date(),
+          },
+        });
+      }
+      await transaction.presenceActivity.create({
+        data: {
+          eventId,
+          actorUserId: guard.session.user.id,
+          action: "CREATE",
+          entityType: "PresenceGift",
+          entityId: created.id,
+        },
+      });
+      return created;
+    })
+    .catch((error: unknown) => {
+      if (error instanceof GiftLimitError) return null;
+      throw error;
     });
-    return created;
-  }).catch((error: unknown) => {
-    if (error instanceof GiftLimitError) return null;
-    throw error;
-  });
   if (!gift) {
     return jsonError(409, "GIFT_LIMIT_REACHED", `Este evento já tem o máximo de ${PRESENCE_GIFT_LIMIT.toLocaleString("pt-BR")} presentes.`);
   }
@@ -161,15 +154,8 @@ export async function PATCH(request: Request, context: RouteContext) {
     }),
     prisma.presenceGift.count({ where: { eventId } }),
   ]);
-  if (
-    ownedCount !== parsed.data.orderedIds.length ||
-    totalCount !== parsed.data.orderedIds.length
-  ) {
-    return jsonError(
-      400,
-      "INVALID_GIFT_ORDER",
-      "Envie a lista completa de presentes deste evento.",
-    );
+  if (ownedCount !== parsed.data.orderedIds.length || totalCount !== parsed.data.orderedIds.length) {
+    return jsonError(400, "INVALID_GIFT_ORDER", "Envie a lista completa de presentes deste evento.");
   }
   await prisma.$transaction([
     ...parsed.data.orderedIds.map((id, position) => prisma.presenceGift.update({ where: { id }, data: { position } })),
@@ -179,5 +165,9 @@ export async function PATCH(request: Request, context: RouteContext) {
   return NextResponse.json({ reordered: ownedCount }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-export function GET() { return methodNotAllowed(["POST", "PATCH"]); }
-export function DELETE() { return methodNotAllowed(["POST", "PATCH"]); }
+export function GET() {
+  return methodNotAllowed(["POST", "PATCH"]);
+}
+export function DELETE() {
+  return methodNotAllowed(["POST", "PATCH"]);
+}

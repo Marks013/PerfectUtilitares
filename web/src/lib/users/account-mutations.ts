@@ -50,9 +50,7 @@ type DeletedUser = {
   status: "ACTIVE" | "BLOCKED" | "BANNED";
 };
 
-export type DeleteAccountResult =
-  | { ok: true; user: DeletedUser }
-  | { ok: false; reason: AccountRefusal };
+export type DeleteAccountResult = { ok: true; user: DeletedUser } | { ok: false; reason: AccountRefusal };
 
 /** An approved policy keeps its approver by (company, user): the database refuses to delete or move that user. */
 async function approvedEscalaPolicy(transaction: Prisma.TransactionClient, userId: string) {
@@ -67,13 +65,9 @@ async function lockActiveAdminInvariant(transaction: Prisma.TransactionClient) {
   `;
 }
 
-export async function updateUserWithAdminInvariant({
-  targetUserId,
-  actorUserId,
-  data,
-}: UpdateAdminUserInput): Promise<UpdateAdminUserResult> {
+export async function updateUserWithAdminInvariant({ targetUserId, actorUserId, data }: UpdateAdminUserInput): Promise<UpdateAdminUserResult> {
   return prisma.$transaction(
-    async (transaction) => {
+    async transaction => {
       await lockActiveAdminInvariant(transaction);
 
       const currentUser = await transaction.user.findUnique({
@@ -84,17 +78,12 @@ export async function updateUserWithAdminInvariant({
         return { ok: false, reason: "USER_NOT_FOUND" } as const;
       }
 
-      if (data.tenantId !== undefined && data.tenantId !== currentUser.tenantId
-        && await approvedEscalaPolicy(transaction, targetUserId)) {
+      if (data.tenantId !== undefined && data.tenantId !== currentUser.tenantId && (await approvedEscalaPolicy(transaction, targetUserId))) {
         return { ok: false, reason: "ESCALA_POLICY_APPROVER" } as const;
       }
 
       const removesActiveAdmin =
-        currentUser.role === "ADMIN" &&
-        currentUser.status === "ACTIVE" &&
-        (data.role === "OPERATOR" ||
-          data.status === "BLOCKED" ||
-          data.status === "BANNED");
+        currentUser.role === "ADMIN" && currentUser.status === "ACTIVE" && (data.role === "OPERATOR" || data.status === "BLOCKED" || data.status === "BANNED");
 
       if (removesActiveAdmin) {
         const activeAdminCount = await transaction.user.count({
@@ -132,13 +121,9 @@ export async function updateUserWithAdminInvariant({
   );
 }
 
-export async function deleteAccountWithAdminInvariant({
-  targetUserId,
-  actorUserId,
-  action,
-}: DeleteAccountInput): Promise<DeleteAccountResult> {
+export async function deleteAccountWithAdminInvariant({ targetUserId, actorUserId, action }: DeleteAccountInput): Promise<DeleteAccountResult> {
   return prisma.$transaction(
-    async (transaction) => {
+    async transaction => {
       await lockActiveAdminInvariant(transaction);
 
       const user = await transaction.user.findUnique({

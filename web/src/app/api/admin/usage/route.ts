@@ -1,16 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  adminUserPageArgs,
-  adminUserPageResult,
-  adminUserPaginationSchema,
-} from "@/lib/admin-user-pagination";
+import { adminUserPageArgs, adminUserPageResult, adminUserPaginationSchema } from "@/lib/admin-user-pagination";
 import { methodNotAllowed, requireAdmin } from "@/lib/api/security";
 import { prisma } from "@/lib/prisma";
-import {
-  getUsagePeriodRange,
-  type UsagePeriod,
-} from "@/lib/usage/period";
+import { getUsagePeriodRange, type UsagePeriod } from "@/lib/usage/period";
 
 export const runtime = "nodejs";
 
@@ -33,10 +26,7 @@ export async function GET(request: Request) {
     period: url.searchParams.get("period") ?? undefined,
   });
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: { code: "INVALID_PERIOD", message: "Período de uso inválido." } },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: { code: "INVALID_PERIOD", message: "Período de uso inválido." } }, { status: 400 });
   }
 
   const period: UsagePeriod = parsed.data.period;
@@ -46,10 +36,7 @@ export async function GET(request: Request) {
     before: url.searchParams.get("before") ?? undefined,
   });
   if (!pagination.success) {
-    return NextResponse.json(
-      { error: { code: "INVALID_PAGE", message: "Busca ou página inválida." } },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: { code: "INVALID_PAGE", message: "Busca ou página inválida." } }, { status: 400 });
   }
   const { start, end } = getUsagePeriodRange(period);
   const { users, nextCursor, previousCursor } = adminUserPageResult(
@@ -102,29 +89,32 @@ export async function GET(request: Request) {
     usageByUser.set(item.userId, current);
   }
 
-  return NextResponse.json({
-    period,
-    start: start.toISOString().slice(0, 10),
-    endExclusive: end.toISOString().slice(0, 10),
-    nextCursor,
-    previousCursor,
-    users: users.map((user) => {
-      const usage = usageByUser.get(user.id) ?? {
-        total: 0,
-        modules: emptyModules(),
-        inputBytes: 0n,
-        outputBytes: 0n,
-      };
+  return NextResponse.json(
+    {
+      period,
+      start: start.toISOString().slice(0, 10),
+      endExclusive: end.toISOString().slice(0, 10),
+      nextCursor,
+      previousCursor,
+      users: users.map(user => {
+        const usage = usageByUser.get(user.id) ?? {
+          total: 0,
+          modules: emptyModules(),
+          inputBytes: 0n,
+          outputBytes: 0n,
+        };
 
-      return {
-        ...user,
-        total: usage.total,
-        modules: usage.modules,
-        inputBytes: usage.inputBytes.toString(),
-        outputBytes: usage.outputBytes.toString(),
-      };
-    }),
-  }, { headers: { "Cache-Control": "private, no-store" } });
+        return {
+          ...user,
+          total: usage.total,
+          modules: usage.modules,
+          inputBytes: usage.inputBytes.toString(),
+          outputBytes: usage.outputBytes.toString(),
+        };
+      }),
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 export function POST() {

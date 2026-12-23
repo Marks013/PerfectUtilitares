@@ -9,7 +9,9 @@ import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 import styles from "./app-shell.module.css";
 
 const buildTimeFormat = new Intl.DateTimeFormat("pt-BR", {
-  dateStyle: "short", timeStyle: "medium", timeZone: "America/Sao_Paulo",
+  dateStyle: "short",
+  timeStyle: "medium",
+  timeZone: "America/Sao_Paulo",
 });
 
 function BuildVersion() {
@@ -22,7 +24,11 @@ function BuildVersion() {
       <span className="inline-flex items-center gap-1.5 rounded-md border border-app-border px-2 py-0.5">
         Build <code className="font-medium text-app-fg">{revision.slice(0, 12)}</code>
       </span>
-      {hasBuildTime && <span><time dateTime={buildTime.toISOString()}>{buildTimeFormat.format(buildTime)}</time> (Brasília)</span>}
+      {hasBuildTime && (
+        <span>
+          <time dateTime={buildTime.toISOString()}>{buildTimeFormat.format(buildTime)}</time> (Brasília)
+        </span>
+      )}
     </p>
   );
 }
@@ -40,14 +46,13 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     ...(activeSession?.user.role === "ADMIN" ? [{ href: "/admin", label: "Administração" }] : []),
   ];
 
-  const userLabel =
-    activeSession?.user.name ??
-    activeSession?.user.email ??
-    "Acesso público";
+  const userLabel = activeSession?.user.name ?? activeSession?.user.email ?? "Acesso público";
 
   return (
     <div className={styles.frame}>
-      <a className={styles.skipLink} href="#conteudo-principal">Ir para o conteúdo</a>
+      <a className={styles.skipLink} href="#conteudo-principal">
+        Ir para o conteúdo
+      </a>
       <header className={styles.header}>
         <div className={`app-shell-bar ${styles.bar}`}>
           <Link href="/dashboard" className={styles.wordmark}>
@@ -55,45 +60,34 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
               PU
             </span>
             <span className="min-w-0">
-              <span className={styles.brandName}>
-                PerfectUtilitares
-              </span>
-              <span className="block max-w-[13rem] truncate text-xs font-medium text-app-muted">
-                {userLabel}
-              </span>
+              <span className={styles.brandName}>PerfectUtilitares</span>
+              <span className="block max-w-[13rem] truncate text-xs font-medium text-app-muted">{userLabel}</span>
             </span>
           </Link>
 
           <AppNavigation compact={navItems.length > 5}>
-          <nav aria-label="Navegação principal" className="flex max-w-full flex-wrap items-center gap-2 lg:justify-center">
-            <AppNavLink href="/dashboard">Início</AppNavLink>
-            <AppNavLink href="/jornada/validar">Validador de Jornada</AppNavLink>
-            {navItems.map((item) => (
-              <AppNavLink key={item.href} href={item.href}>{item.label}</AppNavLink>
-            ))}
-          </nav>
+            <nav aria-label="Navegação principal" className="flex max-w-full flex-wrap items-center gap-2 lg:justify-center">
+              <AppNavLink href="/dashboard">Início</AppNavLink>
+              <AppNavLink href="/jornada/validar">Validador de Jornada</AppNavLink>
+              {navItems.map(item => (
+                <AppNavLink key={item.href} href={item.href}>
+                  {item.label}
+                </AppNavLink>
+              ))}
+            </nav>
           </AppNavigation>
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
             {activeSession ? (
               <form action={logoutAction}>
-                <button
-                  type="submit"
-                  className="app-icon-button app-logout-button"
-                  title="Sair"
-                >
+                <button type="submit" className="app-icon-button app-logout-button" title="Sair">
                   <LogOut className="size-4" aria-hidden="true" />
                   <span className="sr-only">Sair</span>
                 </button>
               </form>
             ) : (
-              <Link
-                href="/login"
-                className="app-icon-button"
-                title="Entrar"
-                aria-label="Entrar"
-              >
+              <Link href="/login" className="app-icon-button" title="Entrar" aria-label="Entrar">
                 <LogIn className="size-4" aria-hidden="true" />
               </Link>
             )}

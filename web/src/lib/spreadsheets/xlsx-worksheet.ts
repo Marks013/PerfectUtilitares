@@ -28,9 +28,7 @@ export function firstXlsxWorksheet(zip: ZipArchive) {
   const relations = readXlsxXml(zip.get("xl/_rels/workbook.xml.rels"));
   // Preserve the single-sheet structure previously accepted by the Jornada importer.
   if (workbook === null && relations === null) {
-    const sheets = [...zip.values()].filter((entry) =>
-      !entry.dir && /^xl[/\\](?:worksheets[/\\])?sheet\d+\.xml$/.test(entry.name),
-    );
+    const sheets = [...zip.values()].filter(entry => !entry.dir && /^xl[/\\](?:worksheets[/\\])?sheet\d+\.xml$/.test(entry.name));
     if (sheets.length === 1) return { name: "Planilha1", entry: sheets[0] };
   }
 
@@ -39,15 +37,21 @@ export function firstXlsxWorksheet(zip: ZipArchive) {
     const sheet = sheets.item(0);
     const id = sheet?.getAttributeNS(officeNamespace, "id") || sheet?.getAttributeNS(strictOfficeNamespace, "id");
     const name = sheet?.getAttribute("name");
-    const matches = Array.from(parseXlsxXml(relations).getElementsByTagNameNS("*", "Relationship"))
-      .filter((relation) => id && relation.getAttribute("Id") === id);
+    const matches = Array.from(parseXlsxXml(relations).getElementsByTagNameNS("*", "Relationship")).filter(
+      relation => id && relation.getAttribute("Id") === id,
+    );
     const relation = matches[0];
     const target = relation?.getAttribute("Target");
     const type = relation?.getAttribute("Type");
-    if (name && matches.length === 1 && target &&
-        (type === `${officeNamespace}/worksheet` || type === `${strictOfficeNamespace}/worksheet`) &&
-        relation.getAttribute("TargetMode") !== "External" && !/[\\%?#:]/.test(target) &&
-        !Array.from(target).some((char) => char.charCodeAt(0) < 32)) {
+    if (
+      name &&
+      matches.length === 1 &&
+      target &&
+      (type === `${officeNamespace}/worksheet` || type === `${strictOfficeNamespace}/worksheet`) &&
+      relation.getAttribute("TargetMode") !== "External" &&
+      !/[\\%?#:]/.test(target) &&
+      !Array.from(target).some(char => char.charCodeAt(0) < 32)
+    ) {
       const path = posix.normalize(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
       const entry = /^xl\/worksheets\/[^/]+\.xml$/.test(path) ? zip.get(path) : null;
       if (entry) return { name, entry };

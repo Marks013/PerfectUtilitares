@@ -2,28 +2,42 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, PUT } from "./route";
 
 const mocks = vi.hoisted(() => ({
-  guard: vi.fn(), policy: vi.fn(), user: vi.fn(), limit: vi.fn(), execute: vi.fn(), query: vi.fn(),
-  findProfile: vi.fn(), upsert: vi.fn(), audit: vi.fn(),
+  guard: vi.fn(),
+  policy: vi.fn(),
+  user: vi.fn(),
+  limit: vi.fn(),
+  execute: vi.fn(),
+  query: vi.fn(),
+  findProfile: vi.fn(),
+  upsert: vi.fn(),
+  audit: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/lib/api/security", async original => ({
-  ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit,
+  ...(await original<typeof import("@/lib/api/security")>()),
+  enforcePersistentRateLimit: mocks.limit,
 }));
 vi.mock("@/lib/prisma", () => {
   const database = {
     escalaBranchProfile: { findUnique: mocks.findProfile, upsert: mocks.upsert },
-    escalaModuleAccessPolicy: { findUnique: mocks.policy }, user: { findFirst: mocks.user },
-    $executeRaw: mocks.execute, $queryRaw: mocks.query, auditLog: { create: mocks.audit },
+    escalaModuleAccessPolicy: { findUnique: mocks.policy },
+    user: { findFirst: mocks.user },
+    $executeRaw: mocks.execute,
+    $queryRaw: mocks.query,
+    auditLog: { create: mocks.audit },
   };
   return { prisma: { ...database, $transaction: (run: (tx: typeof database) => unknown) => run(database) } };
 });
 
 const tenantId = "tenant-a";
 const address = "http://localhost/api/escalas/filiais/perfil";
-const put = (body: unknown, origin = "http://localhost") => new Request(address, {
-  method: "PUT", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),
-});
+const put = (body: unknown, origin = "http://localhost") =>
+  new Request(address, {
+    method: "PUT",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -64,7 +78,9 @@ describe("perfil administrativo da filial", () => {
   it("refuses non administrators, foreign origins and invalid bodies without writing", async () => {
     mocks.guard.mockImplementationOnce(async () => ({ ok: true, actor: { tenantId, userId: "operator", admin: false } }));
     expect((await PUT(put({ branchCode: "02", profile: { municipality: "ICARAIMA", closesOnSunday: true } }))).status).toBe(403);
-    expect((await PUT(put({ branchCode: "02", profile: { municipality: "ICARAIMA", closesOnSunday: true } }, "http://evil.example"))).status).toBeGreaterThanOrEqual(400);
+    expect(
+      (await PUT(put({ branchCode: "02", profile: { municipality: "ICARAIMA", closesOnSunday: true } }, "http://evil.example"))).status,
+    ).toBeGreaterThanOrEqual(400);
     expect((await PUT(put({ branchCode: "02", profile: { municipality: "OUTRA", closesOnSunday: true } }))).status).toBe(400);
     expect(mocks.upsert).not.toHaveBeenCalled();
   });

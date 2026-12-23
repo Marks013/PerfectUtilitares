@@ -77,9 +77,7 @@ describe("Unimed SMTP delivery workflow", () => {
     mocks.sequenceUpsert.mockResolvedValue({ count: 1 });
     mocks.eventUpdateMany.mockResolvedValue({ count: 1 });
     mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
-    mocks.transaction.mockImplementation((operations: Promise<unknown>[]) =>
-      Promise.all(operations),
-    );
+    mocks.transaction.mockImplementation((operations: Promise<unknown>[]) => Promise.all(operations));
     mocks.sendMail.mockResolvedValue({
       accepted: ["recipient@example.test"],
       messageId: "message-1",
@@ -104,11 +102,12 @@ describe("Unimed SMTP delivery workflow", () => {
       where: { id: "event-1", attempts: 1, status: "PENDING" },
       data: { status: "SENDING", subjectSequence: 1 },
     });
-    expect(mocks.eventUpdateMany.mock.invocationCallOrder[0])
-      .toBeLessThan(mocks.sendMail.mock.invocationCallOrder[0]);
-    expect(mocks.eventCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ moduleSessionId: "session-1" }),
-    }));
+    expect(mocks.eventUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(mocks.sendMail.mock.invocationCallOrder[0]);
+    expect(mocks.eventCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ moduleSessionId: "session-1" }),
+      }),
+    );
     expect(mocks.eventUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "event-1", attempts: 1, status: "SENDING" },
@@ -152,9 +151,7 @@ describe("Unimed SMTP delivery workflow", () => {
       }),
     });
 
-    mocks.eventCreate.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }),
-    );
+    mocks.eventCreate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }));
     mocks.eventFind.mockResolvedValueOnce({
       id: "event-1",
       beneficiaryId: input.beneficiaryId,
@@ -168,9 +165,7 @@ describe("Unimed SMTP delivery workflow", () => {
   });
 
   it("preserves a submission in progress when SMTP accepted and the outcome write failed", async () => {
-    mocks.eventUpdateMany
-      .mockResolvedValueOnce({ count: 1 })
-      .mockRejectedValueOnce(new Error("database unavailable"));
+    mocks.eventUpdateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error("database unavailable"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await expect(sendUnimedExclusionEmail(input)).rejects.toMatchObject({
@@ -182,9 +177,7 @@ describe("Unimed SMTP delivery workflow", () => {
     }
     expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(2);
     expect(mocks.auditCreate).not.toHaveBeenCalled();
-    mocks.eventCreate.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }),
-    );
+    mocks.eventCreate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }));
     mocks.eventFind.mockResolvedValueOnce({
       id: "event-1",
       beneficiaryId: input.beneficiaryId,
@@ -201,28 +194,28 @@ describe("Unimed SMTP delivery workflow", () => {
   it("rejects an SMTP message ID without any accepted recipients", async () => {
     mocks.sendMail.mockResolvedValueOnce({ accepted: [], messageId: "no-acceptance" });
     await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("SMTP_RECIPIENT_ERROR");
-    expect(mocks.eventUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "SENT" }),
-    }));
+    expect(mocks.eventUpdateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "SENT" }),
+      }),
+    );
   });
 
   it("does not overwrite the administrator's recorded result when SMTP completes late", async () => {
-    mocks.eventUpdateMany
-      .mockResolvedValueOnce({ count: 1 })
-      .mockResolvedValueOnce({ count: 0 });
+    mocks.eventUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
 
     await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED");
     expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(2);
-    expect(mocks.eventUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { id: "event-1", attempts: 1, status: "SENDING" },
-    }));
+    expect(mocks.eventUpdateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { id: "event-1", attempts: 1, status: "SENDING" },
+      }),
+    );
     expect(mocks.auditCreate).not.toHaveBeenCalled();
   });
 
   it("does not reuse an idempotency key whose failure was confirmed by an administrator", async () => {
-    mocks.eventCreate.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }),
-    );
+    mocks.eventCreate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }));
     mocks.eventFind.mockResolvedValueOnce({
       id: "event-1",
       beneficiaryId: input.beneficiaryId,
@@ -240,15 +233,18 @@ describe("Unimed SMTP delivery workflow", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await expect(sendUnimedExclusionEmail(input)).resolves.toMatchObject({
-        recipients: 1, rejectedRecipients: 0,
+        recipients: 1,
+        rejectedRecipients: 0,
       });
     } finally {
       log.mockRestore();
     }
     expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(2);
-    expect(mocks.eventUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "SENT" }),
-    }));
+    expect(mocks.eventUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "SENT" }),
+      }),
+    );
   });
 
   it("persists a safe public failure when e-mail is disabled", async () => {
@@ -257,9 +253,7 @@ describe("Unimed SMTP delivery workflow", () => {
       recipients: [],
     });
 
-    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow(
-      "UNIMED_EMAIL_DISABLED",
-    );
+    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("UNIMED_EMAIL_DISABLED");
     expect(mocks.eventUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -302,19 +296,17 @@ describe("Unimed SMTP delivery workflow", () => {
     } finally {
       log.mockRestore();
     }
-    expect(mocks.eventUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "FAILED", errorCode: "SMTP_CONNECTION_ERROR" }),
-    }));
+    expect(mocks.eventUpdateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED", errorCode: "SMTP_CONNECTION_ERROR" }),
+      }),
+    );
   });
 
   it("classifies SMTP authentication errors without exposing credentials", async () => {
-    mocks.sendMail.mockRejectedValueOnce(
-      Object.assign(new Error("authentication failed"), { code: "EAUTH" }),
-    );
+    mocks.sendMail.mockRejectedValueOnce(Object.assign(new Error("authentication failed"), { code: "EAUTH" }));
 
-    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow(
-      "SMTP_AUTH_ERROR",
-    );
+    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("SMTP_AUTH_ERROR");
     expect(mocks.eventUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -328,9 +320,7 @@ describe("Unimed SMTP delivery workflow", () => {
   it("rejects incomplete SMTP configuration before network access", async () => {
     delete process.env.SMTP_USER;
 
-    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow(
-      "SMTP_NOT_CONFIGURED",
-    );
+    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("SMTP_NOT_CONFIGURED");
     expect(mocks.createTransport).not.toHaveBeenCalled();
   });
 });

@@ -30,7 +30,7 @@ beforeEach(() => {
   });
   mocks.updateMany.mockResolvedValue({ count: 1 });
   mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
-  mocks.transaction.mockImplementation(async (callback) =>
+  mocks.transaction.mockImplementation(async callback =>
     callback({
       unimedExcelDevice: { updateMany: mocks.updateMany },
       auditLog: { create: mocks.auditCreate },

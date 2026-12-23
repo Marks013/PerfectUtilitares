@@ -57,7 +57,7 @@ export function useUnimedCalculationState({ reasons, calculation, document, emai
   const [dataCompetency, setDataCompetency] = useState<UnimedPricingContext["dataCompetency"]>(null);
   const lastAutomaticCalculationFingerprint = useRef<string | null>(null);
 
-  const selectedReason = useMemo(() => reasons.find((reason) => reason.code === Number(form.reasonCode)), [form.reasonCode, reasons]);
+  const selectedReason = useMemo(() => reasons.find(reason => reason.code === Number(form.reasonCode)), [form.reasonCode, reasons]);
   const automaticCalculationFingerprint = useMemo(
     () => buildAutomaticCalculationFingerprint(form, selectedBeneficiary?.id ?? null),
     [form, selectedBeneficiary?.id],
@@ -78,7 +78,7 @@ export function useUnimedCalculationState({ reasons, calculation, document, emai
 
   function updateForm<K extends keyof FormValues>(field: K, value: FormValues[K]) {
     invalidateCalculation();
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm(current => ({ ...current, [field]: value }));
     discardAnswer();
     setApiError(null);
     if (field === "reasonCode" || field === "employeeName" || field === "cpf" || field === "exclusionDate") {
@@ -88,13 +88,13 @@ export function useUnimedCalculationState({ reasons, calculation, document, emai
       setSelectedBeneficiary(null);
       setDataCompetency(null);
     }
-    setErrors((current) => errorsAfterFormEdit(current, field, value));
+    setErrors(current => errorsAfterFormEdit(current, field, value));
   }
 
   function updateHolder(field: MoneyField, value: string) {
     invalidateCalculation();
-    setForm((current) => ({ ...current, holder: { ...current.holder, [field]: value } }));
-    setErrors((current) => ({ ...current, [field]: undefined }));
+    setForm(current => ({ ...current, holder: { ...current.holder, [field]: value } }));
+    setErrors(current => ({ ...current, [field]: undefined }));
     discardAnswer();
   }
 
@@ -104,11 +104,11 @@ export function useUnimedCalculationState({ reasons, calculation, document, emai
     const affectsCalculation = field !== "cpf";
     if (affectsCalculation) invalidateCalculation();
     document.invalidate();
-    setForm((current) => ({
+    setForm(current => ({
       ...current,
-      dependents: current.dependents.map((dependent) => (dependent.id === id ? { ...dependent, [field]: value } : dependent)),
+      dependents: current.dependents.map(dependent => (dependent.id === id ? { ...dependent, [field]: value } : dependent)),
     }));
-    setErrors((current) => errorsAfterDependentEdit(current, id, field));
+    setErrors(current => errorsAfterDependentEdit(current, id, field));
     if (affectsCalculation) {
       setApiError(null);
       setResult(null);

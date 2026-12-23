@@ -1,8 +1,18 @@
 import path from "node:path";
 
 const inherited = [
-  "PATH", "SystemRoot", "WINDIR", "COMSPEC", "LANG", "LC_ALL", "LC_CTYPE", "LC_NUMERIC", "TZ",
-  "FONTCONFIG_FILE", "FONTCONFIG_PATH", "TESSDATA_PREFIX",
+  "PATH",
+  "SystemRoot",
+  "WINDIR",
+  "COMSPEC",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "LC_NUMERIC",
+  "TZ",
+  "FONTCONFIG_FILE",
+  "FONTCONFIG_PATH",
+  "TESSDATA_PREFIX",
 ] as const;
 
 export function officeProcessEnvironment(workDirectory: string): NodeJS.ProcessEnv {
@@ -25,8 +35,15 @@ export function officeProcessEnvironment(workDirectory: string): NodeJS.ProcessE
 }
 
 const toolInherited = [
-  ...inherited, "HOME", "TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME", "LD_LIBRARY_PATH",
-  "OMP_THREAD_LIMIT", "PYTHONDONTWRITEBYTECODE",
+  ...inherited,
+  "HOME",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "XDG_CACHE_HOME",
+  "LD_LIBRARY_PATH",
+  "OMP_THREAD_LIMIT",
+  "PYTHONDONTWRITEBYTECODE",
 ] as const;
 
 /**

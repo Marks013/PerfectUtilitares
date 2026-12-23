@@ -79,7 +79,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
     ["sundayOldValue", "Valor antigo por domingo (R$)"],
     ["sundayNewValue", "Novo valor por domingo (R$)"],
   ];
-  const competencies = model.files.map((file) => competencyFromFileName(file.name)).filter((key): key is string => Boolean(key));
+  const competencies = model.files.map(file => competencyFromFileName(file.name)).filter((key): key is string => Boolean(key));
   return (
     <section aria-label="Diferenças opcionais dos eventos 565 e 901" className="mt-6 min-w-0 text-app-fg">
       <fieldset disabled={disabled} className="min-w-0 space-y-5">
@@ -96,7 +96,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                   <input
                     id={`event-${key}`}
                     value={model.settings[key]}
-                    onChange={(e) => model.updateSetting(key, e.target.value)}
+                    onChange={e => model.updateSetting(key, e.target.value)}
                     inputMode="decimal"
                     autoComplete="off"
                     placeholder={key.endsWith("NewValue") ? "Ex.: 90,00" : undefined}
@@ -116,10 +116,10 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
               {competencies.length === 0 ? (
                 <p className="mt-3 text-sm">Selecione as folhas primeiro.</p>
               ) : (
-                competencies.map((key) => (
+                competencies.map(key => (
                   <fieldset key={key} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
                     <legend className="text-sm font-bold">{key.replace("-", "/")}</legend>
-                    {(["bonusOldValue", "sundayOldValue"] as const).map((field) => (
+                    {(["bonusOldValue", "sundayOldValue"] as const).map(field => (
                       <label key={field} className="min-w-0 text-xs">
                         {field === "bonusOldValue" ? "Bônus antigo" : "Domingo antigo"} — {key}
                         <input
@@ -127,8 +127,8 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                           inputMode="decimal"
                           autoComplete="off"
                           placeholder={model.settings[field]}
-                          value={model.overrides.find((row) => row.competencyKey === key)?.[field] ?? ""}
-                          onChange={(e) => model.updateOverride(key, field, e.target.value)}
+                          value={model.overrides.find(row => row.competencyKey === key)?.[field] ?? ""}
+                          onChange={e => model.updateOverride(key, field, e.target.value)}
                           className={inputClass}
                         />
                       </label>
@@ -150,7 +150,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
               className={`rounded-xl p-3 text-sm ${model.status === "error" ? "bg-app-danger-soft" : "bg-app-success-soft"}`}
             >
               <ul className="list-disc pl-5">
-                {model.messages.map((message) => (
+                {model.messages.map(message => (
                   <li key={message}>{message}</li>
                 ))}
               </ul>
@@ -220,7 +220,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                   Buscar colaborador
                   <input
                     value={search}
-                    onChange={(e) => {
+                    onChange={e => {
                       setSearch(e.target.value);
                       setPage(0);
                     }}
@@ -233,13 +233,13 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                   <select
                     className={inputClass}
                     value={competency}
-                    onChange={(e) => {
+                    onChange={e => {
                       setCompetency(e.target.value);
                       setPage(0);
                     }}
                   >
                     <option value="">Todas as competências</option>
-                    {report.competencies.map((month) => (
+                    {report.competencies.map(month => (
                       <option key={month.key} value={month.key}>
                         {month.key.replace("-", "/")}
                       </option>
@@ -251,7 +251,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                   <select
                     className={inputClass}
                     value={event}
-                    onChange={(e) => {
+                    onChange={e => {
                       setEvent(e.target.value as EventFilters["event"]);
                       setPage(0);
                     }}
@@ -270,7 +270,7 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                 em que o colaborador consta na folha.
               </p>
               <div className="mt-5 space-y-4">
-                {visible.map((employee) => (
+                {visible.map(employee => (
                   <article key={`${employee.branchAlias}:${employee.registration}`} className="min-w-0 rounded-xl border border-app-border p-4">
                     <div className="flex flex-col justify-between gap-2 sm:flex-row">
                       <div className="min-w-0">
@@ -283,8 +283,8 @@ export function EventAdjustmentWorkspaceView({ model, disabled = false }: { mode
                     </div>
                     <div className="mt-4 grid min-w-0 gap-3 lg:grid-cols-2">
                       {employee.months
-                        .filter((month) => !competency || month.competency.key === competency)
-                        .map((month) => (
+                        .filter(month => !competency || month.competency.key === competency)
+                        .map(month => (
                           <section key={month.competency.key} className="min-w-0 rounded-xl border border-app-border p-3">
                             <h4 className="mb-3 text-sm font-bold">{month.competency.key.replace("-", "/")}</h4>
                             {month.inPayroll ? (

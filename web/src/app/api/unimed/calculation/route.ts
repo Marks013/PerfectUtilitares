@@ -37,10 +37,7 @@ export async function POST(request: Request) {
   const contentTypeError = requireContentType(request, ["application/json"]);
   if (contentTypeError) return contentTypeError;
 
-  const contentLengthError = requireMaxContentLength(
-    request,
-    MAX_CALCULATION_BODY_BYTES,
-  );
+  const contentLengthError = requireMaxContentLength(request, MAX_CALCULATION_BODY_BYTES);
   if (contentLengthError) return contentLengthError;
 
   const json = await readJsonBody(request);
@@ -48,12 +45,7 @@ export async function POST(request: Request) {
 
   const parsed = calculationRequestSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "UNIMED_CALCULATION_INVALID",
-      "Revise os dados informados para o cálculo.",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "UNIMED_CALCULATION_INVALID", "Revise os dados informados para o cálculo.", zodIssueDetails(parsed.error));
   }
 
   try {
@@ -65,10 +57,6 @@ export async function POST(request: Request) {
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch {
-    return jsonError(
-      500,
-      "UNIMED_CALCULATION_FAILED",
-      "Não foi possível concluir o cálculo. Tente novamente.",
-    );
+    return jsonError(500, "UNIMED_CALCULATION_FAILED", "Não foi possível concluir o cálculo. Tente novamente.");
   }
 }

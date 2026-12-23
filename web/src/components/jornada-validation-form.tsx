@@ -50,7 +50,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     return Boolean(
       normalized &&
         (ownExceptionsQuery.data ?? []).some(
-          (exception) => exception.active !== false && exception.horariosNormalizado === normalized && exception.sabadoNormalizado,
+          exception => exception.active !== false && exception.horariosNormalizado === normalized && exception.sabadoNormalizado,
         ),
     );
   };
@@ -155,7 +155,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
   const segundaJornadaField = form.register("segundaJornadaHorarios");
   const sabadoField = form.register("sabadoHorarios");
   const autoFormatarField = form.register("autoFormatar", {
-    onChange: (event) => {
+    onChange: event => {
       try {
         window.localStorage.setItem(autoFormatStorageKey, String(event.target.checked));
       } catch {
@@ -190,5 +190,5 @@ function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJo
 
 export function JornadaValidationForm(props: Parameters<typeof useJornadaValidationFormController>[0]) {
   const [session, setSession] = useState(0);
-  return <JornadaValidationSession key={session} {...props} onClear={() => setSession((value) => value + 1)} />;
+  return <JornadaValidationSession key={session} {...props} onClear={() => setSession(value => value + 1)} />;
 }

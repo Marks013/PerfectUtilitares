@@ -34,12 +34,12 @@ describe("isolated Office converter transport", () => {
   afterEach(async () => {
     if (server?.listening) {
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
     }
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  it.each(["docx", "xlsx"])("streams %s and receives a PDF without sending filenames or credentials", async (extension) => {
+  it.each(["docx", "xlsx"])("streams %s and receives a PDF without sending filenames or credentials", async extension => {
     const pdf = await PDFDocument.create();
     pdf.addPage();
     const expectedPdf = Buffer.from(await pdf.save());
@@ -56,7 +56,9 @@ describe("isolated Office converter transport", () => {
     });
     await expect(convertOfficeThroughSandbox(socket, path.join(directory, `sample.${extension}`))).resolves.toEqual(expectedPdf);
     expect(observed).toMatchObject({
-      method: "POST", url: `/convert/${extension}`, bytes: documentBytes,
+      method: "POST",
+      url: `/convert/${extension}`,
+      bytes: documentBytes,
       headers: { "content-length": String(documentBytes.length), "content-type": "application/octet-stream" },
     });
     const { headers } = observed as { headers: Record<string, unknown> };
@@ -77,7 +79,8 @@ describe("isolated Office converter transport", () => {
       response.end("private error");
     });
     await expect(convertOfficeThroughSandbox(socket, path.join(directory, "sample.docx"))).rejects.toMatchObject({
-      code, message: expect.not.stringContaining("private error"),
+      code,
+      message: expect.not.stringContaining("private error"),
     });
   });
 
@@ -103,16 +106,14 @@ describe("isolated Office converter transport", () => {
   it("closes the socket and preserves the exact job cancellation", async () => {
     const controller = new AbortController();
     const reason = new Error("cancelled by test");
-    const closed = new Promise<void>((resolve) => {
+    const closed = new Promise<void>(resolve => {
       server.once("request", (incoming, response) => {
         response.once("close", resolve);
         incoming.once("end", () => controller.abort(reason));
         incoming.resume();
       });
     });
-    await expect(runWithPdfAbortSignal(controller.signal, () =>
-      convertOfficeThroughSandbox(socket, path.join(directory, "sample.xlsx")),
-    )).rejects.toBe(reason);
+    await expect(runWithPdfAbortSignal(controller.signal, () => convertOfficeThroughSandbox(socket, path.join(directory, "sample.xlsx")))).rejects.toBe(reason);
     await closed;
   });
 
@@ -120,8 +121,12 @@ describe("isolated Office converter transport", () => {
     const observed: string[] = [];
     let releaseFirst!: () => void;
     let notifyFirst!: () => void;
-    const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
-    const started = new Promise<void>((resolve) => { notifyFirst = resolve; });
+    const gate = new Promise<void>(resolve => {
+      releaseFirst = resolve;
+    });
+    const started = new Promise<void>(resolve => {
+      notifyFirst = resolve;
+    });
     const pdf = await PDFDocument.create();
     pdf.addPage();
     const bytes = await pdf.save();
@@ -129,9 +134,13 @@ describe("isolated Office converter transport", () => {
       incoming.resume();
       incoming.once("end", () => {
         observed.push(incoming.url || "");
-        const send = () => response.writeHead(200, {
-          "Content-Type": "application/pdf", "Content-Length": bytes.length,
-        }).end(bytes);
+        const send = () =>
+          response
+            .writeHead(200, {
+              "Content-Type": "application/pdf",
+              "Content-Length": bytes.length,
+            })
+            .end(bytes);
         if (observed.length === 1) {
           notifyFirst();
           void gate.then(send);
@@ -141,9 +150,7 @@ describe("isolated Office converter transport", () => {
     const first = convertOfficeThroughSandbox(socket, path.join(directory, "sample.docx"));
     await started;
     const controller = new AbortController();
-    const cancelled = runWithPdfAbortSignal(controller.signal, () =>
-      convertOfficeThroughSandbox(socket, path.join(directory, "sample.docx")),
-    );
+    const cancelled = runWithPdfAbortSignal(controller.signal, () => convertOfficeThroughSandbox(socket, path.join(directory, "sample.docx")));
     const reason = new Error("queued request cancelled");
     const rejected = expect(cancelled).rejects.toBe(reason);
     controller.abort(reason);

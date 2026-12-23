@@ -4,11 +4,7 @@ import styles from "./presence-gift-manager.module.css";
 import { type GiftCategory, type GiftValues, giftFormValues } from "./presence-gift-model";
 import { categoryEmojiOptions, giftEmojiOptions } from "./presence-gift-options";
 
-function IconSelect({ field, current, options }: {
-  field: UseFormRegisterReturn;
-  current: string;
-  options: ReadonlyArray<readonly [string, string]>;
-}) {
+function IconSelect({ field, current, options }: { field: UseFormRegisterReturn; current: string; options: ReadonlyArray<readonly [string, string]> }) {
   return (
     <label className={styles.field}>
       Ícone
@@ -25,7 +21,7 @@ function IconSelect({ field, current, options }: {
 }
 
 export function CategoryOptions({ categories }: { categories: GiftCategory[] }) {
-  return categories.map((category) => (
+  return categories.map(category => (
     <option key={category.id} value={category.id}>
       {category.emoji} {category.name}
     </option>
@@ -45,7 +41,14 @@ function FormActions({ busy, label, onCancel }: { busy: boolean; label: string; 
   );
 }
 
-export function GiftForm({ detail, gift, busy, saving, onCancel, onSubmit }: {
+export function GiftForm({
+  detail,
+  gift,
+  busy,
+  saving,
+  onCancel,
+  onSubmit,
+}: {
   detail: PresenceEventDetail;
   gift?: PresenceGiftAdmin;
   busy: boolean;
@@ -92,7 +95,7 @@ export function GiftForm({ detail, gift, busy, saving, onCancel, onSubmit }: {
             <option value="AVAILABLE">{gift?.reservedCount ? "Disponível (liberar todas as escolhas)" : "Disponível"}</option>
             <option value="MARKED">Marcar como já escolhido</option>
             <optgroup label="Vincular a uma pessoa">
-              {detail.guests.map((guest) => (
+              {detail.guests.map(guest => (
                 <option key={guest.id} value={`guest:${guest.id}`}>
                   {guest.name}
                 </option>
@@ -116,7 +119,13 @@ export function GiftForm({ detail, gift, busy, saving, onCancel, onSubmit }: {
 
 export type CategoryValues = { name: string; emoji: string };
 
-export function CategoryForm({ category, busy, saving, onCancel, onSubmit }: {
+export function CategoryForm({
+  category,
+  busy,
+  saving,
+  onCancel,
+  onSubmit,
+}: {
   category?: GiftCategory;
   busy: boolean;
   saving: boolean;

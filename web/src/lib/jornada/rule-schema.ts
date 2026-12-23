@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const diaValidoSchema = z.enum(["util", "sabado", "domingo", "feriado"]);
 
-const booleanishSchema = z.preprocess((value) => {
+const booleanishSchema = z.preprocess(value => {
   if (value === "true") return true;
   if (value === "false") return false;
   return value;
@@ -32,32 +32,21 @@ function calcularHorasMensais(horasSemanais: number) {
   return horasSemanais * 5;
 }
 
-type JornadaRuleRelatedFields = Partial<Record<
-  "intervaloMin" | "intervaloMax" | "horasSemanais" | "horasMensais", number
->>;
+type JornadaRuleRelatedFields = Partial<Record<"intervaloMin" | "intervaloMax" | "horasSemanais" | "horasMensais", number>>;
 
 function crossFieldIssues(value: JornadaRuleRelatedFields) {
   const issues: Array<{ path: string; message: string }> = [];
-  if (
-    value.intervaloMin !== undefined &&
-    value.intervaloMax !== undefined &&
-    value.intervaloMax < value.intervaloMin
-  ) {
+  if (value.intervaloMin !== undefined && value.intervaloMax !== undefined && value.intervaloMax < value.intervaloMin) {
     issues.push({
       path: "intervaloMax",
       message: "Intervalo máximo deve ser maior ou igual ao mínimo",
     });
   }
 
-  if (
-    value.horasSemanais !== undefined &&
-    value.horasMensais !== undefined &&
-    value.horasMensais !== calcularHorasMensais(value.horasSemanais)
-  ) {
+  if (value.horasSemanais !== undefined && value.horasMensais !== undefined && value.horasMensais !== calcularHorasMensais(value.horasSemanais)) {
     issues.push({
       path: "horasMensais",
-      message:
-        "Horas mensais devem seguir a formula: horas semanais / 6 x 30",
+      message: "Horas mensais devem seguir a formula: horas semanais / 6 x 30",
     });
   }
   return issues;
@@ -67,10 +56,7 @@ function crossFieldIssues(value: JornadaRuleRelatedFields) {
  * Checks a saved rule after a partial change. Only the pairs the change touched
  * are checked, so an older inconsistent rule can still be renamed or deactivated.
  */
-export function mergedJornadaRuleIssues(
-  saved: JornadaRuleRelatedFields,
-  patch: JornadaRuleRelatedFields,
-) {
+export function mergedJornadaRuleIssues(saved: JornadaRuleRelatedFields, patch: JornadaRuleRelatedFields) {
   const interval = patch.intervaloMin !== undefined || patch.intervaloMax !== undefined;
   const hours = patch.horasSemanais !== undefined || patch.horasMensais !== undefined;
   return crossFieldIssues({
@@ -85,22 +71,18 @@ function addCrossFieldIssues(value: JornadaRuleRelatedFields, context: z.Refinem
   }
 }
 
-export const jornadaRuleSchema = jornadaRuleCreateObjectSchema
-  .superRefine(addCrossFieldIssues)
-  .transform((value) => ({
-    ...value,
-    diasValidos: [...new Set(value.diasValidos)],
-  }));
+export const jornadaRuleSchema = jornadaRuleCreateObjectSchema.superRefine(addCrossFieldIssues).transform(value => ({
+  ...value,
+  diasValidos: [...new Set(value.diasValidos)],
+}));
 
-export const jornadaRulePatchSchema = jornadaRuleObjectSchema
-  .partial()
-  .superRefine(addCrossFieldIssues);
+export const jornadaRulePatchSchema = jornadaRuleObjectSchema.partial().superRefine(addCrossFieldIssues);
 
 export type JornadaRuleFormInput = z.input<typeof jornadaRuleSchema>;
 export type JornadaRuleFormValues = z.output<typeof jornadaRuleSchema>;
 
 export function zodIssueDetails(error: z.ZodError) {
-  return error.issues.map((issue) => ({
+  return error.issues.map(issue => ({
     path: issue.path.join("."),
     message: issue.message,
   }));

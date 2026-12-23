@@ -12,10 +12,7 @@ import {
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
-import {
-  DEFAULT_JORNADA_BATCH_CONFIG,
-  validarJornadaBatchXlsx,
-} from "@/lib/jornada/batch-validation";
+import { DEFAULT_JORNADA_BATCH_CONFIG, validarJornadaBatchXlsx } from "@/lib/jornada/batch-validation";
 import { generateJornadaBatchReportPdf } from "@/lib/jornada/batch-pdf";
 import type { JornadaBatchConfig } from "@/lib/jornada/batch-validation";
 import { prisma } from "@/lib/prisma";
@@ -29,7 +26,10 @@ const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
 /** Falha do servidor (banco ou PDF), nunca da planilha enviada: a mensagem original não vai para a tela. */
 class BatchServerError extends Error {
-  constructor(readonly stage: string, cause: unknown) {
+  constructor(
+    readonly stage: string,
+    cause: unknown,
+  ) {
     super("Falha interna na validação em lote.", { cause });
     this.name = cause instanceof Error ? cause.name : "Error";
   }
@@ -85,30 +85,12 @@ function parsePositiveInteger(value: FormDataEntryValue | null, fallback: number
 
 function getConfig(formData: FormData): JornadaBatchConfig {
   return {
-    validarPeriodos: parseBoolean(
-      formData.get("validarPeriodos"),
-      DEFAULT_JORNADA_BATCH_CONFIG.validarPeriodos,
-    ),
-    validarJornada: parseBoolean(
-      formData.get("validarJornada"),
-      DEFAULT_JORNADA_BATCH_CONFIG.validarJornada,
-    ),
-    validarIntervalos: parseBoolean(
-      formData.get("validarIntervalos"),
-      DEFAULT_JORNADA_BATCH_CONFIG.validarIntervalos,
-    ),
-    usarHorariosAgrupados: parseBoolean(
-      formData.get("usarHorariosAgrupados"),
-      DEFAULT_JORNADA_BATCH_CONFIG.usarHorariosAgrupados,
-    ),
-    linhaInicio: parsePositiveInteger(
-      formData.get("linhaInicio"),
-      DEFAULT_JORNADA_BATCH_CONFIG.linhaInicio,
-    ),
-    colunaHorariosAgrupados: parsePositiveInteger(
-      formData.get("colunaHorariosAgrupados"),
-      DEFAULT_JORNADA_BATCH_CONFIG.colunaHorariosAgrupados,
-    ),
+    validarPeriodos: parseBoolean(formData.get("validarPeriodos"), DEFAULT_JORNADA_BATCH_CONFIG.validarPeriodos),
+    validarJornada: parseBoolean(formData.get("validarJornada"), DEFAULT_JORNADA_BATCH_CONFIG.validarJornada),
+    validarIntervalos: parseBoolean(formData.get("validarIntervalos"), DEFAULT_JORNADA_BATCH_CONFIG.validarIntervalos),
+    usarHorariosAgrupados: parseBoolean(formData.get("usarHorariosAgrupados"), DEFAULT_JORNADA_BATCH_CONFIG.usarHorariosAgrupados),
+    linhaInicio: parsePositiveInteger(formData.get("linhaInicio"), DEFAULT_JORNADA_BATCH_CONFIG.linhaInicio),
+    colunaHorariosAgrupados: parsePositiveInteger(formData.get("colunaHorariosAgrupados"), DEFAULT_JORNADA_BATCH_CONFIG.colunaHorariosAgrupados),
   };
 }
 
@@ -175,10 +157,12 @@ export async function POST(request: Request) {
       return contentTypeError;
     }
 
-    const capacityError = await serverStep("capacity", () => requireResourceCapacity({
-      inputBytes: getRequestContentLength(request) || MAX_IMPORT_BYTES,
-      multiplier: 3,
-    }));
+    const capacityError = await serverStep("capacity", () =>
+      requireResourceCapacity({
+        inputBytes: getRequestContentLength(request) || MAX_IMPORT_BYTES,
+        multiplier: 3,
+      }),
+    );
     if (capacityError) return capacityError;
 
     const multipart = await readMultipartBody(request, MAX_IMPORT_BYTES);
@@ -190,13 +174,13 @@ export async function POST(request: Request) {
       maxTotalUncompressedBytes: 64 * 1024 * 1024,
     });
     const config = getConfig(formData);
-    const [rules, codigos] = await serverStep("rules", () => Promise.all([
-      prisma.jornadaRule.findMany({ where: { active: true } }),
-      prisma.codigoJornada.findMany({ select: { codigo: true, horariosNormalizado: true } }),
-    ]));
-    const codigoByHorario = new Map(
-      codigos.map((codigo) => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]),
+    const [rules, codigos] = await serverStep("rules", () =>
+      Promise.all([
+        prisma.jornadaRule.findMany({ where: { active: true } }),
+        prisma.codigoJornada.findMany({ select: { codigo: true, horariosNormalizado: true } }),
+      ]),
     );
+    const codigoByHorario = new Map(codigos.map(codigo => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]));
     const report = await validarJornadaBatchXlsx({
       buffer,
       fileName: file.name,
@@ -206,20 +190,21 @@ export async function POST(request: Request) {
     });
 
     if (shouldReturnPdf(formData)) {
-      const pdf = await serverStep("pdf", () => generateJornadaBatchReportPdf(report, {
-        detalhado: parseBoolean(formData.get("pdfDetalhado"), false),
-      }));
-      const timestamp = new Date()
-        .toISOString()
-        .replace(/\D/g, "")
-        .slice(0, 14);
-      await serverStep("usage", () => recordUserUsage({
-        userId: session?.user.id,
-        module: "JORNADA",
-        operation: "VALIDAR_LOTE_PDF",
-        inputBytes: file.size,
-        outputBytes: pdf.byteLength,
-      }));
+      const pdf = await serverStep("pdf", () =>
+        generateJornadaBatchReportPdf(report, {
+          detalhado: parseBoolean(formData.get("pdfDetalhado"), false),
+        }),
+      );
+      const timestamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+      await serverStep("usage", () =>
+        recordUserUsage({
+          userId: session?.user.id,
+          module: "JORNADA",
+          operation: "VALIDAR_LOTE_PDF",
+          inputBytes: file.size,
+          outputBytes: pdf.byteLength,
+        }),
+      );
 
       return new NextResponse(new Uint8Array(pdf), {
         status: 200,
@@ -233,12 +218,14 @@ export async function POST(request: Request) {
       });
     }
 
-    await serverStep("usage", () => recordUserUsage({
-      userId: session?.user.id,
-      module: "JORNADA",
-      operation: "VALIDAR_LOTE",
-      inputBytes: file.size,
-    }));
+    await serverStep("usage", () =>
+      recordUserUsage({
+        userId: session?.user.id,
+        module: "JORNADA",
+        operation: "VALIDAR_LOTE",
+        inputBytes: file.size,
+      }),
+    );
 
     return NextResponse.json(report);
   } catch (error) {
@@ -246,12 +233,6 @@ export async function POST(request: Request) {
       console.error(JSON.stringify({ event: "jornada_batch_failed", stage: error.stage, name: error.name }));
       return jsonError(500, "JORNADA_BATCH_UNAVAILABLE", "Não foi possível validar a planilha agora. Tente novamente em instantes.");
     }
-    return jsonError(
-      400,
-      "JORNADA_BATCH_VALIDATION_FAILED",
-      error instanceof Error
-        ? error.message
-        : "Erro inesperado ao validar a planilha.",
-    );
+    return jsonError(400, "JORNADA_BATCH_VALIDATION_FAILED", error instanceof Error ? error.message : "Erro inesperado ao validar a planilha.");
   }
 }

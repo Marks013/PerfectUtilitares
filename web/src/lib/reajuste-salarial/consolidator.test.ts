@@ -3,10 +3,7 @@ import { parseCompetencyFileName } from "./competency";
 import { consolidateSalaryAdvanceFiles } from "./consolidator";
 import type { ParsedPayrollFile } from "./types";
 
-function payrollFile(
-  fileName: string,
-  rows: Array<[string, string, string, bigint]>,
-): ParsedPayrollFile {
+function payrollFile(fileName: string, rows: Array<[string, string, string, bigint]>): ParsedPayrollFile {
   const competency = parseCompetencyFileName(fileName);
   return {
     competency,
@@ -43,18 +40,11 @@ describe("salary adjustment consolidation", () => {
     );
 
     expect(report.employeeCount).toBe(3);
-    expect(report.groups.map((group) => group.branchAlias)).toEqual([
-      "LOJA A",
-      "LOJA B",
-    ]);
-    const example = report.groups[0].employees.find(
-      (employee) => employee.registration === "000000001",
-    );
+    expect(report.groups.map(group => group.branchAlias)).toEqual(["LOJA A", "LOJA B"]);
+    const example = report.groups[0].employees.find(employee => employee.registration === "000000001");
     expect(example?.employeeName).toBe("Colaborador Exemplo");
     expect(example?.totalAdjustmentCents).toBe(35_415n);
-    const julyOnly = report.groups[0].employees.find(
-      (employee) => employee.registration === "000000003",
-    );
+    const julyOnly = report.groups[0].employees.find(employee => employee.registration === "000000003");
     expect(julyOnly?.basesByCompetency.get("06-2026")).toBeNull();
     expect(julyOnly?.adjustmentsByCompetency.get("06-2026")).toBe(0n);
   });
@@ -62,44 +52,25 @@ describe("salary adjustment consolidation", () => {
   it("blocks materially different names for one registration", () => {
     expect(() =>
       consolidateSalaryAdvanceFiles(
-        [
-          payrollFile("06-2026.xlsx", [["1", "ANA SILVA", "A", 100n]]),
-          payrollFile("07-2026.xlsx", [["1", "MARIA SILVA", "A", 100n]]),
-        ],
+        [payrollFile("06-2026.xlsx", [["1", "ANA SILVA", "A", 100n]]), payrollFile("07-2026.xlsx", [["1", "MARIA SILVA", "A", 100n]])],
         100n,
       ),
     ).toThrow(/nomes diferentes/);
   });
 
   it("uses the required branch order and canonical display names", () => {
-    const inputOrder = [
-      "ANCHIETA",
-      "Loja adicional",
-      "MULTI ATACADO",
-      "CASTELO BRANCO",
-      "ATACADO",
-      "TIRADENTES",
-      "HIPERMERCADO",
-      "BIG",
-      "ICARAIMA",
-      "MATRIZ",
-    ];
+    const inputOrder = ["ANCHIETA", "Loja adicional", "MULTI ATACADO", "CASTELO BRANCO", "ATACADO", "TIRADENTES", "HIPERMERCADO", "BIG", "ICARAIMA", "MATRIZ"];
     const report = consolidateSalaryAdvanceFiles(
       [
         payrollFile(
           "06-2026.xlsx",
-          inputOrder.map((branchAlias, index) => [
-            String(index + 1),
-            `COLABORADOR ${index + 1}`,
-            branchAlias,
-            100_000n,
-          ]),
+          inputOrder.map((branchAlias, index) => [String(index + 1), `COLABORADOR ${index + 1}`, branchAlias, 100_000n]),
         ),
       ],
       100n,
     );
 
-    expect(report.groups.map((group) => group.branchAlias)).toEqual([
+    expect(report.groups.map(group => group.branchAlias)).toEqual([
       "Matriz",
       "Icaraima",
       "Big",

@@ -23,8 +23,8 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
   const priorities = input.movementPriorities ?? [];
   const operationalPriority = (entry: NonNullable<EscalaInput["movementPriorities"]>[number]) => !entry.sector || !isAdministrativeEscalaSector(entry.sector);
   const priorityCount = priorities.filter(operationalPriority).length;
-  const sectors = [...new Set(input.employees.map((person) => person.sector))]
-    .filter((value) => value && !isAdministrativeEscalaSector(value))
+  const sectors = [...new Set(input.employees.map(person => person.sector))]
+    .filter(value => value && !isAdministrativeEscalaSector(value))
     .sort(compareSectors);
   const labels = { LOW: "Menor movimento", NORMAL: "Movimento habitual", HIGH: "Maior movimento" };
   const weekLabels = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
@@ -56,10 +56,10 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
         <fieldset disabled={disabled} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Qual setor?">
-              {(id) => (
+              {id => (
                 <select id={id} className={controlClass} {...register("sector")}>
                   <option value="">Toda a filial</option>
-                  {sectors.map((item) => (
+                  {sectors.map(item => (
                     <option key={item} value={item}>
                       {item}
                     </option>
@@ -68,7 +68,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
               )}
             </Field>
             <Field label="Movimento esperado">
-              {(id) => (
+              {id => (
                 <select id={id} className={controlClass} {...register("level")}>
                   {Object.entries(labels).map(([key, label]) => (
                     <option key={key} value={key}>
@@ -79,36 +79,16 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
               )}
             </Field>
             <Field label="A partir de">
-              {(id) => (
-                <input
-                  id={id}
-                  className={controlClass}
-                  type="date"
-                  required
-                  min={input.startDate}
-                  max={input.endDate}
-                  {...register("startDate")}
-                />
-              )}
+              {id => <input id={id} className={controlClass} type="date" required min={input.startDate} max={input.endDate} {...register("startDate")} />}
             </Field>
             <Field label="Até">
-              {(id) => (
-                <input
-                  id={id}
-                  className={controlClass}
-                  type="date"
-                  required
-                  min={startDate}
-                  max={input.endDate}
-                  {...register("endDate")}
-                />
-              )}
+              {id => <input id={id} className={controlClass} type="date" required min={startDate} max={input.endDate} {...register("endDate")} />}
             </Field>
           </div>
           <Check
             label="Repetir em dias da semana"
             checked={repeat}
-            onChange={(checked) => {
+            onChange={checked => {
               setValue("repeat", checked);
               if (checked && getValues("startDate") === getValues("endDate")) setValue("endDate", last);
             }}
@@ -122,9 +102,9 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
                     key={label}
                     label={label}
                     checked={weekdays.includes(day)}
-                    onChange={(checked) => {
+                    onChange={checked => {
                       const current = getValues("weekdays");
-                      setValue("weekdays", checked ? [...current, day] : current.filter((value) => value !== day));
+                      setValue("weekdays", checked ? [...current, day] : current.filter(value => value !== day));
                     }}
                   />
                 ))}

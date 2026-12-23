@@ -27,16 +27,16 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
   const { clearFieldError, feedback, fieldErrors, loadError, loading, saving, update, values: form } = model;
 
   function updateAddon(localId: string, field: keyof Omit<AddonPriceForm, "localId">, value: string) {
-    update((current) => ({
+    update(current => ({
       ...current,
-      addonPrices: current.addonPrices.map((price) => (price.localId === localId ? { ...price, [field]: value } : price)),
+      addonPrices: current.addonPrices.map(price => (price.localId === localId ? { ...price, [field]: value } : price)),
     }));
   }
 
   function updateReason<K extends "label" | "documentKind">(localId: string, field: K, value: ReasonForm[K]) {
-    update((current) => ({
+    update(current => ({
       ...current,
-      reasons: current.reasons.map((reason) => (reason.localId === localId ? { ...reason, [field]: value } : reason)),
+      reasons: current.reasons.map(reason => (reason.localId === localId ? { ...reason, [field]: value } : reason)),
     }));
   }
 
@@ -123,22 +123,17 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
             <div>
               <FieldLabel htmlFor="config-valid-from">Início da vigência *</FieldLabel>
-              <TextInput
-                id="config-valid-from"
-                type="date"
-                value={form.validFrom}
-                onChange={(validFrom) => update((current) => ({ ...current, validFrom }))}
-              />
+              <TextInput id="config-valid-from" type="date" value={form.validFrom} onChange={validFrom => update(current => ({ ...current, validFrom }))} />
             </div>
             <div>
               <FieldLabel htmlFor="config-closure">Fechamento da fatura *</FieldLabel>
               <select
                 id="config-closure"
                 value={form.billingClosure}
-                onChange={(event) => {
+                onChange={event => {
                   clearFieldError("config-closure");
                   const billingClosure = event.target.value as ConfigurationForm["billingClosure"];
-                  update((current) => ({ ...current, billingClosure }));
+                  update(current => ({ ...current, billingClosure }));
                 }}
                 aria-invalid={Boolean(fieldErrors["config-closure"])}
                 aria-describedby={fieldErrors["config-closure"] ? "config-closure-error" : undefined}
@@ -160,7 +155,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 id="config-adjustment"
                 prefix="%"
                 value={form.annualAdjustmentPercent}
-                onChange={(annualAdjustmentPercent) => update((current) => ({ ...current, annualAdjustmentPercent }))}
+                onChange={annualAdjustmentPercent => update(current => ({ ...current, annualAdjustmentPercent }))}
               />
             </div>
             <div>
@@ -169,7 +164,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 id="config-difference"
                 prefix="%"
                 value={form.differencePercent}
-                onChange={(differencePercent) => update((current) => ({ ...current, differencePercent }))}
+                onChange={differencePercent => update(current => ({ ...current, differencePercent }))}
               />
             </div>
           </div>
@@ -187,9 +182,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <button
               type="button"
-              onClick={() =>
-                update((current) => ({ ...current, addonPrices: [...current.addonPrices, newAddonPrice()] }))
-              }
+              onClick={() => update(current => ({ ...current, addonPrices: [...current.addonPrices, newAddonPrice()] }))}
               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
               <Plus className="size-4" aria-hidden="true" />
@@ -209,22 +202,20 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 >
                   <div>
                     <FieldLabel htmlFor={`addon-code-${price.localId}`}>Código</FieldLabel>
-                    <TextInput id={`addon-code-${price.localId}`} value={price.code} onChange={(value) => updateAddon(price.localId, "code", value)} />
+                    <TextInput id={`addon-code-${price.localId}`} value={price.code} onChange={value => updateAddon(price.localId, "code", value)} />
                   </div>
                   <div>
                     <FieldLabel htmlFor={`addon-label-${price.localId}`}>Nome</FieldLabel>
-                    <TextInput id={`addon-label-${price.localId}`} value={price.label} onChange={(value) => updateAddon(price.localId, "label", value)} />
+                    <TextInput id={`addon-label-${price.localId}`} value={price.label} onChange={value => updateAddon(price.localId, "label", value)} />
                   </div>
                   <div>
                     <FieldLabel htmlFor={`addon-amount-${price.localId}`}>Valor</FieldLabel>
-                    <DecimalInput id={`addon-amount-${price.localId}`} value={price.amount} onChange={(value) => updateAddon(price.localId, "amount", value)} />
+                    <DecimalInput id={`addon-amount-${price.localId}`} value={price.amount} onChange={value => updateAddon(price.localId, "amount", value)} />
                   </div>
                   <div className="flex items-end">
                     <button
                       type="button"
-                      onClick={() =>
-                        update((current) => ({ ...current, addonPrices: current.addonPrices.filter((item) => item.localId !== price.localId) }))
-                      }
+                      onClick={() => update(current => ({ ...current, addonPrices: current.addonPrices.filter(item => item.localId !== price.localId) }))}
                       className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                       aria-label={`Remover adicional ${index + 1}`}
                     >
@@ -247,9 +238,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <button
               type="button"
-              onClick={() =>
-                update((current) => ({ ...current, reasons: [...current.reasons, newReason(current.reasons)] }))
-              }
+              onClick={() => update(current => ({ ...current, reasons: [...current.reasons, newReason(current.reasons)] }))}
               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
               <Plus className="size-4" aria-hidden="true" />
@@ -270,7 +259,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 </div>
                 <div>
                   <FieldLabel htmlFor={`reason-label-${reason.localId}`}>Motivo</FieldLabel>
-                  <TextInput id={`reason-label-${reason.localId}`} value={reason.label} onChange={(value) => updateReason(reason.localId, "label", value)} />
+                  <TextInput id={`reason-label-${reason.localId}`} value={reason.label} onChange={value => updateReason(reason.localId, "label", value)} />
                 </div>
                 <div>
                   <FieldLabel htmlFor={`reason-document-${reason.localId}`}>Documento obrigatório</FieldLabel>
@@ -278,7 +267,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                     id={`reason-document-${reason.localId}`}
                     value={effectiveDocumentKind(Number(reason.code), reason.documentKind)}
                     disabled={hasFixedDocument(Number(reason.code))}
-                    onChange={(event) => {
+                    onChange={event => {
                       clearFieldError(`reason-document-${reason.localId}`);
                       updateReason(reason.localId, "documentKind", event.target.value as ReasonForm["documentKind"]);
                     }}
@@ -310,9 +299,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 <div className="flex items-end">
                   <button
                     type="button"
-                    onClick={() =>
-                      update((current) => ({ ...current, reasons: current.reasons.filter((item) => item.localId !== reason.localId) }))
-                    }
+                    onClick={() => update(current => ({ ...current, reasons: current.reasons.filter(item => item.localId !== reason.localId) }))}
                     disabled={form.reasons.length <= 1}
                     className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label={`Excluir motivo ${index + 1}`}
@@ -330,9 +317,9 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
             <input
               type="checkbox"
               checked={form.emailEnabled}
-              onChange={(event) => {
+              onChange={event => {
                 const emailEnabled = event.target.checked;
-                update((current) => ({ ...current, emailEnabled }));
+                update(current => ({ ...current, emailEnabled }));
               }}
               className="mt-1 size-4"
             />
@@ -349,10 +336,10 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 rows={5}
                 value={form.emailRecipients}
                 placeholder={"um@email.com\noutro@email.com"}
-                onChange={(event) => {
+                onChange={event => {
                   clearFieldError("config-email-recipients");
                   const emailRecipients = event.target.value;
-                  update((current) => ({ ...current, emailRecipients }));
+                  update(current => ({ ...current, emailRecipients }));
                 }}
                 aria-invalid={Boolean(fieldErrors["config-email-recipients"])}
                 aria-describedby={fieldErrors["config-email-recipients"] ? "config-email-recipients-error" : undefined}

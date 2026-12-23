@@ -3,7 +3,16 @@ import { renderAsAdministrator } from "../access-test-support";
 import { describe, expect, it, vi } from "vitest";
 import { HoursProposal } from "../roster/hours-proposal";
 import { Mixed42Option } from "./mixed-42-option";
-import { changeBranchWeeklyHours, changeMixed42Sectors, coverageDefinitionChanged, mixed42EligibleSectors, newEmployee, newInput, pruneMixed42Sectors, scenarioDefinitionChanged } from "../workspace/workspace-model";
+import {
+  changeBranchWeeklyHours,
+  changeMixed42Sectors,
+  coverageDefinitionChanged,
+  mixed42EligibleSectors,
+  newEmployee,
+  newInput,
+  pruneMixed42Sectors,
+  scenarioDefinitionChanged,
+} from "../workspace/workspace-model";
 
 function fixture() {
   const input = newInput("02", "Loja", "2026-11", 42);
@@ -33,15 +42,21 @@ describe("mixed 42-hour sector choice", () => {
 
   it("marks a prior roster stale and removes only estimated demands", () => {
     const input = fixture();
-    input.assignments = [{ employeeId: "caixa", date: "2026-11-04", kind: "OFF", locked: true }, { employeeId: "mercearia", date: "2026-11-04", kind: "ABSENCE" }];
-    input.demands = [{ id: "a", sector: "FRENTE DE CAIXA", date: "2026-11-04", start: 480, end: 720, minimum: 1, estimated: true }, { id: "b", sector: "Mercearia", date: "2026-11-04", start: 480, end: 720, minimum: 1 }];
+    input.assignments = [
+      { employeeId: "caixa", date: "2026-11-04", kind: "OFF", locked: true },
+      { employeeId: "mercearia", date: "2026-11-04", kind: "ABSENCE" },
+    ];
+    input.demands = [
+      { id: "a", sector: "FRENTE DE CAIXA", date: "2026-11-04", start: 480, end: 720, minimum: 1, estimated: true },
+      { id: "b", sector: "Mercearia", date: "2026-11-04", start: 480, end: 720, minimum: 1 },
+    ];
     const next = changeMixed42Sectors(input, ["FRENTE DE CAIXA", "FRENTE DE CAIXA", "Açougue"]);
     expect(next.mixed42Sectors).toEqual(["FRENTE DE CAIXA"]);
     expect(next.simulation).toBe(true);
     expect(next.policy).toBe(input.policy);
     expect(next.needsRegeneration).toBe(true);
     expect(next.assignments).toBe(input.assignments);
-    expect(next.demands.map((item) => item.id)).toEqual(["b"]);
+    expect(next.demands.map(item => item.id)).toEqual(["b"]);
     expect(scenarioDefinitionChanged(input, next)).toBe(true);
     expect(coverageDefinitionChanged(input, next)).toBe(true);
     expect(changeMixed42Sectors(next, ["FRENTE DE CAIXA"])).toBe(next);
@@ -51,7 +66,7 @@ describe("mixed 42-hour sector choice", () => {
   it("retains selection when changing hours and clears it when removing the matching sector", () => {
     const input = changeMixed42Sectors(fixture(), ["FRENTE DE CAIXA"]);
     expect(changeBranchWeeklyHours(input, 40).mixed42Sectors).toEqual(["FRENTE DE CAIXA"]);
-    const updated = { ...input, employees: input.employees.filter((person) => person.id !== "caixa") };
+    const updated = { ...input, employees: input.employees.filter(person => person.id !== "caixa") };
     expect(pruneMixed42Sectors(updated).mixed42Sectors).toBeUndefined();
     expect(renderToStaticMarkup(<Mixed42Option input={changeBranchWeeklyHours(input, 40)} disabled={false} onChange={vi.fn()} />)).toBe("");
   });

@@ -7,9 +7,7 @@ describe("confirmação para limpar uma ferramenta PDF", () => {
   });
 
   it("explica o descarte de seleção e resultado", () => {
-    expect(getPdfWorkspaceResetConfirmation({ hasWork: true, processing: false })).toContain(
-      "Os arquivos e resultados sairão desta tela.",
-    );
+    expect(getPdfWorkspaceResetConfirmation({ hasWork: true, processing: false })).toContain("Os arquivos e resultados sairão desta tela.");
   });
 
   it("não sugere que a limpeza cancela processamento remoto", () => {

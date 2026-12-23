@@ -15,13 +15,26 @@ const coverageKey = (date: string, sector: string, role: string | null) => JSON.
 
 function restCoverageCells(input: EscalaInput, closed: ReadonlySet<string>): Map<string, RestCoverageCell> {
   const isTraining = trainingCoverageLookup(input);
-  const people = new Map(input.employees.filter(isEscalaPlanningParticipant).map(person => [person.id, {
-    ...person, sector: normalize(person.sector), role: normalize(person.role ?? ""),
-  }]));
+  const people = new Map(
+    input.employees.filter(isEscalaPlanningParticipant).map(person => [
+      person.id,
+      {
+        ...person,
+        sector: normalize(person.sector),
+        role: normalize(person.role ?? ""),
+      },
+    ]),
+  );
   const cells = new Map<string, RestCoverageCell>();
   for (const day of input.assignments) {
-    if (day.date < input.startDate || day.date > input.endDate || closed.has(day.date) || isTraining(day.employeeId, day.date)
-      || (day.kind !== "WORK" && day.kind !== "DUTY" && day.kind !== "OFF")) continue;
+    if (
+      day.date < input.startDate ||
+      day.date > input.endDate ||
+      closed.has(day.date) ||
+      isTraining(day.employeeId, day.date) ||
+      (day.kind !== "WORK" && day.kind !== "DUTY" && day.kind !== "OFF")
+    )
+      continue;
     const person = people.get(day.employeeId);
     if (!person || day.date < person.activeFrom || (person.activeUntil && day.date > person.activeUntil)) continue;
     for (const role of person.role ? [null, person.role] : [null]) {
@@ -45,7 +58,7 @@ export function competingRestCoverageZeros(input: EscalaInput): Map<string, Cove
   return zeros;
 }
 
-const excessRest = (eligible: number, off: number) => eligible >= 3 ? Math.max(0, off - Math.ceil(3 * eligible / 4) + 1) : 0;
+const excessRest = (eligible: number, off: number) => (eligible >= 3 ? Math.max(0, off - Math.ceil((3 * eligible) / 4) + 1) : 0);
 
 function concentrationFromCells(cells: ReadonlyMap<string, RestCoverageCell>): Map<string, CoverageConcentration> {
   const concentrated = new Map<string, CoverageConcentration>();
@@ -62,7 +75,10 @@ export function competingRestConcentration(input: EscalaInput): Map<string, Cove
 }
 
 /** Positive means fewer excess rests in sectors first, then in roles. */
-export function compareCompetingRestConcentration(before: ReadonlyMap<string, CoverageConcentration>, after: ReadonlyMap<string, CoverageConcentration>): number {
+export function compareCompetingRestConcentration(
+  before: ReadonlyMap<string, CoverageConcentration>,
+  after: ReadonlyMap<string, CoverageConcentration>,
+): number {
   const excess = (cells: ReadonlyMap<string, CoverageConcentration>, atSector: boolean) => {
     let total = 0;
     for (const cell of cells.values()) if ((cell.role === null) === atSector) total += cell.excess;
@@ -90,10 +106,13 @@ export function compareCompetingRestPresence(before: ReadonlyMap<string, Coverag
 export function withCompetingRestWarning(message: string, zeros: ReadonlyMap<string, CoverageZero>): string {
   if (!zeros.size) return message;
   const sectors = competingRestSectorCount(zeros);
-  const byDate = [...zeros.values()].sort((a, b) => a.date.localeCompare(b.date) || a.sector.localeCompare(b.sector)
-    || (a.role ?? "").localeCompare(b.role ?? ""));
-  const examples = byDate.slice(0, 3).map(({ date, sector, role }) =>
-    `${date.slice(8, 10)}/${date.slice(5, 7)}: ${sector}${role ? ` / ${role}` : " (setor inteiro)"}`).join("; ");
+  const byDate = [...zeros.values()].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.sector.localeCompare(b.sector) || (a.role ?? "").localeCompare(b.role ?? ""),
+  );
+  const examples = byDate
+    .slice(0, 3)
+    .map(({ date, sector, role }) => `${date.slice(8, 10)}/${date.slice(5, 7)}: ${sector}${role ? ` / ${role}` : " (setor inteiro)"}`)
+    .join("; ");
   return `${message} Todos os elegíveis ainda estão de folga em ${sectors} combinações de setor e dia (setor inteiro) e ${zeros.size - sectors} de cargo, setor e dia. Exemplos: ${examples}.`;
 }
 
@@ -101,7 +120,8 @@ type Day = EscalaInput["assignments"][number];
 type Person = EscalaInput["employees"][number];
 type Swap = { person: Person; off: Day; work: Day; emptySector: boolean; weight: number; donorRestRatio: number };
 type RepairOptions = {
-  signal?: AbortSignal; pinned: (day: Day) => boolean;
+  signal?: AbortSignal;
+  pinned: (day: Day) => boolean;
   accepts: (incumbent: EscalaInput, proposal: EscalaInput) => boolean;
 };
 
@@ -147,14 +167,23 @@ function repairRestCoverage(seed: EscalaInput, options: RepairOptions, rebalance
       if (stopped()) break;
       if (!isEscalaPlanningParticipant(person) || person.offMode !== "VARIABLE" || person.offPattern !== "ANY") continue;
       const dates = daysByPerson.get(person.id) ?? [];
-      const sector = normalize(person.sector), role = normalize(person.role ?? "");
-      const days = dates.filter(day => day.date >= person.activeFrom && (!person.activeUntil || day.date <= person.activeUntil)
-        && !closed.has(day.date) && !person.fixedOffDays.includes(dayOfWeek(day.date))
-        && !isTraining(person.id, day.date) && !options.pinned(day) && !manualShiftAt(person, day.date));
+      const sector = normalize(person.sector),
+        role = normalize(person.role ?? "");
+      const days = dates.filter(
+        day =>
+          day.date >= person.activeFrom &&
+          (!person.activeUntil || day.date <= person.activeUntil) &&
+          !closed.has(day.date) &&
+          !person.fixedOffDays.includes(dayOfWeek(day.date)) &&
+          !isTraining(person.id, day.date) &&
+          !options.pinned(day) &&
+          !manualShiftAt(person, day.date),
+      );
       const donors = days.filter(day => (day.kind === "WORK" || day.kind === "DUTY") && !protectedRestDates.has(day.date));
       for (const off of days) {
         if (off.kind !== "OFF") continue;
-        const sectorKey = coverageKey(off.date, sector, null), roleKey = coverageKey(off.date, sector, role);
+        const sectorKey = coverageKey(off.date, sector, null),
+          roleKey = coverageKey(off.date, sector, role);
         const emptySector = zeros.has(sectorKey);
         const emptyRole = role !== "" && zeros.has(roleKey);
         const sectorExcess = concentration?.get(sectorKey)?.excess ?? 0;
@@ -174,14 +203,17 @@ function repairRestCoverage(seed: EscalaInput, options: RepairOptions, rebalance
         }
       }
     }
-    swaps.sort((a, b) => Number(b.emptySector) - Number(a.emptySector)
-      || (rebalance ? b.weight - a.weight : Number(isClosingWeek(b.off.date)) - Number(isClosingWeek(a.off.date)))
-      || b.weight - a.weight || a.donorRestRatio - b.donorRestRatio
-      || b.off.date.localeCompare(a.off.date) || a.work.date.localeCompare(b.work.date));
+    swaps.sort(
+      (a, b) =>
+        Number(b.emptySector) - Number(a.emptySector) ||
+        (rebalance ? b.weight - a.weight : Number(isClosingWeek(b.off.date)) - Number(isClosingWeek(a.off.date))) ||
+        b.weight - a.weight ||
+        a.donorRestRatio - b.donorRestRatio ||
+        b.off.date.localeCompare(a.off.date) ||
+        a.work.date.localeCompare(b.work.date),
+    );
     if (!swaps.length || stopped()) break;
-    const presence = current.demands.some(demand => demand.estimated !== true && demand.minimum > 0)
-      ? buildCoveragePresence(current)
-      : undefined;
+    const presence = current.demands.some(demand => demand.estimated !== true && demand.minimum > 0) ? buildCoveragePresence(current) : undefined;
     const timelines = new Map<string, ReturnType<typeof coverageTimeline>>();
     const demandByRole = new Map<string, EscalaInput["demands"]>();
     for (const demand of current.demands) {
@@ -205,14 +237,26 @@ function repairRestCoverage(seed: EscalaInput, options: RepairOptions, rebalance
       }
       // Cheap donor filter before constructing or validating an alternative.
       const roleNeeds = demandByRole.get(JSON.stringify([person.sector, work.date, person.role])) ?? [];
-      if (timeline?.some(slice => slice.people.some(present => present.id === person.id)
-        && (slice.present <= slice.minimum || roleNeeds.some(demand => demand.start <= slice.start
-          && demand.end >= slice.end && slice.people.filter(present => present.role === person.role).length <= demand.minimum)))) continue;
+      if (
+        timeline?.some(
+          slice =>
+            slice.people.some(present => present.id === person.id) &&
+            (slice.present <= slice.minimum ||
+              roleNeeds.some(
+                demand =>
+                  demand.start <= slice.start &&
+                  demand.end >= slice.end &&
+                  slice.people.filter(present => present.role === person.role).length <= demand.minimum,
+              )),
+        )
+      )
+        continue;
       const { shiftId, ...formerWork } = work;
       const nextOff = { ...formerWork, kind: "OFF" as const };
       const nextWork = { ...off, kind: work.kind, ...(shiftId ? { shiftId } : {}) };
       const assignments = current.assignments.slice();
-      const oldOff = positions.get(off), oldWork = positions.get(work);
+      const oldOff = positions.get(off),
+        oldWork = positions.get(work);
       if (oldOff === undefined || oldWork === undefined) continue;
       assignments[oldOff] = nextWork;
       assignments[oldWork] = nextOff;
@@ -220,9 +264,12 @@ function repairRestCoverage(seed: EscalaInput, options: RepairOptions, rebalance
       proposals++;
       const nextZeros = competingRestCoverageZeros(proposal);
       if (!preservesCompetingRestCoverage(zeros, nextZeros) || stopped()) continue;
-      if (concentration
-        ? compareCompetingRestConcentration(concentration, concentrationFromCells(restCoverageCells(proposal, closed))) <= 0
-        : compareCompetingRestPresence(zeros, nextZeros) <= 0) continue;
+      if (
+        concentration
+          ? compareCompetingRestConcentration(concentration, concentrationFromCells(restCoverageCells(proposal, closed))) <= 0
+          : compareCompetingRestPresence(zeros, nextZeros) <= 0
+      )
+        continue;
       comparisons++;
       comparedSectors.set(person.sector, compared + 1);
       // The deadline prevents new comparisons, not adoption of an already verified result.

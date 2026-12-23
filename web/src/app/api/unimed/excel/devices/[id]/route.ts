@@ -1,11 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  methodNotAllowed,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 
 export const runtime = "nodejs";
@@ -28,15 +23,11 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   const { id } = await context.params;
   if (!id || id.length > 64) {
-    return jsonError(
-      400,
-      "UNIMED_EXCEL_DEVICE_INVALID",
-      "A autorização informada é inválida.",
-    );
+    return jsonError(400, "UNIMED_EXCEL_DEVICE_INVALID", "A autorização informada é inválida.");
   }
 
   const now = new Date();
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async tx => {
     const changed = await tx.unimedExcelDevice.updateMany({
       where: { id, tenantId: access.tenantId, revokedAt: null },
       data: { revokedAt: now },
@@ -58,11 +49,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   });
 
   if (result.count === 0) {
-    return jsonError(
-      404,
-      "UNIMED_EXCEL_DEVICE_NOT_FOUND",
-      "Esta autorização não existe ou já foi revogada.",
-    );
+    return jsonError(404, "UNIMED_EXCEL_DEVICE_NOT_FOUND", "Esta autorização não existe ou já foi revogada.");
   }
 
   const response = NextResponse.json({ revoked: true });

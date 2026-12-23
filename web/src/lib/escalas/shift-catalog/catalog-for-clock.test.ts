@@ -6,7 +6,7 @@ import { createTurnoCatalogEntryForClock, type TurnoClockCreation } from "./cata
 
 const state = vi.hoisted(() => ({ get: vi.fn(), capability: vi.fn(), create: vi.fn(), approval: vi.fn() }));
 vi.mock("../service", () => ({ getEscala: state.get }));
-vi.mock("../access/access", async original => ({ ...await original<typeof import("../access/access")>(), requireEscalaCapability: state.capability }));
+vi.mock("../access/access", async original => ({ ...(await original<typeof import("../access/access")>()), requireEscalaCapability: state.capability }));
 vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
 vi.mock("./catalog", () => ({ createTurnoCatalogEntry: state.create }));
 
@@ -17,13 +17,24 @@ const request: TurnoClockCreation = { workspaceId: "w1", expectedRevision: 3, em
 function workspace(overrides: Partial<EscalaWorkspace> = {}): EscalaWorkspace {
   const input = newInput("07", "Filial 07", "2026-12", 42);
   const ana = { ...newEmployee(42, input.shifts[0].id), id: "ana", registration: "10", name: "Ana", activeFrom: "2026-12-01" };
-  return { id: "w1", revision: 3, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-12-01T10:00:00Z",
-    input: { ...input, employees: [ana] }, ...overrides } as unknown as EscalaWorkspace;
+  return {
+    id: "w1",
+    revision: 3,
+    status: "DRAFT",
+    canEdit: true,
+    canPublish: true,
+    updatedAt: "2026-12-01T10:00:00Z",
+    input: { ...input, employees: [ana] },
+    ...overrides,
+  } as unknown as EscalaWorkspace;
 }
 // The catalog helper runs the authorization callback inside its own transaction; the stub does the same with an empty one.
 beforeEach(() => {
   vi.clearAllMocks();
-  state.create.mockImplementation(async (_actor, marks, authorize) => { await authorize({}); return { code: 1589, markings: marks, name: marks.join(" ") }; });
+  state.create.mockImplementation(async (_actor, marks, authorize) => {
+    await authorize({});
+    return { code: 1589, markings: marks, name: marks.join(" ") };
+  });
 });
 
 describe("registering the clock typed for one person", () => {

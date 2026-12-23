@@ -11,10 +11,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
-import {
-  codigoJornadaSchema,
-  zodIssueDetails,
-} from "@/lib/codigos/schema";
+import { codigoJornadaSchema, zodIssueDetails } from "@/lib/codigos/schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -34,11 +31,7 @@ function prismaErrorResponse(error: unknown) {
     }
 
     if (error.code === "P2002") {
-      return jsonError(
-        409,
-        "CODIGO_HORARIO_EXISTS",
-        "Já existe código para estes horários",
-      );
+      return jsonError(409, "CODIGO_HORARIO_EXISTS", "Já existe código para estes horários");
     }
   }
 
@@ -110,16 +103,11 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   const parsed = codigoJornadaSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   try {
-    const codigo = await prisma.$transaction(async (tx) => {
+    const codigo = await prisma.$transaction(async tx => {
       const changed = await tx.codigoJornada.update({
         where: { id },
         data: {
@@ -173,7 +161,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const codigo = await prisma.$transaction(async (tx) => {
+    const codigo = await prisma.$transaction(async tx => {
       const changed = await tx.codigoJornada.delete({ where: { id } });
 
       await tx.auditLog.create({

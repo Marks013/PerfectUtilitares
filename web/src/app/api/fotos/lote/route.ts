@@ -13,22 +13,8 @@ import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { prisma } from "@/lib/prisma";
 import { reservePhotoProcessing } from "@/lib/photos/processing-slots";
-import {
-  buildPhotoZip,
-  MAX_BATCH_BYTES,
-  MAX_BATCH_FILES,
-  PhotoProcessingError,
-  processPhoto,
-  type ProcessedPhoto,
-} from "@/lib/photos/processor";
-import {
-  isUploadedFile,
-  parseBatchCropAreas,
-  parseBatchEdits,
-  parsePhotoSettings,
-  readPhotoInput,
-  zodIssues,
-} from "@/lib/photos/request";
+import { buildPhotoZip, MAX_BATCH_BYTES, MAX_BATCH_FILES, PhotoProcessingError, processPhoto, type ProcessedPhoto } from "@/lib/photos/processor";
+import { isUploadedFile, parseBatchCropAreas, parseBatchEdits, parsePhotoSettings, readPhotoInput, zodIssues } from "@/lib/photos/request";
 import { recordUserUsage } from "@/lib/usage/record";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 
@@ -43,22 +29,19 @@ type BatchError = {
 function describeBatchFailure(file: File, index: number, error: unknown): BatchError {
   const basename = file.name.split(/[\\/]/u).at(-1) ?? "";
   return {
-    fileName: basename.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 120) || "Foto sem nome",
+    fileName:
+      basename
+        .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+        .trim()
+        .slice(0, 120) || "Foto sem nome",
     position: index + 1,
-    message: error instanceof PhotoProcessingError
-      ? error.message
-      : "Não foi possível processar esta foto. Confira o formato e tente novamente.",
+    message: error instanceof PhotoProcessingError ? error.message : "Não foi possível processar esta foto. Confira o formato e tente novamente.",
   };
 }
 
 function batchErrorResponse(error: unknown) {
   if (error instanceof z.ZodError) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Revise as configurações do lote de fotos.",
-      zodIssues(error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Revise as configurações do lote de fotos.", zodIssues(error));
   }
 
   if (error instanceof PhotoProcessingError) {
@@ -66,11 +49,7 @@ function batchErrorResponse(error: unknown) {
   }
 
   Sentry.captureException(error);
-  return jsonError(
-    500,
-    "PHOTO_BATCH_FAILED",
-    "Não foi possível processar o lote de fotos. Tente novamente em instantes.",
-  );
+  return jsonError(500, "PHOTO_BATCH_FAILED", "Não foi possível processar o lote de fotos. Tente novamente em instantes.");
 }
 
 export function GET() {
@@ -122,19 +101,11 @@ export async function POST(request: Request) {
     const files = formData.getAll("files").filter(isUploadedFile);
 
     if (files.length === 0) {
-      return jsonError(
-        400,
-        "PHOTOS_REQUIRED",
-        "Selecione ao menos uma foto JPG, PNG ou WEBP.",
-      );
+      return jsonError(400, "PHOTOS_REQUIRED", "Selecione ao menos uma foto JPG, PNG ou WEBP.");
     }
 
     if (files.length > MAX_BATCH_FILES) {
-      return jsonError(
-        400,
-        "TOO_MANY_FILES",
-        `Selecione no máximo ${MAX_BATCH_FILES} fotos por lote.`,
-      );
+      return jsonError(400, "TOO_MANY_FILES", `Selecione no máximo ${MAX_BATCH_FILES} fotos por lote.`);
     }
 
     const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
@@ -142,9 +113,7 @@ export async function POST(request: Request) {
       return jsonError(
         413,
         "BATCH_TOO_LARGE",
-        `O lote ultrapassa o limite de ${Math.floor(
-          MAX_BATCH_BYTES / 1024 / 1024,
-        )}MB. Remova algumas fotos ou reduza os arquivos.`,
+        `O lote ultrapassa o limite de ${Math.floor(MAX_BATCH_BYTES / 1024 / 1024)}MB. Remova algumas fotos ou reduza os arquivos.`,
       );
     }
 
@@ -170,17 +139,16 @@ export async function POST(request: Request) {
     }
 
     if (processed.length === 0) {
-      return jsonError(
-        400,
-        "NO_VALID_PHOTOS",
-        "Nenhuma foto válida foi processada. Verifique o formato e o tamanho dos arquivos.",
-        errors,
-      );
+      return jsonError(400, "NO_VALID_PHOTOS", "Nenhuma foto válida foi processada. Verifique o formato e o tamanho dos arquivos.", errors);
     }
 
     const failureReport = errors.length
-      ? ["Fotos não incluídas no ZIP (ordem da seleção original):", "",
-        ...errors.map(({ position, fileName, message }) => `${position}. ${fileName}: ${message}`), ""].join("\n")
+      ? [
+          "Fotos não incluídas no ZIP (ordem da seleção original):",
+          "",
+          ...errors.map(({ position, fileName, message }) => `${position}. ${fileName}: ${message}`),
+          "",
+        ].join("\n")
       : undefined;
     const zip = await buildPhotoZip(processed, failureReport);
 

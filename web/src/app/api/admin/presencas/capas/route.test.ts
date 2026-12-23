@@ -11,15 +11,14 @@ const { auth, count, create, executeRaw, findFirst, persistentLimit } = vi.hoist
 }));
 
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/api/security", async (importOriginal) => ({
+vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: persistentLimit,
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     presenceCoverPhoto: { findFirst },
-    $transaction: (run: (tx: unknown) => unknown) =>
-      run({ $executeRaw: executeRaw, presenceCoverPhoto: { count, create } }),
+    $transaction: (run: (tx: unknown) => unknown) => run({ $executeRaw: executeRaw, presenceCoverPhoto: { count, create } }),
   },
 }));
 
@@ -58,7 +57,10 @@ describe("administrative invitation cover route", () => {
   it("normalizes a real JPEG and saves only the sanitized cover under the admin tenant", async () => {
     const jpeg = await sharp({
       create: { width: 2100, height: 100, channels: 3, background: "#5276ab" },
-    }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
 
     const response = await POST(upload(Uint8Array.from(jpeg)));
 
@@ -78,7 +80,7 @@ describe("administrative invitation cover route", () => {
     expect(normalized.orientation).toBeUndefined();
   });
 
-  it.each(["png", "webp"] as const)("also accepts a static %s", async (format) => {
+  it.each(["png", "webp"] as const)("also accepts a static %s", async format => {
     const bytes = await syntheticImage().toFormat(format).toBuffer();
     const response = await POST(upload(Uint8Array.from(bytes), `image/${format}`));
     expect(response.status).toBe(201);

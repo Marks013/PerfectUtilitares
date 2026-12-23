@@ -18,8 +18,8 @@ export function invitationGiftGroups(gifts: Gift[]) {
     groups.set(id, group);
   }
   const priority = (gift: Gift) => (gift.reservedByMe ? 0 : gift.reserved ? 2 : 1);
-  const mine = (group: { gifts: Gift[] }) => Number(group.gifts.some((gift) => gift.reservedByMe));
+  const mine = (group: { gifts: Gift[] }) => Number(group.gifts.some(gift => gift.reservedByMe));
   return [...groups.values()]
-    .map((group) => ({ ...group, gifts: [...group.gifts].sort((left, right) => priority(left) - priority(right)) }))
+    .map(group => ({ ...group, gifts: [...group.gifts].sort((left, right) => priority(left) - priority(right)) }))
     .sort((left, right) => mine(right) - mine(left) || left.position - right.position);
 }

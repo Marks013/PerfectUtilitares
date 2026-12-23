@@ -11,40 +11,59 @@ import { EscalaRequestError, invalidatesCandidate, solverProblem, toEscalaProble
 import { sameWorkspacePeriod } from "./workspace-navigation";
 
 const markKey = (day: { employeeId: string; date: string }) => `${day.employeeId}\0${day.date}`;
-const markSignature = (day: EscalaAssignment) => JSON.stringify([day.kind, day.shiftId, day.locked,
-  day.absenceSource, day.absenceReason, day.monthlyCarry, day.carriedHolidayRest]);
-const needsPreview = ({ input, validation }: EscalaWorkspace) => input.employees.some(isEscalaPlanningParticipant)
-  && (input.needsRegeneration || validation.issues.some(issue => issue.code === "DAY_PENDING" || issue.code === "SCENARIO_OUTDATED"));
+const markSignature = (day: EscalaAssignment) =>
+  JSON.stringify([day.kind, day.shiftId, day.locked, day.absenceSource, day.absenceReason, day.monthlyCarry, day.carriedHolidayRest]);
+const needsPreview = ({ input, validation }: EscalaWorkspace) =>
+  input.employees.some(isEscalaPlanningParticipant) &&
+  (input.needsRegeneration || validation.issues.some(issue => issue.code === "DAY_PENDING" || issue.code === "SCENARIO_OUTDATED"));
 
 /** One explicit opening. Writes only when a preview needs the revision-bound holidays first. */
-export async function prepareOpenedPlanning(workspace: EscalaWorkspace, {
-  signal, isCurrent, canFill, canGenerate, post, onFilling, onSaved, onPreview, onContinuityProblem, setNotice,
-}: {
-  signal: AbortSignal;
-  isCurrent: () => boolean;
-  canFill: (workspace: EscalaWorkspace) => boolean;
-  canGenerate: (workspace: EscalaWorkspace) => boolean;
-  post: <T>(body: Record<string, unknown>, signal: AbortSignal) => Promise<T>;
-  onFilling: () => void;
-  onSaved: (workspace: EscalaWorkspace) => void;
-  onPreview: (workspace: EscalaWorkspace) => Promise<void>;
-  onContinuityProblem?: (problem: EscalaProblem) => void;
-  setNotice: (message: string) => void;
-}): Promise<boolean> {
+export async function prepareOpenedPlanning(
+  workspace: EscalaWorkspace,
+  {
+    signal,
+    isCurrent,
+    canFill,
+    canGenerate,
+    post,
+    onFilling,
+    onSaved,
+    onPreview,
+    onContinuityProblem,
+    setNotice,
+  }: {
+    signal: AbortSignal;
+    isCurrent: () => boolean;
+    canFill: (workspace: EscalaWorkspace) => boolean;
+    canGenerate: (workspace: EscalaWorkspace) => boolean;
+    post: <T>(body: Record<string, unknown>, signal: AbortSignal) => Promise<T>;
+    onFilling: () => void;
+    onSaved: (workspace: EscalaWorkspace) => void;
+    onPreview: (workspace: EscalaWorkspace) => Promise<void>;
+    onContinuityProblem?: (problem: EscalaProblem) => void;
+    setNotice: (message: string) => void;
+  },
+): Promise<boolean> {
   const current = () => isCurrent() && !signal.aborted;
   if (!current() || workspace.status !== "DRAFT" || !workspace.canEdit || workspace.workforce?.needsSync) return false;
   const inheritance = (workspace as EscalaApprovedCreationMetadata).monthlyInheritance;
   if (inheritance?.status === "REVIEW" && inheritance.continuityConflicts?.length && onContinuityProblem) {
-    onContinuityProblem({ tone: "warning", outcome: "not-generated", message: "Rascunho criado. Confira as semanas que cruzam a virada do mês.",
+    onContinuityProblem({
+      tone: "warning",
+      outcome: "not-generated",
+      message: "Rascunho criado. Confira as semanas que cruzam a virada do mês.",
       explanation: "A grade inicial foi preservada. Use o atalho de cada aviso para conferir a pessoa e a data na Grade.",
-      conflicts: inheritance.continuityConflicts });
+      conflicts: inheritance.continuityConflicts,
+    });
     return true;
   }
   const missing = missingClosedHolidayAssignments(workspace.input);
   let saved = workspace;
   if (missing.length && !(needsPreview(workspace) && canGenerate(workspace))) {
     // Opening alone never writes a revision. The ordinary edit flow adds these marks to the next save.
-    setNotice(`Há ${missing.length === 1 ? "1 marcação" : `${missing.length} marcações`} de feriado fechado a completar. Elas serão gravadas junto com a próxima alteração do rascunho.`);
+    setNotice(
+      `Há ${missing.length === 1 ? "1 marcação" : `${missing.length} marcações`} de feriado fechado a completar. Elas serão gravadas junto com a próxima alteração do rascunho.`,
+    );
     return true;
   }
   if (missing.length) {
@@ -54,16 +73,28 @@ export async function prepareOpenedPlanning(workspace: EscalaWorkspace, {
     }
     onFilling();
     const input = { ...workspace.input, assignments: [...workspace.input.assignments, ...missing] };
-    const response = await post<unknown>({ action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input },
-      AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+    const response = await post<unknown>(
+      { action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input },
+      AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    );
     if (!current()) return true;
     saved = parseSavedWorkspace(response);
     const confirmed = new Map(saved.input.assignments.map(day => [markKey(day), markSignature(day)]));
-    if (saved.id !== workspace.id || saved.revision !== workspace.revision + 1 || saved.status !== "DRAFT"
-      || !sameWorkspacePeriod(saved.input, workspace.input) || saved.input.periodMode !== input.periodMode
-      || saved.input.planningWeekStartsOn !== input.planningWeekStartsOn || confirmed.size !== input.assignments.length
-      || input.assignments.some(day => confirmed.get(markKey(day)) !== markSignature(day))) {
-      throw new EscalaRequestError("ESCALA_SAVE_UNCERTAIN", 409, "O preenchimento dos feriados não foi confirmado. Abra a revisão atual antes de gerar a prévia.");
+    if (
+      saved.id !== workspace.id ||
+      saved.revision !== workspace.revision + 1 ||
+      saved.status !== "DRAFT" ||
+      !sameWorkspacePeriod(saved.input, workspace.input) ||
+      saved.input.periodMode !== input.periodMode ||
+      saved.input.planningWeekStartsOn !== input.planningWeekStartsOn ||
+      confirmed.size !== input.assignments.length ||
+      input.assignments.some(day => confirmed.get(markKey(day)) !== markSignature(day))
+    ) {
+      throw new EscalaRequestError(
+        "ESCALA_SAVE_UNCERTAIN",
+        409,
+        "O preenchimento dos feriados não foi confirmado. Abra a revisão atual antes de gerar a prévia.",
+      );
     }
     onSaved(saved);
   }
@@ -83,19 +114,45 @@ export type StoredPreview = PreviewContext & { proposal: GeneratedProposal };
 type ProvedProposal = GeneratedProposal & { proposalProof: string };
 
 /** Saves a server-proved proposal; the server checks the proof and the revision again. */
-export async function saveProposal({ target, proposal, signal, isCurrent, onSaved, setNotice }: {
-  target: EscalaWorkspace; proposal: ProvedProposal; signal: AbortSignal; isCurrent: () => boolean;
-  onSaved: (workspace: EscalaWorkspace) => void; setNotice: (message: string) => void;
+export async function saveProposal({
+  target,
+  proposal,
+  signal,
+  isCurrent,
+  onSaved,
+  setNotice,
+}: {
+  target: EscalaWorkspace;
+  proposal: ProvedProposal;
+  signal: AbortSignal;
+  isCurrent: () => boolean;
+  onSaved: (workspace: EscalaWorkspace) => void;
+  setNotice: (message: string) => void;
 }) {
-  const result = await operationalCommand({ action: "APPLY_PROPOSAL", id: target.id, expectedRevision: target.revision,
-    input: proposal.proposalInput, proposalProof: proposal.proposalProof }, signal);
+  const result = await operationalCommand(
+    { action: "APPLY_PROPOSAL", id: target.id, expectedRevision: target.revision, input: proposal.proposalInput, proposalProof: proposal.proposalProof },
+    signal,
+  );
   if (!isCurrent()) return;
   onSaved(result);
   setNotice(`Proposta aplicada e salva na revisão ${result.revision}. Nenhuma publicação foi realizada.`);
 }
 
 /** The manual and opening flows use the same solver, cancellation, and stale-response checks. */
-export async function previewSavedPlanning({ saved, signal, isCurrent, sameContext, previous, post, operation, onSolving, onCandidate, onProblem, onApply, automatic = false }: {
+export async function previewSavedPlanning({
+  saved,
+  signal,
+  isCurrent,
+  sameContext,
+  previous,
+  post,
+  operation,
+  onSolving,
+  onCandidate,
+  onProblem,
+  onApply,
+  automatic = false,
+}: {
   saved: EscalaWorkspace;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -117,12 +174,24 @@ export async function previewSavedPlanning({ saved, signal, isCurrent, sameConte
   const restorePrevious = () => {
     if (previous && sameContext(previous)) onCandidate(previous, true);
   };
-  const reference = previous && sameContext(previous) && previous.proposal.candidateReceipt
-    ? { input: previous.proposal.proposalInput, receipt: previous.proposal.candidateReceipt } : undefined;
+  const reference =
+    previous && sameContext(previous) && previous.proposal.candidateReceipt
+      ? { input: previous.proposal.proposalInput, receipt: previous.proposal.candidateReceipt }
+      : undefined;
   let fresh: GeneratedProposal | undefined;
   try {
-    const result = await requestMassGeneration({ workspace: saved, input: saved.input, dirty: false, comparisonReference: reference,
-      signal, isCurrent: current, post, operation, onSaved: () => {}, onSolving });
+    const result = await requestMassGeneration({
+      workspace: saved,
+      input: saved.input,
+      dirty: false,
+      comparisonReference: reference,
+      signal,
+      isCurrent: current,
+      post,
+      operation,
+      onSaved: () => {},
+      onSolving,
+    });
     if (!result || !current()) return;
     if (["OPTIMAL", "FEASIBLE"].includes(result.result.status)) {
       onCandidate({ ...context, proposal: result }, false);

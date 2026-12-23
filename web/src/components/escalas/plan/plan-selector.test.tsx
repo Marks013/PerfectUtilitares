@@ -11,11 +11,22 @@ import { newInput } from "../workspace/workspace-model";
 function plan(id: string, branch: string, month: string, revision = 1): WorkspaceSummary {
   return { id, revision, status: "DRAFT", updatedAt: "2026-11-11T12:00:00Z", input: newInput(branch, `Loja ${branch}`, month, 42) };
 }
-const plans = () => [plan("08-dec", "08", "2026-12"), plan("11-nov", "11", "2026-11"), plan("08-next", "8", "2027-01"),
-  plan("02-nov", "02", "2026-11"), plan("08-nov", "08", "2026-11"), plan("08-jan", "08", "2026-01"), plan("02-dec", "02", "2026-12")];
+const plans = () => [
+  plan("08-dec", "08", "2026-12"),
+  plan("11-nov", "11", "2026-11"),
+  plan("08-next", "8", "2027-01"),
+  plan("02-nov", "02", "2026-11"),
+  plan("08-nov", "08", "2026-11"),
+  plan("08-jan", "08", "2026-01"),
+  plan("02-dec", "02", "2026-12"),
+];
 
 const adminAccess: EscalaClientAccess = {
-  channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [],
+  channel: "ACCOUNT",
+  roleLabel: "Administrador",
+  administrator: true,
+  allBranches: true,
+  branches: [],
 };
 
 function branchGrant(code: string, label: string): EscalaClientAccess["branches"][number] {
@@ -23,12 +34,19 @@ function branchGrant(code: string, label: string): EscalaClientAccess["branches"
 }
 
 const operatorAccess: EscalaClientAccess = {
-  channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+  channel: "USERNAME",
+  roleLabel: "Operador",
+  administrator: false,
+  allBranches: false,
   branches: [branchGrant("08", "Centro")],
 };
 
 function renderSelector(props: ComponentProps<typeof PlanSelector>, access = adminAccess) {
-  return renderToStaticMarkup(<EscalaAccessProvider value={access}><PlanSelector {...props} /></EscalaAccessProvider>);
+  return renderToStaticMarkup(
+    <EscalaAccessProvider value={access}>
+      <PlanSelector {...props} />
+    </EscalaAccessProvider>,
+  );
 }
 
 describe("hierarchical planning selection", () => {
@@ -60,9 +78,11 @@ describe("hierarchical planning selection", () => {
   });
 
   it("distinguishes a Sunday copy from its legacy original in the same month", () => {
-    const sunday = plan("sunday", "06", "2026-12"), legacy = plan("legacy", "06", "2026-12");
+    const sunday = plan("sunday", "06", "2026-12"),
+      legacy = plan("legacy", "06", "2026-12");
     delete legacy.input.planningWeekStartsOn;
-    legacy.input.startDate = "2026-11-30"; legacy.input.endDate = "2027-01-03";
+    legacy.input.startDate = "2026-11-30";
+    legacy.input.endDate = "2027-01-03";
     const before = structuredClone([sunday, legacy]);
     const html = renderSelector({ plans: [sunday, legacy], selectedId: "sunday", disabled: false, onSelect: vi.fn() });
     expect(html).toContain('value="sunday" selected=""');
@@ -72,7 +92,9 @@ describe("hierarchical planning selection", () => {
   });
 
   it("groups canonical stores, years descending and only existing months in calendar order", () => {
-    const input = plans(), before = structuredClone(input), selection = planSelection(input, "08-nov");
+    const input = plans(),
+      before = structuredClone(input),
+      selection = planSelection(input, "08-nov");
     expect(selection.branches.map(branch => branch.branchCode)).toEqual(["02", "08", "11"]);
     expect(selection.years).toEqual(["2027", "2026"]);
     expect(selection.months).toEqual(["01", "11", "12"]);
@@ -81,7 +103,11 @@ describe("hierarchical planning selection", () => {
 
   it("stages a different branch without automatically choosing a period or changing the active plan", () => {
     expect(planSelection(plans(), "08-nov", undefined, { branch: "02" })).toMatchObject({
-      active: { id: "08-nov" }, branch: "02", year: undefined, month: undefined, chosen: undefined,
+      active: { id: "08-nov" },
+      branch: "02",
+      year: undefined,
+      month: undefined,
+      chosen: undefined,
     });
     expect(planSelection(plans(), "08-nov", undefined, { branch: "missing" }).chosen).toBeUndefined();
   });
@@ -89,7 +115,11 @@ describe("hierarchical planning selection", () => {
   it("filters months by year while keeping the opened workspace until a month is chosen", () => {
     const input = [...plans(), plan("08-nov-next", "08", "2027-11")];
     expect(planSelection(input, "08-nov", undefined, { year: "2027" })).toMatchObject({
-      active: { id: "08-nov" }, year: "2027", month: undefined, months: ["01", "11"], matching: [],
+      active: { id: "08-nov" },
+      year: "2027",
+      month: undefined,
+      months: ["01", "11"],
+      matching: [],
     });
     expect(planSelection(input, "08-nov", undefined, { year: "2027", month: "11" }).chosen?.id).toBe("08-nov-next");
     expect(planSelection(input, "08-nov", undefined, { year: "2027", month: "12" }).chosen).toBeUndefined();
@@ -104,7 +134,8 @@ describe("hierarchical planning selection", () => {
   });
 
   it("renders three native controls with associated visible labels and the actual open context", () => {
-    const onSelect = vi.fn(), html = renderSelector({ plans: plans(), selectedId: "08-nov", disabled: false, onSelect });
+    const onSelect = vi.fn(),
+      html = renderSelector({ plans: plans(), selectedId: "08-nov", disabled: false, onSelect });
     expect(html.match(/<select\b/g)).toHaveLength(3);
     for (const label of ["Filial", "Ano", "Mês"]) expect(html).toMatch(new RegExp(`<label[^>]*for="([^"]+)"[^>]*>${label}</label>`));
     expect(html).toMatch(/<fieldset[^>]*>[\s\S]*>Filial<\/label>[\s\S]*>Ano<\/label>[\s\S]*>Mês<\/label>[\s\S]*>Abrir planejamento<\/button><\/fieldset>/);
@@ -127,7 +158,8 @@ describe("hierarchical planning selection", () => {
   });
 
   it("requires a store before enabling year and month without silently opening the first plan", () => {
-    const onSelect = vi.fn(), html = renderSelector({ plans: plans(), disabled: false, onSelect });
+    const onSelect = vi.fn(),
+      html = renderSelector({ plans: plans(), disabled: false, onSelect });
     expect(html.match(/<select[^>]*disabled=""/g)).toHaveLength(2);
     expect(html).not.toContain("Planejamento aberto:");
     expect(onSelect).not.toHaveBeenCalled();
@@ -135,7 +167,11 @@ describe("hierarchical planning selection", () => {
 
   it("retains duplicate same-period workspaces with explicit choices and the current ID", () => {
     const input = [...plans(), { ...plan("08-nov-copy", "08", "2026-11", 3), status: "PUBLISHED" as const }];
-    expect(planSelection(input, "08-nov").matching.map(entry => entry.id).sort()).toEqual(["08-nov", "08-nov-copy"]);
+    expect(
+      planSelection(input, "08-nov")
+        .matching.map(entry => entry.id)
+        .sort(),
+    ).toEqual(["08-nov", "08-nov-copy"]);
     expect(planSelection(input, "08-nov").chosen?.id).toBe("08-nov");
     const filters = { branch: "08", year: "2026", month: "11" };
     expect(planSelection(input, undefined, undefined, filters).chosen).toBeUndefined();
@@ -162,7 +198,10 @@ describe("hierarchical planning selection", () => {
     expect(html).not.toContain("Planejamento aberto:");
     expect(html).not.toContain("Loja 11");
     expect(planSelection(plans(), undefined, "08", { year: "2027" })).toMatchObject({
-      active: undefined, year: "2027", month: undefined, months: ["01"],
+      active: undefined,
+      year: "2027",
+      month: undefined,
+      months: ["01"],
     });
     expect(planSelection(plans(), undefined, "08", { branch: "02", year: "2027", month: "01" }).chosen?.id).toBe("08-next");
     expect(onSelect).not.toHaveBeenCalled();

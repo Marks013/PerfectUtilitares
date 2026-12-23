@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/server", async (importOriginal) => ({
+vi.mock("next/server", async importOriginal => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: vi.fn(),
 }));
@@ -29,27 +29,15 @@ vi.mock("@/lib/api/security", () => ({
   enforceRateLimit: () => null,
   enforceSharedRateLimit: async () => null,
   getOptionalSession: async () => session,
-  jsonError: (
-    status: number,
-    code: string,
-    message: string,
-    details?: unknown,
-  ) => Response.json({ error: { code, message, details } }, { status }),
-  methodNotAllowed: (allowed: string[]) =>
-    Response.json(
-      { error: { code: "METHOD_NOT_ALLOWED" } },
-      { status: 405, headers: { Allow: allowed.join(", ") } },
-    ),
+  jsonError: (status: number, code: string, message: string, details?: unknown) => Response.json({ error: { code, message, details } }, { status }),
+  methodNotAllowed: (allowed: string[]) => Response.json({ error: { code: "METHOD_NOT_ALLOWED" } }, { status: 405, headers: { Allow: allowed.join(", ") } }),
   readJsonBody: async (request: Request) => {
     try {
       return { ok: true as const, data: await request.json() };
     } catch {
       return {
         ok: false as const,
-        response: Response.json(
-          { error: { code: "INVALID_JSON" } },
-          { status: 400 },
-        ),
+        response: Response.json({ error: { code: "INVALID_JSON" } }, { status: 400 }),
       };
     }
   },
@@ -127,8 +115,8 @@ vi.mock("@/lib/email/resend", () => ({
   sendInvitationEmail: vi.fn(),
   sendPasswordResetEmail: vi.fn(),
 }));
-vi.mock("@/lib/auth/password-recovery", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/auth/password-recovery")>(),
+vi.mock("@/lib/auth/password-recovery", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/auth/password-recovery")>()),
   enqueuePasswordRecovery: vi.fn(async () => {
     mocks.calls.push("passwordRecovery.enqueue");
   }),
@@ -167,22 +155,22 @@ vi.mock("@/lib/prisma", () => {
     new Proxy(
       {},
       {
-        get: (_target, method) => async (...args: unknown[]) => {
-          const key = `${name}.${String(method)}`;
-          mocks.calls.push(key);
-          if (mocks.overrides.has(key)) {
-            const value = mocks.overrides.get(key);
-            return typeof value === "function"
-              ? (value as (...input: unknown[]) => unknown)(...args)
-              : value;
-          }
-          if (method === "findMany" || method === "groupBy") return [];
-          if (method === "count") return 0;
-          if (method === "aggregate") {
-            return { _count: 0, _sum: { inputBytes: 0n, outputBytes: 0n } };
-          }
-          return { ...base };
-        },
+        get:
+          (_target, method) =>
+          async (...args: unknown[]) => {
+            const key = `${name}.${String(method)}`;
+            mocks.calls.push(key);
+            if (mocks.overrides.has(key)) {
+              const value = mocks.overrides.get(key);
+              return typeof value === "function" ? (value as (...input: unknown[]) => unknown)(...args) : value;
+            }
+            if (method === "findMany" || method === "groupBy") return [];
+            if (method === "count") return 0;
+            if (method === "aggregate") {
+              return { _count: 0, _sum: { inputBytes: 0n, outputBytes: 0n } };
+            }
+            return { ...base };
+          },
       },
     );
 
@@ -227,35 +215,15 @@ import { GET as getUsage } from "@/app/api/admin/usage/route";
 import { GET as getAdminUser } from "@/app/api/admin/users/[id]/route";
 import { GET as getAdminUsers } from "@/app/api/admin/users/route";
 import { POST as acceptInvitation } from "@/app/api/invitations/accept/route";
-import {
-  DELETE as deleteCodigo,
-  GET as getCodigo,
-  PATCH as patchCodigo,
-} from "@/app/api/jornada/codigos/[id]/route";
+import { DELETE as deleteCodigo, GET as getCodigo, PATCH as patchCodigo } from "@/app/api/jornada/codigos/[id]/route";
 import { POST as importCodigos } from "@/app/api/jornada/codigos/import/route";
-import {
-  GET as getCodigos,
-  POST as createCodigo,
-} from "@/app/api/jornada/codigos/route";
-import {
-  DELETE as deleteExcecao,
-  PATCH as patchExcecao,
-} from "@/app/api/jornada/excecoes/[id]/route";
-import {
-  GET as getExcecoes,
-  POST as createExcecao,
-} from "@/app/api/jornada/excecoes/route";
+import { GET as getCodigos, POST as createCodigo } from "@/app/api/jornada/codigos/route";
+import { DELETE as deleteExcecao, PATCH as patchExcecao } from "@/app/api/jornada/excecoes/[id]/route";
+import { GET as getExcecoes, POST as createExcecao } from "@/app/api/jornada/excecoes/route";
 import { POST as exportHistorico } from "@/app/api/jornada/historico/exportar/route";
 import { DELETE as deleteHistorico, GET as getHistorico } from "@/app/api/jornada/historico/route";
-import {
-  DELETE as deleteRegra,
-  GET as getRegra,
-  PATCH as patchRegra,
-} from "@/app/api/jornada/regras/[id]/route";
-import {
-  GET as getRegras,
-  POST as createRegra,
-} from "@/app/api/jornada/regras/route";
+import { DELETE as deleteRegra, GET as getRegra, PATCH as patchRegra } from "@/app/api/jornada/regras/[id]/route";
+import { GET as getRegras, POST as createRegra } from "@/app/api/jornada/regras/route";
 import { POST as validarJornada } from "@/app/api/jornada/validar/route";
 import { POST as validarLote } from "@/app/api/jornada/validar-lote/route";
 import { POST as requestPasswordReset } from "@/app/api/password-reset/request/route";
@@ -280,11 +248,7 @@ function getRequest(path: string) {
   });
 }
 
-function mutationRequest(
-  path: string,
-  method: "PATCH" | "DELETE",
-  data?: unknown,
-) {
+function mutationRequest(path: string, method: "PATCH" | "DELETE", data?: unknown) {
   return new Request(`${origin}${path}`, {
     method,
     headers: {
@@ -373,13 +337,7 @@ const cases: FunctionalRouteCase[] = [
           password: "StrongPassword!123",
         }),
       );
-      expect(mocks.queryRaw).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          'SELECT "id" FROM "User" WHERE "email" = ',
-          " FOR UPDATE",
-        ]),
-        "invited@example.test",
-      );
+      expect(mocks.queryRaw).toHaveBeenCalledWith(expect.arrayContaining(['SELECT "id" FROM "User" WHERE "email" = ', " FOR UPDATE"]), "invited@example.test");
       expect(mocks.calls).toEqual([
         "userInvitation.findUnique",
         "BEGIN",
@@ -431,11 +389,7 @@ const cases: FunctionalRouteCase[] = [
     route: "src/app/api/jornada/codigos/[id]/route.ts#delete",
     expectedStatus: 200,
     persistence: "codigoJornada.delete",
-    run: () =>
-      deleteCodigo(
-        mutationRequest("/api/jornada/codigos/test-resource-id", "DELETE"),
-        { params: Promise.resolve({ id: "test-resource-id" }) },
-      ),
+    run: () => deleteCodigo(mutationRequest("/api/jornada/codigos/test-resource-id", "DELETE"), { params: Promise.resolve({ id: "test-resource-id" }) }),
   },
   {
     route: "src/app/api/jornada/codigos/import/route.ts",
@@ -488,17 +442,12 @@ const cases: FunctionalRouteCase[] = [
     route: "src/app/api/jornada/excecoes/[id]/route.ts#delete",
     expectedStatus: 200,
     persistence: "jornadaException.update",
-    run: () =>
-      deleteExcecao(
-        mutationRequest("/api/jornada/excecoes/test-resource-id", "DELETE"),
-        { params: Promise.resolve({ id: "test-resource-id" }) },
-      ),
+    run: () => deleteExcecao(mutationRequest("/api/jornada/excecoes/test-resource-id", "DELETE"), { params: Promise.resolve({ id: "test-resource-id" }) }),
   },
   {
     route: "src/app/api/jornada/excecoes/route.ts",
     expectedStatus: 200,
-    run: () =>
-      getExcecoes(getRequest("/api/jornada/excecoes")),
+    run: () => getExcecoes(getRequest("/api/jornada/excecoes")),
   },
   {
     route: "src/app/api/jornada/historico/exportar/route.ts",
@@ -581,11 +530,7 @@ const cases: FunctionalRouteCase[] = [
     route: "src/app/api/jornada/regras/[id]/route.ts#delete",
     expectedStatus: 200,
     persistence: "jornadaRule.update",
-    run: () =>
-      deleteRegra(
-        mutationRequest("/api/jornada/regras/test-resource-id", "DELETE"),
-        { params: Promise.resolve({ id: "test-resource-id" }) },
-      ),
+    run: () => deleteRegra(mutationRequest("/api/jornada/regras/test-resource-id", "DELETE"), { params: Promise.resolve({ id: "test-resource-id" }) }),
   },
   {
     route: "src/app/api/jornada/regras/route.ts",
@@ -656,10 +601,12 @@ describe("functional success paths for account, admin and Jornada routes", () =>
   it("imports a multipart CSV and returns its real parser counts", async () => {
     const form = new FormData();
     form.set("file", new File(["Código;Horários\n3;13:00 19:00\n"], "codigos.csv", { type: "text/csv" }));
-    const response = await importCodigos(new Request("http://localhost:3000/api/jornada/codigos/import", {
-      method: "POST",
-      body: form,
-    }));
+    const response = await importCodigos(
+      new Request("http://localhost:3000/api/jornada/codigos/import", {
+        method: "POST",
+        body: form,
+      }),
+    );
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ totalLido: 2, importados: 1, ignorados: 1, repetidos: 0, conflitantes: 0, erros: [] });
@@ -668,22 +615,26 @@ describe("functional success paths for account, admin and Jornada routes", () =>
   it("rejects an invalid batch workbook before querying rules", async () => {
     const form = new FormData();
     form.set("file", new File(["not a workbook"], "jornadas.xlsx"));
-    const response = await validarLote(new Request(`${origin}/api/jornada/validar-lote`, {
-      method: "POST",
-      headers: { origin },
-      body: form,
-    }));
+    const response = await validarLote(
+      new Request(`${origin}/api/jornada/validar-lote`, {
+        method: "POST",
+        headers: { origin },
+        body: form,
+      }),
+    );
 
     expect(response.status).toBe(400);
     expect(mocks.calls).not.toContain("jornadaRule.findMany");
   });
 
   it("preserves the JSON reader's error response", async () => {
-    const response = await importCodigos(new Request("http://localhost:3000/api/jornada/codigos/import", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{",
-    }));
+    const response = await importCodigos(
+      new Request("http://localhost:3000/api/jornada/codigos/import", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{",
+      }),
+    );
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: "INVALID_JSON" } });
@@ -692,33 +643,43 @@ describe("functional success paths for account, admin and Jornada routes", () =>
   it("persists both days together and reuses the pair after a lost response", async () => {
     const insert = vi.fn().mockResolvedValueOnce({ count: 2 }).mockResolvedValueOnce({ count: 0 });
     mocks.overrides.set("jornadaValidation.createMany", insert);
-    const send = () => validarJornada(jsonRequest("/api/jornada/validar", {
-      modo: "interjornada", horarios: "08:00 12:00", horarios2: "09:00 13:00",
-      requestId: "7b1f58cb-7d04-43bf-a2fa-245821a9c095",
-    }));
+    const send = () =>
+      validarJornada(
+        jsonRequest("/api/jornada/validar", {
+          modo: "interjornada",
+          horarios: "08:00 12:00",
+          horarios2: "09:00 13:00",
+          requestId: "7b1f58cb-7d04-43bf-a2fa-245821a9c095",
+        }),
+      );
     const first = await (await send()).json();
     const second = await (await send()).json();
     expect(first.ids).toHaveLength(2);
     for (const id of first.ids) expect(id).toMatch(/^c[0-9a-f]{24}$/);
     expect(first.ids[0]).not.toEqual(first.ids[1]);
     expect(first.ids).toEqual(second.ids);
-    expect(insert).toHaveBeenCalledWith({ data: [
-      expect.objectContaining({ id: first.ids[0], userId: "test-admin-id", horariosOriginal: "08:00 12:00" }),
-      expect.objectContaining({ id: first.ids[1], userId: "test-admin-id", horariosOriginal: "09:00 13:00" }),
-    ], skipDuplicates: true });
+    expect(insert).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ id: first.ids[0], userId: "test-admin-id", horariosOriginal: "08:00 12:00" }),
+        expect.objectContaining({ id: first.ids[1], userId: "test-admin-id", horariosOriginal: "09:00 13:00" }),
+      ],
+      skipDuplicates: true,
+    });
   });
   it("does not recreate a deliberately deleted half of an existing pair", async () => {
     mocks.overrides.set("jornadaValidation.createMany", { count: 1 });
-    const response = await validarJornada(jsonRequest("/api/jornada/validar", {
-      modo: "sabado-combinado", horarios: "08:00 12:00", horarios2: "09:00 13:00",
-    }));
+    const response = await validarJornada(
+      jsonRequest("/api/jornada/validar", {
+        modo: "sabado-combinado",
+        horarios: "08:00 12:00",
+        horarios2: "09:00 13:00",
+      }),
+    );
     expect(response.status).toBe(409);
     expect(mocks.calls.slice(-3)).toEqual(["BEGIN", "jornadaValidation.createMany", "ROLLBACK"]);
   });
   for (const scope of ["selected", "mine", "all"]) {
-    const remove = () => deleteHistorico(mutationRequest(
-      `/api/jornada/historico?scope=${scope}`, "DELETE", { ids: ["validation-1"] },
-    ));
+    const remove = () => deleteHistorico(mutationRequest(`/api/jornada/historico?scope=${scope}`, "DELETE", { ids: ["validation-1"] }));
     it(`deletes and audits history together: ${scope}`, async () => {
       mocks.overrides.set("jornadaValidation.deleteMany", { count: 1 });
       const response = await remove();
@@ -727,7 +688,9 @@ describe("functional success paths for account, admin and Jornada routes", () =>
       expect(mocks.calls).toEqual(["BEGIN", "jornadaValidation.deleteMany", "auditLog.create", "COMMIT"]);
     });
     it(`rolls back history on audit failure: ${scope}`, async () => {
-      mocks.overrides.set("auditLog.create", () => { throw new Error("audit unavailable"); });
+      mocks.overrides.set("auditLog.create", () => {
+        throw new Error("audit unavailable");
+      });
       await expect(remove()).rejects.toThrow("audit unavailable");
       expect(mocks.calls).toEqual(["BEGIN", "jornadaValidation.deleteMany", "auditLog.create", "ROLLBACK"]);
     });
@@ -735,9 +698,13 @@ describe("functional success paths for account, admin and Jornada routes", () =>
   for (const routeCase of cases) {
     if (/^(codigoJornada|jornadaRule|jornadaException)\.(create|update|delete)$/.test(routeCase.persistence ?? "")) {
       it(`aborts the change when audit fails: ${routeCase.route}`, async () => {
-        mocks.overrides.set("auditLog.create", () => { throw new Error("audit unavailable"); });
-        await Promise.resolve(routeCase.run()).then(response => expect(response.ok).toBe(false),
-          error => expect(error.message).toBe("audit unavailable"));
+        mocks.overrides.set("auditLog.create", () => {
+          throw new Error("audit unavailable");
+        });
+        await Promise.resolve(routeCase.run()).then(
+          response => expect(response.ok).toBe(false),
+          error => expect(error.message).toBe("audit unavailable"),
+        );
         expect(mocks.calls.slice(-4)).toEqual(["BEGIN", routeCase.persistence, "auditLog.create", "ROLLBACK"]);
       });
     }
@@ -747,9 +714,7 @@ describe("functional success paths for account, admin and Jornada routes", () =>
       expect(response.status).toBe(routeCase.expectedStatus);
       if (routeCase.persistence) {
         const persistence = routeCase.persistence;
-        expect(
-          mocks.calls.some((call) => call.startsWith(persistence)),
-        ).toBe(true);
+        expect(mocks.calls.some(call => call.startsWith(persistence))).toBe(true);
       }
     });
   }

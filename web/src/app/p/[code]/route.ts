@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { enforcePersistentRateLimit } from "@/lib/api/security";
 import { createPresenceSessionForGuest } from "@/lib/presence/access";
-import {
-  getPresenceCookieOptions,
-  hashPresenceSecret,
-} from "@/lib/presence/tokens";
+import { getPresenceCookieOptions, hashPresenceSecret } from "@/lib/presence/tokens";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -44,32 +41,18 @@ export async function GET(request: Request, context: RouteContext) {
       },
     },
   });
-  if (
-    !guest ||
-    guest.tokenRevokedAt ||
-    (guest.accessExpiresAt && guest.accessExpiresAt <= now) ||
-    !["PUBLISHED", "CLOSED"].includes(guest.event.status)
-  ) {
+  if (!guest || guest.tokenRevokedAt || (guest.accessExpiresAt && guest.accessExpiresAt <= now) || !["PUBLISHED", "CLOSED"].includes(guest.event.status)) {
     return unavailable();
   }
 
-  const session = await createPresenceSessionForGuest(
-    guest,
-    guest.event.eventSlug,
-    guest.guestSlug,
-    now,
-  );
+  const session = await createPresenceSessionForGuest(guest, guest.event.eventSlug, guest.guestSlug, now);
   const response = new NextResponse(null, {
     status: 307,
     headers: {
       Location: `/presenca/${guest.event.eventSlug}/${guest.guestSlug}`,
     },
   });
-  response.cookies.set(
-    session.cookieName,
-    session.sessionToken,
-    getPresenceCookieOptions(session.expiresAt),
-  );
+  response.cookies.set(session.cookieName, session.sessionToken, getPresenceCookieOptions(session.expiresAt));
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;

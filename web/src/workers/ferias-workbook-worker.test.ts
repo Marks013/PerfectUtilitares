@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ code: "", spin: false, workers: [] as Worker[] }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
-vi.mock("node:worker_threads", async (importOriginal) => {
+vi.mock("node:worker_threads", async importOriginal => {
   const actual = await importOriginal<typeof import("node:worker_threads")>();
   return {
     ...actual,
@@ -27,7 +27,8 @@ const cell = (ref: string, value: string) => `<c r="${ref}" s="0" t="inlineStr">
 
 function fixture() {
   const parts = {
-    "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    "[Content_Types].xml":
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
     "_rels/.rels": `<Relationships xmlns="${REL}"><Relationship Id="r1" Type="${OFFICE}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml": `<workbook xmlns="${NS}" xmlns:r="${OFFICE}"><sheets><sheet name="Plan1" sheetId="1" r:id="r1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${REL}"><Relationship Id="r1" Type="${OFFICE}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="r2" Type="${OFFICE}/styles" Target="styles.xml"/></Relationships>`,
@@ -39,13 +40,21 @@ function fixture() {
 
 beforeAll(async () => {
   // Compile in memory: exercise the production bundle without a build/deploy or disk artifact.
-  const result = await build({ entryPoints: ["src/workers/ferias-workbook-worker.ts"], bundle: true, platform: "node", format: "cjs", target: "node24", write: false, logLevel: "silent" });
+  const result = await build({
+    entryPoints: ["src/workers/ferias-workbook-worker.ts"],
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node24",
+    write: false,
+    logLevel: "silent",
+  });
   state.code = result.outputFiles[0].text;
 });
 afterEach(async () => {
   vi.useRealTimers();
   state.spin = false;
-  await Promise.all(state.workers.map((worker) => worker.terminate()));
+  await Promise.all(state.workers.map(worker => worker.terminate()));
   state.workers.length = 0;
 });
 
@@ -65,11 +74,13 @@ describe("bundled Ferias workbook worker", () => {
     expect(xml).toContain("Mens.: 61,26");
     expect(xml).toContain("Consig.R$ 100,00");
     expect(xml).not.toContain("stale");
-    expect(state.workers.every((worker) => worker.threadId === -1)).toBe(true);
+    expect(state.workers.every(worker => worker.threadId === -1)).toBe(true);
   });
 
   it("returns a readable validation error from the real bundled parser", async () => {
-    await expect(runFeriasWorkbook({ action: "parse", buffer: Buffer.from("invalid xlsx") }, new AbortController().signal)).rejects.toMatchObject({ code: "FERIAS_WORKBOOK_INVALID" });
+    await expect(runFeriasWorkbook({ action: "parse", buffer: Buffer.from("invalid xlsx") }, new AbortController().signal)).rejects.toMatchObject({
+      code: "FERIAS_WORKBOOK_INVALID",
+    });
     expect(state.workers[0].threadId).toBe(-1);
   });
 
@@ -78,7 +89,7 @@ describe("bundled Ferias workbook worker", () => {
     const controller = new AbortController();
     const pending = runFeriasWorkbook({ action: "parse", buffer: Buffer.from("fixture") }, controller.signal);
     const expectation = expect(pending).rejects.toMatchObject({ code: "FERIAS_CANCELLED" });
-    await new Promise<void>((resolve) => state.workers[0].once("online", resolve));
+    await new Promise<void>(resolve => state.workers[0].once("online", resolve));
     controller.abort();
     await expectation;
     expect(state.workers[0].threadId).toBe(-1);
@@ -89,7 +100,7 @@ describe("bundled Ferias workbook worker", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const pending = runFeriasWorkbook({ action: "parse", buffer: Buffer.from("fixture") }, new AbortController().signal);
     const expectation = expect(pending).rejects.toMatchObject({ code: "FERIAS_TIMEOUT" });
-    await new Promise<void>((resolve) => state.workers[0].once("online", resolve));
+    await new Promise<void>(resolve => state.workers[0].once("online", resolve));
     await vi.advanceTimersByTimeAsync(30_000);
     await expectation;
     expect(state.workers[0].threadId).toBe(-1);

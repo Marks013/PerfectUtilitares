@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null), findUsers: vi.fn() }));
@@ -29,14 +25,8 @@ describe("/api/admin/users route", () => {
     expect(mocks.findUsers.mock.calls[0]?.[0]).not.toHaveProperty("where");
   });
 
-  it.each([
-    { method: "GET", handler: GET },
-  ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+  it.each([{ method: "GET", handler: GET }])("rejects unauthenticated $method requests", async ({ method, handler }) => {
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
   it.each([
@@ -44,11 +34,6 @@ describe("/api/admin/users route", () => {
     { method: "DELETE", handler: DELETE, allow: "GET" },
     { method: "POST", handler: POST, allow: "GET" },
   ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

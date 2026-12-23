@@ -3,11 +3,7 @@
 // PERFECT_PDF_REVALIDATION_V1_2
 // PERFECT_PDF_ADAPTIVE_V4_2
 
-import type {
-  CompressionColorMode,
-  CompressionMethod,
-  PdfCompressionAnalysis,
-} from "@/lib/pdf/client-compression-analysis";
+import type { CompressionColorMode, CompressionMethod, PdfCompressionAnalysis } from "@/lib/pdf/client-compression-analysis";
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
 import { MAX_PDF_JOB_FILES } from "@/lib/pdf/constants";
 import { readApiError, formatBytes } from "./pdf-client";
@@ -43,14 +39,9 @@ export type CompressionSettings = {
   userOverrides: CompressionOverrides;
 };
 
-export type CompressionSettingsPatch = Partial<
-  Pick<CompressionSettings, keyof CompressionOverrides>
->;
+export type CompressionSettingsPatch = Partial<Pick<CompressionSettings, keyof CompressionOverrides>>;
 
-export function applyCompressionSettingsPatch(
-  current: CompressionSettings,
-  next: CompressionSettingsPatch,
-): CompressionSettings {
+export function applyCompressionSettingsPatch(current: CompressionSettings, next: CompressionSettingsPatch): CompressionSettings {
   return {
     ...current,
     ...next,
@@ -141,14 +132,7 @@ export type PdfJob = {
 };
 
 export type WorkState = {
-  phase:
-    | "IDLE"
-    | "UPLOADING"
-    | "QUEUED"
-    | "RUNNING"
-    | "SUCCEEDED"
-    | "UNCHANGED"
-    | "PARTIAL";
+  phase: "IDLE" | "UPLOADING" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "UNCHANGED" | "PARTIAL";
   progress: number;
   detail: string;
 };
@@ -159,22 +143,11 @@ type PdfCompressionCompletion = {
   autoDownload: boolean;
 };
 
-export function resolveCompressionCompletion(
-  outputs: readonly PdfOutput[],
-  errorCode?: string | null,
-): PdfCompressionCompletion {
-  const outcomes = outputs.map(
-    (output) => output.metadata?.compression?.outcome,
-  );
+export function resolveCompressionCompletion(outputs: readonly PdfOutput[], errorCode?: string | null): PdfCompressionCompletion {
+  const outcomes = outputs.map(output => output.metadata?.compression?.outcome);
   const partial = errorCode === "PDF_COMPRESSION_PARTIAL";
-  const allCompressed =
-    !partial &&
-    outcomes.length > 0 &&
-    outcomes.every((outcome) => outcome === "COMPRESSED");
-  const allUnchanged =
-    !partial &&
-    outcomes.length > 0 &&
-    outcomes.every((outcome) => outcome === "UNCHANGED");
+  const allCompressed = !partial && outcomes.length > 0 && outcomes.every(outcome => outcome === "COMPRESSED");
+  const allUnchanged = !partial && outcomes.length > 0 && outcomes.every(outcome => outcome === "UNCHANGED");
 
   if (partial) {
     return {
@@ -275,7 +248,7 @@ export function getContentKindLabel(analysis: PdfCompressionAnalysis) {
 }
 
 export function getColorModeLabel(colorMode: CompressionColorPolicy) {
-  return COLOR_OPTIONS.find((option) => option.value === colorMode)?.label;
+  return COLOR_OPTIONS.find(option => option.value === colorMode)?.label;
 }
 
 export function getMedianRounded(values: number[]) {
@@ -290,13 +263,8 @@ export function getMedianRounded(values: number[]) {
 
 export function getDetectedDpiLabel(analysis: PdfCompressionAnalysis) {
   if (analysis.sourceDpi === null) return "Não se aplica";
-  if (
-    analysis.minimumDpi !== null &&
-    analysis.maximumDpi !== null &&
-    analysis.maximumDpi - analysis.minimumDpi >= 20
-  ) {
+  if (analysis.minimumDpi !== null && analysis.maximumDpi !== null && analysis.maximumDpi - analysis.minimumDpi >= 20) {
     return `${analysis.minimumDpi}–${analysis.maximumDpi} DPI`;
   }
   return `${analysis.sourceDpi} DPI`;
 }
-

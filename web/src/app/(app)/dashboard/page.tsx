@@ -14,37 +14,45 @@ const publicTools = [
 export default async function DashboardPage() {
   const session = await auth();
   const user = session?.user.status === "ACTIVE" ? session.user : null;
-  const unimedGrant = user?.tenantId && user.role !== "ADMIN"
-    ? await prisma.unimedUserAccess.findFirst({
-      where: { userId: user.id, tenantId: user.tenantId, active: true },
-      select: { id: true },
-    })
-    : null;
+  const unimedGrant =
+    user?.tenantId && user.role !== "ADMIN"
+      ? await prisma.unimedUserAccess.findFirst({
+          where: { userId: user.id, tenantId: user.tenantId, active: true },
+          select: { id: true },
+        })
+      : null;
   const showUnimed = user?.role === "ADMIN" || Boolean(unimedGrant);
   const operationalTools = [
     { href: "/escala", title: "Escalas 5×2", description: "Planeje a equipe, os horários e as folgas da filial.", icon: CalendarRange },
     ...(showUnimed ? [{ href: "/unimed", title: "Unimed", description: "Calcule e confira os lançamentos do convênio.", icon: HeartPulse }] : []),
     ...(isReajusteSalarialEnabled() && user?.role === "ADMIN"
-      ? [{ href: "/reajuste-salarial", title: "Reajuste salarial", description: "Prepare e revise os cálculos de reajuste.", icon: TrendingUp }] : []),
+      ? [{ href: "/reajuste-salarial", title: "Reajuste salarial", description: "Prepare e revise os cálculos de reajuste.", icon: TrendingUp }]
+      : []),
   ];
 
   return (
     <div className={styles.dashboard}>
       <section aria-labelledby="public-tools-title" className={styles.section}>
         <div>
-          <h1 id="public-tools-title" className={styles.title}>Ferramentas online</h1>
+          <h1 id="public-tools-title" className={styles.title}>
+            Ferramentas online
+          </h1>
           <p className={styles.description}>Use Jornada, Fotos e PDF sem cadastro.</p>
         </div>
         <ToolLinks tools={publicTools} />
       </section>
       <section id="area-operacional" aria-labelledby="operation-tools-title" className={styles.section}>
-        <h2 id="operation-tools-title" className={styles.sectionTitle}>Área operacional</h2>
+        <h2 id="operation-tools-title" className={styles.sectionTitle}>
+          Área operacional
+        </h2>
         <ToolLinks tools={operationalTools} />
       </section>
       {!user && (
         <p className="text-sm app-text-muted">
-          <Link href="/login" className="font-semibold underline underline-offset-4">Entre na sua conta</Link>
-          {" "}para consultar seu histórico de Jornada.
+          <Link href="/login" className="font-semibold underline underline-offset-4">
+            Entre na sua conta
+          </Link>{" "}
+          para consultar seu histórico de Jornada.
         </p>
       )}
     </div>

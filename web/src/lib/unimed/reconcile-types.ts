@@ -1,7 +1,4 @@
-import type {
-  ParsedBeneficiary,
-  ParsedInvoiceItem,
-} from "@/lib/unimed/importer";
+import type { ParsedBeneficiary, ParsedInvoiceItem } from "@/lib/unimed/importer";
 
 export type AddressFields = ParsedBeneficiary["address"];
 
@@ -47,21 +44,13 @@ export type UnimedReconciliation = {
       beneficiaryName: string;
       category: ParsedInvoiceItem["category"];
       itemDescription: string;
-      reason:
-        | "CPF_NOT_FOUND"
-        | "CPF_AMBIGUOUS"
-        | "REGISTRATION_NOT_FOUND"
-        | "REGISTRATION_AMBIGUOUS"
-        | "SAFE_IDENTIFIER_MISSING";
+      reason: "CPF_NOT_FOUND" | "CPF_AMBIGUOUS" | "REGISTRATION_NOT_FOUND" | "REGISTRATION_AMBIGUOUS" | "SAFE_IDENTIFIER_MISSING";
     }>;
     unmatchedDependents: Array<{
       sourceKey: string;
       branchCode: string;
       fullName: string;
-      reason:
-        | "INVOICE_REFERENCE_MISSING"
-        | "HOLDER_NAME_MISSING"
-        | "HOLDER_NOT_UNIQUE";
+      reason: "INVOICE_REFERENCE_MISSING" | "HOLDER_NAME_MISSING" | "HOLDER_NOT_UNIQUE";
     }>;
     ambiguousPlanCodes: Array<{
       sourceKey: string;
@@ -76,4 +65,3 @@ export type UnimedReconciliation = {
     dependentsLinkedFromPreviousCompetency: number;
   };
 };
-

@@ -6,7 +6,17 @@ import { materializeManualShiftOverrides, withManualShiftOverride } from "./shif
 
 function sample() {
   const input = newInput("02", "Loja", "2026-11", 42);
-  input.shifts = [{ id: "original", name: "Original", segments: [{ kind: "WORK", start: 420, end: 660 }, { kind: "BREAK", start: 660, end: 780 }, { kind: "WORK", start: 780, end: 980 }] }];
+  input.shifts = [
+    {
+      id: "original",
+      name: "Original",
+      segments: [
+        { kind: "WORK", start: 420, end: 660 },
+        { kind: "BREAK", start: 660, end: 780 },
+        { kind: "WORK", start: 780, end: 980 },
+      ],
+    },
+  ];
   input.employees = [{ ...newEmployee(42, "original"), id: "one", registration: "1", name: "Pessoa", sector: "Loja", role: "Repositor" }];
   return input;
 }
@@ -14,8 +24,13 @@ describe("explicit compatible schedule adaptation", () => {
   it("preserva o horário 42h somente com vínculo confirmado à Base Global", () => {
     const input = sample();
     input.employees[0].scheduleMode = "TIMED";
-    input.employees[0].sourceSchedule = { report: "FPRE136", code: "42", description: "Horário oficial",
-      weekday: "07:00-11:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00" };
+    input.employees[0].sourceSchedule = {
+      report: "FPRE136",
+      code: "42",
+      description: "Horário oficial",
+      weekday: "07:00-11:00 / 13:00-17:24",
+      saturday: "00:00-00:00 / 00:00-00:00",
+    };
     expect(adaptCompatibleSchedules(input, "PRESERVE_START", ["one"])).toEqual({ input, exceptions: [] });
     const local = adaptCompatibleSchedules(input, "PRESERVE_START");
     expect(local.exceptions).toEqual([]);
@@ -23,17 +38,31 @@ describe("explicit compatible schedule adaptation", () => {
   });
 
   it("preserves actual entry and meal while adjusting the exact exit to 42h/5", () => {
-    const input = sample(), before = structuredClone(input);
+    const input = sample(),
+      before = structuredClone(input);
     const result = adaptCompatibleSchedules(input, "PRESERVE_START");
     const shift = result.input.shifts.find(row => row.id === result.input.employees[0].shiftIds[0]);
-    expect(shift?.segments).toEqual([{ kind: "WORK", start: 420, end: 660 }, { kind: "BREAK", start: 660, end: 780 }, { kind: "WORK", start: 780, end: 1044 }]);
-    expect(result.exceptions).toEqual([]); expect(input).toEqual(before);
+    expect(shift?.segments).toEqual([
+      { kind: "WORK", start: 420, end: 660 },
+      { kind: "BREAK", start: 660, end: 780 },
+      { kind: "WORK", start: 780, end: 1044 },
+    ]);
+    expect(result.exceptions).toEqual([]);
+    expect(input).toEqual(before);
   });
   it("retains every locked workday, absence and off decision while keeping its referenced old shift", () => {
-    const input = sample(); input.assignments = [{ employeeId: "one", date: "2026-11-02", kind: "WORK", shiftId: "original", locked: true }, { employeeId: "one", date: "2026-11-03", kind: "ABSENCE" }, { employeeId: "one", date: "2026-11-04", kind: "OFF" }];
+    const input = sample();
+    input.assignments = [
+      { employeeId: "one", date: "2026-11-02", kind: "WORK", shiftId: "original", locked: true },
+      { employeeId: "one", date: "2026-11-03", kind: "ABSENCE" },
+      { employeeId: "one", date: "2026-11-04", kind: "OFF" },
+    ];
     const result = adaptCompatibleSchedules(input, "BOTH");
-    expect(result.input.assignments).toEqual(input.assignments); expect(result.input.employees[0].shiftIds).toContain("original");
-    expect(result.input.shifts).toContainEqual(input.shifts[0]); expect(result.input.needsRegeneration).toBe(true); expect(result.input.employees[0].planningEnabled).not.toBe(false);
+    expect(result.input.assignments).toEqual(input.assignments);
+    expect(result.input.employees[0].shiftIds).toContain("original");
+    expect(result.input.shifts).toContainEqual(input.shifts[0]);
+    expect(result.input.needsRegeneration).toBe(true);
+    expect(result.input.employees[0].planningEnabled).not.toBe(false);
   });
   it("adapts the operating team without changing an administrative record or pruning its referenced clocks", () => {
     const input = sample();
@@ -42,11 +71,24 @@ describe("explicit compatible schedule adaptation", () => {
     const manualBase = { ...original, id: "legacy-base", name: "Referência manual" };
     input.shifts.push(lockedShift, manualBase);
     const administrative = {
-      ...newEmployee(42, original.id), id: "administrative", registration: "2", name: "Afastado", sector: "Afastados",
-      scheduleMode: "TIMED" as const, planningEnabled: true, activeFrom: input.startDate,
+      ...newEmployee(42, original.id),
+      id: "administrative",
+      registration: "2",
+      name: "Afastado",
+      sector: "Afastados",
+      scheduleMode: "TIMED" as const,
+      planningEnabled: true,
+      activeFrom: input.startDate,
       manualShiftBaseIds: [manualBase.id],
-      manualShiftOverrides: [{ catalogCode: 1500, shiftId: lockedShift.id, markings: ["07:00", "11:00", "13:00", "16:20"] as const,
-        effectiveFrom: "2026-11-03", effectiveUntil: "2026-11-03" }],
+      manualShiftOverrides: [
+        {
+          catalogCode: 1500,
+          shiftId: lockedShift.id,
+          markings: ["07:00", "11:00", "13:00", "16:20"] as const,
+          effectiveFrom: "2026-11-03",
+          effectiveUntil: "2026-11-03",
+        },
+      ],
       manualShiftByDate: { "2026-11-03": lockedShift.id },
       history: [{ employeeId: "administrative", date: "2026-10-25", kind: "WORK" as const, shiftId: lockedShift.id, locked: true }],
     };
@@ -65,15 +107,20 @@ describe("explicit compatible schedule adaptation", () => {
   });
   it("keeps an incompatible person included and identifies them instead of silently removing them", () => {
     // A real incompatibility: the exact paid target and minimum meal cannot fit before closing.
-    const input = sample(); input.simulation = false; input.storeClosingMinutes = 540;
+    const input = sample();
+    input.simulation = false;
+    input.storeClosingMinutes = 540;
     const result = adaptCompatibleSchedules(input, "PRESERVE_START");
-    expect(result.input.employees).toEqual(input.employees); expect(result.exceptions).toEqual([expect.objectContaining({ employeeId: "one", registration: "1" })]);
+    expect(result.input.employees).toEqual(input.employees);
+    expect(result.exceptions).toEqual([expect.objectContaining({ employeeId: "one", registration: "1" })]);
   });
   it("never invents clocks for missing/untimed people or modifies explicit exclusions and individual references", () => {
-    const input = sample(); input.employees.push({ ...newEmployee(40), id: "missing", name: "Sem horário", registration: "2", scheduleMode: "MISSING" });
+    const input = sample();
+    input.employees.push({ ...newEmployee(40), id: "missing", name: "Sem horário", registration: "2", scheduleMode: "MISSING" });
     input.employees[0] = { ...input.employees[0], weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL", fixedOffDays: [0], offMode: "MIXED" };
     const result = adaptCompatibleSchedules(input, "BOTH");
-    expect(result.input.employees[0].weeklyHours).toBe(40); expect(result.input.employees[0].fixedOffDays).toEqual([0]);
+    expect(result.input.employees[0].weeklyHours).toBe(40);
+    expect(result.input.employees[0].fixedOffDays).toEqual([0]);
     expect(result.input.employees[1]).toEqual(input.employees[1]);
   });
   it.each(["PRESERVE_START", "PRESERVE_END", "BOTH"] as const)("adapta somente a primeira entrada no perfil fixo: %s", strategy => {
@@ -110,10 +157,26 @@ describe("explicit compatible schedule adaptation", () => {
 
   it("mantém o horário escolhido à mão para datas específicas ao adaptar quem ainda não tem grade", () => {
     const input = newInput("07", "Loja", "2027-02", 42);
-    const person = { ...newEmployee(42, input.shifts[0].id), id: "one", registration: "1", name: "Pessoa", sector: "Caixa",
-      role: "Operador", activeFrom: "2026-01-01", scheduleMode: "TIMED" as const, weeklyHoursMode: "BRANCH" as const };
-    input.employees = [withManualShiftOverride(person, { catalogCode: 1500, shiftId: "catalog-1500",
-      markings: ["07:00", "11:00", "13:00", "17:24"], effectiveFrom: "2027-02-08", effectiveUntil: "2027-02-14" })];
+    const person = {
+      ...newEmployee(42, input.shifts[0].id),
+      id: "one",
+      registration: "1",
+      name: "Pessoa",
+      sector: "Caixa",
+      role: "Operador",
+      activeFrom: "2026-01-01",
+      scheduleMode: "TIMED" as const,
+      weeklyHoursMode: "BRANCH" as const,
+    };
+    input.employees = [
+      withManualShiftOverride(person, {
+        catalogCode: 1500,
+        shiftId: "catalog-1500",
+        markings: ["07:00", "11:00", "13:00", "17:24"],
+        effectiveFrom: "2027-02-08",
+        effectiveUntil: "2027-02-14",
+      }),
+    ];
     const result = adaptCompatibleSchedules(materializeManualShiftOverrides(input), "BOTH");
     expect(result.input.shifts.map(shift => shift.id)).toContain("catalog-1500");
     expect(escalaInputSchema.safeParse(result.input).success).toBe(true);

@@ -18,18 +18,42 @@ describe("operational leadership and explicit movement", () => {
   });
   it("accepts optional responsibility and movement and invalidates an existing scenario", () => {
     const input = newInput("02", "Filial sintética", "2026-11", 42);
-    input.employees = [{ ...newEmployee(42), id: "person", registration: "001", name: "Pessoa", sector: "Caixa", role: "Encarregado", scheduleMode: "UNTIMED",
-      leadership: { role: "SECTOR", source: "MANUAL", sectors: ["Caixa"] } }];
+    input.employees = [
+      {
+        ...newEmployee(42),
+        id: "person",
+        registration: "001",
+        name: "Pessoa",
+        sector: "Caixa",
+        role: "Encarregado",
+        scheduleMode: "UNTIMED",
+        leadership: { role: "SECTOR", source: "MANUAL", sectors: ["Caixa"] },
+      },
+    ];
     const next = { ...input, movementPriorities: [{ startDate: "2026-11-10", endDate: "2026-11-11", sector: "Caixa", level: "HIGH" as const }] };
     expect(escalaInputSchema.safeParse(next).success).toBe(true);
     expect(scenarioDefinitionChanged(input, next)).toBe(true);
     expect(input.movementPriorities).toBeUndefined();
-    expect(escalaInputSchema.safeParse({ ...next, movementPriorities: [{ ...next.movementPriorities[0], startDate: "2027-01-01", endDate: "2027-01-02" }] }).success).toBe(false);
+    expect(
+      escalaInputSchema.safeParse({ ...next, movementPriorities: [{ ...next.movementPriorities[0], startDate: "2027-01-01", endDate: "2027-01-02" }] }).success,
+    ).toBe(false);
   });
   it("rejects duplicated responsibilities and invented leadership classifications", () => {
     const input = newInput("02", "Filial sintética", "2026-11", 42);
-    input.employees = [{ ...newEmployee(42), id: "person", registration: "001", name: "Pessoa", sector: "Caixa", role: "Encarregado", leadership: { role: "SECTOR", source: "MANUAL", sectors: ["Caixa", "Caixa"] } }];
+    input.employees = [
+      {
+        ...newEmployee(42),
+        id: "person",
+        registration: "001",
+        name: "Pessoa",
+        sector: "Caixa",
+        role: "Encarregado",
+        leadership: { role: "SECTOR", source: "MANUAL", sectors: ["Caixa", "Caixa"] },
+      },
+    ];
     expect(escalaInputSchema.safeParse(input).success).toBe(false);
-    expect(escalaInputSchema.safeParse({ ...input, employees: [{ ...input.employees[0], leadership: { role: "LEGAL", source: "AUTO", sectors: [] } }] }).success).toBe(false);
+    expect(
+      escalaInputSchema.safeParse({ ...input, employees: [{ ...input.employees[0], leadership: { role: "LEGAL", source: "AUTO", sectors: [] } }] }).success,
+    ).toBe(false);
   });
 });

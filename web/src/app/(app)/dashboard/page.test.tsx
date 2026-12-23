@@ -46,9 +46,11 @@ describe("dashboard module discovery", () => {
     });
     mocks.findFirst.mockResolvedValueOnce({ id: "grant" });
     expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/unimed"');
-    expect(mocks.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId: "operator-id", tenantId: "tenant-id", active: true },
-    }));
+    expect(mocks.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: "operator-id", tenantId: "tenant-id", active: true },
+      }),
+    );
   });
 
   it("explains the restricted Escalas entry and preserves one link per public tool", async () => {

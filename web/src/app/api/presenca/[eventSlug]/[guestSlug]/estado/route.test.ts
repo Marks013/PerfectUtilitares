@@ -11,7 +11,7 @@ vi.mock("@/lib/presence/session", () => ({
 vi.mock("@/lib/presence/state", () => ({
   readPresenceState: readPresenceStateMock,
 }));
-vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
+vi.mock("@/lib/api/rate-limit", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkRateLimit: vi.fn(() => ({
     limited: false,
@@ -48,12 +48,7 @@ describe("presence state route", () => {
       gifts: [{ id: "gift-1", title: "Jogo de copos", reserved: false }],
     });
 
-    const response = await GET(
-      new Request(
-        "http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado",
-      ),
-      { params },
-    );
+    const response = await GET(new Request("http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado"), { params });
 
     expect(response.status).toBe(200);
     expect(response.headers.get("etag")).toBe('W/"presence-3-open"');
@@ -66,12 +61,7 @@ describe("presence state route", () => {
 
   it("returns 404 when the guest session is missing", async () => {
     resolvePresenceSessionMock.mockResolvedValue(null);
-    const response = await GET(
-      new Request(
-        "http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado",
-      ),
-      { params },
-    );
+    const response = await GET(new Request("http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado"), { params });
     expect(response.status).toBe(404);
   });
 
@@ -85,10 +75,7 @@ describe("presence state route", () => {
     });
 
     const response = await GET(
-      new Request(
-        "http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado",
-        { headers: { "If-None-Match": 'W/"presence-3-open"' } },
-      ),
+      new Request("http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado", { headers: { "If-None-Match": 'W/"presence-3-open"' } }),
       { params },
     );
 
@@ -112,10 +99,7 @@ describe("presence state route", () => {
     });
 
     const response = await GET(
-      new Request(
-        "http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado",
-        { headers: { "If-None-Match": 'W/"presence-3-open"' } },
-      ),
+      new Request("http://localhost/api/presenca/casamento-ana-e-joao/maico-rafael/estado", { headers: { "If-None-Match": 'W/"presence-3-open"' } }),
       { params },
     );
 

@@ -31,7 +31,7 @@ export function FeriasWorkspace() {
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           aria-describedby="ferias-file-limit"
           className={styles.file}
-          onChange={(event) => {
+          onChange={event => {
             const file = event.target.files?.[0];
             if (file) model.selectFile(file);
             event.target.value = "";

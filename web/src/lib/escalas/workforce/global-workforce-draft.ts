@@ -10,19 +10,36 @@ import type { EscalaInput } from "../types";
 
 const revision = z.number().int().min(1).max(2_147_483_647);
 const date = z.string().refine(isDate);
-const employeeId = z.string().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u);
+const employeeId = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[\p{L}\p{N}_.:-]+$/u);
 // PostgreSQL JSONB rejects U+0000. The projector uses a NUL separator only in memory.
 const absenceKey = z.tuple([employeeId, date]);
 const projectorKey = ([id, day]: z.output<typeof absenceKey>) => `${id}\0${day}`;
 const storedKey = (key: string): z.output<typeof absenceKey> => absenceKey.parse(key.split("\0"));
-const stateSchema = z.strictObject({
-  baseRevision: revision,
-  managedAbsenceKeys: z.array(absenceKey).max(10_500),
-  managedEmploymentEnds: z.array(z.strictObject({
-    employeeId, localActiveUntil: date.nullable(), baseActiveUntil: date,
-  }).refine(value => value.localActiveUntil === null || value.baseActiveUntil < value.localActiveUntil)).max(250),
-}).refine(value => new Set(value.managedAbsenceKeys.map(projectorKey)).size === value.managedAbsenceKeys.length
-  && new Set(value.managedEmploymentEnds.map(end => end.employeeId)).size === value.managedEmploymentEnds.length);
+const stateSchema = z
+  .strictObject({
+    baseRevision: revision,
+    managedAbsenceKeys: z.array(absenceKey).max(10_500),
+    managedEmploymentEnds: z
+      .array(
+        z
+          .strictObject({
+            employeeId,
+            localActiveUntil: date.nullable(),
+            baseActiveUntil: date,
+          })
+          .refine(value => value.localActiveUntil === null || value.baseActiveUntil < value.localActiveUntil),
+      )
+      .max(250),
+  })
+  .refine(
+    value =>
+      new Set(value.managedAbsenceKeys.map(projectorKey)).size === value.managedAbsenceKeys.length &&
+      new Set(value.managedEmploymentEnds.map(end => end.employeeId)).size === value.managedEmploymentEnds.length,
+  );
 
 type WorkforceBase = { revision: number; snapshot: EscalaWorkforceSnapshot };
 type WorkforceDraftState = z.output<typeof stateSchema>;
@@ -51,12 +68,20 @@ export function projectWorkforceForDraft(input: EscalaInput, currentState: unkno
   const previous = parseWorkforceDraftState(currentState);
   if (!revision.safeParse(base.revision).success || (previous && previous.baseRevision > base.revision)) throw invalidState();
   const peopleIds = new Set(input.employees.map(person => person.id));
-  if (previous && (previous.managedEmploymentEnds.some(end => !peopleIds.has(end.employeeId)) ||
-    previous.managedAbsenceKeys.some(([id, day]) => !peopleIds.has(id) || day < input.startDate || day > input.endDate))) {
+  if (
+    previous &&
+    (previous.managedEmploymentEnds.some(end => !peopleIds.has(end.employeeId)) ||
+      previous.managedAbsenceKeys.some(([id, day]) => !peopleIds.has(id) || day < input.startDate || day > input.endDate))
+  ) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_DRAFT_STATE_INVALID", "A origem dos afastamentos ou vigências não corresponde ao rascunho.");
   }
-  const projected = materializeEscalaWorkforceDraft({ status: "DRAFT", input }, base.snapshot,
-    new Set(previous?.managedAbsenceKeys.map(projectorKey)), previous?.managedEmploymentEnds, options);
+  const projected = materializeEscalaWorkforceDraft(
+    { status: "DRAFT", input },
+    base.snapshot,
+    new Set(previous?.managedAbsenceKeys.map(projectorKey)),
+    previous?.managedEmploymentEnds,
+    options,
+  );
   const state: WorkforceDraftState = {
     baseRevision: base.revision,
     managedAbsenceKeys: [...projected.managedAbsenceKeys].sort().map(storedKey),

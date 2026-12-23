@@ -53,11 +53,7 @@ export async function GET(request: Request, context: RouteContext) {
   if (!guard.ok) return guard.response;
   const tenantId = guard.session.user.tenantId;
   if (!tenantId) {
-    return jsonError(
-      403,
-      "ADMIN_TENANT_REQUIRED",
-      "Vincule o administrador a uma empresa para exportar o evento.",
-    );
+    return jsonError(403, "ADMIN_TENANT_REQUIRED", "Vincule o administrador a uma empresa para exportar o evento.");
   }
 
   const query = presenceAdminExportQuerySchema.safeParse({
@@ -73,10 +69,7 @@ export async function GET(request: Request, context: RouteContext) {
     select: {
       eventSlug: true,
       guests: {
-        where:
-          query.data.status === "ALL"
-            ? undefined
-            : { rsvpStatus: query.data.status },
+        where: query.data.status === "ALL" ? undefined : { rsvpStatus: query.data.status },
         orderBy: [{ name: "asc" }, { createdAt: "asc" }],
         take: 10_001,
         select: {
@@ -136,14 +129,12 @@ export async function GET(request: Request, context: RouteContext) {
       "Enviado em",
       "Entregue em",
     ],
-    ...event.guests.map((guest) => {
+    ...event.guests.map(guest => {
       const delivery = guest.deliveries[0];
       const providerAt = delivery?.providerEventAt?.getTime() ?? 0;
       const openedAt = delivery?.openedAt?.getTime() ?? 0;
       const clickedAt = delivery?.clickedAt?.getTime() ?? 0;
-      const providerStatus = clickedAt > providerAt && clickedAt >= openedAt
-        ? "clicked"
-        : openedAt > providerAt ? "opened" : delivery?.providerStatus;
+      const providerStatus = clickedAt > providerAt && clickedAt >= openedAt ? "clicked" : openedAt > providerAt ? "opened" : delivery?.providerStatus;
       return [
         guest.name,
         guest.email,
@@ -155,17 +146,13 @@ export async function GET(request: Request, context: RouteContext) {
         guest.giftReservations.map(({ gift }) => gift.title).join(" | "),
         delivery ? deliveryKindLabel[delivery.kind] : null,
         delivery ? deliveryStatusLabel[delivery.status] : null,
-        providerStatus
-          ? providerStatusLabel[providerStatus] ?? "Atualizado"
-          : null,
+        providerStatus ? (providerStatusLabel[providerStatus] ?? "Atualizado") : null,
         delivery?.sentAt?.toISOString() ?? null,
         delivery?.deliveredAt?.toISOString() ?? null,
       ];
     }),
   ];
-  const csv = `\uFEFF${rows
-    .map((row) => row.map((value) => csvCell(value)).join(";"))
-    .join("\r\n")}`;
+  const csv = `\uFEFF${rows.map(row => row.map(value => csvCell(value)).join(";")).join("\r\n")}`;
 
   return new Response(csv, {
     headers: {

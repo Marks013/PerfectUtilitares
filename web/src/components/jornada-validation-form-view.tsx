@@ -73,7 +73,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
               id="jornada-horarios"
               aria-invalid={Boolean(form.formState.errors.horarios) || undefined}
               aria-describedby={form.formState.errors.horarios ? "jornada-horarios-hint jornada-horarios-error" : "jornada-horarios-hint"}
-              onBlur={(event) => {
+              onBlur={event => {
                 horariosField.onBlur(event);
                 formatField("horarios");
               }}
@@ -100,7 +100,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
                   id="jornada-segunda"
                   aria-invalid={Boolean(form.formState.errors.segundaJornadaHorarios) || undefined}
                   aria-describedby={form.formState.errors.segundaJornadaHorarios ? "jornada-segunda-hint jornada-segunda-error" : "jornada-segunda-hint"}
-                  onBlur={(event) => {
+                  onBlur={event => {
                     segundaJornadaField.onBlur(event);
                     formatField("segundaJornadaHorarios");
                   }}
@@ -131,7 +131,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
                   id="jornada-sabado"
                   aria-invalid={Boolean(form.formState.errors.sabadoHorarios) || undefined}
                   aria-describedby={form.formState.errors.sabadoHorarios ? "jornada-sabado-error" : "jornada-sabado-hint"}
-                  onBlur={(event) => {
+                  onBlur={event => {
                     sabadoField.onBlur(event);
                     formatField("sabadoHorarios");
                   }}

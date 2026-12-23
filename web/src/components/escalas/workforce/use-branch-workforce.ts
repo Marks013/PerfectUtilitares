@@ -10,9 +10,20 @@ import type { Mutate } from "./workforce-person-forms";
 const describeWorkforceError = (error: unknown) => clientErrorMessage(error, "Não foi possível acessar a base de pessoal.");
 
 /** Base Global da filial: leitura, gravação com a revisão lida e aviso do resultado. */
-export function useBranchWorkforce(branchCode: string, { refreshKey, onChanged, canChangeShift, canAddBranchShifts }: {
-  refreshKey?: number; onChanged?: () => void | Promise<void>; canChangeShift?: boolean; canAddBranchShifts?: boolean;
-}) {
+export function useBranchWorkforce(
+  branchCode: string,
+  {
+    refreshKey,
+    onChanged,
+    canChangeShift,
+    canAddBranchShifts,
+  }: {
+    refreshKey?: number;
+    onChanged?: () => void | Promise<void>;
+    canChangeShift?: boolean;
+    canAddBranchShifts?: boolean;
+  },
+) {
   const [notice, setNotice] = useState("");
   const [registeredClock, setRegisteredClock] = useState<WorkforceMutation["catalogEntry"]>();
   const writer = useRef<AbortController | null>(null);
@@ -65,26 +76,42 @@ export function useBranchWorkforce(branchCode: string, { refreshKey, onChanged, 
     if (result.catalogEntry && result.clockRegistration) {
       const { code } = result.catalogEntry;
       setRegisteredClock(result.catalogEntry);
-      setNotice(result.clockRegistration === "CREATED" ? `Horário cadastrado com o código ${code}. Ele já pode ser selecionado.`
-        : result.clockRegistration === "ADDED_TO_BRANCH" ? `O código ${code} já existia e foi disponibilizado para esta filial.`
-          : `Este horário já está disponível com o código ${code}. Use esse código na seleção.`);
+      setNotice(
+        result.clockRegistration === "CREATED"
+          ? `Horário cadastrado com o código ${code}. Ele já pode ser selecionado.`
+          : result.clockRegistration === "ADDED_TO_BRANCH"
+            ? `O código ${code} já existia e foi disponibilizado para esta filial.`
+            : `Este horário já está disponível com o código ${code}. Use esse código na seleção.`,
+      );
     } else if (action === "SET_PERSON_SHIFT" && result.changed) {
       setNotice("Horário padrão salvo. Para levá-lo a uma grade já montada, abra o rascunho e confira “Atualizar somente o necessário”.");
     } else {
-      setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.${absencePropagationNotice(result.drafts)}` : "Nenhuma alteração na base de pessoal.");
+      setNotice(
+        result.changed
+          ? `Base de pessoal atualizada. Revisão ${result.revision}.${absencePropagationNotice(result.drafts)}`
+          : "Nenhuma alteração na base de pessoal.",
+      );
     }
     if (!result.changed) return;
     await refresh();
     if (!mounted.current) return;
-    try { await onChanged?.(); }
-    catch {
+    try {
+      await onChanged?.();
+    } catch {
       if (mounted.current) setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho.");
     }
   }
 
   const mutate: Mutate = async command => {
-    if (writer.current || loading || !snapshot || refreshFailed || command.action === "SET_PERSON_SHIFT" && !canChangeShift
-      || (command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") && !canAddBranchShifts) return false;
+    if (
+      writer.current ||
+      loading ||
+      !snapshot ||
+      refreshFailed ||
+      (command.action === "SET_PERSON_SHIFT" && !canChangeShift) ||
+      ((command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") && !canAddBranchShifts)
+    )
+      return false;
     const request = new AbortController();
     writer.current = request;
     setNotice("");
@@ -102,9 +129,12 @@ export function useBranchWorkforce(branchCode: string, { refreshKey, onChanged, 
     return true;
   };
 
-  const error = base.isError && !base.isFetching
-    ? `${describeWorkforceError(base.error)} Use “Atualizar base da filial” para retomar a edição.`
-    : write.error ? describeWorkforceError(write.error) : "";
+  const error =
+    base.isError && !base.isFetching
+      ? `${describeWorkforceError(base.error)} Use “Atualizar base da filial” para retomar a edição.`
+      : write.error
+        ? describeWorkforceError(write.error)
+        : "";
   const disabled = loading || busy || refreshFailed || !snapshot;
   return { snapshot, loading, busy, error, notice, setNotice, registeredClock, refresh, mutate, disabled };
 }

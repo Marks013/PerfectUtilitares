@@ -26,19 +26,10 @@ export function hasFixedDocument(reasonCode: number) {
   return FIXED_DOCUMENT_REASON_CODES.includes(reasonCode);
 }
 
-export function effectiveDocumentKind(
-  reasonCode: number,
-  configured: UnimedDocumentKind,
-): UnimedDocumentKind {
-  return hasFixedDocument(reasonCode)
-    ? documentKindForReason(reasonCode)
-    : configured;
+export function effectiveDocumentKind(reasonCode: number, configured: UnimedDocumentKind): UnimedDocumentKind {
+  return hasFixedDocument(reasonCode) ? documentKindForReason(reasonCode) : configured;
 }
 
 export function documentKindForReason(reasonCode: number): UnimedDocumentKind {
-  return (
-    DEFAULT_UNIMED_EXCLUSION_REASONS.find(
-      (reason) => reason.code === reasonCode,
-    )?.documentKind ?? "NONE"
-  );
+  return DEFAULT_UNIMED_EXCLUSION_REASONS.find(reason => reason.code === reasonCode)?.documentKind ?? "NONE";
 }

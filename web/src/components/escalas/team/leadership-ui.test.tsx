@@ -25,8 +25,15 @@ describe("optional operational controls", () => {
   });
   it("refreshes an inferred responsibility after editing the role instead of retaining an old sector", () => {
     const input = newInput("02", "Filial", "2026-11", 42);
-    const employee = { ...newEmployee(42), id: "one", registration: "001", name: "Pessoa", role: "GERENTE", sector: "Administrativo",
-      leadership: { role: "SECTOR" as const, source: "INFERRED" as const, sectors: ["Caixa"] } };
+    const employee = {
+      ...newEmployee(42),
+      id: "one",
+      registration: "001",
+      name: "Pessoa",
+      role: "GERENTE",
+      sector: "Administrativo",
+      leadership: { role: "SECTOR" as const, source: "INFERRED" as const, sectors: ["Caixa"] },
+    };
     const html = renderToStaticMarkup(<LeadershipFields employee={employee} input={input} onChange={vi.fn()} />);
     expect(html).toContain('value="BRANCH" selected');
     expect(html).not.toContain('checked=""');
@@ -35,7 +42,17 @@ describe("optional operational controls", () => {
   });
   it("does not show empty leadership statistics and separates attendance from hourly coverage", () => {
     expect(renderToStaticMarkup(<LeadershipSummary counts={undefined} />)).toBe("");
-    const html = renderToStaticMarkup(<LeadershipSummary counts={{ prioritizedSectorDays: 10, prioritizedSectorDaysWithoutLeader: 2, criticalSectorDays: 4, criticalSectorDaysWithoutLeader: 1, timedCoverageIncluded: false }} />);
+    const html = renderToStaticMarkup(
+      <LeadershipSummary
+        counts={{
+          prioritizedSectorDays: 10,
+          prioritizedSectorDaysWithoutLeader: 2,
+          criticalSectorDays: 4,
+          criticalSectorDaysWithoutLeader: 1,
+          timedCoverageIncluded: false,
+        }}
+      />,
+    );
     expect(html).toContain("8 de 10 presenças planejadas");
     expect(html).toContain("1 setor(es)/dia");
     expect(html).toContain("não acrescenta colaboradores nem cobertura por horário");

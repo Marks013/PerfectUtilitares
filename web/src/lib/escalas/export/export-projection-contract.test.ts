@@ -6,8 +6,15 @@ import { createEscalaExportDescriptor, ESCALA_EXPORT_PROJECTION_CONTRACT_VERSION
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 const metadata = () => ({
-  tenantId: "tenant-a", workspaceId: "workspace-1", branchCode: "01", revision: 3,
-  format: "pdf", mode: "both", projection: "BASIC_SCHEDULE", contentVersion: "synthetic-content-v1", separateSectors: false,
+  tenantId: "tenant-a",
+  workspaceId: "workspace-1",
+  branchCode: "01",
+  revision: 3,
+  format: "pdf",
+  mode: "both",
+  projection: "BASIC_SCHEDULE",
+  contentVersion: "synthetic-content-v1",
+  separateSectors: false,
 });
 function descriptor(overrides: Record<string, unknown> = {}) {
   const result = createEscalaExportDescriptor({ ...metadata(), ...overrides });
@@ -26,7 +33,9 @@ describe("Escalas candidate export projection and cache contract", () => {
   });
 
   it.each([
-    ["rest", ["rest"]], ["hours", ["hours"]], ["both", ["rest", "hours"]],
+    ["rest", ["rest"]],
+    ["hours", ["hours"]],
+    ["both", ["rest", "hours"]],
   ])("selects only the requested %s schedule sections", (mode, sections) => {
     expect(descriptor({ mode, format: "pdf" }).sections).toEqual(sections);
     expect(descriptor({ mode, format: "xlsx" }).sections).toEqual(mode === "both" ? ["rest"] : sections);
@@ -47,9 +56,17 @@ describe("Escalas candidate export projection and cache contract", () => {
 
   it("separates every content dimension and uses a new cache namespace", () => {
     const changes = [
-      { tenantId: "tenant-b" }, { workspaceId: "workspace-2" }, { branchCode: "02" }, { revision: 4 },
-      { mode: "hours" }, { mode: "rest" }, { format: "xlsx" }, { projection: "ADMIN_FULL" },
-      { contentVersion: "synthetic-content-v2" }, { order: "schedule" }, { order: "name" },
+      { tenantId: "tenant-b" },
+      { workspaceId: "workspace-2" },
+      { branchCode: "02" },
+      { revision: 4 },
+      { mode: "hours" },
+      { mode: "rest" },
+      { format: "xlsx" },
+      { projection: "ADMIN_FULL" },
+      { contentVersion: "synthetic-content-v2" },
+      { order: "schedule" },
+      { order: "name" },
     ];
     const keys = [descriptor().cacheKey, ...changes.map(change => descriptor(change).cacheKey)];
     expect(new Set(keys).size).toBe(keys.length);
@@ -59,8 +76,7 @@ describe("Escalas candidate export projection and cache contract", () => {
   });
 
   it("does not collide when identifiers contain delimiter characters", () => {
-    expect(descriptor({ tenantId: "a:b", workspaceId: "c" }).cacheKey)
-      .not.toBe(descriptor({ tenantId: "a", workspaceId: "b:c" }).cacheKey);
+    expect(descriptor({ tenantId: "a:b", workspaceId: "c" }).cacheKey).not.toBe(descriptor({ tenantId: "a", workspaceId: "b:c" }).cacheKey);
   });
 
   it("rejects missing metadata rather than inventing a tenant, revision or profile", () => {
@@ -86,12 +102,13 @@ describe("Escalas candidate export projection and cache contract", () => {
     expect(grouped.separateSectors).toBe(true);
     expect(grouped.cacheKey).not.toBe(descriptor().cacheKey);
     expect(createEscalaExportDescriptor({ ...metadata(), format: "xlsx", separateSectors: true })).toBeNull();
-    for (const format of ["pdf", "xlsx"]) for (const projection of ["BASIC_SCHEDULE", "ADMIN_FULL"]) {
-      expect(descriptor({ format, projection }).separateSectors).toBe(false);
-      for (const separateSectors of ["false", "true", 0, null]) {
-        expect(createEscalaExportDescriptor({ ...metadata(), format, projection, separateSectors })).toBeNull();
+    for (const format of ["pdf", "xlsx"])
+      for (const projection of ["BASIC_SCHEDULE", "ADMIN_FULL"]) {
+        expect(descriptor({ format, projection }).separateSectors).toBe(false);
+        for (const separateSectors of ["false", "true", 0, null]) {
+          expect(createEscalaExportDescriptor({ ...metadata(), format, projection, separateSectors })).toBeNull();
+        }
       }
-    }
   });
 
   it("accepts only supported saved revisions without coercion", () => {
@@ -147,7 +164,12 @@ describe("existing export cache with candidate projection identities", () => {
   it("coalesces the same projection while keeping simultaneous admin/basic generation separate", async () => {
     const cache = createEscalaExportCache({ concurrency: 2 });
     let finishAdmin!: (value: Uint8Array) => void;
-    const adminBuild = vi.fn(() => new Promise<Uint8Array>(resolve => { finishAdmin = resolve; }));
+    const adminBuild = vi.fn(
+      () =>
+        new Promise<Uint8Array>(resolve => {
+          finishAdmin = resolve;
+        }),
+    );
     const basicBuild = vi.fn(() => new Uint8Array([8]));
     const adminKey = descriptor({ projection: "ADMIN_FULL" }).cacheKey;
     const basicKey = descriptor().cacheKey;

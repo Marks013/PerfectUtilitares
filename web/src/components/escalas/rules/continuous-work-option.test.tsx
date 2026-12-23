@@ -20,7 +20,17 @@ describe("optional continuous-work limit", () => {
   it("warns only for a locked long block, never claiming that its clock was changed", () => {
     const input = newInput("08", "Tiradentes", "2026-11", 42);
     input.policy.limitContinuousWorkBlocks = true;
-    input.shifts = [{ id: "long", name: "Original", segments: [{ start: 420, end: 750, kind: "WORK" }, { start: 750, end: 870, kind: "BREAK" }, { start: 870, end: 1044, kind: "WORK" }] }];
+    input.shifts = [
+      {
+        id: "long",
+        name: "Original",
+        segments: [
+          { start: 420, end: 750, kind: "WORK" },
+          { start: 750, end: 870, kind: "BREAK" },
+          { start: 870, end: 1044, kind: "WORK" },
+        ],
+      },
+    ];
     input.assignments = [{ employeeId: "p", date: "2026-11-02", kind: "WORK", shiftId: "long", locked: true }];
     const before = JSON.stringify(input);
     const render = () => renderToStaticMarkup(<ContinuousWorkOption input={input} disabled={false} onChange={vi.fn()} />);

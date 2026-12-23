@@ -29,13 +29,13 @@ function periods(dates: readonly string[]): string {
 }
 function clocks(shift: EscalaShift): string {
   return shift.segments
-    .filter((segment) => segment.kind !== "BREAK")
-    .map((segment) => `${clock(segment.start)}-${clock(segment.end)}${segment.kind === "PAID_BREAK" ? " (pausa remunerada)" : ""}`)
+    .filter(segment => segment.kind !== "BREAK")
+    .map(segment => `${clock(segment.start)}-${clock(segment.end)}${segment.kind === "PAID_BREAK" ? " (pausa remunerada)" : ""}`)
     .join(" / ");
 }
 
 function activeReferenceDates(dates: readonly string[], employee: EscalaEmployee) {
-  return dates.filter((date) => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
+  return dates.filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
 }
 
 function hasReferenceClocks(employee: EscalaEmployee) {
@@ -46,7 +46,7 @@ function hasReferenceClocks(employee: EscalaEmployee) {
 export function indexEmployeeReferenceShifts(input: EscalaInput) {
   const dates = operationalDates(input);
   const visible = new Set(dates);
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const workByEmployee = new Map<string, EscalaAssignment[]>();
   for (const day of input.assignments) {
     if (day.kind !== "WORK" || !visible.has(day.date)) continue;
@@ -60,7 +60,7 @@ export function indexEmployeeReferenceShifts(input: EscalaInput) {
     activeDates: (employee: EscalaEmployee) => activeReferenceDates(dates, employee),
     work(employee: EscalaEmployee) {
       return (workByEmployee.get(employee.id) ?? []).filter(
-        (day) => day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil),
+        day => day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil),
       );
     },
   };
@@ -85,7 +85,7 @@ export function effectiveReferenceChoices(
       .map(([shiftId, days]) => ({
         shiftId,
         source: "WORK" as const,
-        label: `${clocks(shifts.get(shiftId) as NonNullable<ReturnType<typeof shifts.get>>)} — Aplicado: ${periods(days)}${days.some((date) => employee.manualShiftOverrides?.some((choice) => choice.shiftId === shiftId && date >= choice.effectiveFrom && date <= choice.effectiveUntil)) ? " (escolha manual)" : ""}`,
+        label: `${clocks(shifts.get(shiftId) as NonNullable<ReturnType<typeof shifts.get>>)} — Aplicado: ${periods(days)}${days.some(date => employee.manualShiftOverrides?.some(choice => choice.shiftId === shiftId && date >= choice.effectiveFrom && date <= choice.effectiveUntil)) ? " (escolha manual)" : ""}`,
       }))
       .sort((a, b) => a.label.localeCompare(b.label) || a.shiftId.localeCompare(b.shiftId));
   }
@@ -99,7 +99,7 @@ export function effectiveReferenceChoices(
   const normal =
     employee.fixedImportedShiftId && employee.shiftIds.includes(employee.fixedImportedShiftId) ? [employee.fixedImportedShiftId] : employee.shiftIds;
   for (const date of dates) {
-    const choice = employee.manualShiftOverrides?.find((entry) => date >= entry.effectiveFrom && date <= entry.effectiveUntil);
+    const choice = employee.manualShiftOverrides?.find(entry => date >= entry.effectiveFrom && date <= entry.effectiveUntil);
     if (choice) include(choice.shiftId, date, true);
     else for (const id of normal) include(id, date, false);
   }

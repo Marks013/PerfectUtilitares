@@ -1,8 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  methodNotAllowed,
-  requireAdmin,
-} from "@/lib/api/security";
+import { methodNotAllowed, requireAdmin } from "@/lib/api/security";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";

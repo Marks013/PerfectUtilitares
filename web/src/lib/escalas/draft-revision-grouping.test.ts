@@ -2,9 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
 import { AUTOSAVE_GROUP_WINDOW_MS, isAutosaveCandidate, replaceGroupedAutosave } from "./draft-revision-grouping";
 
-type Row = { id: string; tenantId: string; workspaceId: string; revision: number; status: string; autosave: boolean;
-  createdById: string | null; moduleSessionId: string | null; approvedPolicyVersionId: string | null; createdAt: Date;
-  holidayWorkHours: number; policyOrigins: number };
+type Row = {
+  id: string;
+  tenantId: string;
+  workspaceId: string;
+  revision: number;
+  status: string;
+  autosave: boolean;
+  createdById: string | null;
+  moduleSessionId: string | null;
+  approvedPolicyVersionId: string | null;
+  createdAt: Date;
+  holidayWorkHours: number;
+  policyOrigins: number;
+};
 
 /** In-memory revision table with the unique key and the two columns the grouping reads. */
 function memoryRevisions(rows: Row[] = [], pinned = false) {
@@ -12,24 +23,37 @@ function memoryRevisions(rows: Row[] = [], pinned = false) {
     const key = where.tenantId_workspaceId_revision;
     return rows.find(row => row.tenantId === key.tenantId && row.workspaceId === key.workspaceId && row.revision === key.revision);
   };
-  const tx = { escalaImportedTeam: { findFirst: async () => null }, escalaRevision: {
-    findFirst: async () => pinned ? { id: "origin" } : null,
-    findUnique: async ({ where }: { where: Parameters<typeof find>[0] }) => {
-      const row = find(where);
-      return row && { ...row, _count: { holidayWorkHours: row.holidayWorkHours, policyOrigins: row.policyOrigins } };
+  const tx = {
+    escalaImportedTeam: { findFirst: async () => null },
+    escalaRevision: {
+      findFirst: async () => (pinned ? { id: "origin" } : null),
+      findUnique: async ({ where }: { where: Parameters<typeof find>[0] }) => {
+        const row = find(where);
+        return row && { ...row, _count: { holidayWorkHours: row.holidayWorkHours, policyOrigins: row.policyOrigins } };
+      },
+      deleteMany: async ({ where }: { where: { id: string; tenantId: string; autosave: boolean; status: string } }) => {
+        const index = rows.findIndex(
+          row => row.id === where.id && row.tenantId === where.tenantId && row.autosave === where.autosave && row.status === where.status,
+        );
+        if (index >= 0) rows.splice(index, 1);
+        return { count: index >= 0 ? 1 : 0 };
+      },
     },
-    deleteMany: async ({ where }: { where: { id: string; tenantId: string; autosave: boolean; status: string } }) => {
-      const index = rows.findIndex(row => row.id === where.id && row.tenantId === where.tenantId && row.autosave === where.autosave && row.status === where.status);
-      if (index >= 0) rows.splice(index, 1);
-      return { count: index >= 0 ? 1 : 0 };
-    },
-  } } as unknown as Prisma.TransactionClient;
+  } as unknown as Prisma.TransactionClient;
   return { rows, tx };
 }
 
 const actor = { tenantId: "tenant-a", userId: "user-a", admin: false };
-const base = { tenantId: "tenant-a", workspaceId: "w", status: "DRAFT", createdById: "user-a", moduleSessionId: null,
-  approvedPolicyVersionId: "policy-1", holidayWorkHours: 0, policyOrigins: 0 };
+const base = {
+  tenantId: "tenant-a",
+  workspaceId: "w",
+  status: "DRAFT",
+  createdById: "user-a",
+  moduleSessionId: null,
+  approvedPolicyVersionId: "policy-1",
+  holidayWorkHours: 0,
+  policyOrigins: 0,
+};
 
 /** Mirrors the save path: replace the previous autosave when allowed, then append the new revision. */
 async function save(memory: ReturnType<typeof memoryRevisions>, revision: number, now: Date, autosave = true, who = actor) {
@@ -81,7 +105,9 @@ describe("agrupamento do salvamento automático", () => {
   it("não substitui a revisão que outro planejamento usa como origem do calendário", async () => {
     const start = new Date("2026-12-16T10:00:00Z");
     const memory = memoryRevisions([{ ...base, id: "r2", revision: 2, autosave: true, createdAt: start }], true);
-    expect(await replaceGroupedAutosave(memory.tx, { actor, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now: new Date(start.getTime() + 1000) })).toBe(false);
+    expect(
+      await replaceGroupedAutosave(memory.tx, { actor, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now: new Date(start.getTime() + 1000) }),
+    ).toBe(false);
     expect(memory.rows).toHaveLength(1);
   });
 });

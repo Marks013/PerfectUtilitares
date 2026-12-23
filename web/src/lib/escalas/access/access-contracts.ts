@@ -10,7 +10,11 @@ export type EscalaSessionResponse = {
   context: EscalaClientAccess;
 };
 export type EscalaOperatorView = {
-  id: string; username: string; displayName: string; active: boolean; permissionVersion: number;
+  id: string;
+  username: string;
+  displayName: string;
+  active: boolean;
+  permissionVersion: number;
   branchGrants: { branchCode: string; active: boolean; capabilities: readonly EscalaCapability[] }[];
 };
 export type EscalaAdministrationView = {
@@ -19,35 +23,45 @@ export type EscalaAdministrationView = {
 };
 // HTTP uses username, not the parser's internal usernameNormalized field.
 export type EscalaOperatorAdminHttpCommand =
-  | { action: "CREATE_OPERATOR"; username: string; displayName: string; active: boolean;
-      branchGrants: EscalaOperatorView["branchGrants"] }
-  | { action: "UPDATE_OPERATOR"; operatorId: string; expectedPermissionVersion: number;
-      username: string; displayName: string; active: boolean }
+  | { action: "CREATE_OPERATOR"; username: string; displayName: string; active: boolean; branchGrants: EscalaOperatorView["branchGrants"] }
+  | { action: "UPDATE_OPERATOR"; operatorId: string; expectedPermissionVersion: number; username: string; displayName: string; active: boolean }
   | Extract<EscalaOperatorAdminCommand, { action: "REPLACE_BRANCH_GRANTS" | "REVOKE_SESSIONS" }>
   | { action: "SET_ACCESS_MODE"; mode: "ADMIN_ONLY" | "SCOPED"; expectedVersion: number };
 export type EscalaApprovedPolicyView = {
-  id: string; branchCode: string; startDate: string; endDate: string; visibleMonth: string | null;
-  version: number; approvedAt: string; revokedAt: string | null;
+  id: string;
+  branchCode: string;
+  startDate: string;
+  endDate: string;
+  visibleMonth: string | null;
+  version: number;
+  approvedAt: string;
+  revokedAt: string | null;
   regimeModels: { id: string; label: string }[];
 };
 export type EscalaApprovePolicyCommand = {
-  action: "APPROVE"; input: EscalaInput;
+  action: "APPROVE";
+  input: EscalaInput;
   origin: null | { workspaceId: string; revision: number };
   selectedSeedAssignments: { employeeId: string; date: string; kind: "ABSENCE" | "HOLIDAY" }[];
   regimeModelSelections: { id: string; label: string; employeeId: string }[];
 };
 export type EscalaPolicyCommand = EscalaApprovePolicyCommand | { action: "REVOKE"; id: string };
 type EscalaVersionTarget = { id: string; expectedRevision: number };
-export type EscalaEmployeeEnrollment = { regimeModelId: string; name: string; registration: string } &
-  Partial<Pick<EscalaEmployee, "sex" | "activeFrom">>;
+export type EscalaEmployeeEnrollment = { regimeModelId: string; name: string; registration: string } & Partial<Pick<EscalaEmployee, "sex" | "activeFrom">>;
 type EscalaAbsencePeriod = { employeeId: string; startDate: string; endDate: string };
 export type EscalaAbsenceCommand =
   | (EscalaAbsencePeriod & { action: "ADD_ABSENCE" | "REMOVE_ABSENCE" })
   | (EscalaAbsencePeriod & { action: "UPDATE_ABSENCE"; previousStartDate: string; previousEndDate: string });
 export type EscalaOperationalCommand =
   | { action: "CREATE_APPROVED"; approvedPolicyVersionId: string }
-  | { action: "CREATE_MONTH"; branchCode: string; month: string; periodMode?: import("../planning-calendar").EscalaPeriodMode;
-      branchName?: string; approvedPolicyVersionId?: string }
+  | {
+      action: "CREATE_MONTH";
+      branchCode: string;
+      month: string;
+      periodMode?: import("../planning-calendar").EscalaPeriodMode;
+      branchName?: string;
+      approvedPolicyVersionId?: string;
+    }
   | ({ action: "APPLY_PROPOSAL"; input: EscalaInput; proposalProof: string } & EscalaVersionTarget)
   | ({ action: "ADD_EMPLOYEE" } & EscalaEmployeeEnrollment & EscalaVersionTarget)
   | ({ action: "REMOVE_EMPLOYEE"; employeeId: string } & EscalaVersionTarget)
@@ -56,8 +70,11 @@ export type EscalaOperationalCommand =
   | ({ action: "VALIDATE" | "SAVE"; input: EscalaInput } & EscalaVersionTarget);
 export type EscalaWorkspaceAccessMetadata = { approvedPolicyVersionId: string | null; approvedPolicyRevoked?: true };
 /** A clock of the previous month that was not carried over; the person keeps the default and needs a manual choice. */
-export type EscalaNotInheritedClock = { registration: string; name: string;
-  reason: "VALIDATOR_CHANGED" | "VALIDATOR_CONTINUITY" | "LOCAL_ID_CONFLICT" | "CATALOG_CHANGED" | "NOT_CONFIRMED" | "NOT_APPROVED" | "SHIFT_LIMIT" | "RULES" };
+export type EscalaNotInheritedClock = {
+  registration: string;
+  name: string;
+  reason: "VALIDATOR_CHANGED" | "VALIDATOR_CONTINUITY" | "LOCAL_ID_CONFLICT" | "CATALOG_CHANGED" | "NOT_CONFIRMED" | "NOT_APPROVED" | "SHIFT_LIMIT" | "RULES";
+};
 export type EscalaMonthlyInheritance = {
   sourceMonth: string;
   sourceStatus: "DRAFT" | "PUBLISHED";

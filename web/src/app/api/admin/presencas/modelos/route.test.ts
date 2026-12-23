@@ -3,17 +3,24 @@ import { defaultPresenceTheme } from "@/lib/presence/schema";
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const db = vi.hoisted(() => ({
-  auth: vi.fn(), photo: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(),
+  auth: vi.fn(),
+  photo: vi.fn(),
+  findMany: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  deleteMany: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: db.auth }));
-vi.mock("@/lib/api/security", async (original) => ({
+vi.mock("@/lib/api/security", async original => ({
   ...(await original<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: vi.fn(async () => null),
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: {
-  presenceInvitationTemplate: db,
-  presenceCoverPhoto: { findFirst: db.photo },
-} }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    presenceInvitationTemplate: db,
+    presenceCoverPhoto: { findFirst: db.photo },
+  },
+}));
 
 const template = {
   name: "Festa no jardim",
@@ -21,9 +28,11 @@ const template = {
   content: { description: "Festa", venueName: "Jardim", venueAddress: "Rua das Rosas" },
 };
 const identity = { id: "cmocktemplate123456789012", updatedAt: "2026-12-01T00:00:00.000Z" };
-const request = (method: string, data: unknown, origin = "http://localhost") => new Request(
-  "http://localhost/api/admin/presencas/modelos", {
-    method, headers: { origin, "content-type": "application/json" }, body: JSON.stringify(data),
+const request = (method: string, data: unknown, origin = "http://localhost") =>
+  new Request("http://localhost/api/admin/presencas/modelos", {
+    method,
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(data),
   });
 
 describe("modelos de convite por empresa", () => {
@@ -44,8 +53,13 @@ describe("modelos de convite por empresa", () => {
 
   it("salva a foto validada e exclui texto e telefone no modo visual", async () => {
     db.create.mockResolvedValue(identity);
-    const response = await POST(request("POST", { ...template, content: null,
-      theme: { ...template.theme, whatsappPhone: "5544999991111", signature: "Assinatura", welcomeTitle: "Privado" } }));
+    const response = await POST(
+      request("POST", {
+        ...template,
+        content: null,
+        theme: { ...template.theme, whatsappPhone: "5544999991111", signature: "Assinatura", welcomeTitle: "Privado" },
+      }),
+    );
     expect(response.status).toBe(201);
     const data = db.create.mock.calls[0][0].data;
     expect(db.photo.mock.calls[0][0].where).toEqual({ tenantId: "empresa", id: template.theme.coverPhotoId });

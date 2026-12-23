@@ -8,7 +8,7 @@ const { checkRateLimit, findFirst, resolvePresenceSession } = vi.hoisted(() => (
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
+vi.mock("@/lib/api/rate-limit", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/rate-limit")>()),
   checkRateLimit,
 }));
@@ -31,7 +31,9 @@ describe("guest invitation cover route", () => {
   it("serves the currently linked cover from the guest session event and tenant", async () => {
     const bytes = await sharp({
       create: { width: 10, height: 10, channels: 3, background: "#5276ab" },
-    }).webp().toBuffer();
+    })
+      .webp()
+      .toBuffer();
     findFirst.mockResolvedValue({ tenantId: "tenant-1", coverPhoto: { tenantId: "tenant-1", bytes } });
     const request = new Request(`${url}?id=${id}`);
 

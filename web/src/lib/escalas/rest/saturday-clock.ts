@@ -20,7 +20,8 @@ export function saturdayClock(person: EscalaEmployee): { weekday: TurnoClockMark
   const source = person.sourceSchedule;
   const mode = effectiveScheduleMode(person);
   if (source?.report !== "FPRE136" || mode === "UNTIMED" || mode === "MISSING") return undefined;
-  const weekday = readImportedClockMarks(source.weekday), saturday = readImportedClockMarks(source.saturday);
+  const weekday = readImportedClockMarks(source.weekday),
+    saturday = readImportedClockMarks(source.saturday);
   if (!weekday || !saturday || markingKey(weekday) === markingKey(saturday)) return undefined;
   const total = (marks: TurnoClockMarks) => turnoClockWorkMinutes(marks).reduce((sum, minutes) => sum + minutes, 0);
   return total(saturday) > 0 && total(weekday) === total(saturday) ? { weekday, saturday } : undefined;
@@ -58,8 +59,8 @@ export function applySaturdayClocks(input: EscalaInput, selected: (day: EscalaAs
   let changed = false;
   const assignments = input.assignments.map(day => {
     const person = people.get(day.employeeId);
-    if (!person || day.kind !== "WORK" || !day.shiftId || day.locked === true || dayOfWeek(day.date) !== 5
-      || history.has(day.date) || !selected(day)) return day;
+    if (!person || day.kind !== "WORK" || !day.shiftId || day.locked === true || dayOfWeek(day.date) !== 5 || history.has(day.date) || !selected(day))
+      return day;
     const clock = saturdayClock(person);
     if (!clock || geometry(shifts.get(day.shiftId)) !== markingKey(clock.weekday)) return day;
     const key = markingKey(clock.saturday);
@@ -67,8 +68,13 @@ export function applySaturdayClocks(input: EscalaInput, selected: (day: EscalaAs
     if (!shift) {
       // The workspace holds up to 120 clocks; past that the weekday one stays, as before.
       if (shifts.size >= 120) return day;
-      shift = manualCatalogShift({ catalogCode: null, shiftId: `${SATURDAY_SHIFT_PREFIX}${clock.saturday.join("").replaceAll(":", "")}`,
-        markings: clock.saturday, effectiveFrom: day.date, effectiveUntil: day.date });
+      shift = manualCatalogShift({
+        catalogCode: null,
+        shiftId: `${SATURDAY_SHIFT_PREFIX}${clock.saturday.join("").replaceAll(":", "")}`,
+        markings: clock.saturday,
+        effectiveFrom: day.date,
+        effectiveUntil: day.date,
+      });
       shifts.set(shift.id, shift);
     }
     changed = true;
@@ -81,26 +87,34 @@ export function applySaturdayClocks(input: EscalaInput, selected: (day: EscalaAs
 export function revertSaturdayClocks(input: EscalaInput): EscalaInput {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   let changed = false;
-  const revert = <T extends Day>(person: EscalaEmployee, days: T[]): T[] => days.map(day => {
-    const shiftId = weekdayShiftId(person, day, shifts);
-    if (!shiftId) return day;
-    changed = true;
-    return { ...day, shiftId };
-  });
+  const revert = <T extends Day>(person: EscalaEmployee, days: T[]): T[] =>
+    days.map(day => {
+      const shiftId = weekdayShiftId(person, day, shifts);
+      if (!shiftId) return day;
+      changed = true;
+      return { ...day, shiftId };
+    });
   const people = new Map(input.employees.map(person => [person.id, person]));
   const assignments = input.assignments.map(day => {
     const person = people.get(day.employeeId);
     return person ? revert(person, [day])[0] : day;
   });
-  const employees = input.employees.map(person => ({ ...person, history: revert(person, person.history),
+  const employees = input.employees.map(person => ({
+    ...person,
+    history: revert(person, person.history),
     ...(person.planningHistory ? { planningHistory: revert(person, person.planningHistory) } : {}),
-    ...(person.planningFuture ? { planningFuture: revert(person, person.planningFuture) } : {}) }));
+    ...(person.planningFuture ? { planningFuture: revert(person, person.planningFuture) } : {}),
+  }));
   if (!changed) return input;
-  const used = new Set([...employees.flatMap(person => [...allowedIds(person), ...(person.originalShiftIds ?? []),
-    ...[...person.history, ...(person.planningHistory ?? []), ...(person.planningFuture ?? [])].map(day => day.shiftId)]),
-  ...assignments.map(day => day.shiftId)]);
-  return { ...input, employees, assignments,
-    shifts: input.shifts.filter(shift => !shift.id.startsWith(SATURDAY_SHIFT_PREFIX) || used.has(shift.id)) };
+  const used = new Set([
+    ...employees.flatMap(person => [
+      ...allowedIds(person),
+      ...(person.originalShiftIds ?? []),
+      ...[...person.history, ...(person.planningHistory ?? []), ...(person.planningFuture ?? [])].map(day => day.shiftId),
+    ]),
+    ...assignments.map(day => day.shiftId),
+  ]);
+  return { ...input, employees, assignments, shifts: input.shifts.filter(shift => !shift.id.startsWith(SATURDAY_SHIFT_PREFIX) || used.has(shift.id)) };
 }
 
 /**
@@ -110,8 +124,13 @@ export function revertSaturdayClocks(input: EscalaInput): EscalaInput {
 export function withoutSaturdayClocks(input: EscalaInput): EscalaInput {
   const flat = revertSaturdayClocks(input);
   if (!flat.shifts.some(shift => shift.id.startsWith(SATURDAY_SHIFT_PREFIX))) return flat;
-  const own = new Set(flat.employees.flatMap(person => [...allowedIds(person), ...(person.originalShiftIds ?? []),
-    ...(person.manualShiftOverrides ?? []).map(choice => choice.shiftId)]));
+  const own = new Set(
+    flat.employees.flatMap(person => [
+      ...allowedIds(person),
+      ...(person.originalShiftIds ?? []),
+      ...(person.manualShiftOverrides ?? []).map(choice => choice.shiftId),
+    ]),
+  );
   return { ...flat, shifts: flat.shifts.filter(shift => !shift.id.startsWith(SATURDAY_SHIFT_PREFIX) || own.has(shift.id)) };
 }
 
@@ -119,8 +138,7 @@ export function withoutSaturdayClocks(input: EscalaInput): EscalaInput {
  * Bring a proposal calculated on the reverted input back to the saved one: saved Saturday days that the proposal
  * kept return exactly as they were (locks included), and the other Saturday work receives the Saturday clock.
  */
-export function restoreSaturdayClocks(saved: EscalaInput, proposal: EscalaInput,
-  rejected: (day: EscalaAssignment) => boolean = () => false): EscalaInput {
+export function restoreSaturdayClocks(saved: EscalaInput, proposal: EscalaInput, rejected: (day: EscalaAssignment) => boolean = () => false): EscalaInput {
   const key = (day: EscalaAssignment) => `${day.employeeId}\0${day.date}`;
   const reverted = revertSaturdayClocks(saved);
   const originals = new Map(saved.assignments.map(day => [key(day), day]));
@@ -128,7 +146,8 @@ export function restoreSaturdayClocks(saved: EscalaInput, proposal: EscalaInput,
   const shifts = new Map([...proposal.shifts, ...saved.shifts].map(shift => [shift.id, shift]));
   const restored = new Set<string>();
   const assignments = proposal.assignments.map(day => {
-    const old = originals.get(key(day)), flat = neutral.get(key(day));
+    const old = originals.get(key(day)),
+      flat = neutral.get(key(day));
     if (!old || !flat || old.shiftId === flat.shiftId || day.kind !== flat.kind || day.shiftId !== flat.shiftId) return day;
     restored.add(key(day));
     return old;
@@ -136,31 +155,48 @@ export function restoreSaturdayClocks(saved: EscalaInput, proposal: EscalaInput,
   const savedPeople = new Map(saved.employees.map(person => [person.id, person]));
   const employees = proposal.employees.map(person => {
     const old = savedPeople.get(person.id);
-    return old ? { ...person, history: old.history,
-      ...(old.planningHistory ? { planningHistory: old.planningHistory } : {}),
-      ...(old.planningFuture ? { planningFuture: old.planningFuture } : {}) } : person;
+    return old
+      ? {
+          ...person,
+          history: old.history,
+          ...(old.planningHistory ? { planningHistory: old.planningHistory } : {}),
+          ...(old.planningFuture ? { planningFuture: old.planningFuture } : {}),
+        }
+      : person;
   });
-  const referenced = new Set([...assignments, ...employees.flatMap(person =>
-    [...person.history, ...(person.planningHistory ?? []), ...(person.planningFuture ?? [])])].map(day => day.shiftId));
+  const referenced = new Set(
+    [...assignments, ...employees.flatMap(person => [...person.history, ...(person.planningHistory ?? []), ...(person.planningFuture ?? [])])].map(
+      day => day.shiftId,
+    ),
+  );
   const known = new Set(proposal.shifts.map(shift => shift.id));
-  const added = [...referenced].flatMap(id => id && !known.has(id) && shifts.has(id) ? [shifts.get(id) as EscalaShift] : []);
-  return applySaturdayClocks({ ...proposal, employees, assignments, shifts: [...proposal.shifts, ...added] },
-    day => !restored.has(key(day)) && !rejected(day));
+  const added = [...referenced].flatMap(id => (id && !known.has(id) && shifts.has(id) ? [shifts.get(id) as EscalaShift] : []));
+  return applySaturdayClocks({ ...proposal, employees, assignments, shifts: [...proposal.shifts, ...added] }, day => !restored.has(key(day)) && !rejected(day));
 }
 
 /** Where the Saturday clock would break a rule the proposal respected (rest between shifts, closing), keep the weekday one. */
-export function restoreCheckedSaturdayClocks(saved: EscalaInput, proposal: EscalaInput,
-  validate: (input: EscalaInput) => EscalaValidation): { input: EscalaInput; validation: EscalaValidation } {
+export function restoreCheckedSaturdayClocks(
+  saved: EscalaInput,
+  proposal: EscalaInput,
+  validate: (input: EscalaInput) => EscalaValidation,
+): { input: EscalaInput; validation: EscalaValidation } {
   const input = restoreSaturdayClocks(saved, proposal);
   const validation = validate(input);
   if (input === proposal) return { input, validation };
   const signature = (issue: EscalaValidation["issues"][number]) => JSON.stringify([issue.code, issue.employeeId, issue.date]);
-  const before = new Set(validate(proposal).issues.filter(issue => issue.severity === "ERROR").map(signature));
+  const before = new Set(
+    validate(proposal)
+      .issues.filter(issue => issue.severity === "ERROR")
+      .map(signature),
+  );
   const broken = validation.issues.filter(issue => issue.severity === "ERROR" && !before.has(signature(issue)));
   if (!broken.length) return { input, validation };
   // Saturday is the culprit when the error is on it or on a neighbouring day of the same person.
-  const near = (day: EscalaAssignment) => broken.some(issue => (!issue.employeeId || issue.employeeId === day.employeeId)
-    && (!issue.date || Math.abs(Date.parse(issue.date) - Date.parse(day.date)) <= 86_400_000));
+  const near = (day: EscalaAssignment) =>
+    broken.some(
+      issue =>
+        (!issue.employeeId || issue.employeeId === day.employeeId) && (!issue.date || Math.abs(Date.parse(issue.date) - Date.parse(day.date)) <= 86_400_000),
+    );
   const checked = restoreSaturdayClocks(saved, proposal, near);
   return { input: checked, validation: validate(checked) };
 }
@@ -168,23 +204,24 @@ export function restoreCheckedSaturdayClocks(saved: EscalaInput, proposal: Escal
 /** A grid edit may carry the automatic Saturday clock; that is not an edit of the branch clocks. */
 export function withoutAddedSaturdayShifts(previous: EscalaInput, next: EscalaInput): EscalaShift[] {
   const known = new Set(previous.shifts.map(shift => shift.id));
-  const clocks = new Set(next.employees.flatMap(person => {
-    const clock = saturdayClock(person);
-    return clock ? [markingKey(clock.saturday)] : [];
-  }));
-  return next.shifts.filter(shift => known.has(shift.id) || !shift.id.startsWith(SATURDAY_SHIFT_PREFIX)
-    || !clocks.has(geometry(shift) ?? ""));
+  const clocks = new Set(
+    next.employees.flatMap(person => {
+      const clock = saturdayClock(person);
+      return clock ? [markingKey(clock.saturday)] : [];
+    }),
+  );
+  return next.shifts.filter(shift => known.has(shift.id) || !shift.id.startsWith(SATURDAY_SHIFT_PREFIX) || !clocks.has(geometry(shift) ?? ""));
 }
 
 /** A workbook may bring either FPRE136 clock on a Saturday; both mean the person's standard one. */
 export function withWeekdayClockOnSaturdays<T extends { registration: string; clocks: Map<string, TurnoClockMarks> }>(input: EscalaInput, rows: T[]): T[] {
   const people = new Map(input.employees.map(person => [person.registration, person]));
   return rows.map(row => {
-    const person = people.get(row.registration), clock = person && saturdayClock(person);
+    const person = people.get(row.registration),
+      clock = person && saturdayClock(person);
     if (!clock) return row;
     const saturday = markingKey(clock.saturday);
-    const clocks = new Map([...row.clocks].map(([date, marks]) =>
-      [date, dayOfWeek(date) === 5 && markingKey(marks) === saturday ? clock.weekday : marks]));
+    const clocks = new Map([...row.clocks].map(([date, marks]) => [date, dayOfWeek(date) === 5 && markingKey(marks) === saturday ? clock.weekday : marks]));
     return { ...row, clocks };
   });
 }

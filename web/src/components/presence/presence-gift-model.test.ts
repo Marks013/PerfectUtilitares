@@ -3,9 +3,21 @@ import type { PresenceGiftAdmin } from "./presence-admin-model";
 import { giftFormValues, giftGroups, giftPayload } from "./presence-gift-model";
 
 const gift = (fields: Partial<PresenceGiftAdmin>): PresenceGiftAdmin => ({
-  id: "g1", categoryId: null, emoji: "🎁", title: "Panelas", description: null, externalUrl: null, position: 0,
-  active: true, quantity: 1, reservedCount: 0, availableCount: 1, reservedManually: false, reservedAt: null,
-  reservedByGuest: null, ...fields,
+  id: "g1",
+  categoryId: null,
+  emoji: "🎁",
+  title: "Panelas",
+  description: null,
+  externalUrl: null,
+  position: 0,
+  active: true,
+  quantity: 1,
+  reservedCount: 0,
+  availableCount: 1,
+  reservedManually: false,
+  reservedAt: null,
+  reservedByGuest: null,
+  ...fields,
 });
 
 describe("gift form", () => {
@@ -13,8 +25,14 @@ describe("gift form", () => {
 
   it("sends a new gift as available, with one unit and no category", () => {
     expect(giftPayload({ ...values, title: "Panelas" }, [])).toEqual({
-      categoryId: null, emoji: "🎁", title: "Panelas", description: "", externalUrl: null,
-      quantity: 1, reservedManually: false, reservedByGuestId: null,
+      categoryId: null,
+      emoji: "🎁",
+      title: "Panelas",
+      description: "",
+      externalUrl: null,
+      quantity: 1,
+      reservedManually: false,
+      reservedByGuestId: null,
     });
   });
 
@@ -39,7 +57,11 @@ describe("gift form", () => {
 
   it("starts an edit from the saved gift", () => {
     expect(giftFormValues(gift({ quantity: null, description: "Inox", categoryId: "c1" }))).toMatchObject({
-      availability: "UNLIMITED", quantity: "1", reservation: "KEEP", description: "Inox", categoryId: "c1",
+      availability: "UNLIMITED",
+      quantity: "1",
+      reservation: "KEEP",
+      description: "Inox",
+      categoryId: "c1",
     });
   });
 });
@@ -52,11 +74,10 @@ describe("gift list", () => {
     gift({ id: "c", title: "Vaso", active: false }),
   ];
   const ids = (query: string, status: string, category: string) =>
-    giftGroups(gifts, categories, { query, status, category }).flatMap((group) => group.gifts.map((item) => item.id));
+    giftGroups(gifts, categories, { query, status, category }).flatMap(group => group.gifts.map(item => item.id));
 
   it("groups by category, with the uncategorized last", () => {
-    expect(giftGroups(gifts, categories, { query: "", status: "ALL", category: "ALL" }).map((group) => group.name))
-      .toEqual(["Cozinha", "Sem categoria"]);
+    expect(giftGroups(gifts, categories, { query: "", status: "ALL", category: "ALL" }).map(group => group.name)).toEqual(["Cozinha", "Sem categoria"]);
   });
 
   it("searches without accents and filters by situation and category", () => {

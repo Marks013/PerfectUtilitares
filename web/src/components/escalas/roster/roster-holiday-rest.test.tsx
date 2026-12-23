@@ -16,18 +16,26 @@ vi.mock("react", async importOriginal => {
 });
 vi.mock("react/jsx-dev-runtime", async importOriginal => {
   const actual = await importOriginal<typeof import("react/jsx-dev-runtime")>();
-  return { ...actual, jsxDEV(...args: Parameters<typeof actual.jsxDEV>) {
-    if (args[0] === "button") {
-      const props = args[1] as { children?: unknown; onClick?: () => void };
-      if (props.children === "Aceitar folga neste feriado" || props.children === "Retirar exceção de folga") state.command = props.onClick;
-    }
-    return actual.jsxDEV(...args);
-  } };
+  return {
+    ...actual,
+    jsxDEV(...args: Parameters<typeof actual.jsxDEV>) {
+      if (args[0] === "button") {
+        const props = args[1] as { children?: unknown; onClick?: () => void };
+        if (props.children === "Aceitar folga neste feriado" || props.children === "Retirar exceção de folga") state.command = props.onClick;
+      }
+      return actual.jsxDEV(...args);
+    },
+  };
 });
 
 const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
-const operator: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-  branches: [{ code: "18", label: "Filial 18", capabilities: ["workspace.read", "workspace.save", "schedule.apply"] }] };
+const operator: EscalaClientAccess = {
+  channel: "USERNAME",
+  roleLabel: "Operador",
+  administrator: false,
+  allBranches: false,
+  branches: [{ code: "18", label: "Filial 18", capabilities: ["workspace.read", "workspace.save", "schedule.apply"] }],
+};
 
 const changeClosedHolidayRest = vi.fn();
 function render(access = admin, { approved = false, published = false, pending = false } = {}) {
@@ -35,14 +43,29 @@ function render(access = admin, { approved = false, published = false, pending =
   input.policy.holidayDates = ["2026-12-25"];
   input.policy.paidHolidayDates = ["2026-12-25"];
   input.policy.closedDates = ["2026-12-25"];
-  input.employees = [{ ...newEmployee(42), id: "p1", registration: "1", name: "Pessoa sintética", activeFrom: "2026-12-01", role: "Reposição", sector: "Loja" }];
+  input.employees = [
+    { ...newEmployee(42), id: "p1", registration: "1", name: "Pessoa sintética", activeFrom: "2026-12-01", role: "Reposição", sector: "Loja" },
+  ];
   input.assignments = [{ employeeId: "p1", date: "2026-12-25", kind: "HOLIDAY", ...(approved ? { holidayRestApproved: true } : {}) }];
-  state.nullStates = 0; state.command = undefined;
-  return renderWithQueries(<EscalaAccessProvider value={access}>
-    <Roster input={input} workspaceId="grade-18" revision={2} validation={null} disabled={false}
-      published={published} canUnlock={false} onChange={vi.fn()} mode="rest"
-      holidayHoursEditDisabled={pending} changeClosedHolidayRest={changeClosedHolidayRest} />
-  </EscalaAccessProvider>);
+  state.nullStates = 0;
+  state.command = undefined;
+  return renderWithQueries(
+    <EscalaAccessProvider value={access}>
+      <Roster
+        input={input}
+        workspaceId="grade-18"
+        revision={2}
+        validation={null}
+        disabled={false}
+        published={published}
+        canUnlock={false}
+        onChange={vi.fn()}
+        mode="rest"
+        holidayHoursEditDisabled={pending}
+        changeClosedHolidayRest={changeClosedHolidayRest}
+      />
+    </EscalaAccessProvider>,
+  );
 }
 
 beforeEach(() => changeClosedHolidayRest.mockClear());

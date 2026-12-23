@@ -16,11 +16,13 @@ it("bounds backlog cleanup per tick and returns to daily runs once it catches up
   await runWebVitalsRetention(now);
   expect(findMany).toHaveBeenCalledTimes(4);
   expect(deleteMany).toHaveBeenCalledTimes(4);
-  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-    where: { createdAt: expired },
-    select: { id: true },
-    take: 500,
-  }));
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { createdAt: expired },
+      select: { id: true },
+      take: 500,
+    }),
+  );
   expect(deleteMany).toHaveBeenCalledWith({
     where: { id: { in: records.map(({ id }) => id) }, createdAt: expired },
   });

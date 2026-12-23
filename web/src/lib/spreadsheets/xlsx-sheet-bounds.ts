@@ -11,24 +11,34 @@ const TAG_END = /[^"'>]*(?:(?:"[^"]*"|'[^']*')[^"'>]*)*>/y;
 // O leitor ignora o prefixo do nome: "x:r" vale como "r" (menos a declaração "xmlns:r").
 const REFERENCE = /(?<![\w.-])(?<!xmlns:)r\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
-const HIDDEN = [["<![CDATA[", "]]>"], ["<!--", "-->"], ["<?", "?>"]] as const;
+const HIDDEN = [
+  ["<![CDATA[", "]]>"],
+  ["<!--", "-->"],
+  ["<?", "?>"],
+] as const;
 
 /**
  * Percorre as marcações como o leitor: comentário, instrução e CDATA só começam fora de uma marcação;
  * dentro de um atributo, "<!--" é texto comum. Entrega null quando um trecho não fecha.
  */
 function* markup(xml: string): Generator<{ tag: string; end: number } | null, void> {
-  for (let at = xml.indexOf("<"); at >= 0;) {
+  for (let at = xml.indexOf("<"); at >= 0; ) {
     const special = xml[at + 1] === "!" || xml[at + 1] === "?";
     const hidden = special ? HIDDEN.find(([opening]) => xml.startsWith(opening, at)) : undefined;
     let next: number;
     if (hidden) {
       const end = xml.indexOf(hidden[1], at);
-      if (end < 0) { yield null; return; }
+      if (end < 0) {
+        yield null;
+        return;
+      }
       next = end + hidden[1].length;
     } else {
       TAG_END.lastIndex = at + 1;
-      if (!TAG_END.test(xml)) { yield null; return; }
+      if (!TAG_END.test(xml)) {
+        yield null;
+        return;
+      }
       next = TAG_END.lastIndex;
       yield { tag: xml.slice(at, next), end: next };
     }
@@ -64,7 +74,10 @@ export function sheetBoundsProblem(xml: string) {
     for (const reference of references) {
       const parts = /^([A-Z]{1,3})([1-9]\d{0,6})$/i.exec(reference);
       if (!parts) return "há uma referência de célula inválida";
-      column = Math.max(column, Array.from(parts[1].toUpperCase()).reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0));
+      column = Math.max(
+        column,
+        Array.from(parts[1].toUpperCase()).reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0),
+      );
       row = Math.max(row, Number(parts[2]));
     }
     currentColumn = references.length ? column : currentColumn + 1;

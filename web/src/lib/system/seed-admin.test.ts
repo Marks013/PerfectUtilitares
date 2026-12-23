@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
-import {
-  ensureBootstrapAdmin,
-  validateBootstrapAdminPassword,
-} from "./seed-admin";
+import { ensureBootstrapAdmin, validateBootstrapAdminPassword } from "./seed-admin";
 
 const existingAdmin = {
   id: "admin-1",
@@ -23,10 +20,7 @@ function prismaMock(existing: typeof existingAdmin | null = existingAdmin) {
   return {
     create,
     findUnique,
-    prisma: { user: { create, findUnique } } as unknown as Pick<
-      PrismaClient,
-      "user"
-    >,
+    prisma: { user: { create, findUnique } } as unknown as Pick<PrismaClient, "user">,
   };
 }
 
@@ -58,12 +52,9 @@ describe("bootstrap administrator", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it.each(["admin123", "short", "perfectutilitares"])(
-    "rejects predictable bootstrap password %s",
-    (password) => {
-      expect(() => validateBootstrapAdminPassword(password)).toThrow();
-    },
-  );
+  it.each(["admin123", "short", "perfectutilitares"])("rejects predictable bootstrap password %s", password => {
+    expect(() => validateBootstrapAdminPassword(password)).toThrow();
+  });
 
   it("creates the initial administrator without a later update path", async () => {
     const mocks = prismaMock(null);
@@ -78,9 +69,7 @@ describe("bootstrap administrator", () => {
     });
 
     expect(result.created).toBe(true);
-    expect(hashPassword).toHaveBeenCalledWith(
-      "a-secure-bootstrap-password-2026",
-    );
+    expect(hashPassword).toHaveBeenCalledWith("a-secure-bootstrap-password-2026");
     expect(mocks.create).toHaveBeenCalledWith({
       data: {
         tenantId: existingAdmin.tenantId,

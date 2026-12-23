@@ -4,9 +4,11 @@ import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { EscalaAccessBoundary } from "./operational-access";
 
 function render(initialAccess: "ACCOUNT" | "MODULE" | null, initialContext?: EscalaClientAccess) {
-  return renderToStaticMarkup(<EscalaAccessBoundary initialAccess={initialAccess} initialContext={initialContext} initialExpiresAt={initialContext?.expiresAt}>
-    <button type="button">Área de planejamento privada</button>
-  </EscalaAccessBoundary>);
+  return renderToStaticMarkup(
+    <EscalaAccessBoundary initialAccess={initialAccess} initialContext={initialContext} initialExpiresAt={initialContext?.expiresAt}>
+      <button type="button">Área de planejamento privada</button>
+    </EscalaAccessBoundary>,
+  );
 }
 
 describe("accessible Escalas operational access", () => {
@@ -43,8 +45,14 @@ describe("accessible Escalas operational access", () => {
 
   it("preserves the independent lock control for a verified nominal session", () => {
     const expiresAt = new Date(Date.now() + 60_000).toISOString();
-    const html = render("MODULE", { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-      branches: [{ code: "02", label: "Filial 02", capabilities: ["workspace.read", "workspace.publish", "import.schedule.xlsx"] }], expiresAt });
+    const html = render("MODULE", {
+      channel: "USERNAME",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
+      branches: [{ code: "02", label: "Filial 02", capabilities: ["workspace.read", "workspace.publish", "import.schedule.xlsx"] }],
+      expiresAt,
+    });
     expect(html).toContain("somente filiais autorizadas");
     expect(html).toContain("Bloquear Escalas");
     expect(html).toContain("Área de planejamento privada");
@@ -52,8 +60,19 @@ describe("accessible Escalas operational access", () => {
   });
 
   it("accepts the branch privileges of an authenticated approver", () => {
-    const html = render("ACCOUNT", { channel: "ACCOUNT", roleLabel: "Operador", administrator: false, allBranches: false,
-      branches: [{ code: "02", label: "Filial 02", capabilities: ["workspace.read", "workspace.publish", "workspace.unlock", "workspace.reopen", "import.schedule.xlsx"] }] });
+    const html = render("ACCOUNT", {
+      channel: "ACCOUNT",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
+      branches: [
+        {
+          code: "02",
+          label: "Filial 02",
+          capabilities: ["workspace.read", "workspace.publish", "workspace.unlock", "workspace.reopen", "import.schedule.xlsx"],
+        },
+      ],
+    });
     expect(html).toContain("Área de planejamento privada");
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain("Nome cadastrado");
@@ -61,19 +80,26 @@ describe("accessible Escalas operational access", () => {
 
   it.each(["workspace.unlock", "workspace.reopen"] as const)("rejects %s in a nominal session payload", capability => {
     const expiresAt = new Date(Date.now() + 60_000).toISOString();
-    const html = render("MODULE", { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-      branches: [{ code: "02", label: "Filial 02", capabilities: ["workspace.read", "workspace.publish", capability] }], expiresAt });
+    const html = render("MODULE", {
+      channel: "USERNAME",
+      roleLabel: "Operador",
+      administrator: false,
+      allBranches: false,
+      branches: [{ code: "02", label: "Filial 02", capabilities: ["workspace.read", "workspace.publish", capability] }],
+      expiresAt,
+    });
     expect(html).toContain('role="alert"');
     expect(html).not.toContain("Área de planejamento privada");
   });
 
-  it.each([["ACCOUNT", "Confira o acesso da sua conta"], ["MODULE", "Nome cadastrado"]] as const)(
-    "fails closed on incomplete %s access before rendering private content", (channel, message) => {
-      const html = render(channel);
-      expect(html).toContain(message);
-      expect(html).toContain('role="alert"');
-      expect(html).not.toContain("Área de planejamento privada");
-      expect(html).not.toContain("Bloquear Escalas");
-    },
-  );
+  it.each([
+    ["ACCOUNT", "Confira o acesso da sua conta"],
+    ["MODULE", "Nome cadastrado"],
+  ] as const)("fails closed on incomplete %s access before rendering private content", (channel, message) => {
+    const html = render(channel);
+    expect(html).toContain(message);
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain("Área de planejamento privada");
+    expect(html).not.toContain("Bloquear Escalas");
+  });
 });

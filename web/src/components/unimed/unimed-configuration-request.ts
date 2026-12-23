@@ -22,25 +22,25 @@ function configurationPayload(form: ConfigurationForm) {
     billingClosure: form.billingClosure,
     annualAdjustmentPercent: parsePtBrDecimal(form.annualAdjustmentPercent),
     differencePercent: parsePtBrDecimal(form.differencePercent),
-    ageBrackets: form.ageBrackets.map((bracket) => ({
+    ageBrackets: form.ageBrackets.map(bracket => ({
       code: bracket.code.trim(),
       label: bracket.label.trim(),
       minAge: parseInteger(bracket.minAge),
       maxAge: bracket.maxAge.trim() ? parseInteger(bracket.maxAge) : null,
       sortOrder: parseInteger(bracket.sortOrder),
     })),
-    planPrices: form.planPrices.map((price) => ({
+    planPrices: form.planPrices.map(price => ({
       planCode: price.planCode.trim(),
       ageBracketCode: price.ageBracketCode,
       companyAmount: parsePtBrDecimal(price.companyAmount),
       employeeAmount: parsePtBrDecimal(price.employeeAmount),
     })),
-    addonPrices: form.addonPrices.map((price) => ({
+    addonPrices: form.addonPrices.map(price => ({
       code: price.code.trim(),
       label: price.label.trim(),
       amount: parsePtBrDecimal(price.amount),
     })),
-    reasons: form.reasons.map((reason) => ({
+    reasons: form.reasons.map(reason => ({
       code: parseInteger(reason.code),
       label: reason.label.trim(),
       documentKind: reason.documentKind,

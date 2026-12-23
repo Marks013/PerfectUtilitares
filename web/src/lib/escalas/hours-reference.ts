@@ -15,15 +15,29 @@ import { matchesImportedClockAlias, savedReducedClocks } from "./generation/gene
 import { hasPreparedReducedClock } from "./reduced-clock";
 import { withoutSaturdayClocks } from "./rest/saturday-clock";
 /** Person fields that never define a scenario: labels, published context and local clock choices. */
-const SCENARIO_IGNORED_EMPLOYEE_KEYS = ["name", "planningHistory", "planningFuture", "fixedImportedShiftId", "originalShiftIds", "manualShiftByDate",
-  "planningExclusionReason", "holidayRestStanding"] as const;
+const SCENARIO_IGNORED_EMPLOYEE_KEYS = [
+  "name",
+  "planningHistory",
+  "planningFuture",
+  "fixedImportedShiftId",
+  "originalShiftIds",
+  "manualShiftByDate",
+  "planningExclusionReason",
+  "holidayRestStanding",
+] as const;
 /** Local clock choices of one person, kept out of the scenario so editing a single clock stays a local adjustment. */
 const LOCAL_CLOCK_EMPLOYEE_KEYS = ["manualShiftOverrides", "manualShiftBaseIds"] as const;
 
 /** Clocks created only by a person's manual choice; the person's reference clocks stay part of the scenario. */
 function localOnlyShiftIds(input: Pick<EscalaInput, "employees">): Set<string> {
-  const reference = new Set(input.employees.flatMap(person => [...person.shiftIds, ...(person.originalShiftIds ?? []),
-    ...(person.manualShiftBaseIds ?? []), ...(person.fixedImportedShiftId ? [person.fixedImportedShiftId] : [])]));
+  const reference = new Set(
+    input.employees.flatMap(person => [
+      ...person.shiftIds,
+      ...(person.originalShiftIds ?? []),
+      ...(person.manualShiftBaseIds ?? []),
+      ...(person.fixedImportedShiftId ? [person.fixedImportedShiftId] : []),
+    ]),
+  );
   return new Set(input.employees.flatMap(person => (person.manualShiftOverrides ?? []).map(choice => choice.shiftId)).filter(id => !reference.has(id)));
 }
 
@@ -32,9 +46,13 @@ function scenarioIdentity(input: Pick<EscalaInput, "employees" | "shifts">, loca
   const ignored: readonly string[] = localClocks ? SCENARIO_IGNORED_EMPLOYEE_KEYS : [...SCENARIO_IGNORED_EMPLOYEE_KEYS, ...LOCAL_CLOCK_EMPLOYEE_KEYS];
   const hidden = localClocks ? new Set<string>() : localOnlyShiftIds(input);
   return {
-    employees: input.employees.map(person => Object.fromEntries(Object.entries(person).filter(([key]) => !ignored.includes(key))))
+    employees: input.employees
+      .map(person => Object.fromEntries(Object.entries(person).filter(([key]) => !ignored.includes(key))))
       .sort((a, b) => String(a.id).localeCompare(String(b.id))),
-    shifts: input.shifts.filter(shift => !hidden.has(shift.id)).map(shift => ({ id: shift.id, segments: shift.segments })).sort((a, b) => a.id.localeCompare(b.id)),
+    shifts: input.shifts
+      .filter(shift => !hidden.has(shift.id))
+      .map(shift => ({ id: shift.id, segments: shift.segments }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
 
@@ -52,24 +70,36 @@ export function withoutLocalClockChoices(input: Pick<EscalaInput, "employees" | 
 function scenarioFingerprint(input: EscalaInput, localClocks = false): string {
   const policy = Object.fromEntries(Object.entries(input.policy).filter(([key]) => !["source", "reviewedBy", "reviewed"].includes(key)));
   const scenario = {
-    mode: input.generationMode ?? "DAYS_AND_HOURS", hours: input.defaultWeeklyHours,
+    mode: input.generationMode ?? "DAYS_AND_HOURS",
+    hours: input.defaultWeeklyHours,
     ...(input.periodMode ? { periodMode: input.periodMode } : {}),
-    restRulesVersion: input.restRulesVersion, startDate: input.startDate, endDate: input.endDate,
+    restRulesVersion: input.restRulesVersion,
+    startDate: input.startDate,
+    endDate: input.endDate,
     scheduleWorkbookDates: input.scheduleWorkbookDates,
     scheduleWorkbookLegacyPrefixOmitted: input.scheduleWorkbookLegacyPrefixOmitted,
     ...(input.trainingTransfers?.length ? { trainingTransfers: input.trainingTransfers } : {}),
     ...(input.planningWeekStartsOn === "SUNDAY" ? { planningWeekStartsOn: "SUNDAY" } : {}),
-    closing: storeClosingMinutes(input), policy,
+    closing: storeClosingMinutes(input),
+    policy,
     mixed42Sectors: input.defaultWeeklyHours === 42 ? [...(input.mixed42Sectors ?? [])].sort() : [],
     movementPriorities: input.movementPriorities,
     ...scenarioIdentity(input, localClocks),
-    demands: input.demands.filter(demand => !demand.estimated).map(demand =>
-      Object.fromEntries(Object.entries(demand).filter(([key]) => key !== "id"))),
+    demands: input.demands.filter(demand => !demand.estimated).map(demand => Object.fromEntries(Object.entries(demand).filter(([key]) => key !== "id"))),
   };
-  const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
-    : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, canonical(entry)])) : value;
-  let first = 2166136261, second = 5381;
+  const canonical = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(canonical)
+      : value && typeof value === "object"
+        ? Object.fromEntries(
+            Object.entries(value)
+              .filter(([, entry]) => entry !== undefined)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([key, entry]) => [key, canonical(entry)]),
+          )
+        : value;
+  let first = 2166136261,
+    second = 5381;
   for (const character of JSON.stringify(canonical(scenario))) {
     first = Math.imul(first ^ character.charCodeAt(0), 16777619) >>> 0;
     second = (Math.imul(second, 33) ^ character.charCodeAt(0)) >>> 0;
@@ -91,8 +121,11 @@ export function matchesGenerationScenarioBasis(input: EscalaInput): boolean {
 }
 
 /** HOURS_ONLY can change only the clock of an unlocked WORK cell, never its existence or classification. */
-export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaInput,
-  { officialFpre136EmployeeIds, protectedDays }: { officialFpre136EmployeeIds?: readonly string[]; protectedDays?: ReadonlySet<string> } = {}): boolean {
+export function matchesHoursOnlyAssignments(
+  previous: EscalaInput,
+  next: EscalaInput,
+  { officialFpre136EmployeeIds, protectedDays }: { officialFpre136EmployeeIds?: readonly string[]; protectedDays?: ReadonlySet<string> } = {},
+): boolean {
   if (previous.generationMode !== "HOURS_ONLY") return true;
   if (previous.assignments.length !== next.assignments.length) return false;
   const records = new Map(next.assignments.map(day => [assignmentKey(day), day]));
@@ -106,9 +139,15 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
     const key = assignmentKey(day);
     const proposed = records.get(key);
     if (day.kind === "ABSENCE" || day.locked || protectedDays?.has(key)) {
-      return proposed?.kind === day.kind && proposed.locked === day.locked && proposed.shiftId === day.shiftId
-        && proposed.absenceSource === day.absenceSource && proposed.absenceReason === day.absenceReason && proposed.monthlyCarry === day.monthlyCarry
-        && proposed.carriedHolidayRest === day.carriedHolidayRest;
+      return (
+        proposed?.kind === day.kind &&
+        proposed.locked === day.locked &&
+        proposed.shiftId === day.shiftId &&
+        proposed.absenceSource === day.absenceSource &&
+        proposed.absenceReason === day.absenceReason &&
+        proposed.monthlyCarry === day.monthlyCarry &&
+        proposed.carriedHolidayRest === day.carriedHolidayRest
+      );
     }
     const person = people.get(day.employeeId);
     if (person && hasPreparedReducedClock(person) && day.kind === "WORK") {
@@ -117,9 +156,15 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
     const dated = person && (manualShiftAt(person, day.date) ?? reducedClocks.get(day.employeeId)?.[day.date]);
     const stable = dated ?? (person?.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined);
     if (entryOnly && day.kind === "WORK") {
-      const before = beforeShifts.get(day.shiftId ?? ""), after = afterShifts.get(proposed?.shiftId ?? "")?.segments;
-      if (!before || !after || before.length !== after.length || before.some((part, index) =>
-        part.kind !== after[index].kind || part.end !== after[index].end || (index > 0 && part.start !== after[index].start))) return false;
+      const before = beforeShifts.get(day.shiftId ?? ""),
+        after = afterShifts.get(proposed?.shiftId ?? "")?.segments;
+      if (
+        !before ||
+        !after ||
+        before.length !== after.length ||
+        before.some((part, index) => part.kind !== after[index].kind || part.end !== after[index].end || (index > 0 && part.start !== after[index].start))
+      )
+        return false;
     }
     if (proposed?.kind !== day.kind || proposed.locked !== day.locked) return false;
     if (day.kind !== "WORK") return proposed.shiftId === day.shiftId;
@@ -145,13 +190,17 @@ function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: 
   const fixed = new Set(person.fixedOffDays);
   const closed = new Set(input.policy.closedDates);
   const mixed = usesMixed42Week(input, person, days[0]);
-  const durations = (ids: string[]) => [...new Set(ids.flatMap(id => {
-    const shift = shifts.get(id);
-    if (!shift) return [];
-    const duration = shift.segments.reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
-    if (mixed && duration !== 480 && !(duration === 540 && isMixed42LongShift(shift))) return [];
-    return [duration];
-  }))];
+  const durations = (ids: string[]) => [
+    ...new Set(
+      ids.flatMap(id => {
+        const shift = shifts.get(id);
+        if (!shift) return [];
+        const duration = shift.segments.reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
+        if (mixed && duration !== 480 && !(duration === 540 && isMixed42LongShift(shift))) return [];
+        return [duration];
+      }),
+    ),
+  ];
   const regularMinutes = durations(person.shiftIds);
   let reachable = new Map<number, Set<number>>([[0, new Set([0])]]);
   for (const day of days) {
@@ -166,46 +215,83 @@ function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: 
       totals.add(total);
       next.set(count, totals);
     };
-    for (const [count, totals] of reachable) for (const total of totals) {
-      for (const duration of minutes) add(count + 1, total + duration);
-      add(count, total);
-    }
+    for (const [count, totals] of reachable)
+      for (const total of totals) {
+        for (const duration of minutes) add(count + 1, total + duration);
+        add(count, total);
+      }
     reachable = next;
   }
-  return reachable.get(5)?.has(target) === true || maximumDays === 6 && reachable.get(6)?.has(target) === true;
+  return reachable.get(5)?.has(target) === true || (maximumDays === 6 && reachable.get(6)?.has(target) === true);
 }
 
 /** Validate permitted clocks, without claiming daily presence or a published monthly roster. */
 export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation {
   const input = operationalEscalaInput(rawInput);
-  const issues: EscalaIssue[] = manualShiftIssues(input), shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const issues: EscalaIssue[] = manualShiftIssues(input),
+    shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const weeks = planningWeekDates(input);
   const dates = weeks.map(week => week[0]);
   const holidays = new Set(input.policy.holidayDates);
-  const absences = new Set(input.assignments.filter(day => day.kind === "ABSENCE")
-    .map(day => `${day.employeeId}\0${day.date}`));
+  const absences = new Set(input.assignments.filter(day => day.kind === "ABSENCE").map(day => `${day.employeeId}\0${day.date}`));
   const closed = new Set([...input.policy.closedDates, ...input.assignments.filter(day => day.kind === "HOLIDAY").map(day => day.date)]);
   const calendarCodes = new Set(["CLOSED_DATE", "HOLIDAY_WORK", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE"]);
-  const included = input.employees.filter(person => person.planningEnabled !== false && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate));
-  if (input.needsRegeneration || !matchesGenerationScenarioBasis(rawInput)) issues.push({ code: "SCENARIO_OUTDATED", severity: "ERROR", message: "Prepare novamente as referências após alterar modo, jornada ou equipe antes de exportar." });
-  if (!included.some(person => effectiveScheduleMode(person) !== "UNTIMED" && effectiveScheduleMode(person) !== "MISSING" && person.shiftIds.some(id => shifts.has(id)))) {
-    issues.push({ code: "HOURS_REFERENCE_PENDING", severity: "ERROR", message: "Não há horários reais preparados para exportar. Informe uma referência para a equipe com jornada controlada." });
+  const included = input.employees.filter(
+    person => person.planningEnabled !== false && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate),
+  );
+  if (input.needsRegeneration || !matchesGenerationScenarioBasis(rawInput))
+    issues.push({
+      code: "SCENARIO_OUTDATED",
+      severity: "ERROR",
+      message: "Prepare novamente as referências após alterar modo, jornada ou equipe antes de exportar.",
+    });
+  if (
+    !included.some(
+      person => effectiveScheduleMode(person) !== "UNTIMED" && effectiveScheduleMode(person) !== "MISSING" && person.shiftIds.some(id => shifts.has(id)),
+    )
+  ) {
+    issues.push({
+      code: "HOURS_REFERENCE_PENDING",
+      severity: "ERROR",
+      message: "Não há horários reais preparados para exportar. Informe uma referência para a equipe com jornada controlada.",
+    });
   }
-  if (!included.length) issues.push({ code: "ACTIVE_EMPLOYEES_PENDING", severity: "ERROR", message: "Inclua colaboradores com horário para preparar as referências." });
+  if (!included.length)
+    issues.push({ code: "ACTIVE_EMPLOYEES_PENDING", severity: "ERROR", message: "Inclua colaboradores com horário para preparar as referências." });
   for (const person of included) {
     const mode = effectiveScheduleMode(person);
-    if (mode === "MISSING") issues.push({ code: "EMPLOYEE_SHIFT_PENDING", severity: "WARNING", employeeId: person.id, message: "Este colaborador está sem horário informado e não tem referência para exportar. As referências reais dos demais permanecem disponíveis." });
+    if (mode === "MISSING")
+      issues.push({
+        code: "EMPLOYEE_SHIFT_PENDING",
+        severity: "WARNING",
+        employeeId: person.id,
+        message: "Este colaborador está sem horário informado e não tem referência para exportar. As referências reais dos demais permanecem disponíveis.",
+      });
     if (mode === "UNTIMED" || mode === "MISSING") continue;
-    if (!person.shiftIds.length) issues.push({ code: "EMPLOYEE_SHIFT_PENDING", severity: "ERROR", employeeId: person.id, message: "Informe um horário de referência para este colaborador." });
+    if (!person.shiftIds.length)
+      issues.push({
+        code: "EMPLOYEE_SHIFT_PENDING",
+        severity: "ERROR",
+        employeeId: person.id,
+        message: "Informe um horário de referência para este colaborador.",
+      });
     // Do not require an exact full week across holidays, absences or partial employment.
     for (const week of weeks) {
       if (week.length !== 7) continue;
-      if (week.some(day => day < person.activeFrom || person.activeUntil && day > person.activeUntil
-        || holidays.has(day) || absences.has(`${person.id}\0${day}`))) continue;
+      if (
+        week.some(
+          day => day < person.activeFrom || (person.activeUntil && day > person.activeUntil) || holidays.has(day) || absences.has(`${person.id}\0${day}`),
+        )
+      )
+        continue;
       const singleRest = canUseSingleRestDecemberWeek(input, person, week, day => closed.has(day));
       if (!referenceCanMeetWeek(input, person, week, shifts, singleRest ? 6 : 5)) {
-        issues.push({ code: "HOURS_WEEKLY_REFERENCE_INCOMPATIBLE", severity: "ERROR", employeeId: person.id,
-          message: `As referências disponíveis não permitem completar ${effectiveWeeklyMinutes(person, week[0], input)} minutos semanais em ${singleRest ? "cinco ou seis dias" : "cinco dias"} na semana de ${week[0]}. Revise turnos, folgas fixas ou regime; nenhum dia foi criado.` });
+        issues.push({
+          code: "HOURS_WEEKLY_REFERENCE_INCOMPATIBLE",
+          severity: "ERROR",
+          employeeId: person.id,
+          message: `As referências disponíveis não permitem completar ${effectiveWeeklyMinutes(person, week[0], input)} minutos semanais em ${singleRest ? "cinco ou seis dias" : "cinco dias"} na semana de ${week[0]}. Revise turnos, folgas fixas ou regime; nenhum dia foi criado.`,
+        });
         break;
       }
     }
@@ -213,22 +299,40 @@ export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation
       if (person.manualShiftOverrides?.some(choice => choice.shiftId === id) && !person.manualShiftBaseIds?.includes(id)) continue;
       const shift = shifts.get(id);
       if (!shift) continue; // Input schema reports missing references before this branch.
-      if (!fitsStoreClosing(shift, storeClosingMinutes(input))) issues.push({ code: "STORE_CLOSING_EXCEEDED", severity: "ERROR", employeeId: person.id, message: `A referência termina após o fechamento (${storeClosingLabel(input)}). Confira o horário antes de exportar.` });
+      if (!fitsStoreClosing(shift, storeClosingMinutes(input)))
+        issues.push({
+          code: "STORE_CLOSING_EXCEEDED",
+          severity: "ERROR",
+          employeeId: person.id,
+          message: `A referência termina após o fechamento (${storeClosingLabel(input)}). Confira o horário antes de exportar.`,
+        });
       for (const date of dates) {
         if (manualShiftAt(person, date) && manualShiftAt(person, date) !== id) continue;
         try {
           const journey = workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: id }, shift);
-          issues.push(...validateJourney(input, journey, undefined, usesMixed42Week(input, person, date),
-            { person, fixedClock: shifts.get(person.fixedImportedShiftId ?? "") }).filter(issue => !calendarCodes.has(issue.code)));
+          issues.push(
+            ...validateJourney(input, journey, undefined, usesMixed42Week(input, person, date), {
+              person,
+              fixedClock: shifts.get(person.fixedImportedShiftId ?? ""),
+            }).filter(issue => !calendarCodes.has(issue.code)),
+          );
         } catch {
-          issues.push({ code: "CIVIL_TIME_INVALID", severity: "ERROR", employeeId: person.id, message: "O horário de referência não pôde ser conferido. Revise entrada, intervalo e saída." });
+          issues.push({
+            code: "CIVIL_TIME_INVALID",
+            severity: "ERROR",
+            employeeId: person.id,
+            message: "O horário de referência não pôde ser conferido. Revise entrada, intervalo e saída.",
+          });
         }
       }
     }
   }
-  issues.push({ code: "HOURS_REFERENCES_ONLY", severity: "WARNING", message: "Somente referências de horários. Nenhuma folga, presença diária ou cobertura foi gerada; o arquivo não é uma escala mensal completa." });
+  issues.push({
+    code: "HOURS_REFERENCES_ONLY",
+    severity: "WARNING",
+    message: "Somente referências de horários. Nenhuma folga, presença diária ou cobertura foi gerada; o arquivo não é uma escala mensal completa.",
+  });
   const unique = [...new Map(issues.map(issue => [JSON.stringify([issue.code, issue.employeeId, issue.message]), issue])).values()];
   const reviewed = referenceNotices(unique);
-  return { valid: !reviewed.some(issue => issue.severity === "ERROR"), readyToPublish: false, minimumCoverageMargin: null,
-    summaries: [], issues: reviewed };
+  return { valid: !reviewed.some(issue => issue.severity === "ERROR"), readyToPublish: false, minimumCoverageMargin: null, summaries: [], issues: reviewed };
 }

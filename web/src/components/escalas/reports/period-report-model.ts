@@ -10,7 +10,8 @@ import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 
 function monthlyPlan(plan: WorkspaceSummary) {
   try {
-    const dates = visibleDates(plan.input), period = planPeriod(plan);
+    const dates = visibleDates(plan.input),
+      period = planPeriod(plan);
     const bounds = monthBounds(period.key);
     return dates[0] === bounds.startDate && dates.at(-1) === bounds.endDate ? period : null;
   } catch {
@@ -23,11 +24,13 @@ export function periodReportCandidates(workspace: EscalaWorkspace, plans: readon
   if (!current) return [];
   const bounds = monthBounds(current.key);
   const neighbors = [addDays(bounds.startDate, -1).slice(0, 7), addDays(bounds.endDate, 1).slice(0, 7)];
-  return plans.flatMap(plan => {
-    if (plan.id === workspace.id) return [];
-    const period = monthlyPlan(plan);
-    return period && period.branch === current.branch && neighbors.includes(period.key) ? [{ plan, period }] : [];
-  }).sort((a, b) => a.period.key.localeCompare(b.period.key) || b.plan.revision - a.plan.revision || a.plan.id.localeCompare(b.plan.id));
+  return plans
+    .flatMap(plan => {
+      if (plan.id === workspace.id) return [];
+      const period = monthlyPlan(plan);
+      return period && period.branch === current.branch && neighbors.includes(period.key) ? [{ plan, period }] : [];
+    })
+    .sort((a, b) => a.period.key.localeCompare(b.period.key) || b.plan.revision - a.plan.revision || a.plan.id.localeCompare(b.plan.id));
 }
 
 export function periodReportPreview(workspace: EscalaWorkspace, other: EscalaWorkspace, encOnly: boolean) {
@@ -35,19 +38,25 @@ export function periodReportPreview(workspace: EscalaWorkspace, other: EscalaWor
   if (!candidate) return null;
   const current = planPeriod(workspace);
   const ascending = current.key < candidate.period.key;
-  const first = ascending ? workspace : other, second = ascending ? other : workspace;
+  const first = ascending ? workspace : other,
+    second = ascending ? other : workspace;
   const firstMonth = ascending ? current.key : candidate.period.key;
   const secondMonth = ascending ? candidate.period.key : current.key;
-  const startDate = `${firstMonth}-21`, endDate = `${secondMonth}-20`;
+  const startDate = `${firstMonth}-21`,
+    endDate = `${secondMonth}-20`;
   const sources = [first, second].map((source, index) => {
-    const month = index === 0 ? firstMonth : secondMonth, input = operationalEscalaInput(source.input);
-    const expected = index === 0 ? dateRange(startDate, monthBounds(firstMonth).endDate)
-      : dateRange(monthBounds(secondMonth).startDate, endDate);
+    const month = index === 0 ? firstMonth : secondMonth,
+      input = operationalEscalaInput(source.input);
+    const expected = index === 0 ? dateRange(startDate, monthBounds(firstMonth).endDate) : dateRange(monthBounds(secondMonth).startDate, endDate);
     const available = new Set(operationalDates(input));
-    const dates = expected.filter(day => available.has(day)), missing = expected.filter(day => !available.has(day));
+    const dates = expected.filter(day => available.has(day)),
+      missing = expected.filter(day => !available.has(day));
     const referencesOnly = isHoursReferenceOnly(input);
-    const hasRoster = !referencesOnly && input.assignments.some(day => day.date.startsWith(month)
-      && available.has(day.date) && (day.kind === "OFF" || day.kind === "WORK" || day.kind === "DUTY"));
+    const hasRoster =
+      !referencesOnly &&
+      input.assignments.some(
+        day => day.date.startsWith(month) && available.has(day.date) && (day.kind === "OFF" || day.kind === "WORK" || day.kind === "DUTY"),
+      );
     const sectors = reportSectorsInDates(input, expected, encOnly);
     return { source, month, dates, missing, referencesOnly, hasRoster, sectors };
   });
@@ -59,8 +68,7 @@ export function periodReportPreview(workspace: EscalaWorkspace, other: EscalaWor
     if (section === "summary" || section === "calendar") return bothHaveRoster;
     return !encOnly && timedDates.length > 0;
   });
-  return { sources, startDate, endDate, sectors, timedDates, sections, bothHaveRoster,
-    referencesOnly: sources.some(source => source.referencesOnly) };
+  return { sources, startDate, endDate, sectors, timedDates, sections, bothHaveRoster, referencesOnly: sources.some(source => source.referencesOnly) };
 }
 
 export function periodReportPlanLabel(plan: WorkspaceSummary) {

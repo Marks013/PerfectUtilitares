@@ -13,9 +13,7 @@ export function nextCompetencyReference(value: Date) {
   return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth() + 1, 1));
 }
 
-type Configuration = Awaited<
-  ReturnType<typeof getUnimedCalculationConfiguration>
->;
+type Configuration = Awaited<ReturnType<typeof getUnimedCalculationConfiguration>>;
 type PersonForPricing = {
   birthDate: Date | null;
   planCode: string | null;
@@ -23,12 +21,12 @@ type PersonForPricing = {
 };
 
 function pricingResolver(configuration: Configuration, referenceDate: Date) {
-  const ageBrackets = configuration.ageBrackets.map((bracket) => ({
+  const ageBrackets = configuration.ageBrackets.map(bracket => ({
     code: bracket.code,
     minAge: bracket.minAge,
     maxAge: bracket.maxAge,
   }));
-  const prices = configuration.planPrices.map((price) => ({
+  const prices = configuration.planPrices.map(price => ({
     planCode: price.planCode,
     ageBracketCode: price.ageBracket.code,
     companyAmount: price.companyAmount.toFixed(2),
@@ -44,11 +42,8 @@ function pricingResolver(configuration: Configuration, referenceDate: Date) {
     });
 }
 
-function addonAmountFor(
-  configuration: Configuration,
-  people: PersonForPricing[],
-) {
-  if (!people.some((person) => person.hasAddon)) return 0;
+function addonAmountFor(configuration: Configuration, people: PersonForPricing[]) {
+  if (!people.some(person => person.hasAddon)) return 0;
   if (configuration.addonPrices.length !== 1) return null;
   return configuration.addonPrices[0].amount.toNumber();
 }
@@ -60,26 +55,17 @@ export function officialMoneySet(input: {
   configuration: Configuration;
   referenceDate: Date;
 }) {
-  const resolvePricing = pricingResolver(
-    input.configuration,
-    input.referenceDate,
-  );
+  const resolvePricing = pricingResolver(input.configuration, input.referenceDate);
   const includeHolder = input.includeHolder !== false;
   const holderPricing = includeHolder ? resolvePricing(input.holder) : null;
-  const dependentPricing = input.dependents.map((dependent) => ({
+  const dependentPricing = input.dependents.map(dependent => ({
     dependent,
     pricing: resolvePricing(dependent),
   }));
-  if (
-    (holderPricing !== null && holderPricing.status !== "RESOLVED") ||
-    dependentPricing.some(({ pricing }) => pricing.status !== "RESOLVED")
-  ) {
+  if ((holderPricing !== null && holderPricing.status !== "RESOLVED") || dependentPricing.some(({ pricing }) => pricing.status !== "RESOLVED")) {
     return { status: "PRICE_MISSING" as const };
   }
-  const addonAmount = addonAmountFor(input.configuration, [
-    ...(includeHolder ? [input.holder] : []),
-    ...input.dependents,
-  ]);
+  const addonAmount = addonAmountFor(input.configuration, [...(includeHolder ? [input.holder] : []), ...input.dependents]);
   if (addonAmount === null) {
     return { status: "ADDON_MISSING" as const };
   }

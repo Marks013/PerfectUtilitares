@@ -32,7 +32,9 @@ describe("orientação padrão dos erros de Escalas", () => {
 
   it("acrescenta a orientação uma só vez e indica o próximo passo", () => {
     const once = messageWithGuidance("ESCALA_WORKBOOK_STALE", "A planilha mudou.");
-    expect(once).toBe("A planilha mudou. Onde corrigir: Importar planilha (XLSX), dentro do rascunho. Recarregue o rascunho e confira os dados atuais antes de repetir; nada foi perdido.");
+    expect(once).toBe(
+      "A planilha mudou. Onde corrigir: Importar planilha (XLSX), dentro do rascunho. Recarregue o rascunho e confira os dados atuais antes de repetir; nada foi perdido.",
+    );
     expect(messageWithGuidance("ESCALA_WORKBOOK_STALE", once)).toBe(once);
     expect(errorGuidance("ESCALA_ACTION_FORBIDDEN")).toContain("administrador");
   });

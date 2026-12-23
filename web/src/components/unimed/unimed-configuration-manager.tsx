@@ -55,7 +55,7 @@ export function useUnimedConfigurationManagerController() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   const clearFieldError = useCallback((fieldId: string) => {
-    setFieldErrors((current) => {
+    setFieldErrors(current => {
       if (!current[fieldId]) return current;
       const next = { ...current };
       delete next[fieldId];
@@ -96,9 +96,10 @@ export function useUnimedConfigurationManagerController() {
     },
   });
 
-  const loadError = query.isError && !savedReloadPending && query.errorUpdatedAt !== dismissedErrorAt
-    ? clientErrorMessage(query.error, "Não foi possível carregar as configurações.")
-    : null;
+  const loadError =
+    query.isError && !savedReloadPending && query.errorUpdatedAt !== dismissedErrorAt
+      ? clientErrorMessage(query.error, "Não foi possível carregar as configurações.")
+      : null;
 
   return {
     values,

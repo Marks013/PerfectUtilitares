@@ -3,9 +3,22 @@ import { describe, expect, it, vi } from "vitest";
 import { NewPerson } from "./new-person";
 import type { BaseTeam } from "../workforce/workforce-record";
 
-const base = (catalogs: { branchCode: string }[]): BaseTeam => ({ snapshot: { revision: 1, people: [], absences: [], catalogs },
-  loading: false, busy: false, error: "", notice: "", setNotice: vi.fn(), registeredClock: undefined, refresh: vi.fn(), mutate: vi.fn(),
-  disabled: false, branchCode: "07", canChangeShift: false, canAddShifts: false, canEditSex: false });
+const base = (catalogs: { branchCode: string }[]): BaseTeam => ({
+  snapshot: { revision: 1, people: [], absences: [], catalogs },
+  loading: false,
+  busy: false,
+  error: "",
+  notice: "",
+  setNotice: vi.fn(),
+  registeredClock: undefined,
+  refresh: vi.fn(),
+  mutate: vi.fn(),
+  disabled: false,
+  branchCode: "07",
+  canChangeShift: false,
+  canAddShifts: false,
+  canEditSex: false,
+});
 
 describe("incluir pessoa", () => {
   it("fica disponível quando a filial existe na base", () => {

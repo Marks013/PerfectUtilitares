@@ -17,23 +17,67 @@ const id = "cutover-person";
 function fixture(): EscalaInput {
   const offs = new Set([1, 3, 6, 9, 13, 16, 20, 23, 27, 30]);
   return {
-    ...period, visibleMonth: "2026-12", schemaVersion: 1, branchCode: "02", branchName: "Filial 02", timeZone: "America/Sao_Paulo", defaultWeeklyHours: 42,
+    ...period,
+    visibleMonth: "2026-12",
+    schemaVersion: 1,
+    branchCode: "02",
+    branchName: "Filial 02",
+    timeZone: "America/Sao_Paulo",
+    defaultWeeklyHours: 42,
     policy: {
-      source: "Regra sintética", validFrom: period.startDate, validUntil: period.endDate, reviewed: true, reviewedBy: "Teste",
-      weeklyLimit: 44, dailyLimitMinutes: 600, compensationAuthorized: true, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100,
-      minMealMinutes: 60, maxConsecutiveWorkDays: 5, closedDates: [], holidayDates: [], authorizedHolidayDates: [],
-      holidayRestAllowed: true, nightWorkReviewed: false,
+      source: "Regra sintética",
+      validFrom: period.startDate,
+      validUntil: period.endDate,
+      reviewed: true,
+      reviewedBy: "Teste",
+      weeklyLimit: 44,
+      dailyLimitMinutes: 600,
+      compensationAuthorized: true,
+      minInterShiftMinutes: 660,
+      minWeeklyRestMinutes: 2100,
+      minMealMinutes: 60,
+      maxConsecutiveWorkDays: 5,
+      closedDates: [],
+      holidayDates: [],
+      authorizedHolidayDates: [],
+      holidayRestAllowed: true,
+      nightWorkReviewed: false,
     },
-    employees: [{ id, registration: "0001", name: "Pessoa de teste", sector: "Reposição", role: "Repositor",
-      weeklyHours: 42, shiftIds: ["day"], activeFrom: period.startDate, offMode: "VARIABLE", fixedOffDays: [],
-      offPattern: "ANY", maxConsecutiveSundays: 2, sundayRestRule: "COMMERCE", preferredOffDays: [], historyKnown: false, history: [],
-    }],
-    shifts: [{ id: "day", name: "Diurno", segments: [
-      { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" },
-    ] }],
+    employees: [
+      {
+        id,
+        registration: "0001",
+        name: "Pessoa de teste",
+        sector: "Reposição",
+        role: "Repositor",
+        weeklyHours: 42,
+        shiftIds: ["day"],
+        activeFrom: period.startDate,
+        offMode: "VARIABLE",
+        fixedOffDays: [],
+        offPattern: "ANY",
+        maxConsecutiveSundays: 2,
+        sundayRestRule: "COMMERCE",
+        preferredOffDays: [],
+        historyKnown: false,
+        history: [],
+      },
+    ],
+    shifts: [
+      {
+        id: "day",
+        name: "Diurno",
+        segments: [
+          { start: 480, end: 720, kind: "WORK" },
+          { start: 720, end: 780, kind: "BREAK" },
+          { start: 780, end: 1044, kind: "WORK" },
+        ],
+      },
+    ],
     demands: [],
     assignments: dateRange(period.startDate, period.endDate).map(date =>
-      offs.has(Number(date.slice(-2))) ? { employeeId: id, date, kind: "OFF" } : { employeeId: id, date, kind: "WORK", shiftId: "day" }),
+      offs.has(Number(date.slice(-2))) ? { employeeId: id, date, kind: "OFF" } : { employeeId: id, date, kind: "WORK", shiftId: "day" },
+    ),
   };
 }
 
@@ -47,9 +91,7 @@ describe("December 2026 planning transition", () => {
       input.employees[0].fixedOffDays = [4];
       input.assignments = input.assignments.map(day => {
         if (day.date < "2026-12-28") return day;
-        return rests.includes(day.date)
-          ? { employeeId: id, date: day.date, kind: "OFF" }
-          : { employeeId: id, date: day.date, kind: "WORK", shiftId: "day" };
+        return rests.includes(day.date) ? { employeeId: id, date: day.date, kind: "OFF" } : { employeeId: id, date: day.date, kind: "WORK", shiftId: "day" };
       });
       return input;
     }
@@ -70,15 +112,19 @@ describe("December 2026 planning transition", () => {
     });
 
     it("still checks the fixed Friday when that date is part of the roster", () => {
-      expect(validateEscala(closingFixture([])).issues).toContainEqual(expect.objectContaining({
-        code: "FIXED_OFF", date: "2026-12-25", employeeId: id, severity: "ERROR",
-      }));
+      expect(validateEscala(closingFixture([])).issues).toContainEqual(
+        expect.objectContaining({
+          code: "FIXED_OFF",
+          date: "2026-12-25",
+          employeeId: id,
+          severity: "ERROR",
+        }),
+      );
     });
 
     it("honors an absence or shorter employment in the closing week", () => {
       const input = closingFixture([]);
-      input.assignments = input.assignments.map(day => day.date === "2026-12-29"
-        ? { employeeId: id, date: day.date, kind: "ABSENCE" } : day);
+      input.assignments = input.assignments.map(day => (day.date === "2026-12-29" ? { employeeId: id, date: day.date, kind: "ABSENCE" } : day));
       expect(closingErrors(input)).toEqual([]);
 
       const partial = closingFixture([]);
@@ -92,26 +138,37 @@ describe("December 2026 planning transition", () => {
     const input = fixture();
     const base = input.employees[0];
     input.employees = ["a", "b", "c", "d", "e", "f"].map((employeeId, index) => ({
-      ...base, id: employeeId, registration: employeeId,
-      sector: index < 2 ? "Fechamento" : "Outro setor", role: index < 4 ? "Papel A" : "Papel B",
+      ...base,
+      id: employeeId,
+      registration: employeeId,
+      sector: index < 2 ? "Fechamento" : "Outro setor",
+      role: index < 4 ? "Papel A" : "Papel B",
     }));
     input.assignments = input.employees.flatMap((person): EscalaInput["assignments"] => {
       const closing = person.sector === "Fechamento";
-      return [{ employeeId: person.id, date: closing ? "2026-12-28" : "2026-12-14", kind: "OFF" },
-        ...(closing ? ["2026-12-31", "2026-12-30"] : ["2026-12-15"]).map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId: "day" }))];
+      return [
+        { employeeId: person.id, date: closing ? "2026-12-28" : "2026-12-14", kind: "OFF" },
+        ...(closing ? ["2026-12-31", "2026-12-30"] : ["2026-12-15"]).map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId: "day" })),
+      ];
     });
     const accepted: string[] = [];
-    const repaired = repairCompetingRestCoverage(input, { pinned: day => Boolean(day.locked), accepts: (before, after) => {
-      const resumed = after.assignments.find((day, i) => day.kind === "WORK" && before.assignments[i].kind === "OFF");
-      if (!resumed || accepted.length) return false;
-      accepted.push(resumed.date);
-      return true;
-    } });
+    const repaired = repairCompetingRestCoverage(input, {
+      pinned: day => Boolean(day.locked),
+      accepts: (before, after) => {
+        const resumed = after.assignments.find((day, i) => day.kind === "WORK" && before.assignments[i].kind === "OFF");
+        if (!resumed || accepted.length) return false;
+        accepted.push(resumed.date);
+        return true;
+      },
+    });
     expect(accepted).toEqual(["2026-12-28"]);
     expect(repaired.assignments.filter(day => day.date === "2026-12-28" && day.kind === "WORK")).toHaveLength(1);
     for (const assignment of input.assignments.filter(day => day.date === "2026-12-30")) assignment.locked = true;
-    expect(repairCompetingRestCoverage(input, { pinned: day => Boolean(day.locked), accepts: () => true }).assignments
-      .filter(day => day.date === "2026-12-31").every(day => day.kind === "WORK")).toBe(true);
+    expect(
+      repairCompetingRestCoverage(input, { pinned: day => Boolean(day.locked), accepts: () => true })
+        .assignments.filter(day => day.date === "2026-12-31")
+        .every(day => day.kind === "WORK"),
+    ).toBe(true);
   });
 
   it("uses neighboring history for continuity without crediting it as a December rest", () => {
@@ -123,19 +180,24 @@ describe("December 2026 planning transition", () => {
       { employeeId: id, date: "2026-11-29", kind: "OFF" },
       { employeeId: id, date: "2026-11-30", kind: "WORK", shiftId: "overnight" },
     ];
-    input.assignments = input.assignments.map(day => day.date === "2026-12-03" ? { ...day, kind: "WORK", shiftId: "day" } : day);
+    input.assignments = input.assignments.map(day => (day.date === "2026-12-03" ? { ...day, kind: "WORK", shiftId: "day" } : day));
     const snapshot = structuredClone(input);
-    expect(validateEscala(input).issues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: "OFF_OCCUPIED", date: "2026-12-01" }),
-      expect.objectContaining({ code: "FIVE_BY_TWO", date: "2026-12-01" }),
-    ]));
+    expect(validateEscala(input).issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "OFF_OCCUPIED", date: "2026-12-01" }),
+        expect.objectContaining({ code: "FIVE_BY_TWO", date: "2026-12-01" }),
+      ]),
+    );
     expect(input).toEqual(snapshot);
   });
   it("keeps both civil boundaries in December and begins the next week on Sunday the sixth", () => {
     expect(planningMonthPeriod("2026-12", period)).toEqual({ startDate: period.startDate, endDate: period.endDate });
     expect(planningWeeks(period).map(week => [week.startDate, week.endDate, week.dates.length])).toEqual([
-      ["2026-12-01", "2026-12-05", 5], ["2026-12-06", "2026-12-12", 7], ["2026-12-13", "2026-12-19", 7],
-      ["2026-12-20", "2026-12-26", 7], ["2026-12-27", "2026-12-31", 5],
+      ["2026-12-01", "2026-12-05", 5],
+      ["2026-12-06", "2026-12-12", 7],
+      ["2026-12-13", "2026-12-19", 7],
+      ["2026-12-20", "2026-12-26", 7],
+      ["2026-12-27", "2026-12-31", 5],
     ]);
     expect(planningWeekStart("2026-12-04", period)).toBe("2026-12-01");
     expect(planningWeekStart("2026-12-06", period)).toBe("2026-12-06");
@@ -148,36 +210,53 @@ describe("December 2026 planning transition", () => {
     const current = validateEscala(input);
     expect(current.issues.filter(issue => issue.code === "WEEKLY_MINUTES")).toEqual([]);
     expect(current.issues.filter(issue => issue.code === "FIVE_BY_TWO")).toEqual([]);
-    input.assignments = input.assignments.map(day => day.date === "2026-12-09" ? { ...day, kind: "WORK", shiftId: "day" } : day);
-    expect(validateEscala(input).issues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: "FIVE_BY_TWO", date: "2026-12-06" }),
-      expect.objectContaining({ code: "WEEKLY_LIMIT", date: "2026-12-06" }),
-    ]));
+    input.assignments = input.assignments.map(day => (day.date === "2026-12-09" ? { ...day, kind: "WORK", shiftId: "day" } : day));
+    expect(validateEscala(input).issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "FIVE_BY_TWO", date: "2026-12-06" }),
+        expect.objectContaining({ code: "WEEKLY_LIMIT", date: "2026-12-06" }),
+      ]),
+    );
   });
 
   it("reports the opening minimum against three workdays and ends the week on the fifth", () => {
     const input = fixture();
     input.demands = dateRange("2026-12-01", "2026-12-05").map(date => ({
-      id: date, date, sector: "Reposição", start: 480, end: 960, minimum: 1,
+      id: date,
+      date,
+      sector: "Reposição",
+      start: 480,
+      end: 960,
+      minimum: 1,
     }));
-    expect(findGenerationConflicts(input)).toEqual([expect.objectContaining({
-      code: "COVERAGE_WEEKLY_CAPACITY", date: "2026-12-01",
-      message: expect.stringContaining("01/12/2026 a 05/12/2026, mas a equipe com horário tem capacidade de, no máximo, 25h12"),
-    })]);
+    expect(findGenerationConflicts(input)).toEqual([
+      expect.objectContaining({
+        code: "COVERAGE_WEEKLY_CAPACITY",
+        date: "2026-12-01",
+        message: expect.stringContaining("01/12/2026 a 05/12/2026, mas a equipe com horário tem capacidade de, no máximo, 25h12"),
+      }),
+    ]);
   });
 
   it("prints the actual clipped week boundaries for mixed-hours references", () => {
     const input = fixture();
     input.mixed42Sectors = ["Reposição"];
-    expect(mixedWeeklyApplication(input, input.employees[0], ["2026-12-01", "2026-12-06", "2026-12-31"]))
-      .toBe("01/12–05/12: 1 dia · Ter 01\n06/12–12/12: 1 dia · Dom 06\n27/12–31/12: 1 dia · Qui 31");
+    expect(mixedWeeklyApplication(input, input.employees[0], ["2026-12-01", "2026-12-06", "2026-12-31"])).toBe(
+      "01/12–05/12: 1 dia · Ter 01\n06/12–12/12: 1 dia · Dom 06\n27/12–31/12: 1 dia · Qui 31",
+    );
   });
 
   it("exports December's 31 civil days and both partial week labels as XLSX and PDF", async () => {
     const input = fixture();
     const workspace: EscalaWorkspace = {
-      id: "december", revision: 1, status: "DRAFT", canEdit: true, canPublish: false,
-      updatedAt: "2026-12-01T12:00:00Z", input, validation: validateEscala(input),
+      id: "december",
+      revision: 1,
+      status: "DRAFT",
+      canEdit: true,
+      canPublish: false,
+      updatedAt: "2026-12-01T12:00:00Z",
+      input,
+      validation: validateEscala(input),
     };
     const calendarLabel = "domingo a sábado (01–05/12 e 27–31/12 parciais)";
     const rows = await readSheet(Buffer.from(exportEscalaXlsx(workspace, "rest")), "Escala");
@@ -193,7 +272,7 @@ describe("December 2026 planning transition", () => {
       const document = await loading.promise;
       const page = await document.getPage(1);
       const content = await page.getTextContent();
-      const words = content.items.flatMap(item => "str" in item ? [item.str] : []);
+      const words = content.items.flatMap(item => ("str" in item ? [item.str] : []));
       expect(words.join(" ").replace(/\s+/g, " ")).toContain(calendarLabel);
       expect(words).toEqual(expect.arrayContaining(dates));
     } finally {
@@ -205,9 +284,12 @@ describe("December 2026 planning transition", () => {
     const input = fixture();
     input.assignments[2] = { employeeId: id, date: "2026-12-03", kind: "WORK", shiftId: "day" };
     const issues = validateEscala(input).issues.filter(issue => issue.code === "FIVE_BY_TWO");
-    expect(issues).toEqual([expect.objectContaining({
-      date: "2026-12-01", message: expect.stringContaining("de 01/12/2026 a 05/12/2026"),
-    })]);
+    expect(issues).toEqual([
+      expect.objectContaining({
+        date: "2026-12-01",
+        message: expect.stringContaining("de 01/12/2026 a 05/12/2026"),
+      }),
+    ]);
   });
 
   it("does not turn a locked absence in the first block into regular rest", () => {

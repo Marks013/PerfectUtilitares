@@ -28,10 +28,12 @@ describe("web vitals aggregation", () => {
       totalSamples: 50_000,
       routes: [{ path: "/dashboard", count: 50_000 }],
     });
-    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      take: 50_001,
-      select: { metric: true, value: true, path: true },
-    }));
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 50_001,
+        select: { metric: true, value: true, path: true },
+      }),
+    );
     expect(deleteMany).not.toHaveBeenCalled();
     findMany.mockResolvedValueOnce([sample]);
     expect(await getWebVitalsSnapshot()).toMatchObject({ truncated: false });

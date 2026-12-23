@@ -9,7 +9,12 @@ type CsvRow = { record: string[]; info: { lines: number } };
 const columns = ["CAD", "NOME", "ADMISSAO", "D.NASCIM", "IDADE", "MENOR"];
 const numericCode = /^\d{1,60}$/;
 const label = (value: string) =>
-  value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/[.:\s]+$/, "").replace(/\s+/g, " ");
+  value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toUpperCase()
+    .replace(/[.:\s]+$/, "")
+    .replace(/\s+/g, " ");
 const numericIdentity = (value: string) => value.replace(/^0+(?=\d)/, "");
 
 function invalid(line: number, reason: string, action = "Exporte de novo o FPRE129 completo, sem editar o CSV."): never {
@@ -44,7 +49,10 @@ export function parseFpre129Report(text: string): Report {
   let group: { sex: Sex; count: number; adults?: number; minors?: number } | undefined;
   let finished = false;
 
-  for (const { record, info: { lines: line } } of rows) {
+  for (const {
+    record,
+    info: { lines: line },
+  } of rows) {
     const fields = record.map(field => field.trim());
     if (fields.every(field => field === "")) continue;
     const key = label(fields[0]);

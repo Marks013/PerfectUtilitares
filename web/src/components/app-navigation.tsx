@@ -2,13 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-export function AppNavigation({
-  children,
-  compact = false,
-}: {
-  children: React.ReactNode;
-  compact?: boolean;
-}) {
+export function AppNavigation({ children, compact = false }: { children: React.ReactNode; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const navigation = useRef<HTMLDivElement>(null);
@@ -16,8 +10,7 @@ export function AppNavigation({
     const element = navigation.current;
     if (!element || !open) return;
     const closeOutside = (event: Event) => {
-      if (event.target instanceof Node && !element.contains(event.target))
-        setOpen(false);
+      if (event.target instanceof Node && !element.contains(event.target)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -25,8 +18,7 @@ export function AppNavigation({
       element.querySelector("button")?.focus();
     };
     const onClick = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest("a"))
-        setOpen(false);
+      if (event.target instanceof Element && event.target.closest("a")) setOpen(false);
     };
     const desktop = compact ? null : window.matchMedia?.("(min-width: 1280px)");
     const close = () => setOpen(false);
@@ -44,19 +36,8 @@ export function AppNavigation({
     };
   }, [open, compact]);
   return (
-    <div
-      ref={navigation}
-      className="app-navigation"
-      data-open={open}
-      data-compact={compact}
-    >
-      <button
-        type="button"
-        className="app-nav-link app-menu-toggle"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(previous => !previous)}
-      >
+    <div ref={navigation} className="app-navigation" data-open={open} data-compact={compact}>
+      <button type="button" className="app-nav-link app-menu-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(previous => !previous)}>
         Menu
       </button>
       <div id={id} className="app-navigation-panel">

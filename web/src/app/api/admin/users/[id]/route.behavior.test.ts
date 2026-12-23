@@ -21,12 +21,7 @@ const session = {
 vi.mock("@/lib/api/security", () => ({
   enforcePersistentRateLimit: async () => null,
   enforceRateLimit: () => null,
-  jsonError: (
-    status: number,
-    code: string,
-    message: string,
-    details?: unknown,
-  ) => Response.json({ error: { code, message, details } }, { status }),
+  jsonError: (status: number, code: string, message: string, details?: unknown) => Response.json({ error: { code, message, details } }, { status }),
   methodNotAllowed: (allowed: string[]) =>
     new Response(null, {
       status: 405,
@@ -38,10 +33,7 @@ vi.mock("@/lib/api/security", () => ({
     } catch {
       return {
         ok: false as const,
-        response: Response.json(
-          { error: { code: "INVALID_JSON" } },
-          { status: 400 },
-        ),
+        response: Response.json({ error: { code: "INVALID_JSON" } }, { status: 400 }),
       };
     }
   },
@@ -109,9 +101,11 @@ describe("admin user resource behavior", () => {
     const success = await GET(request("GET"), context());
     expect(success.status).toBe(200);
     await expect(success.json()).resolves.toMatchObject({ id: targetId });
-    expect(mocks.findUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      where: { id: targetId },
-    }));
+    expect(mocks.findUnique).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: { id: targetId },
+      }),
+    );
 
     const invalid = await GET(request("GET"), context("short"));
     expect(invalid.status).toBe(400);
@@ -122,16 +116,10 @@ describe("admin user resource behavior", () => {
   });
 
   it("validates PATCH identity and body before persistence", async () => {
-    const self = await PATCH(
-      request("PATCH", { name: "Updated" }),
-      context(session.user.id),
-    );
+    const self = await PATCH(request("PATCH", { name: "Updated" }), context(session.user.id));
     expect(self.status).toBe(400);
 
-    const invalidId = await PATCH(
-      request("PATCH", { name: "Updated" }),
-      context("short"),
-    );
+    const invalidId = await PATCH(request("PATCH", { name: "Updated" }), context("short"));
     expect(invalidId.status).toBe(400);
 
     const empty = await PATCH(request("PATCH", {}), context());
@@ -150,10 +138,7 @@ describe("admin user resource behavior", () => {
   });
 
   it("updates a user and maps invariant outcomes", async () => {
-    const success = await PATCH(
-      request("PATCH", { name: "Updated User" }),
-      context(),
-    );
+    const success = await PATCH(request("PATCH", { name: "Updated User" }), context());
     expect(success.status).toBe(200);
     expect(mocks.update).toHaveBeenCalledWith({
       targetUserId: targetId,
@@ -165,17 +150,13 @@ describe("admin user resource behavior", () => {
       ok: false,
       reason: "USER_NOT_FOUND",
     });
-    expect(
-      (await PATCH(request("PATCH", { role: "OPERATOR" }), context())).status,
-    ).toBe(404);
+    expect((await PATCH(request("PATCH", { role: "OPERATOR" }), context())).status).toBe(404);
 
     mocks.update.mockResolvedValueOnce({
       ok: false,
       reason: "LAST_ACTIVE_ADMIN",
     });
-    expect(
-      (await PATCH(request("PATCH", { status: "BLOCKED" }), context())).status,
-    ).toBe(400);
+    expect((await PATCH(request("PATCH", { status: "BLOCKED" }), context())).status).toBe(400);
   });
 
   it("deletes a user and maps invariant outcomes", async () => {
@@ -215,7 +196,8 @@ describe("admin user resource behavior", () => {
     const response = await handler(request(method, body), context());
     expect(response.status).toBe(409);
     expect((await response.json()).error).toMatchObject({
-      code: "ESCALA_POLICY_APPROVER", message: expect.stringContaining("Bloqueie"),
+      code: "ESCALA_POLICY_APPROVER",
+      message: expect.stringContaining("Bloqueie"),
     });
   });
 

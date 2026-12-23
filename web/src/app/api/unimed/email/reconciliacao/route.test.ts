@@ -52,17 +52,21 @@ describe("Unimed e-mail reconciliation", () => {
     vi.setSystemTime(now);
     vi.clearAllMocks();
     mocks.requireUnimedAccess.mockResolvedValue(access);
-    mocks.findMany.mockResolvedValue([{
-      id: validInput.eventId,
-      updatedAt: cutoff,
-      subjectSequence: 3,
-    }]);
+    mocks.findMany.mockResolvedValue([
+      {
+        id: validInput.eventId,
+        updatedAt: cutoff,
+        subjectSequence: 3,
+      },
+    ]);
     mocks.updateMany.mockResolvedValue({ count: 1 });
     mocks.auditCreate.mockResolvedValue({});
-    mocks.transaction.mockImplementation((perform) => perform({
-      unimedEmailEvent: { updateMany: mocks.updateMany },
-      auditLog: { create: mocks.auditCreate },
-    }));
+    mocks.transaction.mockImplementation(perform =>
+      perform({
+        unimedEmailEvent: { updateMany: mocks.updateMany },
+        auditLog: { create: mocks.auditCreate },
+      }),
+    );
   });
 
   afterEach(() => vi.useRealTimers());
@@ -144,7 +148,7 @@ describe("Unimed e-mail reconciliation", () => {
     { deliveredRecipients: -1 },
     { deliveredRecipients: 1.5 },
     { deliveredRecipients: 10, rejectedRecipients: 1 },
-  ])("rejects invalid confirmation or recipient counts", async (fields) => {
+  ])("rejects invalid confirmation or recipient counts", async fields => {
     expect((await POST(request("POST", { ...validInput, ...fields }))).status).toBe(400);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });

@@ -12,9 +12,15 @@ beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));
 vi.mock("@/auth", () => ({ auth: vi.fn().mockResolvedValue({ user: { id: "test" } }) }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@/lib/reajuste-salarial/access.server", () => ({ requireReajusteAccess: vi.fn().mockResolvedValue({ ok: true }) }));
-vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), requireSameOrigin: vi.fn(() => null), enforcePersistentRateLimit: vi.fn().mockResolvedValue(null) }));
+vi.mock("@/lib/api/security", async original => ({
+  ...(await original<typeof import("@/lib/api/security")>()),
+  requireSameOrigin: vi.fn(() => null),
+  enforcePersistentRateLimit: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("@/lib/api/resource-capacity", () => ({ requireResourceCapacity: vi.fn().mockResolvedValue(null) }));
-vi.mock("@/lib/reajuste-salarial/processing-gate", () => ({ runWithReajusteProcessingSlot: vi.fn(async (operation: () => Promise<Response>) => ({ status: "acquired", value: await operation() })) }));
+vi.mock("@/lib/reajuste-salarial/processing-gate", () => ({
+  runWithReajusteProcessingSlot: vi.fn(async (operation: () => Promise<Response>) => ({ status: "acquired", value: await operation() })),
+}));
 vi.mock("@/lib/usage/record", () => ({ recordUserUsage: vi.fn().mockResolvedValue(undefined) }));
 
 describe("event PDF API", () => {

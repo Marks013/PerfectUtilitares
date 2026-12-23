@@ -19,7 +19,11 @@ const options = [
   { name: "validarPeriodos", title: "Validar períodos", hint: "Cada período antes/depois do intervalo deve respeitar 04:00." },
   { name: "validarJornada", title: "Validar duração da jornada", hint: "Compara o total trabalhado com as regras ativas." },
   { name: "validarIntervalos", title: "Validar intervalos", hint: "Confere mínimo e máximo conforme a jornada encontrada." },
-  { name: "usarHorariosAgrupados", title: "Horários agrupados na coluna B", hint: "Use para planilhas com código na coluna A e a jornada completa em uma única célula." },
+  {
+    name: "usarHorariosAgrupados",
+    title: "Horários agrupados na coluna B",
+    hint: "Use para planilhas com código na coluna A e a jornada completa em uma única célula.",
+  },
   { name: "pdfDetalhado", title: "PDF Detalhado", hint: "Lista cada colaborador com matrícula, horário principal e horário de sábado quando existir." },
 ] as const;
 
@@ -52,7 +56,7 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
   const clearReportError = () => {
     if (!report.isPending) report.reset();
   };
-  const submit = form.handleSubmit((values) => {
+  const submit = form.handleSubmit(values => {
     clearReportError();
     validate.mutate(values);
   });
@@ -90,7 +94,7 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
           </label>
 
           <div className="jornada-batch-options">
-            {options.map((option) => (
+            {options.map(option => (
               <label key={option.name} className="jornada-toggle">
                 <input type="checkbox" {...form.register(option.name)} />
                 <span>
@@ -106,7 +110,12 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
             {validate.isPending ? "Validando planilha..." : "Validar planilha"}
           </button>
 
-          <button type="button" className="jornada-secondary-button" disabled={!hasFile || report.isPending} onClick={form.handleSubmit((values) => report.mutate(values))}>
+          <button
+            type="button"
+            className="jornada-secondary-button"
+            disabled={!hasFile || report.isPending}
+            onClick={form.handleSubmit(values => report.mutate(values))}
+          >
             {report.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
             {report.isPending ? "Gerando relatório..." : "Gerar relatório PDF"}
           </button>
@@ -172,7 +181,7 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {topErrors.map((line) => (
+                  {topErrors.map(line => (
                     <tr key={`${line.numeroLinha}:${line.jornadaCompleta}`}>
                       <td>{line.numeroLinha}</td>
                       <td>{line.nome || line.matricula || "-"}</td>

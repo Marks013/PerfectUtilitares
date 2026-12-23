@@ -24,7 +24,7 @@ function ordered(value: unknown): unknown {
   return value;
 }
 
-const confirmedDemands = (input: EscalaInput) => input.demands.filter((demand) => demand.estimated !== true);
+const confirmedDemands = (input: EscalaInput) => input.demands.filter(demand => demand.estimated !== true);
 const sameValues = (first: unknown, second: unknown) => first === second || JSON.stringify(ordered(first)) === JSON.stringify(ordered(second));
 
 /** Compare persisted meaning, not object key order or server-derived adjacent context. */
@@ -33,18 +33,16 @@ export function sameDraft(a: EscalaInput, b: EscalaInput, { ignoreDerivedCoverag
     const parsed = escalaInputSchema.safeParse(input);
     if (!parsed.success) return null;
     const value = parsed.data;
-    const referenced = new Set(
-      [...value.assignments, ...value.employees.flatMap((person) => person.history)].flatMap((day) => (day.shiftId ? [day.shiftId] : [])),
-    );
-    value.employees.forEach((person) => {
-      person.shiftIds.forEach((id) => {
+    const referenced = new Set([...value.assignments, ...value.employees.flatMap(person => person.history)].flatMap(day => (day.shiftId ? [day.shiftId] : [])));
+    value.employees.forEach(person => {
+      person.shiftIds.forEach(id => {
         referenced.add(id);
       });
     });
     return ordered({
       ...value,
-      shifts: value.shifts.filter((shift) => !shift.id.startsWith("plan-") || referenced.has(shift.id)),
-      employees: value.employees.map((person) => {
+      shifts: value.shifts.filter(shift => !shift.id.startsWith("plan-") || referenced.has(shift.id)),
+      employees: value.employees.map(person => {
         const { planningHistory: _history, planningFuture: _future, ...rest } = person;
         return rest;
       }),

@@ -46,11 +46,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import {
-  cleanupCompletedPdfJobInputs,
-  cleanupDeletedPdfFiles,
-  cleanupExpiredPdfJobs,
-} from "@/lib/pdf/retention";
+import { cleanupCompletedPdfJobInputs, cleanupDeletedPdfFiles, cleanupExpiredPdfJobs } from "@/lib/pdf/retention";
 
 describe("PDF storage cleanup", () => {
   beforeEach(() => {
@@ -60,9 +56,7 @@ describe("PDF storage cleanup", () => {
     mocks.jobUpdateMany.mockResolvedValue({ count: 1 });
     mocks.removeJobFiles.mockResolvedValue(undefined);
     mocks.removeStorageKey.mockResolvedValue(undefined);
-    mocks.transaction.mockImplementation((operations: Promise<unknown>[]) =>
-      Promise.all(operations),
-    );
+    mocks.transaction.mockImplementation((operations: Promise<unknown>[]) => Promise.all(operations));
   });
 
   it("retries failed physical deletions while settling successful jobs in the same batch", async () => {
@@ -72,9 +66,12 @@ describe("PDF storage cleanup", () => {
     mocks.removeJobFiles.mockRejectedValueOnce(new Error("locked"));
 
     await cleanupDeletedPdfFiles(now);
-    expect(mocks.deletionFindMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      where: { availableAt: { lte: now } }, take: 100,
-    }));
+    expect(mocks.deletionFindMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: { availableAt: { lte: now } },
+        take: 100,
+      }),
+    );
     expect(mocks.deletionDeleteMany).toHaveBeenCalledExactlyOnceWith({ where: { jobId: "removable" } });
     expect(mocks.deletionUpdateMany).toHaveBeenCalledExactlyOnceWith({
       where: { jobId: "locked", availableAt: { lte: now } },
@@ -139,9 +136,7 @@ describe("PDF storage cleanup", () => {
         },
       ],
     });
-    mocks.removeStorageKey
-      .mockRejectedValueOnce(new Error("disk busy"))
-      .mockResolvedValueOnce(undefined);
+    mocks.removeStorageKey.mockRejectedValueOnce(new Error("disk busy")).mockResolvedValueOnce(undefined);
 
     await expect(cleanupCompletedPdfJobInputs("job-1")).resolves.toEqual({
       removed: 1,
@@ -161,13 +156,9 @@ describe("PDF storage cleanup", () => {
   });
 
   it("deletes expired files and database records permanently", async () => {
-    mocks.jobFindMany.mockResolvedValue([
-      { id: "job-expired", status: "SUCCEEDED" },
-    ]);
+    mocks.jobFindMany.mockResolvedValue([{ id: "job-expired", status: "SUCCEEDED" }]);
 
-    await expect(
-      cleanupExpiredPdfJobs(new Date("2026-07-29T12:00:00.000Z")),
-    ).resolves.toEqual({ cleaned: 1, scanned: 1 });
+    await expect(cleanupExpiredPdfJobs(new Date("2026-07-29T12:00:00.000Z"))).resolves.toEqual({ cleaned: 1, scanned: 1 });
     expect(mocks.removeJobFiles).toHaveBeenCalledWith("job-expired");
     expect(mocks.jobDeleteMany).toHaveBeenCalledWith({
       where: { id: "job-expired", status: "EXPIRED" },
@@ -176,14 +167,10 @@ describe("PDF storage cleanup", () => {
 
   it("reschedules an expired record when filesystem cleanup fails", async () => {
     const now = new Date("2026-07-29T12:00:00.000Z");
-    mocks.jobFindMany.mockResolvedValue([
-      { id: "job-retry", status: "EXPIRED" },
-    ]);
+    mocks.jobFindMany.mockResolvedValue([{ id: "job-retry", status: "EXPIRED" }]);
     mocks.removeJobFiles.mockRejectedValueOnce(new Error("disk busy"));
 
-    await expect(
-      cleanupExpiredPdfJobs(now),
-    ).resolves.toEqual({ cleaned: 0, scanned: 1 });
+    await expect(cleanupExpiredPdfJobs(now)).resolves.toEqual({ cleaned: 0, scanned: 1 });
 
     expect(mocks.jobDeleteMany).not.toHaveBeenCalled();
     expect(mocks.captureException).toHaveBeenCalledOnce();
@@ -194,9 +181,7 @@ describe("PDF storage cleanup", () => {
   });
 
   it("reconciles only running jobs without activity for six hours", async () => {
-    mocks.jobFindMany.mockResolvedValue([
-      { id: "job-stale", status: "RUNNING" },
-    ]);
+    mocks.jobFindMany.mockResolvedValue([{ id: "job-stale", status: "RUNNING" }]);
     const now = new Date("2026-07-29T12:00:00.000Z");
     const staleBefore = new Date("2026-07-29T06:00:00.000Z");
 
@@ -233,8 +218,7 @@ describe("PDF storage cleanup", () => {
       data: {
         completedAt: now,
         errorCode: "PDF_JOB_STALE",
-        errorMessage:
-          "O processamento foi interrompido e os arquivos expiraram.",
+        errorMessage: "O processamento foi interrompido e os arquivos expiraram.",
         expiresAt: now,
         status: "EXPIRED",
       },

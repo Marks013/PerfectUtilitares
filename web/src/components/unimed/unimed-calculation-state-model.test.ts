@@ -91,7 +91,7 @@ describe("Unimed automatic calculation state model", () => {
   it("uses a stable semantic fingerprint after server normalization", () => {
     const initial = form();
     const normalized = form({
-      dependents: initial.dependents.map((dependent) =>
+      dependents: initial.dependents.map(dependent =>
         dependent.id === "manual-1"
           ? {
               ...dependent,
@@ -111,22 +111,18 @@ describe("Unimed automatic calculation state model", () => {
       ),
     });
 
-    expect(buildAutomaticCalculationFingerprint(initial, "beneficiary-1")).toBe(
-      buildAutomaticCalculationFingerprint(normalized, "beneficiary-1"),
-    );
+    expect(buildAutomaticCalculationFingerprint(initial, "beneficiary-1")).toBe(buildAutomaticCalculationFingerprint(normalized, "beneficiary-1"));
     expect(AUTOMATIC_CALCULATION_DEBOUNCE_MS).toBeGreaterThanOrEqual(400);
   });
 
   it("waits for required inputs and a selected dependent when needed", () => {
     expect(buildAutomaticCalculationFingerprint(form(), null)).toBeNull();
-    expect(
-      buildAutomaticCalculationFingerprint(form({ exclusionDate: "" }), "b-1"),
-    ).toBeNull();
+    expect(buildAutomaticCalculationFingerprint(form({ exclusionDate: "" }), "b-1")).toBeNull();
     expect(
       buildAutomaticCalculationFingerprint(
         form({
           reasonCode: "1",
-          dependents: form().dependents.map((dependent) => ({
+          dependents: form().dependents.map(dependent => ({
             ...dependent,
             selected: false,
           })),

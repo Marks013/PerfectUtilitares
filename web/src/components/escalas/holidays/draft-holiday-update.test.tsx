@@ -5,7 +5,12 @@ import { DraftHolidayUpdate } from "./draft-holiday-update";
 import { newInput } from "../workspace/workspace-model";
 
 const workspace: EscalaWorkspace = {
-  id: "plan", revision: 5, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-12-08T13:00:00Z",
+  id: "plan",
+  revision: 5,
+  status: "DRAFT",
+  canEdit: true,
+  canPublish: true,
+  updatedAt: "2026-12-08T13:00:00Z",
   input: newInput("02", "Icaraíma", "2027-01", 42),
   validation: { valid: true, readyToPublish: false, minimumCoverageMargin: 0, summaries: [], issues: [] },
 };

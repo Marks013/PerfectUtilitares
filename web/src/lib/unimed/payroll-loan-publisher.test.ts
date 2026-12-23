@@ -27,24 +27,16 @@ function loan(overrides: Partial<ParsedPayrollLoan> = {}): ParsedPayrollLoan {
 }
 
 describe("payroll loan matching", () => {
-  const beneficiaries = [
-    { id: "holder-1", cpf: "52998224725", registration: "4689", fullName: "João", companyCnpj: "76.361.807/0001-11" },
-  ];
+  const beneficiaries = [{ id: "holder-1", cpf: "52998224725", registration: "4689", fullName: "João", companyCnpj: "76.361.807/0001-11" }];
 
   it("uses CPF as the authoritative identifier", () => {
-    const result = matchPayrollLoanRows(
-      [loan({ cpfNormalized: "11144477735", registration: "4689" })],
-      beneficiaries,
-    );
+    const result = matchPayrollLoanRows([loan({ cpfNormalized: "11144477735", registration: "4689" })], beneficiaries);
     expect(result.unmatched).toBe(1);
     expect(result.rows[0].beneficiary).toBeUndefined();
   });
 
   it("uses a unique registration only when CPF is absent", () => {
-    const result = matchPayrollLoanRows(
-      [loan({ cpfNormalized: null, registration: "004689" })],
-      beneficiaries,
-    );
+    const result = matchPayrollLoanRows([loan({ cpfNormalized: null, registration: "004689" })], beneficiaries);
     expect(result.matchedByRegistration).toBe(1);
     expect(result.rows[0]).toMatchObject({
       beneficiary: { id: "holder-1" },
@@ -54,13 +46,7 @@ describe("payroll loan matching", () => {
   });
 
   it("does not link an ambiguous CPF", () => {
-    const result = matchPayrollLoanRows(
-      [loan()],
-      [
-        ...beneficiaries,
-        { ...beneficiaries[0], id: "holder-2", registration: "9999" },
-      ],
-    );
+    const result = matchPayrollLoanRows([loan()], [...beneficiaries, { ...beneficiaries[0], id: "holder-2", registration: "9999" }]);
     expect(result.unmatched).toBe(1);
     expect(result.rows[0].beneficiary).toBeUndefined();
   });
@@ -83,13 +69,12 @@ describe("payroll loan matching", () => {
     expect(result.matchedByRegistration).toBe(1);
   });
 
-  it.each([
-    { employeeName: "Outra Pessoa" },
-    { companyCnpj: "39430628000180" },
-    { companyCnpj: null },
-  ])("does not infer a CPF from an unconfirmed identity: %j", (overrides) => {
-    const result = matchPayrollLoanRows([loan({ cpfNormalized: null, ...overrides })], beneficiaries);
-    expect(result.unmatched).toBe(1);
-    expect(result.rows[0]).toMatchObject({ cpfNormalized: null, matchMethod: null });
-  });
+  it.each([{ employeeName: "Outra Pessoa" }, { companyCnpj: "39430628000180" }, { companyCnpj: null }])(
+    "does not infer a CPF from an unconfirmed identity: %j",
+    overrides => {
+      const result = matchPayrollLoanRows([loan({ cpfNormalized: null, ...overrides })], beneficiaries);
+      expect(result.unmatched).toBe(1);
+      expect(result.rows[0]).toMatchObject({ cpfNormalized: null, matchMethod: null });
+    },
+  );
 });

@@ -5,9 +5,21 @@ import { scopedMonthDraft } from "./scoped-month-draft";
 import type { EscalaEmployee, EscalaInput } from "./types";
 
 const person = (id: string, registration: string): EscalaEmployee => ({
-  id, registration, name: `Pessoa ${registration}`, sector: "Caixa", role: "Operador", weeklyHours: 42, shiftIds: [],
-  activeFrom: "2026-12-01", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1,
-  preferredOffDays: [], historyKnown: false, history: [],
+  id,
+  registration,
+  name: `Pessoa ${registration}`,
+  sector: "Caixa",
+  role: "Operador",
+  weeklyHours: 42,
+  shiftIds: [],
+  activeFrom: "2026-12-01",
+  offMode: "VARIABLE",
+  fixedOffDays: [],
+  offPattern: "ANY",
+  maxConsecutiveSundays: 1,
+  preferredOffDays: [],
+  historyKnown: false,
+  history: [],
 });
 
 function prepared(): EscalaInput {

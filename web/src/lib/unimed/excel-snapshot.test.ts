@@ -148,15 +148,11 @@ beforeEach(() => {
           },
         },
       ],
-      addonPrices: [
-        { code: "FUNERAL", label: "Funeral", amount: decimal(6.12) },
-      ],
+      addonPrices: [{ code: "FUNERAL", label: "Funeral", amount: decimal(6.12) }],
     },
   ]);
   mocks.configuration.mockResolvedValue({
-    ageBrackets: [
-      { code: "34-38", label: "34 a 38 anos", minAge: 34, maxAge: 38, sortOrder: 5 },
-    ],
+    ageBrackets: [{ code: "34-38", label: "34 a 38 anos", minAge: 34, maxAge: 38, sortOrder: 5 }],
     billing: {
       closure: "AUTOMATIC_DAY_25",
       closingDay: 25,
@@ -182,20 +178,28 @@ describe("Unimed Excel snapshot", () => {
     });
     expect(result.snapshotVersion).toBe("validator-from-revision");
     expect(result.competencies[0]).toMatchObject({
-      beneficiaries: [{
-        registration: "1001", birthDate: "1990-01-02", cpf: null, rg: null, address: null,
-      }],
+      beneficiaries: [
+        {
+          registration: "1001",
+          birthDate: "1990-01-02",
+          cpf: null,
+          rg: null,
+          address: null,
+        },
+      ],
       payrollLoans: [],
     });
     expect(result.competencies[0].invoiceItems[0].amount).toBe("25.50");
     expect(mocks.loans).not.toHaveBeenCalled();
-    expect(mocks.competencies).toHaveBeenCalledWith(expect.objectContaining({
-      include: expect.objectContaining({
-        beneficiaries: expect.objectContaining({
-          select: expect.objectContaining({ cpf: false, rg: false, address: false }),
+    expect(mocks.competencies).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: expect.objectContaining({
+          beneficiaries: expect.objectContaining({
+            select: expect.objectContaining({ cpf: false, rg: false, address: false }),
+          }),
         }),
       }),
-    }));
+    );
   });
 
   it("serializes tenant data deterministically without persistence metadata", async () => {
@@ -241,8 +245,6 @@ describe("Unimed Excel snapshot", () => {
       },
     });
     expect(JSON.stringify(first)).not.toContain("tenant-1");
-    expect(mocks.competencies).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { tenantId: "tenant-1", status: { not: "DRAFT" } }, take: 2 }),
-    );
+    expect(mocks.competencies).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-1", status: { not: "DRAFT" } }, take: 2 }));
   });
 });

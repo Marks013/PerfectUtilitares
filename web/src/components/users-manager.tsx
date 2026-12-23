@@ -5,10 +5,7 @@ import { type ReactNode, useState } from "react";
 import { SidePanel } from "./admin/side-panel";
 import type { UsersManagerProps } from "./users-manager-model";
 import { useUsersManager } from "./use-users-manager";
-import {
-  UserInvitationForm,
-  UserInvitationHistory,
-} from "./users-manager-invitations";
+import { UserInvitationForm, UserInvitationHistory } from "./users-manager-invitations";
 import { ManagedUsersList } from "./users-manager-list";
 import { ManagedUserEditForm } from "./users-manager-edit-form";
 import { ManagedTenantsForm } from "./users-manager-tenants";
@@ -31,18 +28,30 @@ export function UsersManager({ usage, ...props }: UsersManagerProps & { usage: R
         <fieldset className={styles.tabs}>
           <legend className="sr-only">Assuntos de usuários</legend>
           {tabs.map(item => (
-            <button key={item.id} type="button" className={styles.tab} aria-pressed={tab === item.id} onClick={() => setTab(item.id)}>{item.label}</button>
+            <button key={item.id} type="button" className={styles.tab} aria-pressed={tab === item.id} onClick={() => setTab(item.id)}>
+              {item.label}
+            </button>
           ))}
         </fieldset>
-        <button type="button" aria-haspopup="dialog" onClick={() => setInviting(true)}
-          className="inline-flex min-h-11 items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-semibold">
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setInviting(true)}
+          className="inline-flex min-h-11 items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-semibold"
+        >
           <MailPlus className="size-4" aria-hidden="true" />
           Convidar usuário
         </button>
       </div>
-      <div hidden={tab !== "accounts"}><ManagedUsersList page={props.userPage} model={model} /></div>
-      <div hidden={tab !== "invitations"}><UserInvitationHistory model={model} /></div>
-      <div hidden={tab !== "tenants"}><ManagedTenantsForm model={model} /></div>
+      <div hidden={tab !== "accounts"}>
+        <ManagedUsersList page={props.userPage} model={model} />
+      </div>
+      <div hidden={tab !== "invitations"}>
+        <UserInvitationHistory model={model} />
+      </div>
+      <div hidden={tab !== "tenants"}>
+        <ManagedTenantsForm model={model} />
+      </div>
       {tab === "usage" && usage}
       {model.editingUser && (
         <SidePanel title="Editar usuário" subtitle={model.editingUser.email} onClose={() => model.setEditingUser(null)} locked={model.saveMutation.isPending}>

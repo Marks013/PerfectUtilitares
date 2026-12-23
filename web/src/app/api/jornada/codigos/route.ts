@@ -86,16 +86,11 @@ export async function POST(request: Request) {
 
   const parsed = codigoJornadaSchema.safeParse(json.data);
   if (!parsed.success) {
-    return jsonError(
-      400,
-      "VALIDATION_ERROR",
-      "Dados inválidos",
-      zodIssueDetails(parsed.error),
-    );
+    return jsonError(400, "VALIDATION_ERROR", "Dados inválidos", zodIssueDetails(parsed.error));
   }
 
   try {
-    const codigo = await prisma.$transaction(async (tx) => {
+    const codigo = await prisma.$transaction(async tx => {
       const changed = await tx.codigoJornada.create({
         data: {
           ...parsed.data,
@@ -117,15 +112,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json(codigo, { status: 201 });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return jsonError(
-        409,
-        "CODIGO_HORARIO_EXISTS",
-        "Já existe código para estes horários",
-      );
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return jsonError(409, "CODIGO_HORARIO_EXISTS", "Já existe código para estes horários");
     }
 
     throw error;

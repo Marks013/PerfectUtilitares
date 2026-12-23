@@ -30,10 +30,13 @@ describe("municipal holiday preview with stamped branch profiles", () => {
 
   it("follows the profile stamped in each draft, not the branch's current parameter", async () => {
     // Branch 08 is Umuarama now but its draft was created as Icaraíma; branch 02 is Icaraíma now, its draft as Umuarama.
-    const stampedIcaraima = draft("a", "08", icaraima), stampedUmuarama = draft("b", "02", umuarama);
+    const stampedIcaraima = draft("a", "08", icaraima),
+      stampedUmuarama = draft("b", "02", umuarama);
     prismaMock.escalaWorkspace.groupBy.mockResolvedValue([{ branchCode: "08" }, { branchCode: "02" }]);
     prismaMock.escalaBranchProfile.findMany.mockResolvedValue([
-      { branchCode: "08", municipality: "UMUARAMA" }, { branchCode: "02", municipality: "ICARAIMA" }]);
+      { branchCode: "08", municipality: "UMUARAMA" },
+      { branchCode: "02", municipality: "ICARAIMA" },
+    ]);
     prismaMock.escalaWorkspace.findMany.mockResolvedValue([stampedIcaraima.plan, stampedUmuarama.plan]);
     prismaMock.escalaRevision.findMany.mockResolvedValue([stampedIcaraima.revision, stampedUmuarama.revision]);
 
@@ -44,6 +47,7 @@ describe("municipal holiday preview with stamped branch profiles", () => {
     expect(preview.publications).toEqual([]);
     // Every draft in range is read whatever its branch's current parameter says; the snapshots decide.
     expect(prismaMock.escalaWorkspace.findMany.mock.calls[0]?.[0].where.OR).toContainEqual(
-      expect.objectContaining({ status: "DRAFT", branchCode: { in: ["08", "02"] } }));
+      expect.objectContaining({ status: "DRAFT", branchCode: { in: ["08", "02"] } }),
+    );
   });
 });

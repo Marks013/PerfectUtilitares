@@ -45,25 +45,25 @@ export function ManualAbsences({
   const min = days[0],
     max = days.at(-1);
   const people = [...input.employees].sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.registration.localeCompare(b.registration));
-  const person = people.find((entry) => entry.id === employeeId);
+  const person = people.find(entry => entry.id === employeeId);
   const first = person && min && person.activeFrom > min ? person.activeFrom : min;
   const last = person?.activeUntil && max && person.activeUntil < max ? person.activeUntil : max;
   const canAdd = Boolean(first && last && first <= last);
   const validDates = Boolean(first && last && startDate && endDate && startDate >= first && startDate <= endDate && endDate <= last);
   const groups = new Map<string, { range: Range; source: string; removable: boolean }[]>();
   const visible = new Set(days);
-  const legacy = new Set(workspace.workforce?.legacyAbsenceDays?.map((pair) => JSON.stringify(pair)));
+  const legacy = new Set(workspace.workforce?.legacyAbsenceDays?.map(pair => JSON.stringify(pair)));
   const absences = input.assignments.filter(
-    (item) => item.kind === "ABSENCE" && visible.has(item.date) && (!legacyOnly || legacy.has(JSON.stringify([item.employeeId, item.date]))),
+    item => item.kind === "ABSENCE" && visible.has(item.date) && (!legacyOnly || legacy.has(JSON.stringify([item.employeeId, item.date]))),
   );
   for (const { source, assignments, removable } of [
-    { source: "Manual", assignments: absences.filter((item) => item.absenceSource === "MANUAL" && !item.locked), removable: true },
-    { source: "Importado ou legado", assignments: absences.filter((item) => item.absenceSource !== "MANUAL" && !item.locked), removable: administrator },
-    { source: "Manual · bloqueado", assignments: absences.filter((item) => item.absenceSource === "MANUAL" && item.locked), removable: false },
-    { source: "Importado ou legado · bloqueado", assignments: absences.filter((item) => item.absenceSource !== "MANUAL" && item.locked), removable: false },
+    { source: "Manual", assignments: absences.filter(item => item.absenceSource === "MANUAL" && !item.locked), removable: true },
+    { source: "Importado ou legado", assignments: absences.filter(item => item.absenceSource !== "MANUAL" && !item.locked), removable: administrator },
+    { source: "Manual · bloqueado", assignments: absences.filter(item => item.absenceSource === "MANUAL" && item.locked), removable: false },
+    { source: "Importado ou legado · bloqueado", assignments: absences.filter(item => item.absenceSource !== "MANUAL" && item.locked), removable: false },
   ]) {
-    for (const reason of new Set(assignments.map((day) => day.absenceReason))) {
-      for (const range of absencePeriods(assignments.filter((day) => day.absenceReason === reason))) {
+    for (const reason of new Set(assignments.map(day => day.absenceReason))) {
+      for (const range of absencePeriods(assignments.filter(day => day.absenceReason === reason))) {
         const entries = groups.get(range.employeeId) ?? [];
         entries.push({ range, source: reason ? `${source} · ${escalaAbsenceReasonLabels[reason]}` : source, removable });
         groups.set(range.employeeId, entries);
@@ -132,16 +132,10 @@ export function ManualAbsences({
           <form noValidate className={styles.stackSmall} onSubmit={add}>
             <div className={styles.formGrid}>
               <Field label="Colaborador" error={submitted && !person ? "Selecione um colaborador." : undefined}>
-                {(id) => (
-                  <select
-                    id={id}
-                    required
-                    className={controlClass}
-                    disabled={disabled || Boolean(confirmation || editing)}
-                    {...register("employeeId")}
-                  >
+                {id => (
+                  <select id={id} required className={controlClass} disabled={disabled || Boolean(confirmation || editing)} {...register("employeeId")}>
                     <option value="">Selecione</option>
-                    {people.map((entry) => (
+                    {people.map(entry => (
                       <option key={entry.id} value={entry.id}>
                         {entry.name} · {entry.registration}
                       </option>
@@ -177,11 +171,7 @@ export function ManualAbsences({
                 {editing ? "Salvar alteração do afastamento" : "Salvar afastamento"}
               </button>
               {editing && (
-                <button
-                  type="button"
-                  className={buttonClass}
-                  onClick={clearRange}
-                >
+                <button type="button" className={buttonClass} onClick={clearRange}>
                   Cancelar edição
                 </button>
               )}
@@ -194,8 +184,8 @@ export function ManualAbsences({
           {groups.size > 0 && (
             <ul className={styles.stackSmall}>
               {people
-                .filter((entry) => groups.has(entry.id))
-                .map((entry) => (
+                .filter(entry => groups.has(entry.id))
+                .map(entry => (
                   <li key={entry.id}>
                     <strong>
                       {entry.name} · {entry.registration}
@@ -254,7 +244,7 @@ export function ManualAbsences({
         <dialog
           ref={dialog}
           onClose={() => confirmRemoval(null)}
-          onCancel={(event) => {
+          onCancel={event => {
             if (removing) event.preventDefault();
           }}
           aria-labelledby={confirmationTitle}
@@ -267,7 +257,7 @@ export function ManualAbsences({
           <p id={confirmationDescription} className="my-4 text-sm">
             {confirmation && (
               <>
-                <strong>{people.find((entry) => entry.id === confirmation.employeeId)?.name}</strong>
+                <strong>{people.find(entry => entry.id === confirmation.employeeId)?.name}</strong>
                 <br />
                 {displayDate(confirmation.startDate)} a {displayDate(confirmation.endDate)}.<br />
                 Para preencher os dias liberados, gere uma proposta em Só folgas ou Folgas e horários.

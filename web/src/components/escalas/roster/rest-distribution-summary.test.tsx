@@ -5,10 +5,25 @@ import { newEmployee, newInput } from "../workspace/workspace-model";
 
 function fixture(pairs = 3) {
   const input = newInput("06", "Teste", "2026-11", 42);
-  input.employees = [{ ...newEmployee(42), id: "one", registration: "001", name: "Pessoa incluída", sector: "Loja", activeFrom: "2020-01-01", scheduleMode: "UNTIMED" as const, shiftIds: [] }];
-  input.assignments = [2, 9, 16].slice(0, pairs).flatMap(day => [day, day + 1].map(value => ({
-    employeeId: "one", date: `2026-11-${String(value).padStart(2, "0")}`, kind: "OFF" as const,
-  })));
+  input.employees = [
+    {
+      ...newEmployee(42),
+      id: "one",
+      registration: "001",
+      name: "Pessoa incluída",
+      sector: "Loja",
+      activeFrom: "2020-01-01",
+      scheduleMode: "UNTIMED" as const,
+      shiftIds: [],
+    },
+  ];
+  input.assignments = [2, 9, 16].slice(0, pairs).flatMap(day =>
+    [day, day + 1].map(value => ({
+      employeeId: "one",
+      date: `2026-11-${String(value).padStart(2, "0")}`,
+      kind: "OFF" as const,
+    })),
+  );
   return input;
 }
 
@@ -29,7 +44,9 @@ describe("plain-language rest distribution summary", () => {
     expect(html).not.toContain("garantida");
   });
   it("compares actual counts without claiming that retained pairs are necessary", () => {
-    const html = renderToStaticMarkup(<RestDistributionSummary input={fixture(1)} previousInput={fixture()} search={{ attempted: true, retainedReference: false }} />);
+    const html = renderToStaticMarkup(
+      <RestDistributionSummary input={fixture(1)} previousInput={fixture()} search={{ attempted: true, retainedReference: false }} />,
+    );
     expect(html).toContain("3 antes");
     expect(html).toContain("1 agora");
     expect(html).not.toContain("Pessoa incluída");
@@ -62,7 +79,6 @@ describe("plain-language rest distribution summary", () => {
     expect(html).not.toContain("Conferir quem passou da meta");
   });
 });
-
 
 describe("open-Sunday sector visibility without binding staffing minima", () => {
   it("shows actual Sunday OFF, non-hourly DUTY and missing presence separately", () => {

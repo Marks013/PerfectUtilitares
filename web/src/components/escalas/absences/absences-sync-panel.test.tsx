@@ -4,11 +4,19 @@ import { AbsencesSyncPanel } from "./absences-sync-panel";
 import type { BoundWorkforcePreview } from "../workspace/workspace-workforce-actions";
 
 const preview = (scope?: "ALL" | "ABSENCES"): BoundWorkforcePreview => ({
-  proof: "p", addedEmployees: 0, removedEmployees: 0, updatedEmployees: 0, addedAbsences: 3, removedAbsences: 1, changedDays: 4, pendingDays: 0,
-  target: { id: "w1", revision: 2 }, ...(scope ? { scope } : {}),
+  proof: "p",
+  addedEmployees: 0,
+  removedEmployees: 0,
+  updatedEmployees: 0,
+  addedAbsences: 3,
+  removedAbsences: 1,
+  changedDays: 4,
+  pendingDays: 0,
+  target: { id: "w1", revision: 2 },
+  ...(scope ? { scope } : {}),
 });
-const render = (value: BoundWorkforcePreview | null, disabled = false) => renderToStaticMarkup(
-  <AbsencesSyncPanel preview={value} disabled={disabled} onPreview={vi.fn()} onApply={vi.fn()} onCancel={vi.fn()} />);
+const render = (value: BoundWorkforcePreview | null, disabled = false) =>
+  renderToStaticMarkup(<AbsencesSyncPanel preview={value} disabled={disabled} onPreview={vi.fn()} onApply={vi.fn()} onCancel={vi.fn()} />);
 
 describe("atualização só dos afastamentos", () => {
   it("oferece conferir os afastamentos sem mostrar a prévia da equipe inteira", () => {

@@ -13,8 +13,12 @@ export function useQuery({ queryKey, queryFn, enabled = true }: Query) {
     if (!enabled) return;
     const controller = new AbortController();
     queryFn({ signal: controller.signal }).then(
-      data => { if (!controller.signal.aborted) setSettled({ key, data }); },
-      (error: Error) => { if (!controller.signal.aborted) setSettled({ key, error }); },
+      data => {
+        if (!controller.signal.aborted) setSettled({ key, data });
+      },
+      (error: Error) => {
+        if (!controller.signal.aborted) setSettled({ key, error });
+      },
     );
     return () => controller.abort();
   }, [key, enabled]);

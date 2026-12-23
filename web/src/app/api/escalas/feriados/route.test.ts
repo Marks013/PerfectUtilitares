@@ -5,14 +5,28 @@ import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-
 import { GET, POST, PUT } from "./route";
 
 const mocks = vi.hoisted(() => ({
-  guard: vi.fn(), policy: vi.fn(), user: vi.fn(), limit: vi.fn(), execute: vi.fn(), query: vi.fn(),
-  find: vi.fn(), groupBranches: vi.fn(), findPlans: vi.fn(), findRevisions: vi.fn(), createMany: vi.fn(), updateMany: vi.fn(), audit: vi.fn(),
-  findDenials: vi.fn(), createDenials: vi.fn(), deleteDenials: vi.fn(),
+  guard: vi.fn(),
+  policy: vi.fn(),
+  user: vi.fn(),
+  limit: vi.fn(),
+  execute: vi.fn(),
+  query: vi.fn(),
+  find: vi.fn(),
+  groupBranches: vi.fn(),
+  findPlans: vi.fn(),
+  findRevisions: vi.fn(),
+  createMany: vi.fn(),
+  updateMany: vi.fn(),
+  audit: vi.fn(),
+  findDenials: vi.fn(),
+  createDenials: vi.fn(),
+  deleteDenials: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/lib/api/security", async original => ({
-  ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit,
+  ...(await original<typeof import("@/lib/api/security")>()),
+  enforcePersistentRateLimit: mocks.limit,
 }));
 vi.mock("@/lib/prisma", () => {
   const database = {
@@ -21,8 +35,11 @@ vi.mock("@/lib/prisma", () => {
     escalaHolidayWorkDenial: { findMany: mocks.findDenials, createMany: mocks.createDenials, deleteMany: mocks.deleteDenials },
     escalaWorkspace: { groupBy: mocks.groupBranches, findMany: mocks.findPlans },
     escalaRevision: { findMany: mocks.findRevisions },
-    escalaModuleAccessPolicy: { findUnique: mocks.policy }, user: { findFirst: mocks.user },
-    $executeRaw: mocks.execute, $queryRaw: mocks.query, auditLog: { create: mocks.audit },
+    escalaModuleAccessPolicy: { findUnique: mocks.policy },
+    user: { findFirst: mocks.user },
+    $executeRaw: mocks.execute,
+    $queryRaw: mocks.query,
+    auditLog: { create: mocks.audit },
   };
   return { prisma: { ...database, $transaction: (run: (tx: typeof database) => unknown) => run(database) } };
 });
@@ -31,12 +48,18 @@ const tenantId = "tenant-a";
 const admin = { tenantId, userId: "admin", admin: true };
 const address = "http://localhost/api/escalas/feriados";
 const emptyDenials = { UMUARAMA: [], ICARAIMA: [] };
-const put = (body: unknown, origin = "http://localhost") => new Request(address, {
-  method: "PUT", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),
-});
-const preview = (body: unknown, origin = "http://localhost") => new Request(address, {
-  method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),
-});
+const put = (body: unknown, origin = "http://localhost") =>
+  new Request(address, {
+    method: "PUT",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+const preview = (body: unknown, origin = "http://localhost") =>
+  new Request(address, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -68,7 +91,8 @@ describe("configuração compartilhada de feriados municipais", () => {
     const input = { ...newInput("02", "Icaraíma", "2027-07", 42), ...july };
     const localized = applyLocalHolidayCalendar({ ...input, policy: { ...input.policy, calendarMode: "LOCAL" } });
     mocks.findPlans.mockResolvedValue([
-      { ...current, id: "draft", revision: 2, status: "DRAFT" }, { ...published, id: "published", revision: 3, status: "PUBLISHED" },
+      { ...current, id: "draft", revision: 2, status: "DRAFT" },
+      { ...published, id: "published", revision: 3, status: "PUBLISHED" },
     ]);
     mocks.findRevisions.mockResolvedValue([{ workspaceId: "draft", input: localized }]);
     const response = await POST(preview({ expectedRevision: 0, settings }));
@@ -76,21 +100,27 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.json()).toEqual({
       revision: 0,
-      changes: [{ municipality: "ICARAIMA", date: "2027-07-25", name: "Fundação de Icaraíma",
-        before: "OPEN_HOLIDAY", after: "CLOSED_HOLIDAY" }],
+      changes: [{ municipality: "ICARAIMA", date: "2027-07-25", name: "Fundação de Icaraíma", before: "OPEN_HOLIDAY", after: "CLOSED_HOLIDAY" }],
       drafts: [{ ...current, dates: ["2027-07-25"] }],
       publications: [{ ...published, dates: ["2027-07-25"] }],
     });
-    expect(mocks.findPlans).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      where: { tenantId, status: { in: ["DRAFT", "PUBLISHED"] }, OR: [
-        { branchCode: { in: ["02"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
-        // Drafts keep the profile stamped at creation, so each snapshot decides for itself.
-        { status: "DRAFT", branchCode: { in: ["01", "02"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
-      ] },
-      select: { id: true, revision: true, branchCode: true, branchName: true, startDate: true, endDate: true, status: true },
-    }));
+    expect(mocks.findPlans).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: {
+          tenantId,
+          status: { in: ["DRAFT", "PUBLISHED"] },
+          OR: [
+            { branchCode: { in: ["02"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
+            // Drafts keep the profile stamped at creation, so each snapshot decides for itself.
+            { status: "DRAFT", branchCode: { in: ["01", "02"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
+          ],
+        },
+        select: { id: true, revision: true, branchCode: true, branchName: true, startDate: true, endDate: true, status: true },
+      }),
+    );
     expect(mocks.findRevisions).toHaveBeenCalledExactlyOnceWith({
-      where: { tenantId, OR: [{ workspaceId: "draft", revision: 2 }] }, select: { workspaceId: true, input: true },
+      where: { tenantId, OR: [{ workspaceId: "draft", revision: 2 }] },
+      select: { workspaceId: true, input: true },
     });
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.updateMany).not.toHaveBeenCalled();
@@ -105,15 +135,22 @@ describe("configuração compartilhada de feriados municipais", () => {
     const unrelated = Array.from({ length: 251 }, (_, i) => ({ ...scope, id: `u-${i}`, branchName: "Umuarama", branchCode: "01" }));
     const plans = [...unrelated, { ...scope, id: "local", branchName: "Icaraíma", branchCode: " 0002 " }];
     mocks.groupBranches.mockResolvedValue([{ branchCode: "01" }, { branchCode: " 0002 " }]);
-    mocks.findPlans.mockImplementation(async ({ where, take }) => plans.filter(plan =>
-      where.OR.some((condition: { branchCode?: { in: string[] }; status?: string }) => (!condition.status || condition.status === plan.status)
-        && (!condition.branchCode || condition.branchCode.in.includes(plan.branchCode)))).slice(0, take));
+    mocks.findPlans.mockImplementation(async ({ where, take }) =>
+      plans
+        .filter(plan =>
+          where.OR.some(
+            (condition: { branchCode?: { in: string[] }; status?: string }) =>
+              (!condition.status || condition.status === plan.status) && (!condition.branchCode || condition.branchCode.in.includes(plan.branchCode)),
+          ),
+        )
+        .slice(0, take),
+    );
     const response = await POST(preview({ expectedRevision: 0, settings }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ drafts: [], publications: [{ branchCode: "02", dates: ["2027-07-25"] }] });
     expect(mocks.groupBranches).toHaveBeenCalledExactlyOnceWith({
-      by: ["branchCode"], where: { tenantId, status: { in: ["DRAFT", "PUBLISHED"] },
-        OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
+      by: ["branchCode"],
+      where: { tenantId, status: { in: ["DRAFT", "PUBLISHED"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
     });
     expect(mocks.findRevisions).not.toHaveBeenCalled();
     plans.push(...unrelated.slice(0, 250).map(plan => ({ ...plan, branchCode: " 0002 " })));
@@ -132,8 +169,11 @@ describe("configuração compartilhada de feriados municipais", () => {
     const response = await POST(preview({ expectedRevision: 0, settings }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ changes: [{ date: "2027-07-25" }], drafts: [], publications: [] });
-    expect(mocks.findPlans).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      where: expect.objectContaining({ OR: [expect.objectContaining({ status: "DRAFT", branchCode: { in: ["01"] } })] }) }));
+    expect(mocks.findPlans).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: [expect.objectContaining({ status: "DRAFT", branchCode: { in: ["01"] } })] }),
+      }),
+    );
   });
 
   it("keeps the automatic holiday on removing an equivalent adjustment and skips unchanged settings", async () => {
@@ -152,9 +192,13 @@ describe("configuração compartilhada de feriados municipais", () => {
 
   it("lists effects on the exact manual draft even when the municipal default does not change", async () => {
     const input = newInput("02", "Icaraíma", "2027-07", 42);
-    const manual = { ...input, policy: { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [], paidHolidayDates: [], authorizedHolidayDates: [] } };
-    mocks.findPlans.mockResolvedValue([{ branchCode: "02", branchName: "Icaraíma", startDate: input.startDate, endDate: input.endDate,
-      id: "draft", revision: 1, status: "DRAFT" }]);
+    const manual = {
+      ...input,
+      policy: { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [], paidHolidayDates: [], authorizedHolidayDates: [] },
+    };
+    mocks.findPlans.mockResolvedValue([
+      { branchCode: "02", branchName: "Icaraíma", startDate: input.startDate, endDate: input.endDate, id: "draft", revision: 1, status: "DRAFT" },
+    ]);
     mocks.findRevisions.mockResolvedValue([{ workspaceId: "draft", input: manual }]);
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA.holidayDates.push("2027-07-25");
@@ -191,17 +235,27 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(saved.headers.get("cache-control")).toBe("private, no-store");
     expect(await saved.json()).toEqual({ revision: 1, settings, writesEnabled: true, holidayWorkDenials: emptyDenials });
     expect(mocks.createMany).toHaveBeenCalledExactlyOnceWith({
-      data: { tenantId, revision: 1, snapshot: settings }, skipDuplicates: true,
+      data: { tenantId, revision: 1, snapshot: settings },
+      skipDuplicates: true,
     });
     expect(mocks.execute.mock.calls[0]?.[1]).toBe("escala-access:tenant-a");
     expect(mocks.query).toHaveBeenCalledOnce();
-    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({ data: {
-      userId: "admin", action: "UPDATE", entity: "EscalaMunicipalHolidaySettings", entityId: tenantId,
-      metadata: { previousRevision: 0, revision: 1, changes: [
-        { municipality: "UMUARAMA", date: "2027-06-28", before: "NO_OVERRIDE", after: "REGISTERED_CLOSED" },
-        { municipality: "ICARAIMA", date: "2027-07-26", before: "NO_OVERRIDE", after: "REGISTERED_OPEN" },
-      ] },
-    } });
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({
+      data: {
+        userId: "admin",
+        action: "UPDATE",
+        entity: "EscalaMunicipalHolidaySettings",
+        entityId: tenantId,
+        metadata: {
+          previousRevision: 0,
+          revision: 1,
+          changes: [
+            { municipality: "UMUARAMA", date: "2027-06-28", before: "NO_OVERRIDE", after: "REGISTERED_CLOSED" },
+            { municipality: "ICARAIMA", date: "2027-07-26", before: "NO_OVERRIDE", after: "REGISTERED_OPEN" },
+          ],
+        },
+      },
+    });
     mocks.find.mockResolvedValue({ revision: 1, snapshot: settings });
     expect(await (await GET()).json()).toEqual({ revision: 1, settings, writesEnabled: true, holidayWorkDenials: emptyDenials });
     expect(mocks.find.mock.calls.every(([query]) => query.where.tenantId === tenantId)).toBe(true);
@@ -263,7 +317,8 @@ describe("configuração compartilhada de feriados municipais", () => {
     settings.UMUARAMA.holidayDates.push("2027-05-01", "2027-06-26");
     mocks.find.mockResolvedValue({ revision: 2, snapshot: settings });
     const reordered = {
-      ...settings, UMUARAMA: { ...settings.UMUARAMA, holidayDates: ["2027-06-26", "2027-05-01"] },
+      ...settings,
+      UMUARAMA: { ...settings.UMUARAMA, holidayDates: ["2027-06-26", "2027-05-01"] },
     };
     const response = await PUT(put({ expectedRevision: 2, settings: reordered }));
     expect(response.status).toBe(200);
@@ -279,11 +334,17 @@ describe("configuração compartilhada de feriados municipais", () => {
     mocks.find.mockResolvedValue({ revision: 5, snapshot: settings });
     const response = await PUT(put({ expectedRevision: 5, settings: emptyMunicipalHolidaySettings() }));
     expect(response.status).toBe(200);
-    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: expect.objectContaining({
-      metadata: { previousRevision: 5, revision: 6, changes: [
-        { municipality: "ICARAIMA", date: "2027-07-25", before: "REGISTERED_CLOSED", after: "NO_OVERRIDE" },
-      ] },
-    }) }));
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          metadata: {
+            previousRevision: 5,
+            revision: 6,
+            changes: [{ municipality: "ICARAIMA", date: "2027-07-25", before: "REGISTERED_CLOSED", after: "NO_OVERRIDE" }],
+          },
+        }),
+      }),
+    );
   });
 
   it("reviews and changes holiday-work permission under CAS without changing the calendar snapshot", async () => {
@@ -300,11 +361,18 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(mocks.execute.mock.invocationCallOrder.at(-1)).toBeLessThan(mocks.createDenials.mock.invocationCallOrder[0]);
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.updateMany).not.toHaveBeenCalled();
-    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
-      metadata: { previousRevision: 0, revision: 0, changes: [], holidayWorkChanges },
-    }) }));
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          metadata: { previousRevision: 0, revision: 0, changes: [], holidayWorkChanges },
+        }),
+      }),
+    );
 
-    mocks.findDenials.mockResolvedValue([{ municipality: "ICARAIMA", date }, { municipality: "UMUARAMA", date }]);
+    mocks.findDenials.mockResolvedValue([
+      { municipality: "ICARAIMA", date },
+      { municipality: "UMUARAMA", date },
+    ]);
     expect((await PUT(put(command))).status).toBe(409);
     const reenable = { ...command, holidayWorkChanges: [{ ...holidayWorkChanges[0], allowed: true }] };
     expect(mocks.deleteDenials).not.toHaveBeenCalled();

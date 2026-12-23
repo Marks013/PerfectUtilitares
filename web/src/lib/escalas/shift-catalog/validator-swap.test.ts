@@ -9,14 +9,15 @@ vi.mock("./validator-registered-clocks", () => ({ getValidatorTurnoClock: state.
 
 const marks = ["08:00", "11:00", "11:15", "14:15"] as const;
 const intent = { employeeId: "person", code: 1200, markings: marks };
-beforeEach(() => { state.get.mockReset(); });
+beforeEach(() => {
+  state.get.mockReset();
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Validator swap write boundary", () => {
   it("rejects draft-payload forgery and preserves unmodified or shortened existing validity", () => {
     const input = newInput("01", "Filial", "2026-12", 42);
-    const choice = { catalogCode: 1200, shiftId: "validator-1200", markings: marks,
-      effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-19" };
+    const choice = { catalogCode: 1200, shiftId: "validator-1200", markings: marks, effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-19" };
     input.employees = [{ ...newEmployee(42), id: "person", manualShiftOverrides: [choice] }];
     expect(() => assertValidatorShiftIntent(undefined, input)).toThrow(expect.objectContaining({ code: "TURNO_VALIDATOR_INTENT_REQUIRED" }));
     expect(() => assertValidatorShiftIntent(undefined, input, { ...intent, employeeId: "other" })).toThrow();
@@ -40,8 +41,7 @@ describe("Validator swap write boundary", () => {
 
   it("checks a new reduced choice in the transactional Validator registry, not the global catalog", async () => {
     const input = newInput("01", "Filial", "2026-12", 42);
-    const choice = { catalogCode: 1200, shiftId: "validator-1200", markings: marks,
-      effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-19" };
+    const choice = { catalogCode: 1200, shiftId: "validator-1200", markings: marks, effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-19" };
     input.employees = [{ ...newEmployee(42), id: "person", manualShiftOverrides: [choice] }];
     const tx = { $executeRaw: vi.fn().mockResolvedValue(0) } as unknown as Prisma.TransactionClient;
     const actor = { admin: true, tenantId: "synthetic" } as Parameters<typeof assertManualCatalogSelections>[0];

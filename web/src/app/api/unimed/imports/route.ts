@@ -2,14 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { readAddressWorkbook, UnimedWorkbookError } from "@/lib/unimed/workbook-processing";
 import { readMultipartBody } from "@/lib/api/multipart";
-import {
-  enforcePersistentRateLimit,
-  jsonError,
-  methodNotAllowed,
-  requireContentType,
-  requireMaxContentLength,
-  requireSameOrigin,
-} from "@/lib/api/security";
+import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import {
   parseAddressRows,
@@ -19,32 +12,21 @@ import {
   UNIMED_IMPORT_LIMITS,
   type UnimedImportFile,
 } from "@/lib/unimed/importer";
-import {
-  publishUnimedImport,
-  UnimedPublishError,
-} from "@/lib/unimed/publisher";
+import { publishUnimedImport, UnimedPublishError } from "@/lib/unimed/publisher";
 import { unimedCompetencySchema, zodIssueDetails } from "@/lib/unimed/schema";
 
 export const runtime = "nodejs";
 
 const MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024;
-const MAX_REQUEST_BYTES =
-  UNIMED_IMPORT_LIMITS.maxTotalBytes + MAX_MULTIPART_OVERHEAD_BYTES;
+const MAX_REQUEST_BYTES = UNIMED_IMPORT_LIMITS.maxTotalBytes + MAX_MULTIPART_OVERHEAD_BYTES;
 const MAX_PARSED_ROWS = 250_000;
 
 function isUploadedFile(value: FormDataEntryValue): value is File {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "arrayBuffer" in value &&
-    "name" in value &&
-    "size" in value &&
-    "type" in value
-  );
+  return typeof value === "object" && value !== null && "arrayBuffer" in value && "name" in value && "size" in value && "type" in value;
 }
 
 function optionalFiles(entries: FormDataEntryValue[]): File[] | null {
-  if (entries.some((entry) => !isUploadedFile(entry) || entry.size === 0)) {
+  if (entries.some(entry => !isUploadedFile(entry) || entry.size === 0)) {
     return null;
   }
 
@@ -104,10 +86,7 @@ export async function POST(request: Request) {
     return contentTypeError;
   }
 
-  const contentLengthError = requireMaxContentLength(
-    request,
-    MAX_REQUEST_BYTES,
-  );
+  const contentLengthError = requireMaxContentLength(request, MAX_REQUEST_BYTES);
   if (contentLengthError) {
     return contentLengthError;
   }
@@ -115,11 +94,7 @@ export async function POST(request: Request) {
   const multipart = await readMultipartBody(request, MAX_REQUEST_BYTES);
   if (!multipart.ok) {
     if (multipart.response.status === 413) return multipart.response;
-    return jsonError(
-      400,
-      "UNIMED_MULTIPART_INVALID",
-      "Não foi possível ler os arquivos enviados.",
-    );
+    return jsonError(400, "UNIMED_MULTIPART_INVALID", "Não foi possível ler os arquivos enviados.");
   }
   const formData = multipart.data;
 
@@ -128,12 +103,7 @@ export async function POST(request: Request) {
     month: Number(formData.get("month")),
   });
   if (!competency.success) {
-    return jsonError(
-      400,
-      "UNIMED_COMPETENCY_INVALID",
-      "Informe uma competência válida.",
-      zodIssueDetails(competency.error),
-    );
+    return jsonError(400, "UNIMED_COMPETENCY_INVALID", "Informe uma competência válida.", zodIssueDetails(competency.error));
   }
 
   const beneficiaryFiles = optionalFiles(formData.getAll("beneficiaryFiles"));
@@ -143,88 +113,59 @@ export async function POST(request: Request) {
     !beneficiaryFiles ||
     !invoiceFiles ||
     addressEntries.length > 1 ||
-    addressEntries.some(
-      (entry) => !isUploadedFile(entry) || entry.size === 0,
-    ) ||
-    (beneficiaryFiles.length === 0 &&
-      invoiceFiles.length === 0 &&
-      addressEntries.length === 0)
+    addressEntries.some(entry => !isUploadedFile(entry) || entry.size === 0) ||
+    (beneficiaryFiles.length === 0 && invoiceFiles.length === 0 && addressEntries.length === 0)
   ) {
-    return jsonError(
-      400,
-      "UNIMED_FILES_REQUIRED",
-      "Envie ao menos uma fonte válida: beneficiários, faturas ou endereços.",
-    );
+    return jsonError(400, "UNIMED_FILES_REQUIRED", "Envie ao menos uma fonte válida: beneficiários, faturas ou endereços.");
   }
 
   const addressFile = addressEntries[0] as File | undefined;
   const csvFileCount = beneficiaryFiles.length + invoiceFiles.length;
-  const allFiles = [
-    ...beneficiaryFiles,
-    ...invoiceFiles,
-    ...(addressFile ? [addressFile] : []),
-  ];
+  const allFiles = [...beneficiaryFiles, ...invoiceFiles, ...(addressFile ? [addressFile] : [])];
   const totalBytes = allFiles.reduce((total, file) => total + file.size, 0);
   if (
     csvFileCount > UNIMED_IMPORT_LIMITS.maxFiles ||
-    allFiles.some((file) => file.size > UNIMED_IMPORT_LIMITS.maxFileBytes) ||
+    allFiles.some(file => file.size > UNIMED_IMPORT_LIMITS.maxFileBytes) ||
     totalBytes > UNIMED_IMPORT_LIMITS.maxTotalBytes
   ) {
-    return jsonError(
-      413,
-      "UNIMED_IMPORT_TOO_LARGE",
-      "O conjunto de arquivos excede o limite seguro da importação.",
-    );
+    return jsonError(413, "UNIMED_IMPORT_TOO_LARGE", "O conjunto de arquivos excede o limite seguro da importação.");
   }
 
   if (addressFile && !addressFile.name.toLowerCase().endsWith(".xlsx")) {
-    return jsonError(
-      400,
-      "UNIMED_ADDRESS_FILE_INVALID",
-      "A base de endereços deve ser uma planilha XLSX.",
-    );
+    return jsonError(400, "UNIMED_ADDRESS_FILE_INVALID", "A base de endereços deve ser uma planilha XLSX.");
   }
 
   try {
     const [beneficiaryInputs, invoiceInputs, addressBytes] = await Promise.all([
       Promise.all(
-        beneficiaryFiles.map(async (file): Promise<UnimedImportFile> => ({
-          name: file.name,
-          bytes: Buffer.from(await file.arrayBuffer()),
-        })),
+        beneficiaryFiles.map(
+          async (file): Promise<UnimedImportFile> => ({
+            name: file.name,
+            bytes: Buffer.from(await file.arrayBuffer()),
+          }),
+        ),
       ),
       Promise.all(
-        invoiceFiles.map(async (file): Promise<UnimedImportFile> => ({
-          name: file.name,
-          bytes: Buffer.from(await file.arrayBuffer()),
-        })),
+        invoiceFiles.map(
+          async (file): Promise<UnimedImportFile> => ({
+            name: file.name,
+            bytes: Buffer.from(await file.arrayBuffer()),
+          }),
+        ),
       ),
-      addressFile
-        ? addressFile.arrayBuffer().then(Buffer.from)
-        : Promise.resolve(null),
+      addressFile ? addressFile.arrayBuffer().then(Buffer.from) : Promise.resolve(null),
     ]);
 
-    const beneficiaries = beneficiaryInputs.length
-      ? parseBeneficiaryCsvFiles(beneficiaryInputs)
-      : undefined;
-    const invoiceItems = invoiceInputs.length
-      ? parseInvoiceCsvFiles(invoiceInputs)
-      : undefined;
+    const beneficiaries = beneficiaryInputs.length ? parseBeneficiaryCsvFiles(beneficiaryInputs) : undefined;
+    const invoiceItems = invoiceInputs.length ? parseInvoiceCsvFiles(invoiceInputs) : undefined;
     let addresses: ReturnType<typeof parseAddressRows> | undefined;
     if (addressFile && addressBytes) {
       const rows = await readAddressWorkbook(addressBytes, request.signal);
       addresses = parseAddressRows(addressFile.name, rows);
     }
-    const parsedRows =
-      (beneficiaries?.rows.length ?? 0) +
-      (invoiceItems?.rows.length ?? 0) +
-      (addresses?.rows.length ?? 0);
+    const parsedRows = (beneficiaries?.rows.length ?? 0) + (invoiceItems?.rows.length ?? 0) + (addresses?.rows.length ?? 0);
     if (parsedRows > MAX_PARSED_ROWS) {
-      return jsonError(
-        413,
-        "UNIMED_IMPORT_TOO_LARGE",
-        "A importação excede o limite seguro de registros.",
-      );
+      return jsonError(413, "UNIMED_IMPORT_TOO_LARGE", "A importação excede o limite seguro de registros.");
     }
 
     const published = await publishUnimedImport({
@@ -236,10 +177,7 @@ export async function POST(request: Request) {
       invoiceItems,
       addresses,
     });
-    const response = NextResponse.json(
-      { import: published },
-      { status: published.idempotent ? 200 : 201 },
-    );
+    const response = NextResponse.json({ import: published }, { status: published.idempotent ? 200 : 201 });
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (error) {
@@ -248,11 +186,7 @@ export async function POST(request: Request) {
     }
 
     if (error instanceof UnimedPublishError) {
-      return jsonError(
-        publishErrorStatus(error.code),
-        error.code,
-        publishErrorMessage(error),
-      );
+      return jsonError(publishErrorStatus(error.code), error.code, publishErrorMessage(error));
     }
 
     if (error instanceof UnimedImportValidationError) {
@@ -263,15 +197,8 @@ export async function POST(request: Request) {
     console.error("Unexpected Unimed import failure", {
       correlationId,
       errorType: error instanceof Error ? error.name : "UnknownError",
-      databaseCode:
-        error instanceof Prisma.PrismaClientKnownRequestError
-          ? error.code
-          : undefined,
+      databaseCode: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
     });
-    return jsonError(
-      503,
-      "UNIMED_IMPORT_FAILED",
-      `Não foi possível concluir a importação. Tente novamente. Código: ${correlationId}`,
-    );
+    return jsonError(503, "UNIMED_IMPORT_FAILED", `Não foi possível concluir a importação. Tente novamente. Código: ${correlationId}`);
   }
 }

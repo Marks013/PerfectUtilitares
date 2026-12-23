@@ -5,16 +5,19 @@ import { assertGenerationRosterReady } from "./generation/generation-readiness";
 import { carryMonthlyConfiguration } from "./monthly/monthly-creation";
 import type { EscalaInput } from "./types";
 
-const draft = (hours: 40 | 42 | 44, generationMode?: EscalaInput["generationMode"]): EscalaInput =>
-  ({ ...newInput("11", "Loja", "2026-11", hours), generationMode });
+const draft = (hours: 40 | 42 | 44, generationMode?: EscalaInput["generationMode"]): EscalaInput => ({
+  ...newInput("11", "Loja", "2026-11", hours),
+  generationMode,
+});
 
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("jornada de 42 horas sem sugestão de horários", () => {
   it("recusa antes do cálculo os modos que sugerem horários e mantém a geração de folgas", () => {
     for (const mode of [undefined, "DAYS_AND_HOURS", "HOURS_ONLY"] as const) {
-      expect(() => assertGenerationRosterReady(draft(42, mode)))
-        .toThrow(expect.objectContaining({ status: 422, code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
+      expect(() => assertGenerationRosterReady(draft(42, mode))).toThrow(expect.objectContaining({ status: 422, code: "ESCALA_CLOCK_SUGGESTION_DISABLED" }));
     }
     expect(() => assertGenerationRosterReady(draft(42, "REST_ONLY"))).not.toThrow();
     expect(() => assertGenerationRosterReady(draft(44, "DAYS_AND_HOURS"))).not.toThrow();
@@ -41,10 +44,11 @@ describe("jornada de 42 horas sem sugestão de horários", () => {
 
   it("o mês seguinte de um planejamento de 42h herda a jornada e passa a sugerir só folgas", () => {
     const target = newInput("11", "Loja", "2027-01", 40);
-    expect(carryMonthlyConfiguration(target, { ...draft(42, "DAYS_AND_HOURS"), visibleMonth: "2026-12" }))
-      .toMatchObject({ defaultWeeklyHours: 42, generationMode: "REST_ONLY" });
-    expect(carryMonthlyConfiguration(target, { ...draft(44, "DAYS_AND_HOURS"), visibleMonth: "2026-12" }).generationMode)
-      .toBe("DAYS_AND_HOURS");
+    expect(carryMonthlyConfiguration(target, { ...draft(42, "DAYS_AND_HOURS"), visibleMonth: "2026-12" })).toMatchObject({
+      defaultWeeklyHours: 42,
+      generationMode: "REST_ONLY",
+    });
+    expect(carryMonthlyConfiguration(target, { ...draft(44, "DAYS_AND_HOURS"), visibleMonth: "2026-12" }).generationMode).toBe("DAYS_AND_HOURS");
   });
 
   it("a jornada de 44h não é mais oferecida, mas um registro antigo de 44h continua visível", () => {

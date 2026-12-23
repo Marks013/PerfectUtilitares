@@ -17,23 +17,33 @@ const issueKey = ({ code, employeeId, date, periodStart, periodEnd, message }: E
 export function compareMunicipalHolidayDraft(saved: EscalaInput, projected: EscalaInput) {
   const before = applyLocalHolidayCalendar(saved).policy;
   const after = projected.policy;
-  const oldDates = new Set(before.holidayDates), newDates = new Set(after.holidayDates);
-  const oldClosed = new Set(before.closedDates), newClosed = new Set(after.closedDates);
-  const oldMarks = operationalClosedHolidayDates({ ...saved, policy: before }), newMarks = operationalClosedHolidayDates(projected);
-  const authorizedBefore = new Set(before.authorizedHolidayDates), authorizedAfter = new Set(after.authorizedHolidayDates);
+  const oldDates = new Set(before.holidayDates),
+    newDates = new Set(after.holidayDates);
+  const oldClosed = new Set(before.closedDates),
+    newClosed = new Set(after.closedDates);
+  const oldMarks = operationalClosedHolidayDates({ ...saved, policy: before }),
+    newMarks = operationalClosedHolidayDates(projected);
+  const authorizedBefore = new Set(before.authorizedHolidayDates),
+    authorizedAfter = new Set(after.authorizedHolidayDates);
   const dates = dateRange(saved.startDate, saved.endDate).flatMap(date => {
-    const initial = state(oldDates, oldClosed, date), target = state(newDates, newClosed, date);
+    const initial = state(oldDates, oldClosed, date),
+      target = state(newDates, newClosed, date);
     return initial !== target || oldMarks.has(date) !== newMarks.has(date) || authorizedBefore.has(date) !== authorizedAfter.has(date)
-      ? [{ date, before: initial, after: target }] : [];
+      ? [{ date, before: initial, after: target }]
+      : [];
   });
   const operational = new Set(operationalDates(saved));
   const { holidays, municipality } = holidayCalendarFor(projected);
   const names = new Map<string, string>();
   for (const { date, name } of holidays) if (!names.has(date)) names.set(date, name);
-  const calendar = [...newDates].sort().filter(date => operational.has(date)).map(date => ({
-    date, name: names.get(date) ?? "Feriado cadastrado",
-    state: newClosed.has(date) ? "CLOSED" as const : "OPEN" as const,
-  }));
+  const calendar = [...newDates]
+    .sort()
+    .filter(date => operational.has(date))
+    .map(date => ({
+      date,
+      name: names.get(date) ?? "Feriado cadastrado",
+      state: newClosed.has(date) ? ("CLOSED" as const) : ("OPEN" as const),
+    }));
   return { after, calendar, dates, municipality, newClosed, newMarks, oldMarks, operational };
 }
 
@@ -46,16 +56,24 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, impact: ReturnType
   const identity = new Set<string>();
   function conflict(date: string, reason: string) {
     const id = JSON.stringify([date, reason]);
-    if (!identity.has(id)) { identity.add(id); conflicts.push({ date, reason }); }
+    if (!identity.has(id)) {
+      identity.add(id);
+      conflicts.push({ date, reason });
+    }
   }
   const affected = new Set(dates.map(change => change.date));
   const shifts = new Map(context.shifts.map(shift => [shift.id, shift]));
-  const marks = new Map([...context.employees.flatMap(person => [...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])]),
-    ...context.assignments].map(day => [key(day), day]));
+  const marks = new Map(
+    [
+      ...context.employees.flatMap(person => [...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])]),
+      ...context.assignments,
+    ].map(day => [key(day), day]),
+  );
   const marksByDate = new Map<string, EscalaAssignment[]>();
   for (const mark of marks.values()) {
     const days = marksByDate.get(mark.date);
-    if (days) days.push(mark); else marksByDate.set(mark.date, [mark]);
+    if (days) days.push(mark);
+    else marksByDate.set(mark.date, [mark]);
   }
   for (const { date, before: initial, after: target } of dates) {
     if (!operational.has(date)) conflict(date, "Dia fora do recorte editável da escala. O histórico foi preservado.");
@@ -63,20 +81,25 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, impact: ReturnType
       conflict(date, "Há cobertura obrigatória cadastrada neste dia. Confira a configuração antes de fechar.");
     }
     for (const mark of marksByDate.get(date) ?? []) {
-        if (target === "CLOSED" && (mark.kind === "WORK" || mark.kind === "DUTY")) {
-          conflict(date, mark.locked !== false || mark.monthlyCarry
+      if (target === "CLOSED" && (mark.kind === "WORK" || mark.kind === "DUTY")) {
+        conflict(
+          date,
+          mark.locked !== false || mark.monthlyCarry
             ? "Há trabalho protegido neste dia. Revise a marcação sem remover a proteção automaticamente."
-            : "Há trabalho salvo neste dia. Confira a marcação antes de fechar a loja.");
-        }
-        if (target === "CLOSED" && mark.kind === "OFF" && newMarks.has(date) && !oldMarks.has(date)) {
-          conflict(date, "Há folga salva neste dia. Confira a coincidência; a folga não foi substituída.");
-        }
-        if ((initial === "CLOSED" && target !== "CLOSED" || oldMarks.has(date) && !newMarks.has(date)) && mark.kind === "HOLIDAY") {
-          conflict(date, "Há feriado fechado marcado na grade. Revise o dia antes de reabrir; nenhum horário será presumido.");
-        }
+            : "Há trabalho salvo neste dia. Confira a marcação antes de fechar a loja.",
+        );
+      }
+      if (target === "CLOSED" && mark.kind === "OFF" && newMarks.has(date) && !oldMarks.has(date)) {
+        conflict(date, "Há folga salva neste dia. Confira a coincidência; a folga não foi substituída.");
+      }
+      if (((initial === "CLOSED" && target !== "CLOSED") || (oldMarks.has(date) && !newMarks.has(date))) && mark.kind === "HOLIDAY") {
+        conflict(date, "Há feriado fechado marcado na grade. Revise o dia antes de reabrir; nenhum horário será presumido.");
+      }
     }
-    if (target === "CLOSED" && marksByDate.get(addDays(date, -1))?.some(mark => mark.kind === "WORK"
-      && shifts.get(mark.shiftId ?? "")?.segments.some(segment => segment.end > 1440))) {
+    if (
+      target === "CLOSED" &&
+      marksByDate.get(addDays(date, -1))?.some(mark => mark.kind === "WORK" && shifts.get(mark.shiftId ?? "")?.segments.some(segment => segment.end > 1440))
+    ) {
       conflict(date, "Uma jornada do dia anterior entra neste fechamento. Confira a virada de dia.");
     }
   }
@@ -85,10 +108,13 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, impact: ReturnType
     ? missingClosedHolidayAssignments({ ...context, policy: after }).filter(day => affected.has(day.date) && !marks.has(key(day)))
     : [];
   const demands = saved.demands.filter(demand => !(demand.estimated && affected.has(demand.date) && newClosed.has(demand.date)));
-  const input: EscalaInput = { ...saved, policy: after, demands,
-    assignments: additions.length ? [...saved.assignments, ...additions] : saved.assignments };
+  const input: EscalaInput = { ...saved, policy: after, demands, assignments: additions.length ? [...saved.assignments, ...additions] : saved.assignments };
   if (!conflicts.length) {
-    const oldIssues = new Set(validateSavedEscala(context).issues.filter(issue => issue.severity !== "WARNING").map(issueKey));
+    const oldIssues = new Set(
+      validateSavedEscala(context)
+        .issues.filter(issue => issue.severity !== "WARNING")
+        .map(issueKey),
+    );
     const checked = { ...context, policy: after, demands, assignments: [...context.assignments, ...additions] };
     for (const issue of validateSavedEscala(checked).issues) {
       if (issue.severity === "WARNING" || oldIssues.has(issueKey(issue))) continue;

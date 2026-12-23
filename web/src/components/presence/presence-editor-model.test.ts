@@ -4,9 +4,7 @@ import { parsePresenceTheme } from "@/lib/presence/theme";
 import { applyTemplate, templateData, templateUpdate } from "@/lib/presence/invitation-template";
 import { presenceStateContractSchema } from "@/lib/presence/public-contract";
 import type { PresenceEventDetail } from "./presence-admin-model";
-import {
-  applyDesign, eventInstant, eventLocalTime, invitationDesigns, invitationDraft, invitationPayload, validateInvitation,
-} from "./presence-editor-model";
+import { applyDesign, eventInstant, eventLocalTime, invitationDesigns, invitationDraft, invitationPayload, validateInvitation } from "./presence-editor-model";
 
 const original = {
   id: "event-1",
@@ -24,15 +22,22 @@ const original = {
 describe("editor de convites", () => {
   it("reutiliza só a aparência por padrão, inclusive foto e enquadramento, sem trocar textos e contato", () => {
     const draft = invitationDraft(original);
-    const theme = { ...draft.theme, zoom: 180, focusX: 39, focusY: 0,
-      signature: "Família", whatsappPhone: "5544999999000", coverPhotoId: "cmockvalidphoto1234567890" };
+    const theme = {
+      ...draft.theme,
+      zoom: 180,
+      focusX: 39,
+      focusY: 0,
+      signature: "Família",
+      whatsappPhone: "5544999999000",
+      coverPhotoId: "cmockvalidphoto1234567890",
+    };
     const data = templateData({ ...draft, theme }, "Jardim", false);
     const model = templateUpdate.parse({ ...data, id: "cmocktemplate123456789012", updatedAt: "2026-12-01T00:00:00.000Z" });
     expect(model.content).toBeNull();
     expect(model.theme.whatsappPhone).toBeUndefined();
-    expect(applyTemplate({ ...draft.theme, signature: "Outro", whatsappPhone: "5544999998888" }, model))
-      .toMatchObject({ theme: { zoom: 180, focusX: 39, focusY: 0, coverPhotoId: theme.coverPhotoId,
-        signature: "Outro", whatsappPhone: "5544999998888" } });
+    expect(applyTemplate({ ...draft.theme, signature: "Outro", whatsappPhone: "5544999998888" }, model)).toMatchObject({
+      theme: { zoom: 180, focusX: 39, focusY: 0, coverPhotoId: theme.coverPhotoId, signature: "Outro", whatsappPhone: "5544999998888" },
+    });
     const full = templateData({ ...draft, theme }, "Completo", true);
     expect(full.content).toEqual({ description: original.description, venueName: "", venueAddress: "" });
     expect(full.theme.signature).toBe("Família");
@@ -50,15 +55,20 @@ describe("editor de convites", () => {
       expect(presenceEventUpdateSchema.safeParse({ theme: { ...theme, ...invalid } }).success).toBe(false);
     }
   });
-  it.each(invitationDesigns)("mantém os textos e o modelo $name do cadastro à visualização", (design) => {
+  it.each(invitationDesigns)("mantém os textos e o modelo $name do cadastro à visualização", design => {
     const draft = invitationDraft(original);
     draft.theme = applyDesign({ ...draft.theme, signature: "Até lá!", dressCode: "Social", directions: "Entrada lateral" }, design);
     const creation = presenceEventCreateSchema.parse(invitationPayload(draft));
     const stored = parsePresenceTheme(JSON.parse(JSON.stringify(creation.theme)));
     expect(stored).toEqual(draft.theme);
     expect(presenceStateContractSchema.shape.event.shape.theme.parse(stored)).toMatchObject({
-      welcomeTitle: "Um encontro", dressCode: "Social", signature: "Até lá!", directions: "Entrada lateral",
-      accent: design.accent, cover: design.cover, layout: design.layout,
+      welcomeTitle: "Um encontro",
+      dressCode: "Social",
+      signature: "Até lá!",
+      directions: "Entrada lateral",
+      accent: design.accent,
+      cover: design.cover,
+      layout: design.layout,
     });
     expect(stored).not.toHaveProperty("name");
   });
@@ -86,8 +96,13 @@ describe("editor de convites", () => {
     const copy = invitationDraft(original, true, Date.parse("2027-01-01T18:00:00Z"));
     const payload = invitationPayload(copy);
     expect(payload).toMatchObject({
-      status: "DRAFT", title: "Chalé do Lago (cópia)", eventSlug: "chale-do-lago-copia",
-      startsAt: "2027-01-31T21:00:00.000Z", reminderAt: null, retentionUntil: null, theme: original.theme,
+      status: "DRAFT",
+      title: "Chalé do Lago (cópia)",
+      eventSlug: "chale-do-lago-copia",
+      startsAt: "2027-01-31T21:00:00.000Z",
+      reminderAt: null,
+      retentionUntil: null,
+      theme: original.theme,
     });
     expect(payload).not.toHaveProperty("guests");
     expect(payload).not.toHaveProperty("gifts");

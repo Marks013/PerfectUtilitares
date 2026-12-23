@@ -9,8 +9,9 @@ import type { JornadaHistory } from "./use-jornada-history";
 
 export function JornadaHistorySection({ history, hasAccount, validating }: { history: JornadaHistory; hasAccount: boolean; validating: boolean }) {
   const { confirm, dialog } = useConfirm();
-  const { items, filtered, visible, selection, selectionMode, bulkMode, selectedCount, selectedValid, selectedIds, exportPdf, clearAll, deleteSelected } = history;
-  const validCount = items.filter((item) => item.valido).length;
+  const { items, filtered, visible, selection, selectionMode, bulkMode, selectedCount, selectedValid, selectedIds, exportPdf, clearAll, deleteSelected } =
+    history;
+  const validCount = items.filter(item => item.valido).length;
   const deleting = clearAll.isPending || deleteSelected.isPending;
   return (
     <section className="jornada-history-panel">
@@ -80,11 +81,7 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
           disabled={(items.length === 0 && selectedIds.length === 0) || deleting || validating || exportPdf.isPending}
           className="jornada-danger-button"
         >
-          {deleting ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Trash2 className="size-4" aria-hidden="true" />
-          )}
+          {deleting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Trash2 className="size-4" aria-hidden="true" />}
           {selectedIds.length > 0 ? "Excluir selecionados" : "Limpar meu histórico"}
         </button>
       </div>
@@ -136,55 +133,55 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
             <h3>Dados para Alteração de Jornada</h3>
             <p>Adicione uma ou mais pessoas para cada horário selecionado.</p>
           </div>
-          {selectedValid.map((item) => (
-              <div key={item.key} className="jornada-pdf-editor__card">
-                <div className="jornada-pdf-editor__card-head">
-                  <div>
-                    <p>{item.horarios}</p>
-                    <small>Código: {item.codigo ?? "-"}</small>
-                  </div>
-                  <button type="button" onClick={() => history.addPerson(item.key)} className="jornada-ghost-button">
-                    Adicionar pessoa
-                  </button>
+          {selectedValid.map(item => (
+            <div key={item.key} className="jornada-pdf-editor__card">
+              <div className="jornada-pdf-editor__card-head">
+                <div>
+                  <p>{item.horarios}</p>
+                  <small>Código: {item.codigo ?? "-"}</small>
                 </div>
-                <div className="jornada-pdf-people">
-                  {(selection[item.key] ?? []).map((person, index) => (
-                    <div key={person.localId} className="jornada-pdf-person">
-                      <label>
-                        Nome
-                        <input
-                          value={person.nome}
-                          onChange={(event) => history.updatePerson(item.key, person.localId, "nome", event.target.value)}
-                          className="jornada-compact-input"
-                          placeholder={`Pessoa ${index + 1}`}
-                        />
-                      </label>
-                      <label>
-                        Matrícula (opcional)
-                        <input
-                          value={person.matricula}
-                          onChange={(event) => history.updatePerson(item.key, person.localId, "matricula", event.target.value)}
-                          className="jornada-compact-input"
-                          placeholder="Matrícula"
-                        />
-                      </label>
-                      <label>
-                        Data de alteração
-                        <input
-                          type="date"
-                          value={person.dataAlteracao}
-                          onChange={(event) => history.updatePerson(item.key, person.localId, "dataAlteracao", event.target.value)}
-                          className="jornada-compact-input"
-                        />
-                      </label>
-                      <button type="button" onClick={() => history.removePerson(item.key, person.localId)} className="jornada-ghost-button self-end">
-                        Remover
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                <button type="button" onClick={() => history.addPerson(item.key)} className="jornada-ghost-button">
+                  Adicionar pessoa
+                </button>
               </div>
-            ))}
+              <div className="jornada-pdf-people">
+                {(selection[item.key] ?? []).map((person, index) => (
+                  <div key={person.localId} className="jornada-pdf-person">
+                    <label>
+                      Nome
+                      <input
+                        value={person.nome}
+                        onChange={event => history.updatePerson(item.key, person.localId, "nome", event.target.value)}
+                        className="jornada-compact-input"
+                        placeholder={`Pessoa ${index + 1}`}
+                      />
+                    </label>
+                    <label>
+                      Matrícula (opcional)
+                      <input
+                        value={person.matricula}
+                        onChange={event => history.updatePerson(item.key, person.localId, "matricula", event.target.value)}
+                        className="jornada-compact-input"
+                        placeholder="Matrícula"
+                      />
+                    </label>
+                    <label>
+                      Data de alteração
+                      <input
+                        type="date"
+                        value={person.dataAlteracao}
+                        onChange={event => history.updatePerson(item.key, person.localId, "dataAlteracao", event.target.value)}
+                        className="jornada-compact-input"
+                      />
+                    </label>
+                    <button type="button" onClick={() => history.removePerson(item.key, person.localId)} className="jornada-ghost-button self-end">
+                      Remover
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       ) : null}
       {history.query.isLoading ? (
@@ -193,9 +190,13 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
         <div className="jornada-history-list">
           <label className="jornada-history-select-all">
             <input type="checkbox" checked={history.allVisibleSelected} onChange={history.toggleAllVisible} disabled={history.selectableVisible.length === 0} />
-            {bulkMode === "valid" ? "Selecionar válidas exibidas" : bulkMode === "invalid" ? "Selecionar erros exibidos" : "Selecione um item para definir o tipo"}
+            {bulkMode === "valid"
+              ? "Selecionar válidas exibidas"
+              : bulkMode === "invalid"
+                ? "Selecionar erros exibidos"
+                : "Selecione um item para definir o tipo"}
           </label>
-          {visible.map((item) => {
+          {visible.map(item => {
             const Icon = item.valido ? CheckCircle2 : AlertTriangle;
             const primaryMessage = getPrimaryMessage(item.mensagem);
             const secondaryMessages = getSecondaryMessages(item.mensagem);
@@ -224,7 +225,7 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
                     <details className="jornada-history-details">
                       <summary>Ver detalhes do diagnóstico</summary>
                       <ul>
-                        {secondaryMessages.map((line) => (
+                        {secondaryMessages.map(line => (
                           <li key={line}>{line}</li>
                         ))}
                       </ul>
@@ -243,12 +244,7 @@ export function JornadaHistorySection({ history, hasAccount, validating }: { his
                 Página {history.page} de {history.pageCount}
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => history.setPage(history.page - 1)}
-                  disabled={history.page === 1}
-                  className="jornada-ghost-button"
-                >
+                <button type="button" onClick={() => history.setPage(history.page - 1)} disabled={history.page === 1} className="jornada-ghost-button">
                   Anterior
                 </button>
                 <button

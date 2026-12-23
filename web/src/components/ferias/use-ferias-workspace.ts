@@ -4,10 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { triggerDownload } from "../download-blob";
-import {
-  type FeriasAnalysis, type FeriasChoice,
-  operationErrorMessage, validateVacationFile,
-} from "./ferias-contract";
+import { type FeriasAnalysis, type FeriasChoice, operationErrorMessage, validateVacationFile } from "./ferias-contract";
 import { FeriasRefusal, requestFerias, type FeriasOperation, type FeriasRequest } from "./ferias-requests";
 
 type Download = { url: string; name: string };
@@ -34,7 +31,9 @@ export function useFeriasWorkspace() {
   useEffect(() => {
     if (!download) return;
     // Keep a consumed link alive while the browser starts its download.
-    return () => { globalThis.setTimeout(() => URL.revokeObjectURL(download.url), 60_000); };
+    return () => {
+      globalThis.setTimeout(() => URL.revokeObjectURL(download.url), 60_000);
+    };
   }, [download]);
 
   function invalidate() {
@@ -57,8 +56,8 @@ export function useFeriasWorkspace() {
   function choose(row: number, field: "holderId" | "loanIdentity", value: string) {
     invalidate();
     const previous = getValues("choices");
-    const choice = { ...previous.find((item) => item.row === row), row, [field]: value || undefined };
-    setValue("choices", [...previous.filter((item) => item.row !== row), choice]);
+    const choice = { ...previous.find(item => item.row === row), row, [field]: value || undefined };
+    setValue("choices", [...previous.filter(item => item.row !== row), choice]);
     setStale(true);
     setDownload(null);
     setError(null);
@@ -84,8 +83,11 @@ export function useFeriasWorkspace() {
     }, TIMEOUT_MS);
     try {
       const answer = await request.mutateAsync({
-        operation, file: selected, choices: getValues("choices"),
-        revision: reviewed?.revision, signal: controller.signal,
+        operation,
+        file: selected,
+        choices: getValues("choices"),
+        revision: reviewed?.revision,
+        signal: controller.signal,
       });
       if (controller.signal.aborted) return null;
       if (answer.operation === "analisar") {

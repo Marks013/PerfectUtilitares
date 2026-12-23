@@ -17,8 +17,10 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("Reajuste module suspension", () => {
   it.each([
-    ["/reajuste-salarial", "GET"], ["/reajuste-salarial/acesso?next=%2Freajuste-salarial", "GET"],
-    ["/reajuste-salarial/relatorio.pdf", "HEAD"], ["/api/reajuste-salarial/access/session", "POST"],
+    ["/reajuste-salarial", "GET"],
+    ["/reajuste-salarial/acesso?next=%2Freajuste-salarial", "GET"],
+    ["/reajuste-salarial/relatorio.pdf", "HEAD"],
+    ["/api/reajuste-salarial/access/session", "POST"],
     ["/api/reajuste-salarial/access/session", "DELETE"],
   ])("blocks %s (%s) before the request reaches its handler", async (path, method) => {
     const url = `https://example.test${path}`;
@@ -33,8 +35,11 @@ describe("Reajuste module suspension", () => {
 
   // Envios de arquivo ficam fora do proxy, que cortaria o corpo em 10 MB: cada rota confere o módulo.
   it.each([
-    ["gerar", gerar], ["eventos/analisar", analisarEventos], ["eventos/gerar", gerarEventos],
-    ["reajuste/analisar", analisarReajuste], ["reajuste/gerar", gerarReajuste],
+    ["gerar", gerar],
+    ["eventos/analisar", analisarEventos],
+    ["eventos/gerar", gerarEventos],
+    ["reajuste/analisar", analisarReajuste],
+    ["reajuste/gerar", gerarReajuste],
   ])("a rota %s recusa o envio com o módulo desativado", async (path, handler) => {
     const url = `https://example.test/api/reajuste-salarial/${path}`;
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
@@ -43,20 +48,17 @@ describe("Reajuste module suspension", () => {
     expect(await response.json()).toMatchObject({ code: "REAJUSTE_DISABLED" });
   });
 
-  it.each(["/api/unimed/imports", "/api/unimed/imports/payroll-loans", "/api/fotos/lote"])(
-    "não deixa o proxy cortar o envio de %s", path => {
-      expect(unstable_doesMiddlewareMatch({ config, url: `https://example.test${path}` })).toBe(false);
-    },
-  );
+  it.each(["/api/unimed/imports", "/api/unimed/imports/payroll-loans", "/api/fotos/lote"])("não deixa o proxy cortar o envio de %s", path => {
+    expect(unstable_doesMiddlewareMatch({ config, url: `https://example.test${path}` })).toBe(false);
+  });
 
-  it.each(["/api/unimed/configuration", "/api/fotos/processar", "/api/reajuste-salarial/access/session", "/api/fotos/lotes"])(
-    "mantém o proxy em %s", path => {
-      expect(unstable_doesMiddlewareMatch({ config, url: `https://example.test${path}` })).toBe(true);
-    },
-  );
+  it.each(["/api/unimed/configuration", "/api/fotos/processar", "/api/reajuste-salarial/access/session", "/api/fotos/lotes"])("mantém o proxy em %s", path => {
+    expect(unstable_doesMiddlewareMatch({ config, url: `https://example.test${path}` })).toBe(true);
+  });
 
   it.each(["/escala", "/api/escalas", "/unimed", "/api/unimed", "/pdf", "/api/pdf/jobs", "/jornada/validar", "/api/reajuste-salarial-outro"])(
-    "keeps %s outside the suspension", path => {
+    "keeps %s outside the suspension",
+    path => {
       expect(proxy(new NextRequest(`https://example.test${path}`)).headers.get("x-middleware-next")).toBe("1");
     },
   );

@@ -5,8 +5,8 @@ import { GenerationModeOption } from "./generation-mode-option";
 import { newInput } from "../workspace/workspace-model";
 
 describe("opção de geração na jornada de 42 horas", () => {
-  const render = (input: EscalaInput, readOnly = false) => renderToStaticMarkup(
-    <GenerationModeOption input={input} disabled={false} readOnly={readOnly} onChange={vi.fn()} />);
+  const render = (input: EscalaInput, readOnly = false) =>
+    renderToStaticMarkup(<GenerationModeOption input={input} disabled={false} readOnly={readOnly} onChange={vi.fn()} />);
 
   it("esconde a sugestão de horários e mantém só a geração de folgas", () => {
     const html = render(newInput("11", "Loja", "2026-11", 42));

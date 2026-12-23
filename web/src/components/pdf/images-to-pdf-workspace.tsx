@@ -1,33 +1,9 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import {
-  arrayMove,
-  rectSortingStrategy,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-} from "@dnd-kit/sortable";
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  ArrowLeft,
-  Check,
-  Download,
-  GripVertical,
-  ImagePlus,
-  Loader2,
-  Upload,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Check, Download, GripVertical, ImagePlus, Loader2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { type FileRejection, useDropzone } from "react-dropzone";
@@ -36,10 +12,7 @@ import { JPG_TO_PDF_PRINT_DPI, type JpgToPdfImageMode } from "@/lib/pdf/constant
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
-import {
-  getImageBatchCapacityError,
-  MAX_JPG_TO_PDF_IMAGES,
-} from "./images-to-pdf-workspace-model";
+import { getImageBatchCapacityError, MAX_JPG_TO_PDF_IMAGES } from "./images-to-pdf-workspace-model";
 import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { triggerDownload } from "../download-blob";
 import { readApiError } from "./pdf-client";
@@ -69,50 +42,17 @@ type JobResponse = {
   artifacts: Array<JobOutput | { id: string; kind: string }>;
 };
 
-function SortableImage({
-  item,
-  index,
-  locked,
-  onRemove,
-}: {
-  item: ImageItem;
-  index: number;
-  locked: boolean;
-  onRemove: (id: string) => void;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: item.id, disabled: locked });
+function SortableImage({ item, index, locked, onRemove }: { item: ImageItem; index: number; locked: boolean; onRemove: (id: string) => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: locked });
 
   return (
-    <article
-      ref={setNodeRef}
-      className="pdf-image-card"
-      data-dragging={isDragging}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-    >
+    <article ref={setNodeRef} className="pdf-image-card" data-dragging={isDragging} style={{ transform: CSS.Transform.toString(transform), transition }}>
       <div className="pdf-image-card__toolbar">
-        <button
-          type="button"
-          disabled={locked}
-          title="Mover imagem"
-          {...attributes}
-          {...listeners}
-        >
+        <button type="button" disabled={locked} title="Mover imagem" {...attributes} {...listeners}>
           <GripVertical className="size-4" aria-hidden="true" />
         </button>
         <span>Página {index + 1}</span>
-        <button
-          type="button"
-          disabled={locked}
-          title={`Remover ${item.file.name}`}
-          onClick={() => onRemove(item.id)}
-        >
+        <button type="button" disabled={locked} title={`Remover ${item.file.name}`} onClick={() => onRemove(item.id)}>
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
@@ -123,24 +63,17 @@ function SortableImage({
   );
 }
 
-function ImagesToPdfWorkspaceSession({
-  reportActivity,
-}: {
-  reportActivity: PdfWorkspaceActivityReporter;
-}) {
+function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWorkspaceActivityReporter }) {
   const run = usePdfRun();
   const form = useForm<ImagesForm>({ defaultValues: emptyForm });
   const { items, pageSize, imageMode, margin } = useWatch({ control: form.control }) as ImagesForm;
   const [jobId, setJobId] = useState<string | null>(null);
   const [output, setOutput] = useState<JobOutput | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<
-    "IDLE" | "UPLOADING" | "QUEUED" | "RUNNING" | "SUCCEEDED"
-  >("IDLE");
+  const [phase, setPhase] = useState<"IDLE" | "UPLOADING" | "QUEUED" | "RUNNING" | "SUCCEEDED">("IDLE");
   const [progress, setProgress] = useState(0);
   const [detail, setDetail] = useState("");
-  const busy =
-    phase === "UPLOADING" || phase === "QUEUED" || phase === "RUNNING";
+  const busy = phase === "UPLOADING" || phase === "QUEUED" || phase === "RUNNING";
   const locked = busy || phase === "SUCCEEDED";
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -161,7 +94,7 @@ function ImagesToPdfWorkspaceSession({
 
   useEffect(
     () => () => {
-      form.getValues("items").forEach((item) => {
+      form.getValues("items").forEach(item => {
         URL.revokeObjectURL(item.url);
       });
     },
@@ -177,7 +110,7 @@ function ImagesToPdfWorkspaceSession({
       setPhase("IDLE");
       form.setValue("items", [
         ...current,
-        ...files.map((file) => ({
+        ...files.map(file => ({
           file,
           id: crypto.randomUUID(),
           url: URL.createObjectURL(file),
@@ -187,31 +120,29 @@ function ImagesToPdfWorkspaceSession({
     const rejection = rejections[0]?.errors[0]?.code;
     if (!rejection) setError(capacityError);
     else {
-      setError(
-        rejection === "file-too-large"
-          ? "Cada imagem pode ter no máximo 25 MB."
-          : "Selecione imagens JPG, PNG ou WEBP válidas.",
-      );
+      setError(rejection === "file-too-large" ? "Cada imagem pode ter no máximo 25 MB." : "Selecione imagens JPG, PNG ou WEBP válidas.");
     }
   }
 
-  const { getInputProps, getRootProps, isDragActive } =
-    useDropzone({
-      accept: {
-        "image/jpeg": [".jpg", ".jpeg"],
-        "image/png": [".png"],
-        "image/webp": [".webp"],
-      },
-      disabled: locked,
-      maxSize: 25 * 1024 * 1024,
-      onDrop,
-    });
+  const { getInputProps, getRootProps, isDragActive } = useDropzone({
+    accept: {
+      "image/jpeg": [".jpg", ".jpeg"],
+      "image/png": [".png"],
+      "image/webp": [".webp"],
+    },
+    disabled: locked,
+    maxSize: 25 * 1024 * 1024,
+    onDrop,
+  });
 
   function removeItem(id: string) {
     const current = form.getValues("items");
-    const removed = current.find((item) => item.id === id);
+    const removed = current.find(item => item.id === id);
     if (removed) URL.revokeObjectURL(removed.url);
-    form.setValue("items", current.filter((item) => item.id !== id));
+    form.setValue(
+      "items",
+      current.filter(item => item.id !== id),
+    );
   }
 
   function handleDragEnd(event: DragEndEvent) {
@@ -219,8 +150,8 @@ function ImagesToPdfWorkspaceSession({
     if (overId === undefined || event.active.id === overId) return;
 
     const current = form.getValues("items");
-    const from = current.findIndex((item) => item.id === event.active.id);
-    const to = current.findIndex((item) => item.id === overId);
+    const from = current.findIndex(item => item.id === event.active.id);
+    const to = current.findIndex(item => item.id === overId);
     if (from >= 0 && to >= 0) form.setValue("items", arrayMove(current, from, to));
   }
 
@@ -237,13 +168,9 @@ function ImagesToPdfWorkspaceSession({
           options: { imageMode, margin, pageSize },
         }),
       });
-      const createBody = (await createResponse.json()) as
-        | { job: { id: string } }
-        | ApiError;
+      const createBody = (await createResponse.json()) as { job: { id: string } } | ApiError;
       if (!createResponse.ok || !("job" in createBody)) {
-        throw new PdfWorkspaceError(
-          readApiError(createBody, "Não foi possível iniciar o trabalho."),
-        );
+        throw new PdfWorkspaceError(readApiError(createBody, "Não foi possível iniciar o trabalho."));
       }
       const currentJobId = createBody.job.id;
       unusedDraft = currentJobId;
@@ -258,26 +185,16 @@ function ImagesToPdfWorkspaceSession({
           contentType: item.file.type,
           file: item.file,
           jobId: currentJobId,
-          onProgress: (fileProgress) =>
-            setProgress(
-              Math.round(((index + fileProgress / 100) / items.length) * 100),
-            ),
+          onProgress: fileProgress => setProgress(Math.round(((index + fileProgress / 100) / items.length) * 100)),
           route: "images",
           signal,
         });
       }
 
-      const queueResponse = await fetch(
-        `/api/pdf/jobs/${currentJobId}/queue`,
-        { method: "POST", signal },
-      );
-      const queueBody = (await queueResponse.json()) as
-        | { job: JobResponse }
-        | ApiError;
+      const queueResponse = await fetch(`/api/pdf/jobs/${currentJobId}/queue`, { method: "POST", signal });
+      const queueBody = (await queueResponse.json()) as { job: JobResponse } | ApiError;
       if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new PdfWorkspaceError(
-          readApiError(queueBody, "Não foi possível criar o PDF."),
-        );
+        throw new PdfWorkspaceError(readApiError(queueBody, "Não foi possível criar o PDF."));
       }
       unusedDraft = null;
       setPhase("QUEUED");
@@ -288,17 +205,13 @@ function ImagesToPdfWorkspaceSession({
         jobId: currentJobId,
         signal,
         isOutput: (artifact): artifact is JobOutput => artifact.kind === "OUTPUT",
-        onConnectionIssue: (message) => {
+        onConnectionIssue: message => {
           if (message) setDetail(message);
         },
         onUpdate: (job, outputs) => {
           setPhase(job.status === "RUNNING" ? "RUNNING" : "QUEUED");
           setProgress(job.progress);
-          setDetail(
-            job.status === "RUNNING"
-              ? "Montando páginas"
-              : "Aguardando para criar o PDF",
-          );
+          setDetail(job.status === "RUNNING" ? "Montando páginas" : "Aguardando para criar o PDF");
           if (job.status === "SUCCEEDED") {
             const result = outputs[0];
             if (result) {
@@ -321,11 +234,7 @@ function ImagesToPdfWorkspaceSession({
       if (unusedDraft) setJobId(null);
       setPhase("IDLE");
       setProgress(0);
-      setError(
-        caught instanceof PdfWorkspaceError
-          ? caught.message
-          : "Não foi possível criar o PDF.",
-      );
+      setError(caught instanceof PdfWorkspaceError ? caught.message : "Não foi possível criar o PDF.");
     }
   }
 
@@ -383,14 +292,22 @@ function ImagesToPdfWorkspaceSession({
         <div className="pdf-image-settings__group">
           <strong>Resolução das imagens</strong>
           <div className="pdf-segmented-control">
-            <button type="button" data-active={imageMode === "PRESERVE"}
-              aria-pressed={imageMode === "PRESERVE"} disabled={locked}
-              onClick={() => form.setValue("imageMode", "PRESERVE")}>
+            <button
+              type="button"
+              data-active={imageMode === "PRESERVE"}
+              aria-pressed={imageMode === "PRESERVE"}
+              disabled={locked}
+              onClick={() => form.setValue("imageMode", "PRESERVE")}
+            >
               Original
             </button>
-            <button type="button" data-active={imageMode === "PRINT"}
-              aria-pressed={imageMode === "PRINT"} disabled={locked}
-              onClick={() => form.setValue("imageMode", "PRINT")}>
+            <button
+              type="button"
+              data-active={imageMode === "PRINT"}
+              aria-pressed={imageMode === "PRINT"}
+              disabled={locked}
+              onClick={() => form.setValue("imageMode", "PRINT")}
+            >
               Otimizar para impressão
             </button>
           </div>
@@ -441,38 +358,16 @@ function ImagesToPdfWorkspaceSession({
             <span>
               {items.length} página{items.length === 1 ? "" : "s"}
             </span>
-            <button
-              type="button"
-              className="pdf-primary-button"
-              disabled={locked}
-              onClick={createPdf}
-            >
-              {busy ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <ImagePlus className="size-4" aria-hidden="true" />
-              )}
+            <button type="button" className="pdf-primary-button" disabled={locked} onClick={createPdf}>
+              {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
               {busy ? "Criando PDF" : "Criar PDF"}
             </button>
           </div>
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext
-              items={items.map((item) => item.id)}
-              strategy={rectSortingStrategy}
-            >
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={items.map(item => item.id)} strategy={rectSortingStrategy}>
               <section className="pdf-image-grid">
                 {items.map((item, index) => (
-                  <SortableImage
-                    key={item.id}
-                    item={item}
-                    index={index}
-                    locked={locked}
-                    onRemove={removeItem}
-                  />
+                  <SortableImage key={item.id} item={item} index={index} locked={locked} onRemove={removeItem} />
                 ))}
               </section>
             </SortableContext>
@@ -507,10 +402,7 @@ function ImagesToPdfWorkspaceSession({
               <small>{output.originalName}</small>
             </div>
           </div>
-          <a
-            href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`}
-            className="pdf-secondary-button"
-          >
+          <a href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className="pdf-secondary-button">
             <Download className="size-4" aria-hidden="true" />
             Baixar novamente
           </a>
@@ -523,9 +415,7 @@ function ImagesToPdfWorkspaceSession({
 export function ImagesToPdfWorkspace() {
   return (
     <PdfWorkspaceResetBoundary>
-      {({ reportActivity }, key) => (
-        <ImagesToPdfWorkspaceSession key={key} reportActivity={reportActivity} />
-      )}
+      {({ reportActivity }, key) => <ImagesToPdfWorkspaceSession key={key} reportActivity={reportActivity} />}
     </PdfWorkspaceResetBoundary>
   );
 }

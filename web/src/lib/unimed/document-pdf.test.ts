@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   writeOfficeUpload: vi.fn(),
 }));
 
-
 vi.mock("pdf-lib", () => ({
   PDFDocument: { load: mocks.loadPdf },
 }));
@@ -60,11 +59,7 @@ vi.mock("@/lib/unimed/documents", () => ({
   generateUnimedDocument: mocks.generate,
 }));
 
-import {
-  getUnimedDocumentPdf,
-  queueUnimedDocumentPdf,
-  type UnimedDocumentPdfError,
-} from "@/lib/unimed/document-pdf";
+import { getUnimedDocumentPdf, queueUnimedDocumentPdf, type UnimedDocumentPdfError } from "@/lib/unimed/document-pdf";
 import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
 
 const tenantId = "tenant-test-123";
@@ -76,8 +71,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.generate.mockResolvedValue({
     bytes: new TextEncoder().encode("PK synthetic docx"),
-    contentType:
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     fileName: "unimed-rn561.docx",
     kind: "RN561",
   });
@@ -90,9 +84,7 @@ beforeEach(() => {
   });
   mocks.artifactCreate.mockResolvedValue({ id: "input-artifact-123" });
   mocks.update.mockResolvedValue({ id: jobId });
-  mocks.transaction.mockImplementation((operations: Array<Promise<unknown>>) =>
-    Promise.all(operations),
-  );
+  mocks.transaction.mockImplementation((operations: Array<Promise<unknown>>) => Promise.all(operations));
   mocks.reserve.mockImplementation(async (_request, publish) => {
     await publish();
     return true;
@@ -110,9 +102,7 @@ describe("Unimed document PDF orchestration", () => {
     const result = await queueUnimedDocumentPdf({
       beneficiaryId: "beneficiary-test-123",
       dependentIds: ["dependent-test-123"],
-      manualDependents: [
-        { fullName: "Dependente Manual", cpf: "11144477735" },
-      ],
+      manualDependents: [{ fullName: "Dependente Manual", cpf: "11144477735" }],
       documentKind: "RN561",
       moduleSessionId,
       reasonCode: 2,
@@ -120,18 +110,11 @@ describe("Unimed document PDF orchestration", () => {
     });
 
     expect(result).toEqual({ id: jobId, progress: 0, status: "QUEUED" });
-    expect(mocks.generate).toHaveBeenCalledWith(
-      tenantId,
-      "beneficiary-test-123",
-      "RN561",
-      {
-        dependentIds: ["dependent-test-123"],
-        manualDependents: [
-          { fullName: "Dependente Manual", cpf: "11144477735" },
-        ],
-        reasonCode: 2,
-      },
-    );
+    expect(mocks.generate).toHaveBeenCalledWith(tenantId, "beneficiary-test-123", "RN561", {
+      dependentIds: ["dependent-test-123"],
+      manualDependents: [{ fullName: "Dependente Manual", cpf: "11144477735" }],
+      reasonCode: 2,
+    });
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         isAuthenticated: true,
@@ -147,11 +130,14 @@ describe("Unimed document PDF orchestration", () => {
       jobId,
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     );
-    expect(mocks.reserve).toHaveBeenCalledWith({
-      isAuthenticated: true,
-      jobId,
-      principalKey: documentPrincipal,
-    }, mocks.publish);
+    expect(mocks.reserve).toHaveBeenCalledWith(
+      {
+        isAuthenticated: true,
+        jobId,
+        principalKey: documentPrincipal,
+      },
+      mocks.publish,
+    );
     expect(mocks.enqueue).toHaveBeenCalledWith(jobId, {
       key: documentPrincipal,
       tier: "authenticated",
@@ -202,11 +188,7 @@ describe("Unimed document PDF orchestration", () => {
       status: "RUNNING",
     });
 
-    const result = await getUnimedDocumentPdf(
-      tenantId,
-      moduleSessionId,
-      jobId,
-    );
+    const result = await getUnimedDocumentPdf(tenantId, moduleSessionId, jobId);
 
     expect(result).toEqual({
       state: "PENDING",
@@ -232,34 +214,31 @@ describe("Unimed document PDF orchestration", () => {
       status: "QUEUED",
     });
 
-    await expect(
-      getUnimedDocumentPdf(tenantId, moduleSessionId, jobId),
-    ).resolves.toEqual({
+    await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({
       state: "GONE",
     });
     expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
     expect(mocks.deleteMany).toHaveBeenCalledOnce();
   });
 
-  it.each(["DRAFT", "QUEUED", "SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"])(
-    "does not read or expose an expired %s document",
-    async (status) => {
-      mocks.findFirst.mockResolvedValue({
-        artifacts: [{ mimeType: "application/pdf", originalName: "document.pdf", sha256: "digest", sizeBytes: 10n, storageKey: `${jobId}/output/file.pdf` }],
-        expiresAt: new Date("2020-01-01T00:00:00Z"),
-        id: jobId, progress: 100, status,
-      });
-      await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({ state: "GONE" });
-      expect(mocks.readFile).not.toHaveBeenCalled();
-      expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
-    },
-  );
+  it.each(["DRAFT", "QUEUED", "SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"])("does not read or expose an expired %s document", async status => {
+    mocks.findFirst.mockResolvedValue({
+      artifacts: [{ mimeType: "application/pdf", originalName: "document.pdf", sha256: "digest", sizeBytes: 10n, storageKey: `${jobId}/output/file.pdf` }],
+      expiresAt: new Date("2020-01-01T00:00:00Z"),
+      id: jobId,
+      progress: 100,
+      status,
+    });
+    await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({ state: "GONE" });
+    expect(mocks.readFile).not.toHaveBeenCalled();
+    expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);
+  });
 
   it("validates, returns and immediately removes a successful PDF", async () => {
     const bytes = new TextEncoder().encode("%PDF-valid-output");
     const sha256 = await crypto.subtle.digest("SHA-256", bytes);
     const digest = Array.from(new Uint8Array(sha256))
-      .map((value) => value.toString(16).padStart(2, "0"))
+      .map(value => value.toString(16).padStart(2, "0"))
       .join("");
     mocks.findFirst.mockResolvedValue({
       artifacts: [
@@ -278,11 +257,7 @@ describe("Unimed document PDF orchestration", () => {
     });
     mocks.readFile.mockResolvedValue(Buffer.from(bytes));
 
-    const result = await getUnimedDocumentPdf(
-      tenantId,
-      moduleSessionId,
-      jobId,
-    );
+    const result = await getUnimedDocumentPdf(tenantId, moduleSessionId, jobId);
 
     expect(result).toEqual({
       state: "READY",
@@ -316,9 +291,7 @@ describe("Unimed document PDF orchestration", () => {
     });
     mocks.readFile.mockResolvedValue(Buffer.from("PK fake docx"));
 
-    await expect(
-      getUnimedDocumentPdf(tenantId, moduleSessionId, jobId),
-    ).resolves.toEqual({
+    await expect(getUnimedDocumentPdf(tenantId, moduleSessionId, jobId)).resolves.toEqual({
       state: "FAILED",
     });
     expect(mocks.removeJobFiles).toHaveBeenCalledWith(jobId);

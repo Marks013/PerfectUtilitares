@@ -66,7 +66,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
             disabled={isBusy}
             accept="image/jpeg,image/png,image/webp"
             className="sr-only"
-            onChange={(event) => {
+            onChange={event => {
               updateFiles(Array.from(event.target.files ?? []));
               event.currentTarget.value = "";
             }}
@@ -193,7 +193,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                     max={3}
                     step={0.05}
                     value={selectedEditor.zoom}
-                    onChange={(event) => setSelectedEditorState({ zoom: Number(event.target.value) })}
+                    onChange={event => setSelectedEditorState({ zoom: Number(event.target.value) })}
                     disabled={!previewUrl}
                     className="w-full"
                   />

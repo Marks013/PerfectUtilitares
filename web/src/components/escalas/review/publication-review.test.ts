@@ -4,7 +4,16 @@ import { newInput } from "../workspace/workspace-model";
 import { isReviewedRevisionCurrent, type ReviewedRevision } from "./publication-review";
 import { inactiveViewPropsEqual } from "../shared/view-activity";
 
-const workspace: EscalaWorkspace = { id: "plan", revision: 3, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-10-30", input: newInput("08", "Teste", "2026-11", 42), validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null } };
+const workspace: EscalaWorkspace = {
+  id: "plan",
+  revision: 3,
+  status: "DRAFT",
+  canEdit: true,
+  canPublish: true,
+  updatedAt: "2026-10-30",
+  input: newInput("08", "Teste", "2026-11", 42),
+  validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null },
+};
 const review: ReviewedRevision = { workspaceId: workspace.id, revision: workspace.revision, input: workspace.input };
 describe("revision-specific publication acknowledgement", () => {
   it("accepts only the exact clean saved revision", () => {

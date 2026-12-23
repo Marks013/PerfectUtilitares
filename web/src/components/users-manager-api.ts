@@ -8,10 +8,7 @@ import {
   type Invitation,
 } from "./users-manager-model";
 
-export async function saveManagedUser(
-  editingUser: ManagedUser | null,
-  values: UserEditValues,
-) {
+export async function saveManagedUser(editingUser: ManagedUser | null, values: UserEditValues) {
   if (!editingUser) {
     throw new Error("Selecione um usuário para editar");
   }
@@ -35,9 +32,7 @@ export async function deleteManagedUser(user: ManagedUser) {
   });
 
   if (!response.ok) {
-    throw new Error(
-      await getErrorMessage(response, "Falha ao excluir usuário"),
-    );
+    throw new Error(await getErrorMessage(response, "Falha ao excluir usuário"));
   }
 
   return user;

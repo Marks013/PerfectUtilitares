@@ -16,7 +16,14 @@ import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "../shift-cat
 import { markingKey } from "../shift-catalog/domain";
 import { newDraftManualShiftIssues } from "../shift-catalog/manual-override";
 import { workbookAbsenceRowError } from "./workbook-absence-blocks";
-import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
+import {
+  bindWorkbookCatalog,
+  planScheduleWorkbook,
+  readScheduleWorkbook,
+  ScheduleWorkbookContentError,
+  workbookClockKeys,
+  workbookIssuesError,
+} from "./schedule-workbook";
 import { withConfirmedWorkbookIdentity } from "./schedule-workbook-planning-rules";
 import { fixedRestChanges } from "../rest/fixed-rest-summary";
 import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-workbook-absences";
@@ -35,34 +42,57 @@ import { prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences } from "
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const registrations = new Map(rows.map(row => [row.registration, row.line]));
-  return new Map(input.employees.flatMap(person => {
-    const line = registrations.get(person.registration);
-    return line === undefined ? [] : [[person.id, line] as const];
-  }));
+  return new Map(
+    input.employees.flatMap(person => {
+      const line = registrations.get(person.registration);
+      return line === undefined ? [] : [[person.id, line] as const];
+    }),
+  );
 }
 
 const absenceDependentWorkbookChecks = new Set([
-  "FIVE_BY_TWO", "WEEKLY_MINUTES", "WEEKLY_LIMIT", "MIXED_42_WEEK", "WORK_STREAK", "SUNDAY_ROTATION",
-  "CONSECUTIVE_REST_LIMIT", "CONSECUTIVE_OFF", "WEEKLY_REST", "INTER_SHIFT_REST",
+  "FIVE_BY_TWO",
+  "WEEKLY_MINUTES",
+  "WEEKLY_LIMIT",
+  "MIXED_42_WEEK",
+  "WORK_STREAK",
+  "SUNDAY_ROTATION",
+  "CONSECUTIVE_REST_LIMIT",
+  "CONSECUTIVE_OFF",
+  "WEEKLY_REST",
+  "INTER_SHIFT_REST",
 ]);
-const workbookCatalogRequired = (missing: ReturnType<typeof planScheduleWorkbook>["missing"]) => new ScheduleWorkbookContentError(
-  "Peça à administração para cadastrar os horários indicados no catálogo global. Depois, confira a planilha novamente.", {
-    issues: [], general: missing.map(marks => ({ source: "FILE", title: "Horário sem cadastro", message: marks.join(" · ") })),
-  }, "TURNO_CATALOG_REQUIRED");
+const workbookCatalogRequired = (missing: ReturnType<typeof planScheduleWorkbook>["missing"]) =>
+  new ScheduleWorkbookContentError(
+    "Peça à administração para cadastrar os horários indicados no catálogo global. Depois, confira a planilha novamente.",
+    {
+      issues: [],
+      general: missing.map(marks => ({ source: "FILE", title: "Horário sem cadastro", message: marks.join(" · ") })),
+    },
+    "TURNO_CATALOG_REQUIRED",
+  );
 
 function workbookContinuityKey(input: EscalaInput) {
-  const records = input.employees.flatMap(person => [...person.planningHistory ?? [], ...person.planningFuture ?? []]);
-  const ids = new Set(records.flatMap(day => day.shiftId ? [day.shiftId] : []));
+  const records = input.employees.flatMap(person => [...(person.planningHistory ?? []), ...(person.planningFuture ?? [])]);
+  const ids = new Set(records.flatMap(day => (day.shiftId ? [day.shiftId] : [])));
   return stableEscalaJson([records, input.shifts.filter(shift => ids.has(shift.id)).map(shift => [shift.id, shift.segments])]);
 }
 
-function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>, incomplete: boolean,
-  pendingAbsences: ReturnType<typeof reviewWorkbookAbsences>["pending"] = []) {
+function newWorkbookConflict(
+  before: EscalaInput,
+  after: EscalaInput,
+  rows: Awaited<ReturnType<typeof readScheduleWorkbook>>,
+  incomplete: boolean,
+  pendingAbsences: ReturnType<typeof reviewWorkbookAbsences>["pending"] = [],
+) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
   const lines = workbookEmployeeLines(after, rows);
   // Compare both grids over the same dates, keeping the earlier records for continuity.
-  const scopedBefore = { ...before, scheduleWorkbookDates: after.scheduleWorkbookDates,
-    scheduleWorkbookLegacyPrefixOmitted: after.scheduleWorkbookLegacyPrefixOmitted };
+  const scopedBefore = {
+    ...before,
+    scheduleWorkbookDates: after.scheduleWorkbookDates,
+    scheduleWorkbookLegacyPrefixOmitted: after.scheduleWorkbookLegacyPrefixOmitted,
+  };
   const validationOptions = { workbookReview: true };
   const assignmentKey = (day: EscalaInput["assignments"][number]) => `${day.employeeId}\0${day.date}`;
   const oldKinds = new Map(before.assignments.map(day => [assignmentKey(day), day.kind]));
@@ -76,7 +106,8 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
     const requests = issue.employeeId ? pendingByPerson.get(issue.employeeId) : undefined;
     if (!requests?.length) return false;
     if (!issue.date || !absenceDependentWorkbookChecks.has(issue.code)) return false;
-    const start = issue.periodStart ?? issue.date, end = issue.periodEnd ?? issue.date;
+    const start = issue.periodStart ?? issue.date,
+      end = issue.periodEnd ?? issue.date;
     return requests.some(request => {
       if (request.startDate > end || request.lastMarkedDate < start) return false;
       if (issue.code !== "SUNDAY_ROTATION") return true;
@@ -86,29 +117,43 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
       return false;
     });
   };
-  const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
+  const baseline = new Set(
+    validateEscala(scopedBefore, validationOptions)
+      .issues.filter(issue => issue.severity === "ERROR")
+      .map(key),
+  );
   const nextIssues = validateEscala(after, validationOptions).issues;
-  const errors = new Map([...newDraftManualShiftIssues(before, after), ...nextIssues]
-    .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)) && !awaitsAbsence(issue))
-    // Team-wide conclusions depend on rows whose changes could not be interpreted.
-    .filter(issue => !incomplete || issue.employeeId && lines.has(issue.employeeId))
-    .map(issue => [key(issue), issue]));
+  const errors = new Map(
+    [...newDraftManualShiftIssues(before, after), ...nextIssues]
+      .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)) && !awaitsAbsence(issue))
+      // Team-wide conclusions depend on rows whose changes could not be interpreted.
+      .filter(issue => !incomplete || (issue.employeeId && lines.has(issue.employeeId)))
+      .map(issue => [key(issue), issue]),
+  );
   if (!errors.size) return;
   const rowsByLine = new Map(rows.map(row => [row.line, row]));
   const preservedMarks = new Map<string, WorkbookPreservedMark[]>();
   for (const day of after.assignments) {
     const line = lines.get(day.employeeId);
-    if (line === undefined || !rowsByLine.get(line)?.blankDates?.has(day.date)
-      || (day.kind !== "OFF" && day.kind !== "WORK" && day.kind !== "DUTY") || oldKinds.get(assignmentKey(day)) !== day.kind) continue;
+    if (
+      line === undefined ||
+      !rowsByLine.get(line)?.blankDates?.has(day.date) ||
+      (day.kind !== "OFF" && day.kind !== "WORK" && day.kind !== "DUTY") ||
+      oldKinds.get(assignmentKey(day)) !== day.kind
+    )
+      continue;
     const marks = preservedMarks.get(day.employeeId) ?? [];
     marks.push({ date: day.date, kind: day.kind });
     preservedMarks.set(day.employeeId, marks);
   }
   const details = scheduleWorkbookConflictDetails(after, [...errors.values()], lines, preservedMarks);
   const count = details.issues.length;
-  const message = count === 0 ? "A planilha entra em conflito com o rascunho. Confira os ajustes abaixo."
-    : count === 1 ? "Uma linha precisa de ajuste antes de importar."
-    : `${count} linhas precisam de ajuste antes de importar.`;
+  const message =
+    count === 0
+      ? "A planilha entra em conflito com o rascunho. Confira os ajustes abaixo."
+      : count === 1
+        ? "Uma linha precisa de ajuste antes de importar."
+        : `${count} linhas precisam de ajuste antes de importar.`;
   return new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
 }
 
@@ -116,27 +161,47 @@ function workbookPublicationIssues(input: EscalaInput, rows: Awaited<ReturnType<
   const lines = workbookEmployeeLines(input, rows);
   const people = new Map(input.employees.map(person => [person.id, person]));
   const assessment = validateSavedEscala(input).issues;
-  const issues = assessment.filter(issue => issue.severity !== "WARNING").map(issue => {
-    if (issue.code !== "DAY_PENDING" || !issue.employeeId || lines.has(issue.employeeId)) return issue;
-    const person = people.get(issue.employeeId);
-    return person ? { ...issue, message: `${person.name} (matrícula ${person.registration}). ${issue.message}` } : issue;
-  });
+  const issues = assessment
+    .filter(issue => issue.severity !== "WARNING")
+    .map(issue => {
+      if (issue.code !== "DAY_PENDING" || !issue.employeeId || lines.has(issue.employeeId)) return issue;
+      const person = people.get(issue.employeeId);
+      return person ? { ...issue, message: `${person.name} (matrícula ${person.registration}). ${issue.message}` } : issue;
+    });
   return issues.length ? scheduleWorkbookConflictDetails(input, issues, lines) : undefined;
 }
 
-function workbookMarkingWarnings(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>,
-  preserved: ScheduleWorkbookDiagnostics["issues"]): ScheduleWorkbookPreview["markingWarnings"] {
+function workbookMarkingWarnings(
+  input: EscalaInput,
+  rows: Awaited<ReturnType<typeof readScheduleWorkbook>>,
+  preserved: ScheduleWorkbookDiagnostics["issues"],
+): ScheduleWorkbookPreview["markingWarnings"] {
   const unmarked = rows.filter(row => row.unmarkedCalendar);
   if (!unmarked.length && !preserved.length) return;
   const names = new Map(input.employees.map(person => [person.registration, person.name]));
-  return { issues: [...preserved, ...unmarked.map(({ line, registration }) => ({
-    line, source: "FILE",
-    message: `${names.get(registration) ?? "Colaborador"} (matrícula ${registration}) está sem marcações nos dias importados. Nesses dias, as marcações já salvas no rascunho serão mantidas.`,
-  } as const))].sort((first, second) => first.line - second.line) };
+  return {
+    issues: [
+      ...preserved,
+      ...unmarked.map(
+        ({ line, registration }) =>
+          ({
+            line,
+            source: "FILE",
+            message: `${names.get(registration) ?? "Colaborador"} (matrícula ${registration}) está sem marcações nos dias importados. Nesses dias, as marcações já salvas no rascunho serão mantidas.`,
+          }) as const,
+      ),
+    ].sort((first, second) => first.line - second.line),
+  };
 }
 
-async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer, excluded: ReadonlySet<number>, ignored: WorkbookIssue[],
-  people: WorkbookLinePeople) {
+async function workbookPass(
+  actor: EscalaActor,
+  command: ScheduleWorkbookCommand,
+  bytes: Buffer,
+  excluded: ReadonlySet<number>,
+  ignored: WorkbookIssue[],
+  people: WorkbookLinePeople,
+) {
   const current = await getEscala(actor, command.workspaceId);
   const branch = current.input.branchCode;
   await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
@@ -162,23 +227,31 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   const configured = applyFixedWeekendProfile(current.input);
   const base = await readWorkforceForDraft(prisma, actor.tenantId, branch);
   const officialDates = base && projectEscalaWorkforceDraft(base.snapshot, branch, configured.startDate, configured.endDate).absenceDates;
-  const { pending, absenceRequests, registeredDays, ...absenceNotices } = reviewWorkbookAbsences(configured, rows, officialDates ?? undefined,
-    base?.snapshot.absences);
+  const { pending, absenceRequests, registeredDays, ...absenceNotices } = reviewWorkbookAbsences(
+    configured,
+    rows,
+    officialDates ?? undefined,
+    base?.snapshot.absences,
+  );
   // Cargo e setor da planilha diferentes do cadastro: aparecem na prévia e só mudam com a confirmação do administrador.
   const identityPeople = workbookIdentityChanges(configured.employees, rows);
-  const confirmedIdentity = command.action === "APPLY" && command.confirmIdentityChanges === true && !issues.length
-    ? identityTargets(identityPeople) : [];
+  const confirmedIdentity = command.action === "APPLY" && command.confirmIdentityChanges === true && !issues.length ? identityTargets(identityPeople) : [];
   // Confirmações de linhas deixadas de fora numa importação parcial não valem nesta passagem.
   const confirmations = command.absenceConfirmations?.filter(item => !excluded.has(item.line)) ?? [];
   const { complete, events } = resolveWorkbookAbsences(pending, issues.length ? [] : confirmations, configured);
   const confirmedEvents = complete && !issues.length ? events : [];
-  const prepared = !issues.length && (confirmedEvents.length || registeredDays.length || confirmedIdentity.length)
-    ? await prepareWorkbookWorkforceAbsences(actor, current, confirmedEvents, dates, registeredDays, confirmedIdentity)
-      .catch(error => { throw workbookAbsenceRowError(error, rows); }) : undefined;
+  const prepared =
+    !issues.length && (confirmedEvents.length || registeredDays.length || confirmedIdentity.length)
+      ? await prepareWorkbookWorkforceAbsences(actor, current, confirmedEvents, dates, registeredDays, confirmedIdentity).catch(error => {
+          throw workbookAbsenceRowError(error, rows);
+        })
+      : undefined;
   const localAbsences = prepared && !prepared.intent && events.length ? events : undefined;
   const absenceInput = localAbsences
     ? prepareLocalWorkbookAbsences(configured, localAbsences, dates, actor.admin).input
-    : prepared?.intent ? applyFixedWeekendProfile(prepared.input) : configured;
+    : prepared?.intent
+      ? applyFixedWeekendProfile(prepared.input)
+      : configured;
   const dateRanges: ScheduleWorkbookPreview["dateRanges"] = [];
   for (const date of dates) {
     const last = dateRanges.at(-1);
@@ -187,8 +260,10 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   }
   const catalog = await readWorkbookCatalog(workbookClockKeys(rows));
   const replaceManualClockLines = [...new Set(command.replaceManualClockLines)].sort((a, b) => a - b);
-  const clockChoices = { ...(command.clockChangeFrom ? { clockChangeFrom: command.clockChangeFrom } : {}),
-    ...(command.removeSavedClocks ? { removeSavedClocks: true } : {}) };
+  const clockChoices = {
+    ...(command.clockChangeFrom ? { clockChangeFrom: command.clockChangeFrom } : {}),
+    ...(command.removeSavedClocks ? { removeSavedClocks: true } : {}),
+  };
   const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines), clockChoices);
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = plan.onlyTraining ? current.input : parseEscalaInput(plan.input);
@@ -199,21 +274,27 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   const contextualNext = split ? publishedPlanningContext(next, peers, peers) : next;
   const continuityKey = split ? workbookContinuityKey(contextualNext) : null;
   // While AF is unconfirmed, report only conflicts independent of those dates.
-  const conflict = newWorkbookConflict(split ? publishedPlanningContext(configured, peers, peers) : configured,
-    contextualNext, plan.acceptedRows, issues.length > 0 || excluded.size > 0, complete ? [] : pending);
+  const conflict = newWorkbookConflict(
+    split ? publishedPlanningContext(configured, peers, peers) : configured,
+    contextualNext,
+    plan.acceptedRows,
+    issues.length > 0 || excluded.size > 0,
+    complete ? [] : pending,
+  );
   if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
   assertTrainingDraftUnchanged(current.input, next);
   if (current.workforce && current.input.scheduleWorkbookDates) {
     const previousDates = new Set(current.input.scheduleWorkbookDates);
     if (operationalDates(next).some(date => !previousDates.has(date))) {
-      const scopeBase = base ?? await readWorkforceForDraft(prisma, actor.tenantId, branch);
+      const scopeBase = base ?? (await readWorkforceForDraft(prisma, actor.tenantId, branch));
       if (scopeBase) assertWorkbookAbsenceScope(current.input, next, scopeBase.snapshot);
     }
   }
   if (!complete) {
     if (plan.missing.length && !actor.admin) throw workbookCatalogRequired(plan.missing);
-    if (command.action === "APPLY") throw new EscalaError(422, "ESCALA_WORKBOOK_ABSENCE_REQUIRED", "Informe o motivo, o período e a previsão de retorno dos afastamentos antes de aplicar.");
+    if (command.action === "APPLY")
+      throw new EscalaError(422, "ESCALA_WORKBOOK_ABSENCE_REQUIRED", "Informe o motivo, o período e a previsão de retorno dos afastamentos antes de aplicar.");
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
     return { absenceRequests, ...absenceNotices };
   }
@@ -222,15 +303,41 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   // A confirmação de cargo e setor não entra no código da prévia: ela vale para a mesma lista que a prévia mostrou.
   const { identity: _identity, ...managedAbsences } = prepared?.intent ?? { identity: undefined };
   const absenceIntent = prepared?.intent && (prepared.intent.events.length || prepared.intent.registeredDays?.length) ? managedAbsences : null;
-  const previewId = createHash("sha256").update(bytes)
-    .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
-      current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
-      markingWarnings, ignoredHiddenRows, events, absenceIntent, replaceManualClockLines, clockChoices,
-      continuityKey, identityPeople.length ? identityPeople : null, excluded.size ? [...excluded].sort((a, b) => a - b) : null])).digest("hex");
+  const previewId = createHash("sha256")
+    .update(bytes)
+    .update(
+      stableEscalaJson([
+        actor.tenantId,
+        actor.userId,
+        actor.moduleSessionId,
+        actor.admin,
+        current.id,
+        current.revision,
+        next,
+        plan.stats,
+        [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
+        markingWarnings,
+        ignoredHiddenRows,
+        events,
+        absenceIntent,
+        replaceManualClockLines,
+        clockChoices,
+        continuityKey,
+        identityPeople.length ? identityPeople : null,
+        excluded.size ? [...excluded].sort((a, b) => a - b) : null,
+      ]),
+    )
+    .digest("hex");
   if (command.action === "PREVIEW") {
     const fixedRest = fixedRestChanges(current.input, next);
-    const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
-      markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows, ignoredHiddenSectors } : {}),
+    const preview: ScheduleWorkbookPreview = {
+      ...plan.stats,
+      newShifts: plan.missing,
+      registersNewShifts: actor.admin,
+      previewId,
+      dateRanges,
+      markingWarnings,
+      ...(ignoredHiddenRows ? { ignoredHiddenRows, ignoredHiddenSectors } : {}),
       ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
       ...absenceNotices,
       ...(ignored.length ? { ignoredRows: { issues: [...ignored].sort((a, b) => a.line - b.line) } } : {}),
@@ -245,7 +352,8 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
   // A worksheet containing only protected training rows has no writable changes.
   if (plan.onlyTraining) return { workspace: current };
   if (plan.missing.length && !actor.admin) throw workbookCatalogRequired(plan.missing);
-  if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
+  if (plan.missing.length && !command.confirmNewShifts)
+    throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
   const workspace = await saveEscala(actor, current.id, current.revision, withConfirmedWorkbookIdentity(next, confirmedIdentity), false, {
     scheduleWorkbook: {
       ...(confirmedIdentity.length ? { identity: confirmedIdentity } : {}),
@@ -279,11 +387,15 @@ async function workbookPass(actor: EscalaActor, command: ScheduleWorkbookCommand
         }
         return bindWorkbookCatalog(candidate, codes, current.input);
       },
-      audit: { people: plan.stats.people, restChanges: plan.stats.restChanges, clockChanges: plan.stats.clockChanges,
+      audit: {
+        people: plan.stats.people,
+        restChanges: plan.stats.restChanges,
+        clockChanges: plan.stats.clockChanges,
         ...(plan.stats.holidayRestRemovals ? { holidayRestRemovals: plan.stats.holidayRestRemovals } : {}),
         ...(confirmedIdentity.length ? { identityChanges: confirmedIdentity.length } : {}),
         ...(excluded.size ? { ignoredRows: excluded.size } : {}),
-        ...(plan.stats.legacyPrefix ? { legacyPrefix: plan.stats.legacyPrefix } : {}) },
+        ...(plan.stats.legacyPrefix ? { legacyPrefix: plan.stats.legacyPrefix } : {}),
+      },
     },
   });
   return { workspace };
@@ -295,5 +407,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     const result = await withPartialRows(command.allowPartial, (excluded, ignored) => workbookPass(actor, command, bytes, excluded, ignored, people));
     if (result.preview) return { ...result, preview: nameWorkbookNotices(result.preview, people) };
     return result.workspace ? result : nameWorkbookNotices(result, people);
-  } catch (error) { throw nameWorkbookError(error, people); }
+  } catch (error) {
+    throw nameWorkbookError(error, people);
+  }
 }

@@ -9,12 +9,23 @@ import { newEmployee, newInput } from "../workspace/workspace-model";
 
 function team(standing?: boolean) {
   const input = newInput("07", "Filial sintética", "2026-12", 42);
-  input.employees = [{ ...newEmployee(42), id: "person", registration: "01", name: "Pessoa sintética", sector: "Caixa", role: "Operadora de caixa",
-    activeFrom: "2026-01-01", scheduleMode: "UNTIMED", ...(standing === undefined ? {} : { holidayRestStanding: standing }) }];
+  input.employees = [
+    {
+      ...newEmployee(42),
+      id: "person",
+      registration: "01",
+      name: "Pessoa sintética",
+      sector: "Caixa",
+      role: "Operadora de caixa",
+      activeFrom: "2026-01-01",
+      scheduleMode: "UNTIMED",
+      ...(standing === undefined ? {} : { holidayRestStanding: standing }),
+    },
+  ];
   return input;
 }
-const render = (standing: boolean | undefined, disabled = false) => renderAsAdministrator(
-  <HolidayRestToggle employee={team(standing).employees[0]} disabled={disabled} onChange={vi.fn()} />);
+const render = (standing: boolean | undefined, disabled = false) =>
+  renderAsAdministrator(<HolidayRestToggle employee={team(standing).employees[0]} disabled={disabled} onChange={vi.fn()} />);
 const teamList = <Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRest={vi.fn()} standingHolidayRestDisabled={false} />;
 
 describe("folga permanente em feriado na ficha da pessoa", () => {
@@ -28,20 +39,39 @@ describe("folga permanente em feriado na ficha da pessoa", () => {
 
   it("desabilita o botão com alterações pendentes e não o oferece ao operador", () => {
     expect(render(undefined, true)).toMatch(/<button[^>]*disabled=""[^>]*>Liberar folga permanente/);
-    const operator = renderToStaticMarkup(<EscalaAccessProvider value={{
-      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-      branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
-    }}>{teamList}</EscalaAccessProvider>);
+    const operator = renderToStaticMarkup(
+      <EscalaAccessProvider
+        value={{
+          channel: "USERNAME",
+          roleLabel: "Operador",
+          administrator: false,
+          allBranches: false,
+          branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
+        }}
+      >
+        {teamList}
+      </EscalaAccessProvider>,
+    );
     expect(operator).not.toContain("folga permanente em feriado");
     expect(operator).not.toContain(">Configurar<");
   });
 });
 
 describe("seleção de pessoas para liberar a folga em feriado", () => {
-  const operator = (element: ReactElement) => renderToStaticMarkup(<EscalaAccessProvider value={{
-    channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-    branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
-  }}>{element}</EscalaAccessProvider>);
+  const operator = (element: ReactElement) =>
+    renderToStaticMarkup(
+      <EscalaAccessProvider
+        value={{
+          channel: "USERNAME",
+          roleLabel: "Operador",
+          administrator: false,
+          allBranches: false,
+          branches: [{ code: "07", label: "Filial sintética", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
+        }}
+      >
+        {element}
+      </EscalaAccessProvider>,
+    );
   const list = <Employees input={team()} disabled={false} onChange={vi.fn()} onStandingHolidayRestAll={vi.fn()} standingHolidayRestDisabled={false} />;
 
   it("oferece ao administrador marcar as pessoas listadas", () => {

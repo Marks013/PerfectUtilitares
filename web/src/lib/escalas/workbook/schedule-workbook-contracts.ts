@@ -10,7 +10,9 @@ export const SCHEDULE_WORKBOOK_FORMAT = "Formato Escalas 2";
 export const SCHEDULE_WORKBOOK_CLOCK_METADATA = "ESCALAS_CLOCK_V1:";
 export const SCHEDULE_WORKBOOK_HOURS_APPENDIX = "Detalhes de horários (somente consulta)";
 export const SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES = new Set([
-  SCHEDULE_WORKBOOK_HOURS_APPENDIX, "Horários complementares (somente consulta)", "Horários considerados (somente consulta)",
+  SCHEDULE_WORKBOOK_HOURS_APPENDIX,
+  "Horários complementares (somente consulta)",
+  "Horários considerados (somente consulta)",
 ]);
 export const SCHEDULE_WORKBOOK_HOURS_HEADERS = ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário e código"] as const;
 
@@ -21,15 +23,24 @@ const target = {
 
 const workbookDate = z.string().refine(isDate);
 const workbookLine = z.number().int().min(5).max(100_000);
-export const workbookManualClockChoicesSchema = z.array(z.object({
-  line: workbookLine, days: z.number().int().positive(),
-}));
+export const workbookManualClockChoicesSchema = z.array(
+  z.object({
+    line: workbookLine,
+    days: z.number().int().positive(),
+  }),
+);
 export const scheduleWorkbookAbsenceRequestSchema = z.strictObject({
-  line: workbookLine, startDate: workbookDate, lastMarkedDate: workbookDate,
-  registration: z.string().min(1).max(60), name: z.string().min(1).max(160),
+  line: workbookLine,
+  startDate: workbookDate,
+  lastMarkedDate: workbookDate,
+  registration: z.string().min(1).max(60),
+  name: z.string().min(1).max(160),
 });
 export const scheduleWorkbookAbsenceConfirmationSchema = z.strictObject({
-  line: workbookLine, markedStartDate: workbookDate, startDate: workbookDate, returnDate: workbookDate.nullable(),
+  line: workbookLine,
+  markedStartDate: workbookDate,
+  startDate: workbookDate,
+  returnDate: workbookDate.nullable(),
   reason: z.enum(escalaAbsenceReasons),
 });
 export type ScheduleWorkbookAbsenceRequest = z.infer<typeof scheduleWorkbookAbsenceRequestSchema>;
@@ -40,8 +51,18 @@ const clockOptions = { clockChangeFrom: workbookDate.optional(), removeSavedCloc
 
 export const scheduleWorkbookCommandSchema = z.discriminatedUnion("action", [
   z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations, replaceManualClockLines, ...clockOptions }).strict(),
-  z.object({ ...target, action: z.literal("APPLY"), previewId: z.string().regex(/^[a-f0-9]{64}$/),
-    confirmNewShifts: z.boolean(), confirmIdentityChanges: z.boolean().optional(), absenceConfirmations, replaceManualClockLines, ...clockOptions }).strict(),
+  z
+    .object({
+      ...target,
+      action: z.literal("APPLY"),
+      previewId: z.string().regex(/^[a-f0-9]{64}$/),
+      confirmNewShifts: z.boolean(),
+      confirmIdentityChanges: z.boolean().optional(),
+      absenceConfirmations,
+      replaceManualClockLines,
+      ...clockOptions,
+    })
+    .strict(),
 ]);
 
 export type ScheduleWorkbookCommand = z.infer<typeof scheduleWorkbookCommandSchema>;
@@ -56,26 +77,34 @@ const workbookConflict = z.object({
   column: z.string().optional(),
   dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
 });
-export const scheduleWorkbookDiagnosticsSchema = z.object({
-  issues: z.array(z.object({
-    line: z.number().int().positive(),
-    registration: z.string().optional(),
-    name: z.string().optional(),
-    message: z.string(),
-    source: workbookIssueSource.optional(),
-    checks: z.array(workbookConflict).min(1).optional(),
-    clock: z.tuple([timeMark, timeMark, timeMark, timeMark]).optional(),
-    periods: z.array(z.object({
-      period: z.enum(["BEFORE", "AFTER", "CONTINUOUS"]),
-      start: timeMark,
-      end: timeMark,
-      minutes: z.number().int().positive(),
-      maxMinutes: z.number().int().positive(),
-    })).optional(),
-    workMinutes: z.number().int().positive().optional(),
-  })),
-  general: z.array(workbookConflict).min(1).optional(),
-}).refine(value => value.issues.length > 0 || Boolean(value.general?.length), "Informe pelo menos um diagnóstico.");
+export const scheduleWorkbookDiagnosticsSchema = z
+  .object({
+    issues: z.array(
+      z.object({
+        line: z.number().int().positive(),
+        registration: z.string().optional(),
+        name: z.string().optional(),
+        message: z.string(),
+        source: workbookIssueSource.optional(),
+        checks: z.array(workbookConflict).min(1).optional(),
+        clock: z.tuple([timeMark, timeMark, timeMark, timeMark]).optional(),
+        periods: z
+          .array(
+            z.object({
+              period: z.enum(["BEFORE", "AFTER", "CONTINUOUS"]),
+              start: timeMark,
+              end: timeMark,
+              minutes: z.number().int().positive(),
+              maxMinutes: z.number().int().positive(),
+            }),
+          )
+          .optional(),
+        workMinutes: z.number().int().positive().optional(),
+      }),
+    ),
+    general: z.array(workbookConflict).min(1).optional(),
+  })
+  .refine(value => value.issues.length > 0 || Boolean(value.general?.length), "Informe pelo menos um diagnóstico.");
 export type ScheduleWorkbookDiagnostics = z.infer<typeof scheduleWorkbookDiagnosticsSchema>;
 export type ScheduleWorkbookConflict = z.infer<typeof workbookConflict>;
 

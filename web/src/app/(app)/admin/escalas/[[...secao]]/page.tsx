@@ -9,7 +9,11 @@ export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, title: "Administração do Escalas" };
 
 const sections = new Map<string, EscalasAdminSection>([
-  ["", "equipe"], ["turnos", "turnos"], ["feriados", "feriados"], ["operadores", "operadores"], ["relatorios", "relatorios"],
+  ["", "equipe"],
+  ["turnos", "turnos"],
+  ["feriados", "feriados"],
+  ["operadores", "operadores"],
+  ["relatorios", "relatorios"],
 ]);
 
 export default async function EscalasAdminPage({ params }: { params: Promise<{ secao?: string[] }> }) {
@@ -21,7 +25,9 @@ export default async function EscalasAdminPage({ params }: { params: Promise<{ s
   if (!context?.administrator) redirect("/escala");
   return (
     <EscalaAccessBoundary initialAccess="ACCOUNT" initialContext={context}>
-      <Providers><EscalasAdmin section={section} /></Providers>
+      <Providers>
+        <EscalasAdmin section={section} />
+      </Providers>
     </EscalaAccessBoundary>
   );
 }

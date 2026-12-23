@@ -5,9 +5,12 @@ const fallbackMessage = "Não conseguimos confirmar o envio. Consulte o administ
 const uncertainMessage = "Não conseguimos confirmar a entrega. Peça ao administrador para verificar o envio antes de tentar novamente.";
 
 function errorResponse(status: number, code: string, eventId?: string) {
-  return Response.json({
-    error: { code, message: "Detalhe interno que não deve ser exibido.", details: { eventId } },
-  }, { status });
+  return Response.json(
+    {
+      error: { code, message: "Detalhe interno que não deve ser exibido.", details: { eventId } },
+    },
+    { status },
+  );
 }
 
 describe("readUnimedEmailFailure", () => {
@@ -47,7 +50,7 @@ describe("readUnimedEmailFailure", () => {
     await expect(readUnimedEmailFailure(response)).resolves.toEqual({ message: uncertainMessage });
   });
 
-  it.each([408, 409])("uses cautious feedback for an unexpected code at status %i", async (status) => {
+  it.each([408, 409])("uses cautious feedback for an unexpected code at status %i", async status => {
     const response = errorResponse(status, "UNEXPECTED", "clrmcqud00000kz087f1wd7ri");
 
     await expect(readUnimedEmailFailure(response)).resolves.toEqual({ message: fallbackMessage });

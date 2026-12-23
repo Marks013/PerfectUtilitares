@@ -13,22 +13,15 @@ export type PayrollWorkbookSheet = {
 
 function xmlText(bytes: Uint8Array | undefined, path: string) {
   if (!bytes) {
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_WORKBOOK_INVALID",
-      `A planilha XLSX está incompleta: ${path} não foi encontrado.`,
-    );
+    throw new SalaryAdjustmentError("REAJUSTE_WORKBOOK_INVALID", `A planilha XLSX está incompleta: ${path} não foi encontrado.`);
   }
   return new TextDecoder().decode(bytes);
 }
 
 function decodeXml(value: string) {
   return unwrapCdata(value)
-    .replace(/&#x([0-9a-f]+);/gi, (_match, code) =>
-      String.fromCodePoint(Number.parseInt(code, 16)),
-    )
-    .replace(/&#(\d+);/g, (_match, code) =>
-      String.fromCodePoint(Number(code)),
-    )
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
@@ -51,25 +44,20 @@ function columnIndex(reference: string) {
   for (const letter of letters) result = result * 26 + letter.charCodeAt(0) - 64;
   const index = result - 1;
   if (index >= MAX_WORKSHEET_COLUMNS) {
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_ROW_LIMIT_EXCEEDED",
-      `A planilha ultrapassa o limite seguro de ${MAX_WORKSHEET_COLUMNS} colunas.`,
-      [],
-      413,
-    );
+    throw new SalaryAdjustmentError("REAJUSTE_ROW_LIMIT_EXCEEDED", `A planilha ultrapassa o limite seguro de ${MAX_WORKSHEET_COLUMNS} colunas.`, [], 413);
   }
   return index;
 }
 
 function richText(source: string) {
-  return Array.from(xmlElements(source, "t"), (node) => decodeXml(node.inner)).join("");
+  return Array.from(xmlElements(source, "t"), node => decodeXml(node.inner)).join("");
 }
 
 function sharedStrings(entries: Record<string, Uint8Array>) {
   const bytes = entries["xl/sharedStrings.xml"];
   if (!bytes) return [];
   const xml = xmlText(bytes, "xl/sharedStrings.xml");
-  return Array.from(xmlElements(xml, "si"), (item) => richText(item.inner));
+  return Array.from(xmlElements(xml, "si"), item => richText(item.inner));
 }
 
 // Texto gigante trava a normalização por linha e a medição de altura no PDF.
@@ -123,15 +111,10 @@ function parseSheet(xml: string, shared: string[]) {
 }
 
 function sheetPath(target: string) {
-  const candidate = target.startsWith("/")
-    ? target.slice(1)
-    : `xl/${target}`;
+  const candidate = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
   const segments = candidate.replaceAll("\\", "/").split("/");
-  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_WORKBOOK_INVALID",
-      "A planilha possui uma referência interna inválida.",
-    );
+  if (segments.some(segment => !segment || segment === "." || segment === "..")) {
+    throw new SalaryAdjustmentError("REAJUSTE_WORKBOOK_INVALID", "A planilha possui uma referência interna inválida.");
   }
   return segments.join("/");
 }
@@ -146,18 +129,12 @@ export function readPayrollWorkbookSheets(bytes: Buffer): PayrollWorkbookSheet[]
   for (const [name, content] of Object.entries(unzipSync(bytes))) {
     const path = name.replaceAll("\\", "/");
     if (entries[path]) {
-      throw new SalaryAdjustmentError(
-        "REAJUSTE_WORKBOOK_INVALID",
-        "A planilha possui nomes internos duplicados após normalização.",
-      );
+      throw new SalaryAdjustmentError("REAJUSTE_WORKBOOK_INVALID", "A planilha possui nomes internos duplicados após normalização.");
     }
     entries[path] = content;
   }
   const workbookXml = xmlText(entries["xl/workbook.xml"], "xl/workbook.xml");
-  const relationsXml = xmlText(
-    entries["xl/_rels/workbook.xml.rels"],
-    "xl/_rels/workbook.xml.rels",
-  );
+  const relationsXml = xmlText(entries["xl/_rels/workbook.xml.rels"], "xl/_rels/workbook.xml.rels");
   const relations = new Map<string, string>();
   for (const element of xmlElements(relationsXml, "Relationship")) {
     const relation = attributes(element.attributes);
@@ -179,10 +156,7 @@ export function readPayrollWorkbookSheets(bytes: Buffer): PayrollWorkbookSheet[]
     });
   }
   if (sheets.length === 0) {
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_WORKBOOK_INVALID",
-      "A planilha XLSX não possui abas legíveis.",
-    );
+    throw new SalaryAdjustmentError("REAJUSTE_WORKBOOK_INVALID", "A planilha XLSX não possui abas legíveis.");
   }
   parsedSheets.set(bytes, sheets);
   return sheets;

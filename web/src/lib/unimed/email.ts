@@ -4,16 +4,8 @@ import { applicationTimeZone, periodGreeting } from "@/lib/email/greeting";
 import { escapeHtml, formatCpf } from "@/lib/email/html";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
-import {
-  EMAIL_PENDING_TIMEOUT_MS,
-  UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED,
-  UNIMED_EMAIL_RECONCILED_NOT_DELIVERED,
-} from "@/lib/unimed/email-reconciliation";
-import {
-  smtpFailureCode,
-  smtpRejectedForSure,
-  type SmtpErrorLike,
-} from "@/lib/unimed/email-smtp-errors";
+import { EMAIL_PENDING_TIMEOUT_MS, UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED, UNIMED_EMAIL_RECONCILED_NOT_DELIVERED } from "@/lib/unimed/email-reconciliation";
+import { smtpFailureCode, smtpRejectedForSure, type SmtpErrorLike } from "@/lib/unimed/email-smtp-errors";
 
 const DEFAULT_SIGNATURE_URL =
   "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi0wOmIf_vL4iasN_lQEurWxAA2-ssiov-epwgZ2iprtRbPuxTypYvHIYlKkcEKS1QK2pLyENS4YOVFgsvp9E28ZJ5FpbLZORKS92b_ssQhkN5MFMBaQamVeV5aB2TdOgYNE083gvfXVBSDmJSx_aBkcAU5AqaWFraEyAD5vqnEOwUcwZfwdcTyjKXy/s320/45ed08d31e851604dcd0ba65ed259804.jpg";
@@ -28,7 +20,6 @@ export function buildUnimedEmailSubject(sequence: number) {
   return `${DEFAULT_UNIMED_EMAIL_SUBJECT} (${sequence})`;
 }
 
-
 function businessDay(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: applicationTimeZone(),
@@ -36,18 +27,13 @@ function businessDay(now = new Date()) {
     month: "2-digit",
     day: "2-digit",
   }).formatToParts(now);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value;
-  return new Date(
-    `${part("year")}-${part("month")}-${part("day")}T00:00:00.000Z`,
-  );
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(item => item.type === type)?.value;
+  return new Date(`${part("year")}-${part("month")}-${part("day")}T00:00:00.000Z`);
 }
 
 async function nextDailySequence(tenantId: string, now = new Date()) {
   const day = businessDay(now);
-  const retentionBoundary = new Date(
-    day.getTime() - EMAIL_SEQUENCE_RETENTION_DAYS * 24 * 60 * 60 * 1000,
-  );
+  const retentionBoundary = new Date(day.getTime() - EMAIL_SEQUENCE_RETENTION_DAYS * 24 * 60 * 60 * 1000);
 
   await prisma.unimedEmailDailySequence.deleteMany({
     where: { tenantId, day: { lt: retentionBoundary } },
@@ -63,14 +49,8 @@ async function nextDailySequence(tenantId: string, now = new Date()) {
   return sequence.count;
 }
 
-export function buildUnimedEmailHtml(
-  name: string,
-  cpf: string,
-  now = new Date(),
-  includeSignature = true,
-) {
-  const signatureUrl =
-    process.env.UNIMED_EMAIL_SIGNATURE_URL?.trim() || DEFAULT_SIGNATURE_URL;
+export function buildUnimedEmailHtml(name: string, cpf: string, now = new Date(), includeSignature = true) {
+  const signatureUrl = process.env.UNIMED_EMAIL_SIGNATURE_URL?.trim() || DEFAULT_SIGNATURE_URL;
   return `
     <html>
     <body style="font-family: Calibri, Arial, sans-serif; font-size: 12pt;">
@@ -83,11 +63,7 @@ export function buildUnimedEmailHtml(
       <br /><br />
       <p><strong>Att.</strong><br />
       <strong>Departamento Pessoal</strong></p>
-      ${
-        includeSignature
-          ? `<img src="${escapeHtml(signatureUrl)}" alt="Supermercado Planalto" style="height: 60px;" /><br />`
-          : ""
-      }
+      ${includeSignature ? `<img src="${escapeHtml(signatureUrl)}" alt="Supermercado Planalto" style="height: 60px;" /><br />` : ""}
       <p><strong>Supermercado Planalto - Matriz</strong><br />
       Av. Paraná, Nº 5080, Centro, Cep : 87.502-000<br />
       Umuarama - Paraná.<br />
@@ -145,8 +121,7 @@ function smtpConfiguration(): SmtpConfiguration {
   // Senhas de aplicativo podem ser copiadas em grupos separados por espaços.
   const password = (process.env.SMTP_PASSWORD || "").replace(/\s+/g, "");
   const fromEmail = process.env.SMTP_FROM_EMAIL?.trim() || user;
-  const fromName =
-    process.env.SMTP_FROM_NAME?.trim() || "Departamento Pessoal";
+  const fromName = process.env.SMTP_FROM_NAME?.trim() || "Departamento Pessoal";
 
   if (
     !host ||
@@ -220,10 +195,7 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
       }),
     };
   } catch (error) {
-    if (
-      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-      error.code !== "P2002"
-    ) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
       throw error;
     }
   }
@@ -354,9 +326,7 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
         subject,
         html,
       });
-      acceptedAddresses = new Set((info.accepted ?? []).map(
-        (address: string) => address.trim().toLowerCase(),
-      ));
+      acceptedAddresses = new Set((info.accepted ?? []).map((address: string) => address.trim().toLowerCase()));
     } catch (error) {
       const smtpError = error as SmtpErrorLike;
       const code = smtpFailureCode(error);
@@ -373,53 +343,55 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
 
     recipientOutcomes = recipients.map((address, index) => ({
       position: index + 1,
-      status: acceptedAddresses.has(address.trim().toLowerCase())
-        ? "ACCEPTED"
-        : "NOT_ACCEPTED",
+      status: acceptedAddresses.has(address.trim().toLowerCase()) ? "ACCEPTED" : "NOT_ACCEPTED",
     }));
     const accepted = recipientOutcomes.filter(({ status }) => status === "ACCEPTED").length;
     if (accepted === 0) throw new Error("SMTP_RECIPIENT_ERROR");
     const rejectedRecipients = recipientOutcomes.length - accepted;
     const outcome = rejectedRecipients > 0 ? "PARTIAL" : "SENT";
-    const persisted = await prisma.unimedEmailEvent.updateMany({
-      // If human reconciliation won the race, never overwrite its recorded outcome.
-      where: { id, attempts, status: "SENDING" },
-      data: {
-        completedAt: new Date(),
-        recipientCount: accepted,
-        rejectedRecipientCount: rejectedRecipients,
-        recipientOutcomes,
-        status: outcome,
-      },
-    }).catch(() => {
-      console.error("UNIMED_EMAIL_OUTCOME_PERSIST_FAILED", { eventId: id });
-      throw new UnimedEmailDeliveryUncertainError(id);
-    });
+    const persisted = await prisma.unimedEmailEvent
+      .updateMany({
+        // If human reconciliation won the race, never overwrite its recorded outcome.
+        where: { id, attempts, status: "SENDING" },
+        data: {
+          completedAt: new Date(),
+          recipientCount: accepted,
+          rejectedRecipientCount: rejectedRecipients,
+          recipientOutcomes,
+          status: outcome,
+        },
+      })
+      .catch(() => {
+        console.error("UNIMED_EMAIL_OUTCOME_PERSIST_FAILED", { eventId: id });
+        throw new UnimedEmailDeliveryUncertainError(id);
+      });
     if (persisted.count !== 1) {
       throw new Error(UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED);
     }
 
-    await prisma.auditLog.create({
-      data: {
-        action: "SEND",
-        entity: "UnimedEmail",
-        entityId: id,
-        metadata: {
-          tenantId,
-          accessChannel: "UNIMED_MODULE_PASSWORD",
-          accessLevel: input.accessLevel,
-          moduleSessionId: input.moduleSessionId,
-          operatorName: input.operatorName,
-          provider: "SMTP",
-          recipientCount: accepted,
-          rejectedRecipientCount: rejectedRecipients,
-          status: outcome,
-          subjectSequence: sequence,
+    await prisma.auditLog
+      .create({
+        data: {
+          action: "SEND",
+          entity: "UnimedEmail",
+          entityId: id,
+          metadata: {
+            tenantId,
+            accessChannel: "UNIMED_MODULE_PASSWORD",
+            accessLevel: input.accessLevel,
+            moduleSessionId: input.moduleSessionId,
+            operatorName: input.operatorName,
+            provider: "SMTP",
+            recipientCount: accepted,
+            rejectedRecipientCount: rejectedRecipients,
+            status: outcome,
+            subjectSequence: sequence,
+          },
         },
-      },
-    }).catch(() => {
-      console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
-    });
+      })
+      .catch(() => {
+        console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
+      });
 
     return { idempotent: false, recipients: accepted, rejectedRecipients, subject };
   } catch (error) {
@@ -431,38 +403,44 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
       throw error;
     }
     const errorCode = publicFailureCode(error);
-    const failed = await prisma.unimedEmailEvent.updateMany({
-      where: { id, attempts, status },
-      data: {
-        completedAt: new Date(),
-        errorCode,
-        status: "FAILED",
-        ...(recipientOutcomes ? {
-          recipientCount: 0,
-          rejectedRecipientCount: recipientOutcomes.length,
-          recipientOutcomes,
-        } : {}),
-      },
-    }).catch(() => null);
-    if (failed?.count === 1) {
-      await prisma.auditLog.create({
+    const failed = await prisma.unimedEmailEvent
+      .updateMany({
+        where: { id, attempts, status },
         data: {
-          action: "SEND_FAILED",
-          entity: "UnimedEmail",
-          entityId: id,
-          metadata: {
-            tenantId,
-            accessChannel: "UNIMED_MODULE_PASSWORD",
-            accessLevel: input.accessLevel,
-            moduleSessionId: input.moduleSessionId,
-            operatorName: input.operatorName,
-            provider: "SMTP",
-            errorCode,
-          },
+          completedAt: new Date(),
+          errorCode,
+          status: "FAILED",
+          ...(recipientOutcomes
+            ? {
+                recipientCount: 0,
+                rejectedRecipientCount: recipientOutcomes.length,
+                recipientOutcomes,
+              }
+            : {}),
         },
-      }).catch(() => {
-        console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
-      });
+      })
+      .catch(() => null);
+    if (failed?.count === 1) {
+      await prisma.auditLog
+        .create({
+          data: {
+            action: "SEND_FAILED",
+            entity: "UnimedEmail",
+            entityId: id,
+            metadata: {
+              tenantId,
+              accessChannel: "UNIMED_MODULE_PASSWORD",
+              accessLevel: input.accessLevel,
+              moduleSessionId: input.moduleSessionId,
+              operatorName: input.operatorName,
+              provider: "SMTP",
+              errorCode,
+            },
+          },
+        })
+        .catch(() => {
+          console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
+        });
     }
     throw error;
   }

@@ -16,7 +16,7 @@ const BRANCH_RULES: readonly BranchRule[] = [
   { code: "C", aliases: ["CASTELO BRANCO", "CASTELO"] },
 ];
 
-const BRANCH_CODES = new Set(BRANCH_RULES.map((rule) => rule.code));
+const BRANCH_CODES = new Set(BRANCH_RULES.map(rule => rule.code));
 
 function normalized(value: string) {
   return value
@@ -29,24 +29,17 @@ function normalized(value: string) {
 }
 
 function containsWholeAlias(value: string, alias: string) {
-  return (
-    value === alias ||
-    value.startsWith(`${alias} `) ||
-    value.endsWith(` ${alias}`) ||
-    value.includes(` ${alias} `)
-  );
+  return value === alias || value.startsWith(`${alias} `) || value.endsWith(` ${alias}`) || value.includes(` ${alias} `);
 }
 
-export function formatBranchCode(
-  value: string | null | undefined,
-) {
+export function formatBranchCode(value: string | null | undefined) {
   if (!value?.trim()) return "—";
 
   const key = normalized(value);
   if (BRANCH_CODES.has(key)) return key;
 
-  const aliases = BRANCH_RULES.flatMap((rule) =>
-    rule.aliases.map((alias) => ({
+  const aliases = BRANCH_RULES.flatMap(rule =>
+    rule.aliases.map(alias => ({
       alias: normalized(alias),
       code: rule.code,
     })),

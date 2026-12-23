@@ -4,8 +4,7 @@ import { isEscalaPlanningParticipant } from "../eligibility";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "../rest/rest-configuration";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
 
-export const vacationStartRestrictions =
-  "As férias não podem começar no sábado, no domingo nem nos dois dias que antecedem uma folga semanal ou feriado.";
+export const vacationStartRestrictions = "As férias não podem começar no sábado, no domingo nem nos dois dias que antecedem uma folga semanal ou feriado.";
 
 export type VacationAdviceDay = {
   date: string;
@@ -28,8 +27,14 @@ export function vacationCalendar(input: EscalaInput, dates: readonly string[], l
   const nextBoundary = addDays(lastDate, 2);
   const calendarEnd = nextBoundary > input.endDate && isDate(nextBoundary) ? nextBoundary : input.endDate;
   const { policy } = applyBranchRestCalendar(applyLocalHolidayCalendar({ ...input, endDate: calendarEnd, demands: [] }));
-  return { dates, endDate: input.endDate, nextBoundary,
-    holidays: new Set(policy.holidayDates), closures: new Set(policy.closedDates), fixedWeekend: usesFixedWeekendProfile(input) };
+  return {
+    dates,
+    endDate: input.endDate,
+    nextBoundary,
+    holidays: new Set(policy.holidayDates),
+    closures: new Set(policy.closedDates),
+    fixedWeekend: usesFixedWeekendProfile(input),
+  };
 }
 
 export function buildTeamVacationAdvice(input: EscalaInput, employees: readonly EscalaEmployee[]) {
@@ -52,8 +57,11 @@ export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee
   return buildTeamVacationAdvice(input, [employee])[0]?.days ?? [];
 }
 
-function adviceForEmployee({ dates, endDate, nextBoundary, holidays, closures, fixedWeekend }: AdviceCalendar,
-  employee: EscalaEmployee, assignments: ReadonlyMap<string, EscalaAssignment> | undefined): VacationAdviceDay[] {
+function adviceForEmployee(
+  { dates, endDate, nextBoundary, holidays, closures, fixedWeekend }: AdviceCalendar,
+  employee: EscalaEmployee,
+  assignments: ReadonlyMap<string, EscalaAssignment> | undefined,
+): VacationAdviceDay[] {
   const future = new Map<string, EscalaAssignment>();
   for (const day of employee.planningFuture ?? []) {
     if (day.employeeId === employee.id && day.date > endDate && day.date <= nextBoundary) future.set(day.date, day);
@@ -72,7 +80,7 @@ function adviceForEmployee({ dates, endDate, nextBoundary, holidays, closures, f
     if (weekday === 6) reasons.push({ type: "SUNDAY_START", date });
     for (let offset = 0; offset <= 2; offset++) {
       const checkedDate = addDays(date, offset);
-      const assignment = inEmployment(checkedDate) ? future.get(checkedDate) ?? assignments?.get(checkedDate) : undefined;
+      const assignment = inEmployment(checkedDate) ? (future.get(checkedDate) ?? assignments?.get(checkedDate)) : undefined;
       const kind = assignment?.kind;
       if (offset === 0 && assignment) {
         if (kind === "OFF") rest = assignment.carriedHolidayRest ? "CARRIED_OPEN_HOLIDAY_REST" : "OFF";
@@ -89,7 +97,11 @@ function adviceForEmployee({ dates, endDate, nextBoundary, holidays, closures, f
       }
     }
     const conflicts = reasons.filter(reason => reason.type !== "UNKNOWN");
-    return { date, ...(rest ? { rest } : {}), status: conflicts.length ? "avoid" : reasons.length ? "unknown" : "suggested",
-      reasons: conflicts.length ? conflicts : reasons };
+    return {
+      date,
+      ...(rest ? { rest } : {}),
+      status: conflicts.length ? "avoid" : reasons.length ? "unknown" : "suggested",
+      reasons: conflicts.length ? conflicts : reasons,
+    };
   });
 }

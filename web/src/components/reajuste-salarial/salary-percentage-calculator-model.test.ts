@@ -10,5 +10,11 @@ describe("informational salary percentage calculator", () => {
     ["1000", "1000", "0,00000%"],
     ["0,03", "0,02", "-33,33333%"],
   ])("calculates %s to %s without floating point loss", (oldSalary, newSalary, result) => expect(salaryIncreasePercentage(oldSalary, newSalary)).toBe(result));
-  it.each([["", "10"], ["0", "10"], ["invalid", "10"], ["10", "-1"], ["10", "1,001"]])("rejects invalid amounts %s %s", (oldSalary, newSalary) => expect(salaryIncreasePercentage(oldSalary, newSalary)).toBeNull());
+  it.each([
+    ["", "10"],
+    ["0", "10"],
+    ["invalid", "10"],
+    ["10", "-1"],
+    ["10", "1,001"],
+  ])("rejects invalid amounts %s %s", (oldSalary, newSalary) => expect(salaryIncreasePercentage(oldSalary, newSalary)).toBeNull());
 });

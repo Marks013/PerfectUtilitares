@@ -14,8 +14,13 @@ function sample(issues: EscalaIssue[]) {
   ];
   return buildReviewRows(input, buildEscalaDiagnostics(input, issues).notices);
 }
-const issue = (code: string, employeeId: string | undefined, date: string, message = "Mensagem sintética.") =>
-  ({ code, severity: "ERROR" as const, employeeId, date, message });
+const issue = (code: string, employeeId: string | undefined, date: string, message = "Mensagem sintética.") => ({
+  code,
+  severity: "ERROR" as const,
+  employeeId,
+  date,
+  message,
+});
 
 describe("lista da conferência", () => {
   it("junta dias seguidos em intervalos", () => {
@@ -30,7 +35,10 @@ describe("lista da conferência", () => {
 
   it("dá a cada pessoa de um aviso geral só as próprias datas", () => {
     const rows = sample([issue("DAY_PENDING", "a", "2026-12-28"), issue("DAY_PENDING", "b", "2026-12-30")]);
-    expect(rows.map(row => [row.person?.name, datesText(row.dates)])).toEqual([["Alice Exemplo", "28/12"], ["Bruno Modelo", "30/12"]]);
+    expect(rows.map(row => [row.person?.name, datesText(row.dates)])).toEqual([
+      ["Alice Exemplo", "28/12"],
+      ["Bruno Modelo", "30/12"],
+    ]);
   });
 
   it("agrupa o texto por problema e por pessoa", () => {
@@ -62,9 +70,15 @@ describe("cópia para a área de transferência", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("copia texto simples, texto com tabela, e avisa quando o navegador recusa", async () => {
-    const writeText = vi.fn(async () => {}), write = vi.fn(async () => {});
+    const writeText = vi.fn(async () => {}),
+      write = vi.fn(async () => {});
     vi.stubGlobal("navigator", { clipboard: { writeText, write } });
-    vi.stubGlobal("ClipboardItem", class { constructor(readonly items: Record<string, Blob>) {} });
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(readonly items: Record<string, Blob>) {}
+      },
+    );
     await expect(copyToClipboard("linha")).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith("linha");
     await expect(copyToClipboard("a\tb", "<table></table>")).resolves.toBe(true);

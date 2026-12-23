@@ -78,27 +78,22 @@ describe("unimed calculation utilities", () => {
         ),
       ),
     ).resolves.toBe("Detailed failure");
-    await expect(
-      readApiError(new Response(JSON.stringify({ error: "String failure" }))),
-    ).resolves.toBe("String failure");
-    await expect(
-      readApiError(
-        new Response(JSON.stringify({ error: { message: "Object failure" } })),
-      ),
-    ).resolves.toBe("Object failure");
-    await expect(
-      readApiError(new Response("not-json"), "Safe fallback"),
-    ).resolves.toBe("Safe fallback");
+    await expect(readApiError(new Response(JSON.stringify({ error: "String failure" })))).resolves.toBe("String failure");
+    await expect(readApiError(new Response(JSON.stringify({ error: { message: "Object failure" } })))).resolves.toBe("Object failure");
+    await expect(readApiError(new Response("not-json"), "Safe fallback")).resolves.toBe("Safe fallback");
   });
 
   it("uses the validation detail nested in the calculation route error envelope", async () => {
-    const response = Response.json({
-      error: {
-        code: "UNIMED_CALCULATION_INVALID",
-        message: "Revise os dados informados para o cálculo.",
-        details: [null, { path: "inclusionDate", message: "Confira a data de inclusão." }],
+    const response = Response.json(
+      {
+        error: {
+          code: "UNIMED_CALCULATION_INVALID",
+          message: "Revise os dados informados para o cálculo.",
+          details: [null, { path: "inclusionDate", message: "Confira a data de inclusão." }],
+        },
       },
-    }, { status: 400 });
+      { status: 400 },
+    );
     await expect(readApiError(response)).resolves.toBe("Confira a data de inclusão.");
   });
 
@@ -151,54 +146,35 @@ describe("unimed calculation utilities", () => {
       { status: 503 },
     );
 
-    await expect(readApiError(response.clone(), "Safe fallback")).resolves.toBe(
-      "Safe fallback",
-    );
+    await expect(readApiError(response.clone(), "Safe fallback")).resolves.toBe("Safe fallback");
     const message = await readDocumentApiError(response, "Safe fallback");
     expect(message).toContain(guidance);
     expect(message).not.toMatch(/Technical|Private/);
   });
 
-  it.each(["UNKNOWN", "UNIMED_DOCUMENT_FAILED", "constructor"])(
-    "uses the fallback for a document server error outside the allowlist (%s)",
-    async (code) => {
-      const response = Response.json(
-        { error: { code, message: "Technical message" } },
-        { status: 503 },
-      );
+  it.each(["UNKNOWN", "UNIMED_DOCUMENT_FAILED", "constructor"])("uses the fallback for a document server error outside the allowlist (%s)", async code => {
+    const response = Response.json({ error: { code, message: "Technical message" } }, { status: 503 });
 
-      await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe(
-        "Safe fallback",
-      );
-    },
-  );
+    await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe("Safe fallback");
+  });
 
   it("uses the fallback for non-JSON document server errors", async () => {
     const response = new Response("Technical message", { status: 503 });
 
-    await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe(
-      "Safe fallback",
-    );
+    await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe("Safe fallback");
   });
 
   it("preserves the document authentication message", async () => {
-    const response = Response.json(
-      { error: { message: "Sessão expirada." } },
-      { status: 401 },
-    );
+    const response = Response.json({ error: { message: "Sessão expirada." } }, { status: 401 });
 
-    await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe(
-      "Sessão expirada.",
-    );
+    await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe("Sessão expirada.");
   });
 
   it("describes every beneficiary pricing failure", () => {
     expect(pricingIssue("MISSING_BIRTH_DATE")).toContain("nascimento");
     expect(pricingIssue("MISSING_PLAN_CODE")).toContain("plano");
     expect(pricingIssue("MISSING_AGE_BRACKET")).toContain("faixa");
-    expect(
-      pricingIssue("AMBIGUOUS_PRICE" as Parameters<typeof pricingIssue>[0]),
-    ).toContain("pre");
+    expect(pricingIssue("AMBIGUOUS_PRICE" as Parameters<typeof pricingIssue>[0])).toContain("pre");
   });
 
   it("validates complete and invalid holder/dependent forms", () => {
@@ -239,9 +215,9 @@ describe("unimed calculation utilities", () => {
         addonAmount: "",
       },
       dependents: [
-          {
-            ...validForm.dependents[0],
-            birthDate: null,
+        {
+          ...validForm.dependents[0],
+          birthDate: null,
         },
       ],
     });
@@ -295,9 +271,7 @@ describe("unimed calculation utilities", () => {
 
       const alreadyAborted = new AbortController();
       alreadyAborted.abort();
-      await expect(
-        waitForDocumentPoll(100, alreadyAborted.signal),
-      ).rejects.toMatchObject({ name: "AbortError" });
+      await expect(waitForDocumentPoll(100, alreadyAborted.signal)).rejects.toMatchObject({ name: "AbortError" });
     } finally {
       vi.unstubAllGlobals();
       vi.useRealTimers();

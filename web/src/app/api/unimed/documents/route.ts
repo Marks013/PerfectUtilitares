@@ -11,14 +11,8 @@ import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import { prisma } from "@/lib/prisma";
 import { effectiveDocumentKind } from "@/lib/unimed/defaults";
 import { UnimedDocumentError } from "@/lib/unimed/documents";
-import {
-  queueUnimedDocumentPdf,
-  UnimedDocumentPdfError,
-} from "@/lib/unimed/document-pdf";
-import {
-  unimedDocumentRequestSchema,
-  zodIssueDetails,
-} from "@/lib/unimed/schema";
+import { queueUnimedDocumentPdf, UnimedDocumentPdfError } from "@/lib/unimed/document-pdf";
+import { unimedDocumentRequestSchema, zodIssueDetails } from "@/lib/unimed/schema";
 
 export const runtime = "nodejs";
 
@@ -28,22 +22,14 @@ export function GET() {
 
 function publicDocumentError(error: UnimedDocumentError) {
   const messages: Record<UnimedDocumentError["code"], string> = {
-    UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND:
-      "Beneficiário não encontrado na competência ativa.",
-    UNIMED_DOCUMENT_REASON_MISMATCH:
-      "O motivo selecionado não corresponde ao tipo do beneficiário.",
-    UNIMED_DOCUMENT_CPF_REQUIRED:
-      "O beneficiário precisa ter um CPF válido para gerar o documento.",
-    UNIMED_DOCUMENT_DEPENDENT_LIMIT:
-      "O RN561 comporta no máximo seis dependentes. Revise a seleção.",
-    UNIMED_DOCUMENT_TEMPLATE_NOT_CONFIGURED:
-      "Os modelos de documento ainda não foram configurados no servidor.",
-    UNIMED_DOCUMENT_TEMPLATE_UNAVAILABLE:
-      "O modelo de documento está indisponível no servidor.",
-    UNIMED_DOCUMENT_TEMPLATE_UNVERIFIED:
-      "O modelo de documento foi alterado e precisa ser validado antes do uso.",
-    UNIMED_DOCUMENT_TEMPLATE_INVALID:
-      "O modelo de documento não possui a estrutura validada.",
+    UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND: "Beneficiário não encontrado na competência ativa.",
+    UNIMED_DOCUMENT_REASON_MISMATCH: "O motivo selecionado não corresponde ao tipo do beneficiário.",
+    UNIMED_DOCUMENT_CPF_REQUIRED: "O beneficiário precisa ter um CPF válido para gerar o documento.",
+    UNIMED_DOCUMENT_DEPENDENT_LIMIT: "O RN561 comporta no máximo seis dependentes. Revise a seleção.",
+    UNIMED_DOCUMENT_TEMPLATE_NOT_CONFIGURED: "Os modelos de documento ainda não foram configurados no servidor.",
+    UNIMED_DOCUMENT_TEMPLATE_UNAVAILABLE: "O modelo de documento está indisponível no servidor.",
+    UNIMED_DOCUMENT_TEMPLATE_UNVERIFIED: "O modelo de documento foi alterado e precisa ser validado antes do uso.",
+    UNIMED_DOCUMENT_TEMPLATE_INVALID: "O modelo de documento não possui a estrutura validada.",
   };
   return jsonError(error.status, error.code, messages[error.code]);
 }
@@ -90,14 +76,9 @@ export async function POST(request: Request) {
       },
       select: { documentKind: true },
     });
-    const documentKind =
-      reason && effectiveDocumentKind(parsed.data.reasonCode, reason.documentKind);
+    const documentKind = reason && effectiveDocumentKind(parsed.data.reasonCode, reason.documentKind);
     if (!documentKind || documentKind === "NONE") {
-      return jsonError(
-        422,
-        "UNIMED_DOCUMENT_REASON_UNSUPPORTED",
-        "Este motivo não possui documento automático.",
-      );
+      return jsonError(422, "UNIMED_DOCUMENT_REASON_UNSUPPORTED", "Este motivo não possui documento automático.");
     }
     const job = await queueUnimedDocumentPdf({
       beneficiaryId: parsed.data.beneficiaryId,
@@ -125,10 +106,6 @@ export async function POST(request: Request) {
     if (error instanceof UnimedDocumentPdfError) {
       return jsonError(error.status, error.code, error.message);
     }
-    return jsonError(
-      503,
-      "UNIMED_DOCUMENT_FAILED",
-      "Não foi possível gerar o documento. Tente novamente.",
-    );
+    return jsonError(503, "UNIMED_DOCUMENT_FAILED", "Não foi possível gerar o documento. Tente novamente.");
   }
 }

@@ -9,7 +9,7 @@ function notInheritedSuffix({ notInherited }: EscalaMonthlyInheritance) {
   if (!notInherited?.length) return "";
   const shown = notInherited
     .slice(0, 6)
-    .map((person) => `${person.name} (${person.registration})`)
+    .map(person => `${person.name} (${person.registration})`)
     .join(", ");
   const more = notInherited.length > 6 ? ` e mais ${notInherited.length - 6}` : "";
   return ` ${notInherited.length === 1 ? "1 pessoa ficou" : `${notInherited.length} pessoas ficaram`} sem o horário do mês anterior e precisa(m) de escolha manual: ${shown}${more}.`;
@@ -250,7 +250,7 @@ export function workspaceTeamActions({
       }
       acceptWorkspace(saved);
       const skipped = result.skippedDates?.length
-        ? ` Datas que não puderam ser confirmadas: ${result.skippedDates.map((date) => date.split("-").reverse().join("/")).join(", ")}.`
+        ? ` Datas que não puderam ser confirmadas: ${result.skippedDates.map(date => date.split("-").reverse().join("/")).join(", ")}.`
         : "";
       setNotice(
         `${(command.enabled ? "Folga liberada nos feriados fechados desta pessoa." : "Liberação retirada.") + skipped} O planejamento continua em rascunho.`,

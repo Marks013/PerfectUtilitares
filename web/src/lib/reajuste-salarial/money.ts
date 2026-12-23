@@ -24,19 +24,13 @@ export function parsePercentageBasisPoints(value: string) {
   const normalized = value.trim();
   const match = DECIMAL_PERCENTAGE.exec(normalized);
   if (!match) {
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_PERCENTAGE_INVALID",
-      "Informe um percentual entre 0,01% e 100,00%, com no máximo duas casas decimais.",
-    );
+    throw new SalaryAdjustmentError("REAJUSTE_PERCENTAGE_INVALID", "Informe um percentual entre 0,01% e 100,00%, com no máximo duas casas decimais.");
   }
   const whole = BigInt(match[1]);
   const decimals = BigInt((match[2] ?? "").padEnd(2, "0"));
   const basisPoints = whole * 100n + decimals;
   if (basisPoints < 1n || basisPoints > 10_000n) {
-    throw new SalaryAdjustmentError(
-      "REAJUSTE_PERCENTAGE_INVALID",
-      "Informe um percentual entre 0,01% e 100,00%.",
-    );
+    throw new SalaryAdjustmentError("REAJUSTE_PERCENTAGE_INVALID", "Informe um percentual entre 0,01% e 100,00%.");
   }
   return basisPoints;
 }
@@ -45,16 +39,16 @@ export function parseMoneyCents(value: unknown): bigint {
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value < 0) return invalidMoney();
     const cents = Math.round(value * 100);
-    if (
-      !Number.isSafeInteger(cents) ||
-      Math.abs(value * 100 - cents) > 1e-6
-    ) {
+    if (!Number.isSafeInteger(cents) || Math.abs(value * 100 - cents) > 1e-6) {
       return invalidMoney();
     }
     return BigInt(cents);
   }
   if (typeof value !== "string") return invalidMoney();
-  const normalized = value.trim().replace(/\u00a0/g, "").replace(/\s+/g, "");
+  const normalized = value
+    .trim()
+    .replace(/\u00a0/g, "")
+    .replace(/\s+/g, "");
   const match = BRAZILIAN_MONEY.exec(normalized);
   if (!match) return invalidMoney();
   const whole = normalized.split(",")[0].replaceAll(".", "");
@@ -63,16 +57,10 @@ export function parseMoneyCents(value: unknown): bigint {
 }
 
 function invalidMoney(): never {
-  throw new SalaryAdjustmentError(
-    "REAJUSTE_STRUCTURE_INVALID",
-    "Foi encontrada uma base salarial vazia ou inválida.",
-  );
+  throw new SalaryAdjustmentError("REAJUSTE_STRUCTURE_INVALID", "Foi encontrada uma base salarial vazia ou inválida.");
 }
 
-export function calculateAdjustmentCents(
-  baseCents: bigint,
-  percentageBasisPoints: bigint,
-) {
+export function calculateAdjustmentCents(baseCents: bigint, percentageBasisPoints: bigint) {
   const denominator = 10_000n;
   return (baseCents * percentageBasisPoints + denominator / 2n) / denominator;
 }
@@ -80,9 +68,7 @@ export function calculateAdjustmentCents(
 export function formatCents(value: bigint) {
   const negative = value < 0n;
   const absolute = negative ? -value : value;
-  const whole = (absolute / 100n)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const whole = (absolute / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   const decimals = (absolute % 100n).toString().padStart(2, "0");
   return `${negative ? "-" : ""}R$ ${whole},${decimals}`;
 }

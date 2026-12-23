@@ -1,13 +1,18 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ChartNoAxesColumn, ChevronDown, Copy, Gift, LoaderCircle, Mail, Plus, RefreshCw, Trash2, Users,
-} from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, Copy, Gift, LoaderCircle, Mail, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
@@ -26,7 +31,7 @@ const areas = [
   { key: "gifts", label: "Presentes", icon: Gift },
   { key: "overview", label: "Resumo", icon: ChartNoAxesColumn },
 ] as const;
-type Area = typeof areas[number]["key"];
+type Area = (typeof areas)[number]["key"];
 
 const availableStatuses: Record<PresenceStatus, PresenceStatus[]> = {
   DRAFT: ["DRAFT", "PUBLISHED", "ARCHIVED"],
@@ -87,7 +92,10 @@ export function PresenceAdmin() {
   });
   const busy = task.isPending ? task.variables.key : null;
   const perform = (key: string, fallback: string, run: Task["run"]) =>
-    task.mutateAsync({ key, fallback, run }).then(() => true, () => false);
+    task.mutateAsync({ key, fallback, run }).then(
+      () => true,
+      () => false,
+    );
 
   const listLoading = eventsQuery.isPending;
   const loading = listLoading || (selectedId !== null && detailQuery.isPending);
@@ -111,8 +119,7 @@ export function PresenceAdmin() {
 
   async function refreshAfterMutation(eventId: string) {
     setError(null);
-    await Promise.all([eventListKey, eventKey(eventId)].map((queryKey) =>
-      queryClient.invalidateQueries({ queryKey }, { throwOnError: true })));
+    await Promise.all([eventListKey, eventKey(eventId)].map(queryKey => queryClient.invalidateQueries({ queryKey }, { throwOnError: true })));
   }
 
   async function refreshFromButton() {
@@ -143,7 +150,7 @@ export function PresenceAdmin() {
         method: "POST",
         body: JSON.stringify({ requestId: crypto.randomUUID(), guestIds }),
       });
-      const count = (status: string) => result.results.filter((item) => item.status === status).length;
+      const count = (status: string) => result.results.filter(item => item.status === status).length;
       const [sent, failed, pending, skipped] = ["SENT", "FAILED", "SENDING", "SKIPPED"].map(count);
       setNotice(
         `${sent} convite${sent === 1 ? " enviado" : "s enviados"}.${pending ? ` ${pending} em envio.` : ""}${failed ? ` ${failed} falharam.` : ""}${skipped ? ` ${skipped} ignorados.` : ""}`,
@@ -164,10 +171,10 @@ export function PresenceAdmin() {
   async function saveEvent(payload: Record<string, unknown>) {
     const editing = mode === "edit" && Boolean(detail);
     return perform(editing ? "event-update" : "event-create", "Confira os dados e tente salvar outra vez.", async () => {
-      const saved = await presenceApi<{ id: string }>(
-        editing ? `/api/admin/presencas/${detail?.id}` : "/api/admin/presencas",
-        { method: editing ? "PATCH" : "POST", body: JSON.stringify(payload) },
-      );
+      const saved = await presenceApi<{ id: string }>(editing ? `/api/admin/presencas/${detail?.id}` : "/api/admin/presencas", {
+        method: editing ? "PATCH" : "POST",
+        body: JSON.stringify(payload),
+      });
       if (!editing) {
         setSelectedId(saved.id);
         setMode("edit");
@@ -189,8 +196,7 @@ export function PresenceAdmin() {
     await perform("event-delete", "Não foi possível excluir o evento.", async () => {
       await presenceApi(`/api/admin/presencas/${detail.id}`, { method: "DELETE" });
       // Drop it from the list first, so the next selection cannot be the deleted event.
-      queryClient.setQueryData<EventList>(eventListKey, (list) =>
-        list && { ...list, events: list.events.filter((item) => item.id !== detail.id) });
+      queryClient.setQueryData<EventList>(eventListKey, list => list && { ...list, events: list.events.filter(item => item.id !== detail.id) });
       setSelectedId(null);
       setArea("editor");
       await queryClient.invalidateQueries({ queryKey: eventListKey }, { throwOnError: true });
@@ -244,7 +250,11 @@ export function PresenceAdmin() {
   const locked = busy !== null;
 
   async function navigate(next: typeof mode, id?: string) {
-    if (dirty && !(await confirm("Descartar as alterações que ainda não foram salvas?", { title: "Descartar alterações?", confirmLabel: "Descartar", danger: true }))) return;
+    if (
+      dirty &&
+      !(await confirm("Descartar as alterações que ainda não foram salvas?", { title: "Descartar alterações?", confirmLabel: "Descartar", danger: true }))
+    )
+      return;
     if (switcher.current) switcher.current.open = false;
     setNotice(null);
     setError(null);
@@ -262,25 +272,39 @@ export function PresenceAdmin() {
         <h1>Convites</h1>
         <div className={styles.actions}>
           {events.length > 0 && (
-            <details ref={switcher} className={styles.switcher} onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.currentTarget.open = false;
-                e.currentTarget.querySelector("summary")?.focus();
-              }
-            }} onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
-            }}>
-              <summary>Meus eventos <ChevronDown aria-hidden="true" /></summary>
+            <details
+              ref={switcher}
+              className={styles.switcher}
+              onKeyDown={e => {
+                if (e.key === "Escape") {
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector("summary")?.focus();
+                }
+              }}
+              onBlur={e => {
+                if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+              }}
+            >
+              <summary>
+                Meus eventos <ChevronDown aria-hidden="true" />
+              </summary>
               <div className={styles.menu}>
-                {events.map((item) => (
-                  <button type="button" key={item.id} aria-pressed={!creating && item.id === selectedId}
-                    disabled={locked} onClick={() => {
+                {events.map(item => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    aria-pressed={!creating && item.id === selectedId}
+                    disabled={locked}
+                    onClick={() => {
                       if (item.id === selectedId && !creating) {
                         if (switcher.current) switcher.current.open = false;
                       } else navigate("edit", item.id);
-                    }}>
+                    }}
+                  >
                     <span>{item.title}</span>
-                    <small>{formatDate(item.startsAt)} · {statusLabel[item.status]}</small>
+                    <small>
+                      {formatDate(item.startsAt)} · {statusLabel[item.status]}
+                    </small>
                   </button>
                 ))}
                 {eventsQuery.data?.more && (
@@ -292,91 +316,143 @@ export function PresenceAdmin() {
             </details>
           )}
           <button type="button" className={styles.refresh} onClick={() => void refreshFromButton()} disabled={loading || refreshing || locked}>
-            <RefreshCw aria-hidden="true" /><span>{loading || refreshing ? "Atualizando..." : "Atualizar"}</span>
+            <RefreshCw aria-hidden="true" />
+            <span>{loading || refreshing ? "Atualizando..." : "Atualizar"}</span>
           </button>
-          {!creating && !listLoading && <button type="button" className={styles.primary} onClick={() => navigate("new")} disabled={locked || loading}>
-            <Plus aria-hidden="true" />Novo evento
-          </button>}
+          {!creating && !listLoading && (
+            <button type="button" className={styles.primary} onClick={() => navigate("new")} disabled={locked || loading}>
+              <Plus aria-hidden="true" />
+              Novo evento
+            </button>
+          )}
         </div>
       </header>
       <ErrorNote message={error ?? listError} />
       <ErrorNote message={detailError} />
-      {notice && <p role="status" className={styles.notice}>{notice}</p>}
-      {loading && !detail && !creating && <p role="status" className={styles.loading}><LoaderCircle aria-hidden="true" />Carregando eventos…</p>}
+      {notice && (
+        <p role="status" className={styles.notice}>
+          {notice}
+        </p>
+      )}
+      {loading && !detail && !creating && (
+        <p role="status" className={styles.loading}>
+          <LoaderCircle aria-hidden="true" />
+          Carregando eventos…
+        </p>
+      )}
       {creating ? (
         <>
           <h2>{mode === "duplicate" ? "Duplicar convite" : "Novo evento"}</h2>
           <PresenceEditor
             key={mode}
-            detail={mode === "duplicate" ? detail ?? undefined : undefined}
-            duplicate={mode === "duplicate"} onDirty={setDirty} busy={locked}
-            onCancel={detail ? () => navigate("edit") : undefined} onSave={saveEvent}
+            detail={mode === "duplicate" ? (detail ?? undefined) : undefined}
+            duplicate={mode === "duplicate"}
+            onDirty={setDirty}
+            busy={locked}
+            onCancel={detail ? () => navigate("edit") : undefined}
+            onSave={saveEvent}
           />
         </>
-      ) : detail && (
-        <>
-          <div className={styles.event}>
-            <h2>{detail.title}</h2>
-            <div className={styles.actions}>
-              <button type="button" onClick={() => navigate("duplicate")} disabled={locked}>
-                <Copy aria-hidden="true" />Duplicar
-              </button>
-              <select aria-label="Situação do evento" value={detail.status} disabled={locked || dirty}
-                onChange={async (e) => {
-                  const status = e.target.value as PresenceStatus;
-                  const warning = status === "PUBLISHED"
-                    ? "Publicar o evento e liberar os links individuais? Os e-mails são enviados na aba Convidados."
-                    : `Alterar a situação do evento para “${statusLabel[status]}”?`;
-                  if (await confirm(warning, { title: "Alterar situação do evento?", confirmLabel: status === "PUBLISHED" ? "Publicar" : "Alterar" })) void saveEvent({ status });
-                }}>
-                {availableStatuses[detail.status].map((status) => <option key={status} value={status}>{statusLabel[status]}</option>)}
-              </select>
+      ) : (
+        detail && (
+          <>
+            <div className={styles.event}>
+              <h2>{detail.title}</h2>
+              <div className={styles.actions}>
+                <button type="button" onClick={() => navigate("duplicate")} disabled={locked}>
+                  <Copy aria-hidden="true" />
+                  Duplicar
+                </button>
+                <select
+                  aria-label="Situação do evento"
+                  value={detail.status}
+                  disabled={locked || dirty}
+                  onChange={async e => {
+                    const status = e.target.value as PresenceStatus;
+                    const warning =
+                      status === "PUBLISHED"
+                        ? "Publicar o evento e liberar os links individuais? Os e-mails são enviados na aba Convidados."
+                        : `Alterar a situação do evento para “${statusLabel[status]}”?`;
+                    if (await confirm(warning, { title: "Alterar situação do evento?", confirmLabel: status === "PUBLISHED" ? "Publicar" : "Alterar" }))
+                      void saveEvent({ status });
+                  }}
+                >
+                  {availableStatuses[detail.status].map(status => (
+                    <option key={status} value={status}>
+                      {statusLabel[status]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-          </div>
-          <nav aria-label="Áreas do evento" className={styles.nav}>
-            {areas.map(({ key, label, icon: Icon }) => (
-              <button type="button" key={key} aria-pressed={area === key} disabled={locked}
-                onClick={() => { setArea(key); setError(null); setNotice(null); }}>
-                <Icon aria-hidden="true" />{label}{key === "editor" && dirty && <span className={styles.dirty}><span className="sr-only">Alterações pendentes</span></span>}
-              </button>
-            ))}
-          </nav>
-          <div hidden={area !== "editor"}>
-            <PresenceEditor key={detail.id} detail={detail} onDirty={setDirty} busy={locked} onSave={saveEvent} />
-          </div>
-          {area === "guests" && <PresenceGuestManager
-            key={detail.id} detail={detail} busy={busy} latestLink={latestLink}
-            onCreate={createGuest} onSave={saveGuest} onAction={guestAction}
-            onSend={sendInvitations} onRetry={retryDelivery}
-          />}
-          {area === "gifts" && <PresenceGiftManager
-            key={detail.id} detail={detail}
-            onRefresh={() => refreshAfterMutation(detail.id)} onError={setError}
-          />}
-          {area === "overview" && (
-            <section className={styles.overview}>
-              <h3>Respostas e entregas</h3>
-              <PresenceAdminOverview detail={detail} />
-              {(detail.status === "DRAFT" || detail.status === "ARCHIVED") && (
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <button type="button" disabled={locked || dirty} className={styles.delete}><Trash2 aria-hidden="true" />Excluir evento</button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Excluir este evento?</AlertDialogTitle>
-                      <AlertDialogDescription>Convites, respostas e presentes serão removidos definitivamente.</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => void deleteEvent()}>Excluir definitivamente</AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              )}
-            </section>
-          )}
-        </>
+            <nav aria-label="Áreas do evento" className={styles.nav}>
+              {areas.map(({ key, label, icon: Icon }) => (
+                <button
+                  type="button"
+                  key={key}
+                  aria-pressed={area === key}
+                  disabled={locked}
+                  onClick={() => {
+                    setArea(key);
+                    setError(null);
+                    setNotice(null);
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                  {label}
+                  {key === "editor" && dirty && (
+                    <span className={styles.dirty}>
+                      <span className="sr-only">Alterações pendentes</span>
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+            <div hidden={area !== "editor"}>
+              <PresenceEditor key={detail.id} detail={detail} onDirty={setDirty} busy={locked} onSave={saveEvent} />
+            </div>
+            {area === "guests" && (
+              <PresenceGuestManager
+                key={detail.id}
+                detail={detail}
+                busy={busy}
+                latestLink={latestLink}
+                onCreate={createGuest}
+                onSave={saveGuest}
+                onAction={guestAction}
+                onSend={sendInvitations}
+                onRetry={retryDelivery}
+              />
+            )}
+            {area === "gifts" && <PresenceGiftManager key={detail.id} detail={detail} onRefresh={() => refreshAfterMutation(detail.id)} onError={setError} />}
+            {area === "overview" && (
+              <section className={styles.overview}>
+                <h3>Respostas e entregas</h3>
+                <PresenceAdminOverview detail={detail} />
+                {(detail.status === "DRAFT" || detail.status === "ARCHIVED") && (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <button type="button" disabled={locked || dirty} className={styles.delete}>
+                        <Trash2 aria-hidden="true" />
+                        Excluir evento
+                      </button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Excluir este evento?</AlertDialogTitle>
+                        <AlertDialogDescription>Convites, respostas e presentes serão removidos definitivamente.</AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => void deleteEvent()}>Excluir definitivamente</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                )}
+              </section>
+            )}
+          </>
+        )
       )}
     </div>
   );

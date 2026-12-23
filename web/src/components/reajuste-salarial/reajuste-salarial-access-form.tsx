@@ -7,11 +7,7 @@ import { useForm } from "react-hook-form";
 import { failureMessages, unlockReajuste } from "./reajuste-requests";
 import styles from "./reajuste-salarial.module.css";
 
-export function ReajusteSalarialAccessForm({
-  nextPath,
-}: {
-  nextPath: string;
-}) {
+export function ReajusteSalarialAccessForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
   const { register, handleSubmit } = useForm({ defaultValues: { password: "" } });
   const unlock = useMutation({
@@ -35,9 +31,7 @@ export function ReajusteSalarialAccessForm({
           <h1 className={styles.accessTitle} id="reajuste-access-title">
             Reajuste salarial
           </h1>
-          <p className={styles.description}>
-            Para entrar, use a senha do usuário padrão do módulo Unimed.
-          </p>
+          <p className={styles.description}>Para entrar, use a senha do usuário padrão do módulo Unimed.</p>
         </div>
       </div>
 
@@ -45,11 +39,10 @@ export function ReajusteSalarialAccessForm({
         onSubmit={handleSubmit(({ password }) => {
           if (!submitting) unlock.mutate(password);
         })}
-        aria-labelledby="reajuste-access-title" className={styles.accessForm}>
-        <label
-          htmlFor="reajuste-access-password"
-          className="block text-sm font-bold text-app-fg"
-        >
+        aria-labelledby="reajuste-access-title"
+        className={styles.accessForm}
+      >
+        <label htmlFor="reajuste-access-password" className="block text-sm font-bold text-app-fg">
           Senha padrão
         </label>
         <input
@@ -64,19 +57,11 @@ export function ReajusteSalarialAccessForm({
           required
         />
         {error ? (
-          <p
-            id="reajuste-access-error"
-            role="alert"
-            className="rounded-xl border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger"
-          >
+          <p id="reajuste-access-error" role="alert" className="rounded-xl border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
             {error}
           </p>
         ) : null}
-        <button
-          className={styles.action}
-          disabled={submitting}
-          type="submit"
-        >
+        <button className={styles.action} disabled={submitting} type="submit">
           <ShieldCheck className="size-4" aria-hidden="true" />
           {submitting ? "Verificando..." : "Desbloquear módulo"}
         </button>

@@ -1,35 +1,15 @@
 "use client";
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import {
-  combinePageRotation,
-  type CropMargins,
-  type QuarterTurn,
-} from "@/lib/pdf/geometry";
+import { combinePageRotation, type CropMargins, type QuarterTurn } from "@/lib/pdf/geometry";
 
 type CropRect = { height: number; width: number; x: number; y: number };
 type Handle = "move" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
 const MIN_SIZE = 0.05;
-const HANDLES: Exclude<Handle, "move">[] = [
-  "nw",
-  "n",
-  "ne",
-  "e",
-  "se",
-  "s",
-  "sw",
-  "w",
-];
+const HANDLES: Exclude<Handle, "move">[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const HANDLE_LABELS: Record<Exclude<Handle, "move">, string> = {
   nw: "Redimensionar canto superior esquerdo",
   n: "Redimensionar borda superior",
@@ -55,8 +35,7 @@ function rectFromMargins(margins: CropMargins): CropRect {
 }
 
 function marginsFromRect(rect: CropRect): CropMargins {
-  const round = (value: number) =>
-    Math.round(clamp(value) * 1_000) / 10;
+  const round = (value: number) => Math.round(clamp(value) * 1_000) / 10;
   return {
     top: round(rect.y),
     right: round(1 - rect.x - rect.width),
@@ -65,12 +44,7 @@ function marginsFromRect(rect: CropRect): CropMargins {
   };
 }
 
-function resizeRect(
-  initial: CropRect,
-  handle: Handle,
-  deltaX: number,
-  deltaY: number,
-): CropRect {
+function resizeRect(initial: CropRect, handle: Handle, deltaX: number, deltaY: number): CropRect {
   if (handle === "move") {
     return {
       ...initial,
@@ -126,10 +100,7 @@ export function PdfVisualCropEditor({
   const draftMargins = useWatch({ control: draft.control }) as CropMargins;
   const [aspectRatio, setAspectRatio] = useState(Math.SQRT1_2);
   const [renderError, setRenderError] = useState(false);
-  const rect = useMemo(
-    () => rectFromMargins(draftMargins),
-    [draftMargins],
-  );
+  const rect = useMemo(() => rectFromMargins(draftMargins), [draftMargins]);
 
   useEffect(() => {
     draft.reset(margins);
@@ -170,17 +141,11 @@ export function PdfVisualCropEditor({
           canvas,
           canvasContext: context,
           viewport,
-          transform:
-            pixelRatio === 1
-              ? undefined
-              : [pixelRatio, 0, 0, pixelRatio, 0, 0],
+          transform: pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0],
         });
         await renderTask.promise;
       } catch (error) {
-        if (
-          !cancelled &&
-          !(error instanceof Error && error.name === "RenderingCancelledException")
-        ) {
+        if (!cancelled && !(error instanceof Error && error.name === "RenderingCancelledException")) {
           setRenderError(true);
         }
       }
@@ -193,10 +158,7 @@ export function PdfVisualCropEditor({
     };
   }, [document, pageNumber, rotation]);
 
-  function beginInteraction(
-    event: PointerEvent<HTMLElement>,
-    handle: Handle | "create",
-  ) {
+  function beginInteraction(event: PointerEvent<HTMLElement>, handle: Handle | "create") {
     if (disabled) return;
     event.preventDefault();
     event.stopPropagation();
@@ -244,16 +206,7 @@ export function PdfVisualCropEditor({
       );
       return;
     }
-    updateDraft(
-      marginsFromRect(
-        resizeRect(
-          active.initial,
-          active.handle,
-          point.x - active.start.x,
-          point.y - active.start.y,
-        ),
-      ),
-    );
+    updateDraft(marginsFromRect(resizeRect(active.initial, active.handle, point.x - active.start.x, point.y - active.start.y)));
   }
 
   function endInteraction(event: PointerEvent<HTMLElement>) {
@@ -265,20 +218,14 @@ export function PdfVisualCropEditor({
     onChange(draft.getValues());
   }
 
-  function handleKeyboard(
-    event: KeyboardEvent<HTMLElement>,
-    handle: Handle,
-  ) {
+  function handleKeyboard(event: KeyboardEvent<HTMLElement>, handle: Handle) {
     if (disabled || !event.key.startsWith("Arrow")) return;
     event.preventDefault();
     event.stopPropagation();
     const step = event.shiftKey ? 0.05 : 0.01;
     const deltaX = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
     const deltaY = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
-    updateDraft(
-      marginsFromRect(resizeRect(rect, handle, deltaX, deltaY)),
-      true,
-    );
+    updateDraft(marginsFromRect(resizeRect(rect, handle, deltaX, deltaY)), true);
   }
 
   function updateMargin(side: keyof CropMargins, value: number) {
@@ -295,7 +242,7 @@ export function PdfVisualCropEditor({
           ref={stageRef}
           className="pdf-visual-crop__stage"
           style={{ aspectRatio }}
-          onPointerDown={(event) => beginInteraction(event, "create")}
+          onPointerDown={event => beginInteraction(event, "create")}
           onPointerMove={moveInteraction}
           onPointerUp={endInteraction}
           onPointerCancel={endInteraction}
@@ -325,7 +272,7 @@ export function PdfVisualCropEditor({
               width: `${rect.width * 100}%`,
               height: `${rect.height * 100}%`,
             }}
-            onPointerDown={(event) => beginInteraction(event, "move")}
+            onPointerDown={event => beginInteraction(event, "move")}
             onPointerMove={moveInteraction}
             onPointerUp={endInteraction}
             onPointerCancel={endInteraction}
@@ -336,9 +283,9 @@ export function PdfVisualCropEditor({
               className="pdf-visual-crop__move"
               disabled={disabled}
               aria-label="Mover área mantida com as setas"
-              onKeyDown={(event) => handleKeyboard(event, "move")}
+              onKeyDown={event => handleKeyboard(event, "move")}
             />
-            {HANDLES.map((handle) => (
+            {HANDLES.map(handle => (
               <button
                 key={handle}
                 type="button"
@@ -346,11 +293,11 @@ export function PdfVisualCropEditor({
                 data-handle={handle}
                 disabled={disabled}
                 aria-label={HANDLE_LABELS[handle]}
-                onPointerDown={(event) => beginInteraction(event, handle)}
+                onPointerDown={event => beginInteraction(event, handle)}
                 onPointerMove={moveInteraction}
                 onPointerUp={endInteraction}
                 onPointerCancel={endInteraction}
-                onKeyDown={(event) => handleKeyboard(event, handle)}
+                onKeyDown={event => handleKeyboard(event, handle)}
               />
             ))}
           </fieldset>
@@ -377,19 +324,13 @@ export function PdfVisualCropEditor({
                 step={0.1}
                 value={draftMargins[side]}
                 disabled={disabled}
-                onChange={(event) => updateMargin(side, Number(event.target.value))}
+                onChange={event => updateMargin(side, Number(event.target.value))}
               />
               %
             </span>
           </label>
         ))}
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() =>
-            updateDraft({ top: 0, right: 0, bottom: 0, left: 0 }, true)
-          }
-        >
+        <button type="button" disabled={disabled} onClick={() => updateDraft({ top: 0, right: 0, bottom: 0, left: 0 }, true)}>
           Redefinir área
         </button>
       </div>

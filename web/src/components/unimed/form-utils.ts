@@ -29,8 +29,7 @@ export function parsePtBrDecimal(value: string) {
 }
 
 export function formatPtBrDecimal(value: string | number) {
-  const parsed =
-    typeof value === "number" ? value : parsePtBrDecimal(String(value));
+  const parsed = typeof value === "number" ? value : parsePtBrDecimal(String(value));
   return Number.isFinite(parsed) ? unimedMoneyFormatter.format(parsed) : "";
 }
 
@@ -47,22 +46,14 @@ type ErrorResponse = {
   };
 };
 
-export function errorMessagesFromBody(
-  body: ErrorResponse | null,
-  fallback: string,
-) {
+export function errorMessagesFromBody(body: ErrorResponse | null, fallback: string) {
   const messages: string[] = [];
   if (body?.error?.message) messages.push(body.error.message);
 
   const details = body?.error?.details;
   if (Array.isArray(details)) {
     for (const detail of details) {
-      if (
-        detail &&
-        typeof detail === "object" &&
-        "message" in detail &&
-        typeof detail.message === "string"
-      ) {
+      if (detail && typeof detail === "object" && "message" in detail && typeof detail.message === "string") {
         messages.push(detail.message);
       }
     }

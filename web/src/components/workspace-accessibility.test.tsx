@@ -19,7 +19,7 @@ function text(root: ReactNode): string {
 
 /** Abre as seções da tela de fotos (sem hooks) para enxergar o que elas desenham. */
 function photoElements(root: ReactNode): ReactElement<Props>[] {
-  return elements(root).flatMap((node) =>
+  return elements(root).flatMap(node =>
     typeof node.type === "function" ? [node, ...photoElements((node.type as (props: Props) => ReactNode)(node.props))] : [node],
   );
 }
@@ -63,9 +63,11 @@ describe("workspace accessibility and output information", () => {
     ["segundaJornadaHorarios", "jornada-segunda", "interjornada"],
     ["sabadoHorarios", "jornada-sabado", "sabado"],
   ])("associates the %s validation error with its input", (field, id, mode) => {
-    const nodes = elements(JornadaValidationFormView({
-      model: jornadaModel({ [field]: { message: "Confira os horários." } }, mode),
-    }));
+    const nodes = elements(
+      JornadaValidationFormView({
+        model: jornadaModel({ [field]: { message: "Confira os horários." } }, mode),
+      }),
+    );
     const input = nodes.find(node => node.type === "input" && node.props.id === id);
     expect(input?.props["aria-invalid"]).toBe(true);
     const references = String(input?.props["aria-describedby"]).split(" ");
@@ -110,6 +112,11 @@ describe("workspace accessibility and output information", () => {
     const output = nodes.find(node => node.type === "output");
     expect(text(output)).toBe(expected);
     expect(output?.props["aria-live"]).toBe("polite");
-    expect(nodes.filter((node) => typeof node.type === "string").map(text).join("")).not.toContain("NaN");
+    expect(
+      nodes
+        .filter(node => typeof node.type === "string")
+        .map(text)
+        .join(""),
+    ).not.toContain("NaN");
   });
 });

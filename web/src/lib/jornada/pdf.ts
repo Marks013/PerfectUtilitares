@@ -7,12 +7,7 @@ import {
   type JornadaPdfDebugGroup as JornadaPdfDebugGroupData,
   type JornadaPdfEntry,
 } from "./pdf-history-data";
-import {
-  drawFooter,
-  drawGroup,
-  drawHeader,
-  drawSignature,
-} from "./pdf-history-render";
+import { drawFooter, drawGroup, drawHeader, drawSignature } from "./pdf-history-render";
 
 export type { JornadaPdfEntry } from "./pdf-history-data";
 
@@ -22,9 +17,7 @@ const MIN_ROWS_BEFORE_SPLIT = 5;
 
 export type JornadaPdfDebugGroup = JornadaPdfDebugGroupData;
 
-export function getJornadaPdfDebugGroups(
-  entries: JornadaPdfEntry[],
-): JornadaPdfDebugGroup[] {
+export function getJornadaPdfDebugGroups(entries: JornadaPdfEntry[]): JornadaPdfDebugGroup[] {
   return buildJornadaPdfDebugGroups(entries);
 }
 

@@ -5,12 +5,40 @@ import { consolidateSalaryAdvanceFiles } from "./consolidator";
 import { buildEventAdjustmentReport } from "./event-adjustments";
 import type { EventAdjustmentSettings, ParsedSalaryEventFile } from "./event-adjustment-types";
 
-const settings: EventAdjustmentSettings = { bonusOldValueCents: "8000", bonusNewValueCents: "9000", sundayOldValueCents: "8500", sundayNewValueCents: "9000", historicOverrides: [] };
+const settings: EventAdjustmentSettings = {
+  bonusOldValueCents: "8000",
+  bonusNewValueCents: "9000",
+  sundayOldValueCents: "8500",
+  sundayNewValueCents: "9000",
+  historicOverrides: [],
+};
 function reports() {
   const competency = parseCompetencyFileName("06-2026.xlsx");
-  const row = { competency, sourceFile: "06-2026.xlsx", sourceSheet: "Plan1", sourceRow: 4, registration: "0001", employeeName: "ÁNA TESTE", branchAlias: "MATRIZ", baseCents: 200_000n };
+  const row = {
+    competency,
+    sourceFile: "06-2026.xlsx",
+    sourceSheet: "Plan1",
+    sourceRow: 4,
+    registration: "0001",
+    employeeName: "ÁNA TESTE",
+    branchAlias: "MATRIZ",
+    baseCents: 200_000n,
+  };
   const advance = consolidateSalaryAdvanceFiles([{ competency, sourceFile: row.sourceFile, sourceSheet: row.sourceSheet, rows: [row] }], 500n);
-  const eventFile: ParsedSalaryEventFile = { competency, sourceFile: row.sourceFile, sourceSheet: row.sourceSheet, company: "EMPRESA TESTE", rows: [{ registration: "1", employeeName: "ANA TESTE", branchAlias: "FILIAL NOVA", events: { "565": [{ paidCents: "8000", reference: "1,00", sourceRow: 5 }], "901": [{ paidCents: "17000", reference: "0,00", sourceRow: 6 }] } }] };
+  const eventFile: ParsedSalaryEventFile = {
+    competency,
+    sourceFile: row.sourceFile,
+    sourceSheet: row.sourceSheet,
+    company: "EMPRESA TESTE",
+    rows: [
+      {
+        registration: "1",
+        employeeName: "ANA TESTE",
+        branchAlias: "FILIAL NOVA",
+        events: { "565": [{ paidCents: "8000", reference: "1,00", sourceRow: 5 }], "901": [{ paidCents: "17000", reference: "0,00", sourceRow: 6 }] },
+      },
+    ],
+  };
   return { advance, events: buildEventAdjustmentReport([eventFile], settings) };
 }
 
@@ -60,7 +88,23 @@ describe("integrated advance summary", () => {
   it("adds advance and event differences once, preserving the latest event branch", () => {
     const { advance, events } = reports();
     const summary = buildIntegratedAdvanceSummary(advance, events);
-    expect(summary).toEqual({ employees: [{ registration: "1", employeeName: "ANA TESTE", branchAlias: "FILIAL NOVA", advanceCents: 10000n, bonusCents: 1000n, sundayCents: 1000n, totalCents: 12000n }], advanceTotalCents: 10000n, bonusTotalCents: 1000n, sundayTotalCents: 1000n, grandTotalCents: 12000n });
+    expect(summary).toEqual({
+      employees: [
+        {
+          registration: "1",
+          employeeName: "ANA TESTE",
+          branchAlias: "FILIAL NOVA",
+          advanceCents: 10000n,
+          bonusCents: 1000n,
+          sundayCents: 1000n,
+          totalCents: 12000n,
+        },
+      ],
+      advanceTotalCents: 10000n,
+      bonusTotalCents: 1000n,
+      sundayTotalCents: 1000n,
+      grandTotalCents: 12000n,
+    });
   });
 
   it("aggregates a registration spread across advance branches", () => {

@@ -31,10 +31,7 @@ describe("stored PDF files are never read through a link", () => {
   });
 
   it("refuses a linked file", async () => {
-    await symlink(
-      path.join(directory, "outside", "secret.pdf"),
-      path.join(directory, "storage", "job-1", "output", "link.pdf"),
-    );
+    await symlink(path.join(directory, "outside", "secret.pdf"), path.join(directory, "storage", "job-1", "output", "link.pdf"));
     await expect(readPdfStorageFile("job-1/output/link.pdf")).rejects.toThrow();
     await expect(openPdfStorageDownload("job-1/output/link.pdf")).rejects.toThrow();
   });

@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
+import {
+  enforcePersistentRateLimit,
+  jsonError,
+  methodNotAllowed,
+  readJsonBody,
+  requireContentType,
+  requireMaxContentLength,
+  requireSameOrigin,
+} from "@/lib/api/security";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { branchProfileSchema } from "@/lib/escalas/branch-profile";
 import { readBranchProfile, saveBranchProfile } from "@/lib/escalas/branch-profile.server";
@@ -7,7 +15,10 @@ import { requireMunicipalHolidayAdministrator } from "@/lib/escalas/holidays/mun
 import { escalaFailure, escalaJson } from "../../http";
 
 export const runtime = "nodejs";
-const branchCode = z.string().trim().regex(/^[0-9A-Za-z]{1,12}$/);
+const branchCode = z
+  .string()
+  .trim()
+  .regex(/^[0-9A-Za-z]{1,12}$/);
 const bodySchema = z.strictObject({ branchCode, profile: branchProfileSchema });
 
 /** Administrative city and Sunday closing of one branch, replacing the hard-coded code 02 rule. */
@@ -19,7 +30,9 @@ export async function GET(request: Request) {
   try {
     await requireMunicipalHolidayAdministrator(guard.actor);
     return escalaJson({ branchCode: code.data, profile: await readBranchProfile(guard.actor.tenantId, code.data) });
-  } catch (error) { return escalaFailure(error); }
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
 export async function PUT(request: Request) {
@@ -36,9 +49,13 @@ export async function PUT(request: Request) {
     const command = bodySchema.safeParse(body.data);
     if (!command.success) return jsonError(400, "ESCALA_BRANCH_PROFILE_INVALID", "Confira o município e o fechamento de domingo da filial.");
     return escalaJson({ branchCode: command.data.branchCode, profile: await saveBranchProfile(guard.actor, command.data.branchCode, command.data.profile) });
-  } catch (error) { return escalaFailure(error); }
+  } catch (error) {
+    return escalaFailure(error);
+  }
 }
 
-export function POST() { return methodNotAllowed(["GET", "PUT"]); }
+export function POST() {
+  return methodNotAllowed(["GET", "PUT"]);
+}
 export const PATCH = POST;
 export const DELETE = POST;

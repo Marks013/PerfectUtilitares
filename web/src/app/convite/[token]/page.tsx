@@ -15,7 +15,9 @@ export default async function ConvitePage({ params }: ConvitePageProps) {
       <div className={styles.theme}>
         <ThemeToggle />
       </div>
-      <Providers><AcceptInvitationForm token={token} /></Providers>
+      <Providers>
+        <AcceptInvitationForm token={token} />
+      </Providers>
     </main>
   );
 }

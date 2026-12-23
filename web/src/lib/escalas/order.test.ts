@@ -12,17 +12,23 @@ describe("operational display order", () => {
   });
   it("uses assigned monthly clocks rather than imported references or unused allowed shifts", () => {
     const people = [employee("a", "Ana"), employee("b", "Bia"), { ...employee("c", "Caio"), scheduleMode: "MISSING" as const }];
-    const source = { employees: people as EscalaEmployee[], visibleMonth: "2026-11", startDate: "2026-10-26", endDate: "2026-12-06",
+    const source = {
+      employees: people as EscalaEmployee[],
+      visibleMonth: "2026-11",
+      startDate: "2026-10-26",
+      endDate: "2026-12-06",
       shifts: [
         { id: "late", segments: [{ start: 720, end: 1224, kind: "WORK" }] },
         { id: "early", segments: [{ start: 420, end: 924, kind: "WORK" }] },
         { id: "unused", segments: [{ start: 300, end: 804, kind: "WORK" }] },
-      ], assignments: [
+      ],
+      assignments: [
         { employeeId: "a", date: "2026-11-02", kind: "WORK", shiftId: "late" },
         { employeeId: "b", date: "2026-11-02", kind: "WORK", shiftId: "early" },
         { employeeId: "a", date: "2026-10-31", kind: "WORK", shiftId: "unused" },
         { employeeId: "c", date: "2026-11-02", kind: "WORK", shiftId: "unused" },
-      ] } as EscalaInput;
+      ],
+    } as EscalaInput;
     const before = structuredClone(source);
     expect(sortHoursEmployees(source).map(item => item.id)).toEqual(["b", "a", "c"]);
     expect(source).toEqual(before);
@@ -64,7 +70,15 @@ describe("operational display order", () => {
     ];
     const before = structuredClone(rows);
     expect(sortScheduleEntries(rows).map(row => row.employee.id)).toEqual([
-      "first-role", "manual", "geometry", "accent", "a", "b", "late-clock", "enc", "late-role",
+      "first-role",
+      "manual",
+      "geometry",
+      "accent",
+      "a",
+      "b",
+      "late-clock",
+      "enc",
+      "late-role",
     ]);
     expect(rows).toEqual(before);
   });

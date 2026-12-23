@@ -80,12 +80,11 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
   const jobId = opened?.jobId ?? null;
   const pages = opened?.pages ?? NO_PAGES;
   const annotations = history.present;
-  const saveState =
-    saveStatus === "pending" ? "saving" : saveStatus === "success" ? "saved" : saveStatus === "error" ? "error" : recovered ? "saved" : "idle";
+  const saveState = saveStatus === "pending" ? "saving" : saveStatus === "success" ? "saved" : saveStatus === "error" ? "error" : recovered ? "saved" : "idle";
   const locked = finishing || processing.status === "QUEUED" || processing.status === "RUNNING" || processing.status === "SUCCEEDED";
-  const selectedPage = pages.find((page) => page.id === selectedPageId) ?? pages[0];
+  const selectedPage = pages.find(page => page.id === selectedPageId) ?? pages[0];
   const pageAnnotations = useMemo(
-    () => (selectedPage ? annotations.filter((annotation) => annotation.pageId === selectedPage.id) : []),
+    () => (selectedPage ? annotations.filter(annotation => annotation.pageId === selectedPage.id) : []),
     [annotations, selectedPage],
   );
 
@@ -128,7 +127,7 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
   const commitAnnotations = useCallback(
     (update: (current: PdfAnnotation[]) => PdfAnnotation[]) => {
       if (locked || finishRun.isRunning()) return;
-      setHistory((current) => commitHistory(current, update(current.present), HISTORY_LIMIT));
+      setHistory(current => commitHistory(current, update(current.present), HISTORY_LIMIT));
     },
     [finishRun.isRunning, locked],
   );
@@ -232,7 +231,7 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
         },
         isOutput: (artifact): artifact is OutputArtifact => artifact?.kind === "OUTPUT" && typeof artifact.id === "string" && artifact.id.length > 0,
         onConnectionIssue(message) {
-          setError((current) => message ?? (current?.startsWith("Conexão com o servidor interrompida") ? null : current));
+          setError(current => message ?? (current?.startsWith("Conexão com o servidor interrompida") ? null : current));
         },
         onUpdate(job, validOutputs) {
           setProcessing({
@@ -253,7 +252,7 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
     } catch (caught) {
       if (isAbortError(caught)) return;
       setError(caught instanceof PdfWorkspaceError ? caught.message : "Não foi possível concluir o trabalho.");
-      setProcessing((current) => ({ ...current, status: "FAILED" }));
+      setProcessing(current => ({ ...current, status: "FAILED" }));
     } finally {
       setFinishing(false);
     }
@@ -263,17 +262,17 @@ export function usePdfEditorWorkspaceController({ operation }: { operation: Edit
     if (!jobId || locked || finishRun.isRunning()) return;
     setFinishing(true);
     setError(null);
-    finishRun.start((controller) => finishDraft(jobId, controller));
+    finishRun.start(controller => finishDraft(jobId, controller));
   }
 
   function undo() {
     if (locked || finishRun.isRunning()) return;
-    setHistory((current) => undoHistory(current, HISTORY_LIMIT));
+    setHistory(current => undoHistory(current, HISTORY_LIMIT));
   }
 
   function redo() {
     if (locked || finishRun.isRunning()) return;
-    setHistory((current) => redoHistory(current, HISTORY_LIMIT));
+    setHistory(current => redoHistory(current, HISTORY_LIMIT));
   }
 
   return {

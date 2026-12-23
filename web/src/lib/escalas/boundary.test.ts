@@ -12,24 +12,71 @@ function sundayMondayFixture(): EscalaInput {
     return { employeeId: "person-1", date: day, kind: off ? "OFF" : "WORK", ...(off ? {} : { shiftId: "day" }) };
   };
   return {
-    schemaVersion: 1, branchCode: "02", branchName: "Filial 02", startDate, endDate,
-    defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",
+    schemaVersion: 1,
+    branchCode: "02",
+    branchName: "Filial 02",
+    startDate,
+    endDate,
+    defaultWeeklyHours: 40,
+    timeZone: "America/Sao_Paulo",
     policy: {
-      source: "Norma confirmada do cenário de teste", validFrom: "2026-01-01", validUntil: "2027-12-31",
-      reviewed: true, reviewedBy: "Responsável de teste", weeklyLimit: 44, dailyLimitMinutes: 600,
-      compensationAuthorized: true, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100, minMealMinutes: 60,
-      maxConsecutiveWorkDays: 5, closedDates: [], holidayDates: [], authorizedHolidayDates: [], holidayRestAllowed: false, nightWorkReviewed: false,
+      source: "Norma confirmada do cenário de teste",
+      validFrom: "2026-01-01",
+      validUntil: "2027-12-31",
+      reviewed: true,
+      reviewedBy: "Responsável de teste",
+      weeklyLimit: 44,
+      dailyLimitMinutes: 600,
+      compensationAuthorized: true,
+      minInterShiftMinutes: 660,
+      minWeeklyRestMinutes: 2100,
+      minMealMinutes: 60,
+      maxConsecutiveWorkDays: 5,
+      closedDates: [],
+      holidayDates: [],
+      authorizedHolidayDates: [],
+      holidayRestAllowed: false,
+      nightWorkReviewed: false,
     },
-    employees: [{
-      id: "person-1", registration: "0001", name: "Ana Silva", sector: "Reposição", role: "Repositor",
-      weeklyHours: 40, shiftIds: ["day"], activeFrom: "1995-05-01", offMode: "FIXED", fixedOffDays: [0, 6],
-      offPattern: "CONSECUTIVE", maxConsecutiveSundays: 2, sundayRestRule: "COMMERCE", preferredOffDays: [], historyKnown: true,
-      history: dateRange(addDays(startDate, -21), addDays(startDate, -1)).map(assignment),
-    }],
-    shifts: [{ id: "day", name: "Diurno", segments: [
-      { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" },
-    ] }],
-    demands: dateRange(startDate, endDate).map((day) => ({ id: `d-${day}`, date: day, sector: "Reposição", start: 480, end: 720, minimum: [0, 6].includes(dayOfWeek(day)) ? 0 : 1 })),
+    employees: [
+      {
+        id: "person-1",
+        registration: "0001",
+        name: "Ana Silva",
+        sector: "Reposição",
+        role: "Repositor",
+        weeklyHours: 40,
+        shiftIds: ["day"],
+        activeFrom: "1995-05-01",
+        offMode: "FIXED",
+        fixedOffDays: [0, 6],
+        offPattern: "CONSECUTIVE",
+        maxConsecutiveSundays: 2,
+        sundayRestRule: "COMMERCE",
+        preferredOffDays: [],
+        historyKnown: true,
+        history: dateRange(addDays(startDate, -21), addDays(startDate, -1)).map(assignment),
+      },
+    ],
+    shifts: [
+      {
+        id: "day",
+        name: "Diurno",
+        segments: [
+          { start: 480, end: 720, kind: "WORK" },
+          { start: 720, end: 780, kind: "BREAK" },
+          { start: 780, end: 1020, kind: "WORK" },
+        ],
+      },
+    ],
+    demands: dateRange(startDate, endDate).map(day => ({
+      id: `d-${day}`,
+      date: day,
+      sector: "Reposição",
+      start: 480,
+      end: 720,
+      minimum: [0, 6].includes(dayOfWeek(day)) ? 0 : 1,
+    })),
     assignments: dateRange(startDate, endDate).map(assignment),
   };
 }
@@ -40,7 +87,8 @@ describe("explicit fixed off-day boundary reservations", () => {
     Object.assign(input, { startDate: "2033-12-19", endDate: "2033-12-25", branchCode: "08", generationMode: "REST_ONLY" });
     input.employees[0].history = [];
     const [person] = input.employees;
-    const end = input.endDate, next = addDays(end, 1);
+    const end = input.endDate,
+      next = addDays(end, 1);
     person.planningFuture = [
       { employeeId: person.id, date: next, kind: "OFF" },
       { employeeId: person.id, date: addDays(end, 2), kind: "WORK", shiftId: "day" },

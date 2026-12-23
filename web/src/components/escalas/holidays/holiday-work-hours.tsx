@@ -16,13 +16,24 @@ const categorySchema = z.enum(["ENC", "EMPLOYEE"]);
 const punchesSchema = z.tuple([z.string().regex(clock), z.string().regex(clock), z.string().regex(clock), z.string().regex(clock)]);
 const dataSchema = z.object({
   canEdit: z.boolean(),
-  days: z.array(z.object({ date: z.iso.date(), label: z.string(), entryAllowed: z.boolean(),
-    employees: z.array(z.object({ id: z.string(), name: z.string(), category: categorySchema })) })),
-  entries: z.array(z.object({
-    date: z.iso.date(), employeeId: z.string(), category: categorySchema,
-    workedMinutes: z.number().int().min(1).max(1439).nullable(), punches: punchesSchema.nullable(),
-    version: z.number().int().positive(),
-  })),
+  days: z.array(
+    z.object({
+      date: z.iso.date(),
+      label: z.string(),
+      entryAllowed: z.boolean(),
+      employees: z.array(z.object({ id: z.string(), name: z.string(), category: categorySchema })),
+    }),
+  ),
+  entries: z.array(
+    z.object({
+      date: z.iso.date(),
+      employeeId: z.string(),
+      category: categorySchema,
+      workedMinutes: z.number().int().min(1).max(1439).nullable(),
+      punches: punchesSchema.nullable(),
+      version: z.number().int().positive(),
+    }),
+  ),
 });
 type Data = z.infer<typeof dataSchema>;
 type Entry = Data["entries"][number];
@@ -38,9 +49,7 @@ type Props = {
   onSaved?: (entry: SavedEntry | null) => void;
 };
 type Scope = Omit<Props, "onSaved">;
-type Action =
-  | { kind: "read" }
-  | { kind: "write"; expectedVersion: number | null; value: Value | null };
+type Action = { kind: "read" } | { kind: "write"; expectedVersion: number | null; value: Value | null };
 const labels = ["Entrada", "Saída para intervalo", "Retorno do intervalo", "Saída final"] as const;
 const emptyPunches: Punches = ["", "", "", ""];
 
@@ -61,23 +70,31 @@ function validate(value: HoursValue) {
     if (!clock.test(value.total) || minutes(value.total) < 1) {
       return "Informe uma duração de 00:01 a 23:59, no formato HH:MM.";
     }
-  } else if (!punchesSchema.safeParse(value.punches).success
-    || value.punches.some((punch, index) => index > 0 && punch <= value.punches[index - 1])) {
+  } else if (!punchesSchema.safeParse(value.punches).success || value.punches.some((punch, index) => index > 0 && punch <= value.punches[index - 1])) {
     return "Preencha as quatro marcações em ordem, no mesmo dia. Para informar só a duração, escolha Total de horas.";
   }
   return "";
 }
 
 async function fetchHours({ workspaceId: id, revision, date, employeeId }: Scope, action: Action, signal: AbortSignal) {
-  const result = action.kind === "read"
-    ? await requestWorkspaceJson<unknown>(`${endpoint}?${new URLSearchParams({ id, revision: String(revision) })}`, { signal })
-    : await requestWorkspaceJson<unknown>(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, signal,
-      body: JSON.stringify({ id, revision, date, employeeId, expectedVersion: action.expectedVersion, value: action.value }) });
+  const result =
+    action.kind === "read"
+      ? await requestWorkspaceJson<unknown>(`${endpoint}?${new URLSearchParams({ id, revision: String(revision) })}`, { signal })
+      : await requestWorkspaceJson<unknown>(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({ id, revision, date, employeeId, expectedVersion: action.expectedVersion, value: action.value }),
+        });
   const parsed = dataSchema.safeParse(result);
   const entry = parsed.success ? findEntry(parsed.data, { date, employeeId }) : undefined;
-  const confirmed = action.kind === "read" || (action.value === null ? !entry : action.value.mode === "MARKED"
-    ? entry?.category === "EMPLOYEE" && entry.workedMinutes === null
-    : entry?.category === "ENC" && entry.workedMinutes !== null);
+  const confirmed =
+    action.kind === "read" ||
+    (action.value === null
+      ? !entry
+      : action.value.mode === "MARKED"
+        ? entry?.category === "EMPLOYEE" && entry.workedMinutes === null
+        : entry?.category === "ENC" && entry.workedMinutes !== null);
   if (!parsed.success || !confirmed) {
     throw new EscalaRequestError("INVALID_RESPONSE", 200, "Não foi possível conferir os lançamentos deste planejamento.");
   }
@@ -93,7 +110,7 @@ function formValues(entry: Entry | undefined): { mode: HoursValue["mode"]; total
 }
 
 /** Recusa do servidor com texto próprio; o resto usa a mensagem genérica da operação. */
-const knownRefusal = (cause: unknown) => cause instanceof EscalaRequestError && cause.code !== "INVALID_RESPONSE" ? cause : undefined;
+const knownRefusal = (cause: unknown) => (cause instanceof EscalaRequestError && cause.code !== "INVALID_RESPONSE" ? cause : undefined);
 
 const limited = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
 
@@ -107,7 +124,15 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
   const [remove, setRemove] = useState(false);
   const [writeError, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const { register, control, handleSubmit, reset, setError: setFieldError, clearErrors, formState: { errors } } = useForm({
+  const {
+    register,
+    control,
+    handleSubmit,
+    reset,
+    setError: setFieldError,
+    clearErrors,
+    formState: { errors },
+  } = useForm({
     defaultValues: formValues(undefined),
   });
   const mode = useWatch({ control, name: "mode" });
@@ -130,8 +155,7 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
   });
   const data = hours.data;
   const busy = hours.isFetching || writing.isPending;
-  const readError = hours.isError && !hours.isFetching
-    ? knownRefusal(hours.error)?.message ?? "Não foi possível conferir as horas. Tente novamente." : "";
+  const readError = hours.isError && !hours.isFetching ? (knownRefusal(hours.error)?.message ?? "Não foi possível conferir as horas. Tente novamente.") : "";
   const error = writeError || readError;
   const request = useRef<AbortController | null>(null);
   const filled = useRef(false);
@@ -154,10 +178,13 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
     filled.current = true;
     reset(formValues(findEntry(data, { date, employeeId })));
   }, [data, date, employeeId, reset]);
-  useEffect(() => () => {
-    request.current?.abort();
-    request.current = null;
-  }, []);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    [],
+  );
   useEffect(() => {
     if (busy) return;
     if (remove) {
@@ -203,17 +230,20 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
         return { entry: null };
       }
       const { category, workedMinutes } = saved;
-      setNotice(workedMinutes === null ? "Trabalho marcado para o relatório de 21 a 20."
-        : `Horas registradas para o relatório de 21 a 20: ${duration(workedMinutes)}.`);
+      setNotice(
+        workedMinutes === null ? "Trabalho marcado para o relatório de 21 a 20." : `Horas registradas para o relatório de 21 a 20: ${duration(workedMinutes)}.`,
+      );
       return { entry: { category, workedMinutes } };
     } catch (cause) {
       if (controller.signal.aborted) return;
       const known = knownRefusal(cause);
       const needsReview = !known || known.status === 409 || known.status >= 500;
       if (needsReview) setMustReload(true);
-      setError(needsReview
-        ? `${known ? known.message : "Não foi possível confirmar a gravação."} O que você digitou foi mantido. Confira o registro atual antes de tentar novamente.`
-        : known.message);
+      setError(
+        needsReview
+          ? `${known ? known.message : "Não foi possível confirmar a gravação."} O que você digitou foi mantido. Confira o registro atual antes de tentar novamente.`
+          : known.message,
+      );
     } finally {
       if (request.current === controller) request.current = null;
     }
@@ -238,51 +268,115 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
     else void save(values.mode === "TOTAL" ? { mode: "TOTAL", total: values.total.trim() } : { mode: "PUNCHES", punches: values.punches });
   });
 
-  return <section aria-labelledby={titleId} aria-busy={busy} className={styles.stackSmall}>
-    <div>
-      <h3 id={titleId}>Trabalho no feriado</h3>
-      <p className={styles.muted}>{displayDate(date)}{day && ` · ${day.label}`}{person && ` · ${person.name}`}</p>
-      {category && <p className={styles.muted}>Categoria do lançamento: <strong>{category === "ENC" ? "ENC" : "Colaborador"}</strong></p>}
-      <p className={styles.muted}>O registro aparece no relatório de 21 a 20 e não altera o funcionamento da loja nem a escala.</p>
-    </div>
-    {!data && busy && <p role="status">Conferindo lançamento…</p>}
-    {error && <p ref={requestError} tabIndex={-1} role="alert" className={styles.errorText}>{error}</p>}
-    {(!data && !busy || mustReload) && <div className={styles.actions}>
-      <button type="button" className={buttonClass} disabled={busy} onClick={() => void reload()}>Conferir registro atual</button>
-    </div>}
-    {day?.entryAllowed === false && <p>O cadastro deste feriado não permite lançamentos.</p>}
-    {data && !person && !entry && day?.entryAllowed !== false && <p>Não é possível lançar horas para este colaborador neste feriado.</p>}
-    {entry && (entry.workedMinutes === null ? <p>Trabalho registrado, sem horas informadas.</p>
-      : <p>Total registrado: <strong>{duration(entry.workedMinutes)}</strong></p>)}
-    {(person || entry) && !data?.canEdit && <p className={styles.muted}>Disponível somente para consulta nesta revisão.</p>}
-    {notice && <p role="status">{notice}</p>}
-    {canWrite && <form className={styles.stackSmall} onSubmit={submit} noValidate>
-      {categoryChanged && <p className={styles.muted}>A categoria do colaborador mudou. Remova o lançamento anterior para registrar na categoria atual.</p>}
-      {canRecord && person?.category === "ENC" ? <>
-        <Field label="Como informar">{id => <select id={id} className={controlClass} disabled={busy || remove}
-          {...register("mode", { onChange: () => clearErrors() })}>
-          <option value="TOTAL">Total de horas</option><option value="PUNCHES">Quatro marcações</option>
-        </select>}</Field>
-        {mode === "TOTAL" ? <Field label="Total trabalhado" hint="Use HH:MM, por exemplo 06:30." error={errors.total?.message}>
-          {(id, aria) => <input id={id} className={controlClass} maxLength={5} required disabled={busy || remove} {...register("total")} {...aria} />}
-        </Field> : <div className={styles.rosterToolbar}>{labels.map((label, index) => <Field key={label} label={label}
-          error={index === 0 ? errors.punches?.[0]?.message : undefined}>
-          {(id, aria) => <input id={id} type="time" className={controlClass} required disabled={busy || remove}
-            {...register(`punches.${index as 0 | 1 | 2 | 3}`)} {...aria} />}
-        </Field>)}</div>}
-      </> : !entry && <p className={styles.muted}>Para o colaborador, marque apenas que houve trabalho neste feriado.</p>}
-      {remove ? <div className={styles.stackSmall}>
-        <p>Remover somente este lançamento de trabalho no feriado? As marcações da escala continuam como estão.</p>
+  return (
+    <section aria-labelledby={titleId} aria-busy={busy} className={styles.stackSmall}>
+      <div>
+        <h3 id={titleId}>Trabalho no feriado</h3>
+        <p className={styles.muted}>
+          {displayDate(date)}
+          {day && ` · ${day.label}`}
+          {person && ` · ${person.name}`}
+        </p>
+        {category && (
+          <p className={styles.muted}>
+            Categoria do lançamento: <strong>{category === "ENC" ? "ENC" : "Colaborador"}</strong>
+          </p>
+        )}
+        <p className={styles.muted}>O registro aparece no relatório de 21 a 20 e não altera o funcionamento da loja nem a escala.</p>
+      </div>
+      {!data && busy && <p role="status">Conferindo lançamento…</p>}
+      {error && (
+        <p ref={requestError} tabIndex={-1} role="alert" className={styles.errorText}>
+          {error}
+        </p>
+      )}
+      {((!data && !busy) || mustReload) && (
         <div className={styles.actions}>
-          <button type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => void save(null)}>Confirmar remoção</button>
-          <button ref={keepButton} type="button" className={buttonClass} disabled={busy} onClick={() => setRemove(false)}>Manter lançamento</button>
+          <button type="button" className={buttonClass} disabled={busy} onClick={() => void reload()}>
+            Conferir registro atual
+          </button>
         </div>
-      </div> : <div className={styles.actions}>
-        {canRecord && <button ref={saveButton} type="submit" className={primaryClass} disabled={busy || mustReload}>
-          {busy ? "Salvando…" : person?.category === "ENC" ? "Salvar horas" : "Marcar trabalho"}
-        </button>}
-        {entry && <button ref={removeButton} type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => setRemove(true)}>Remover lançamento</button>}
-      </div>}
-    </form>}
-  </section>;
+      )}
+      {day?.entryAllowed === false && <p>O cadastro deste feriado não permite lançamentos.</p>}
+      {data && !person && !entry && day?.entryAllowed !== false && <p>Não é possível lançar horas para este colaborador neste feriado.</p>}
+      {entry &&
+        (entry.workedMinutes === null ? (
+          <p>Trabalho registrado, sem horas informadas.</p>
+        ) : (
+          <p>
+            Total registrado: <strong>{duration(entry.workedMinutes)}</strong>
+          </p>
+        ))}
+      {(person || entry) && !data?.canEdit && <p className={styles.muted}>Disponível somente para consulta nesta revisão.</p>}
+      {notice && <p role="status">{notice}</p>}
+      {canWrite && (
+        <form className={styles.stackSmall} onSubmit={submit} noValidate>
+          {categoryChanged && <p className={styles.muted}>A categoria do colaborador mudou. Remova o lançamento anterior para registrar na categoria atual.</p>}
+          {canRecord && person?.category === "ENC" ? (
+            <>
+              <Field label="Como informar">
+                {id => (
+                  <select id={id} className={controlClass} disabled={busy || remove} {...register("mode", { onChange: () => clearErrors() })}>
+                    <option value="TOTAL">Total de horas</option>
+                    <option value="PUNCHES">Quatro marcações</option>
+                  </select>
+                )}
+              </Field>
+              {mode === "TOTAL" ? (
+                <Field label="Total trabalhado" hint="Use HH:MM, por exemplo 06:30." error={errors.total?.message}>
+                  {(id, aria) => <input id={id} className={controlClass} maxLength={5} required disabled={busy || remove} {...register("total")} {...aria} />}
+                </Field>
+              ) : (
+                <div className={styles.rosterToolbar}>
+                  {labels.map((label, index) => (
+                    <Field key={label} label={label} error={index === 0 ? errors.punches?.[0]?.message : undefined}>
+                      {(id, aria) => (
+                        <input
+                          id={id}
+                          type="time"
+                          className={controlClass}
+                          required
+                          disabled={busy || remove}
+                          {...register(`punches.${index as 0 | 1 | 2 | 3}`)}
+                          {...aria}
+                        />
+                      )}
+                    </Field>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            !entry && <p className={styles.muted}>Para o colaborador, marque apenas que houve trabalho neste feriado.</p>
+          )}
+          {remove ? (
+            <div className={styles.stackSmall}>
+              <p>Remover somente este lançamento de trabalho no feriado? As marcações da escala continuam como estão.</p>
+              <div className={styles.actions}>
+                <button type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => void save(null)}>
+                  Confirmar remoção
+                </button>
+                <button ref={keepButton} type="button" className={buttonClass} disabled={busy} onClick={() => setRemove(false)}>
+                  Manter lançamento
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className={styles.actions}>
+              {canRecord && (
+                <button ref={saveButton} type="submit" className={primaryClass} disabled={busy || mustReload}>
+                  {busy ? "Salvando…" : person?.category === "ENC" ? "Salvar horas" : "Marcar trabalho"}
+                </button>
+              )}
+              {entry && (
+                <button ref={removeButton} type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => setRemove(true)}>
+                  Remover lançamento
+                </button>
+              )}
+            </div>
+          )}
+        </form>
+      )}
+    </section>
+  );
 }

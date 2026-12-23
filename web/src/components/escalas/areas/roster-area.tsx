@@ -90,13 +90,7 @@ export function RosterArea(props: {
   const rosterMode = area === "hours" ? "hours" : "rest";
   const referencesOnly = isHoursReferenceOnly(input);
   return (
-    <section
-      hidden={!rosterActive}
-      inert={!rosterActive}
-      id="escala-area-roster"
-      className={styles.stackSmall}
-      aria-labelledby="escala-grade-title"
-    >
+    <section hidden={!rosterActive} inert={!rosterActive} id="escala-area-roster" className={styles.stackSmall} aria-labelledby="escala-grade-title">
       <AreaContent active={rosterActive}>
         <header className={styles.areaHeading}>
           <h2 id="escala-grade-title" className={styles.sectionTitle}>
@@ -105,20 +99,10 @@ export function RosterArea(props: {
           {!referencesOnly && (
             <fieldset className={styles.planningChoices}>
               <legend className="sr-only">Visualização da grade</legend>
-              <button
-                type="button"
-                className={buttonClass}
-                aria-pressed={rosterMode === "rest"}
-                onClick={() => setArea("roster")}
-              >
+              <button type="button" className={buttonClass} aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>
                 Folgas
               </button>
-              <button
-                type="button"
-                className={buttonClass}
-                aria-pressed={rosterMode === "hours"}
-                onClick={() => setArea("hours")}
-              >
+              <button type="button" className={buttonClass} aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>
                 Horários
               </button>
             </fieldset>
@@ -131,9 +115,8 @@ export function RosterArea(props: {
         </header>
         {model.outdated && hasRoster && (
           <div role="status" className="app-radius-lg border border-app-border bg-app-warning-soft p-4 text-sm">
-            <strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última
-            proposta. A grade salva foi preservada e o PDF do rascunho serve para conferência. A planilha XLSX e a
-            aprovação interna são liberadas depois de gerar e aplicar uma nova proposta.
+            <strong>Proposta desatualizada.</strong> Equipe, horários, regras ou calendário mudaram depois da última proposta. A grade salva foi preservada e o
+            PDF do rascunho serve para conferência. A planilha XLSX e a aprovação interna são liberadas depois de gerar e aplicar uma nova proposta.
           </div>
         )}
         <Proposals
@@ -148,10 +131,8 @@ export function RosterArea(props: {
           key={`${workspace.id}:${workspace.revision}`}
           input={input}
           canManage={unrestricted && workspace.status === "DRAFT"}
-          disabled={Boolean(
-            catalogDisabled || model.conflict || model.pendingOpen || trainingStatus?.phase === "pending",
-          )}
-          onTrainingStatus={(status) => {
+          disabled={Boolean(catalogDisabled || model.conflict || model.pendingOpen || trainingStatus?.phase === "pending")}
+          onTrainingStatus={status => {
             onTrainingStatus(status);
           }}
         />
@@ -178,12 +159,12 @@ export function RosterArea(props: {
                 published={workspace.status === "PUBLISHED"}
                 openEndedAbsenceEmployeeIds={workspace.workforce?.openEndedAbsenceEmployeeIds}
                 review={reviewContext?.target === "roster" ? reviewContext : undefined}
-                onReviewEmployee={(employeeId) => resolve("team", { employeeId })}
+                onReviewEmployee={employeeId => resolve("team", { employeeId })}
                 validation={model.validation}
                 disabled={!editRoster}
                 workforceSyncRequired={needsWorkforceSync}
                 hoursDate={hoursConsultation?.workspaceId === workspace.id ? hoursConsultation.date : ""}
-                onHoursDateChange={(date) => setHoursConsultation({ workspaceId: workspace.id, date })}
+                onHoursDateChange={date => setHoursConsultation({ workspaceId: workspace.id, date })}
                 canSetFixedRest={editTeam}
                 canUnlock={can("workspace.unlock")}
                 onUndo={model.undoRoster}
@@ -195,21 +176,15 @@ export function RosterArea(props: {
                 workspaceId={workspace.id}
                 revision={workspace.revision}
                 changeClosedHolidayRest={model.changeClosedHolidayRest}
-                holidayHoursEditDisabled={Boolean(
-                  model.dirty || model.saveState !== "saved" || model.generated || model.conflict,
-                )}
-                absenceEditDisabled={Boolean(
-                  !model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict,
-                )}
+                holidayHoursEditDisabled={Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
+                absenceEditDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
                 onGlobalAbsenceChanged={onGlobalAbsenceChanged}
               />
             ) : (
               !model.generated && (
                 <div className={`${panelClass} ${styles.emptyState}`}>
                   <h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2>
-                  <p className="mt-2 text-sm text-app-muted">
-                    {included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}
-                  </p>
+                  <p className="mt-2 text-sm text-app-muted">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>
                   {!included && (canImportTeam || canAddApprovedEmployee) && (
                     <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>
                       {canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}

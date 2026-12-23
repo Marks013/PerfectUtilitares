@@ -2,8 +2,7 @@ import { operationalDates } from "./dates";
 import { manualCalendarProtection } from "./manual-roster-edit";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
-export const hasNoClock = (person: Pick<EscalaEmployee, "scheduleMode">) =>
-  person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
+export const hasNoClock = (person: Pick<EscalaEmployee, "scheduleMode">) => person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
 
 /** Without clock control a workday is presence only: the day is kept, the shift leaves it. */
 export function presenceDay(entry: EscalaAssignment): EscalaAssignment {
@@ -23,6 +22,5 @@ export function presenceDaysFor(input: EscalaInput, person: EscalaEmployee): Esc
   if (!hasNoClock(person)) return input.assignments;
   const visible = new Set(operationalDates(input));
   const closed = manualCalendarProtection(input);
-  return input.assignments.map(day => day.employeeId === person.id && visible.has(day.date) && !closed.has(day.date)
-    ? presenceDay(day) : day);
+  return input.assignments.map(day => (day.employeeId === person.id && visible.has(day.date) && !closed.has(day.date) ? presenceDay(day) : day));
 }

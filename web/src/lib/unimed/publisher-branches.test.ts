@@ -6,10 +6,10 @@ type Row = { active: boolean; cnpj: string; code: string; id: string; name: stri
 
 /** In-memory table that enforces the two unique keys of the real one. */
 function branchTable(initial: Array<Pick<Row, "cnpj" | "code" | "id">>) {
-  const rows: Row[] = initial.map((row) => ({ ...row, active: true, name: row.code }));
+  const rows: Row[] = initial.map(row => ({ ...row, active: true, name: row.code }));
   const assertUnique = () => {
     for (const field of ["code", "cnpj"] as const) {
-      if (new Set(rows.map((row) => row[field])).size !== rows.length) {
+      if (new Set(rows.map(row => row[field])).size !== rows.length) {
         throw new Error(`P2002 ${field}`);
       }
     }
@@ -17,9 +17,7 @@ function branchTable(initial: Array<Pick<Row, "cnpj" | "code" | "id">>) {
   const unimedBranch = {
     async findMany({ where }: { where: { OR: [{ code: { in: string[] } }, { cnpj: { in: string[] } }] } }) {
       const [{ code }, { cnpj }] = where.OR;
-      return rows
-        .filter((row) => code.in.includes(row.code) || cnpj.in.includes(row.cnpj))
-        .map((row) => ({ ...row }));
+      return rows.filter(row => code.in.includes(row.code) || cnpj.in.includes(row.cnpj)).map(row => ({ ...row }));
     },
     async update({ data, where }: { data: Partial<Row>; where: { id: string } }) {
       const row = rows.find(({ id }) => id === where.id);
@@ -39,11 +37,7 @@ function branchTable(initial: Array<Pick<Row, "cnpj" | "code" | "id">>) {
     },
   };
   const publish = (branches: Array<{ code: string; cnpj: string }>) =>
-    publishUnimedBranches(
-      { unimedBranch } as unknown as Prisma.TransactionClient,
-      "tenant-1",
-      branches,
-    );
+    publishUnimedBranches({ unimedBranch } as unknown as Prisma.TransactionClient, "tenant-1", branches);
   return { publish, rows };
 }
 
@@ -52,17 +46,16 @@ describe("publishUnimedBranches", () => {
     const { publish, rows } = branchTable([{ cnpj: "1", code: "MATRIZ", id: "a" }]);
     const ids = await publish([{ cnpj: "2", code: "BIG" }]);
     expect(ids).toEqual(new Map([["BIG", "novo-BIG"]]));
-    expect(rows).toMatchObject([{ active: false, id: "a" }, { active: true, code: "BIG" }]);
+    expect(rows).toMatchObject([
+      { active: false, id: "a" },
+      { active: true, code: "BIG" },
+    ]);
   });
 
   it("renames the same branch when its file comes with another name", async () => {
     const { publish, rows } = branchTable([{ cnpj: "1", code: "ICARAIMA", id: "a" }]);
-    expect(await publish([{ cnpj: "1", code: "LOJA ICARAIMA" }])).toEqual(
-      new Map([["LOJA ICARAIMA", "a"]]),
-    );
-    expect(rows).toEqual([
-      { active: true, cnpj: "1", code: "LOJA ICARAIMA", id: "a", name: "LOJA ICARAIMA" },
-    ]);
+    expect(await publish([{ cnpj: "1", code: "LOJA ICARAIMA" }])).toEqual(new Map([["LOJA ICARAIMA", "a"]]));
+    expect(rows).toEqual([{ active: true, cnpj: "1", code: "LOJA ICARAIMA", id: "a", name: "LOJA ICARAIMA" }]);
   });
 
   it("keeps the branch when only its CNPJ was corrected", async () => {
@@ -76,8 +69,16 @@ describe("publishUnimedBranches", () => {
       { cnpj: "1", code: "A", id: "a" },
       { cnpj: "2", code: "B", id: "b" },
     ]);
-    expect(await publish([{ cnpj: "2", code: "A" }, { cnpj: "1", code: "B" }])).toEqual(
-      new Map([["A", "b"], ["B", "a"]]),
+    expect(
+      await publish([
+        { cnpj: "2", code: "A" },
+        { cnpj: "1", code: "B" },
+      ]),
+    ).toEqual(
+      new Map([
+        ["A", "b"],
+        ["B", "a"],
+      ]),
     );
   });
 
@@ -93,7 +94,10 @@ describe("publishUnimedBranches", () => {
   it("names both files when they carry the same CNPJ", async () => {
     const { publish, rows } = branchTable([]);
     await expect(
-      publish([{ cnpj: "1", code: "MATRIZ" }, { cnpj: "1", code: "COPIA" }]),
+      publish([
+        { cnpj: "1", code: "MATRIZ" },
+        { cnpj: "1", code: "COPIA" },
+      ]),
     ).rejects.toMatchObject({
       code: "DUPLICATE_BRANCH_CNPJ",
       message: expect.stringContaining("MATRIZ e COPIA"),

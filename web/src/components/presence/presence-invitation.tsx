@@ -1,26 +1,11 @@
 "use client";
 
-import {
-  Check,
-  ExternalLink,
-  Gift,
-  LoaderCircle,
-  MessageCircle,
-  Minus,
-  Plus,
-  RefreshCw,
-  UserRoundCheck,
-  X,
-} from "lucide-react";
+import { Check, ExternalLink, Gift, LoaderCircle, MessageCircle, Minus, Plus, RefreshCw, UserRoundCheck, X } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { ThemeToggle } from "@/components/theme-toggle";
-import {
-  hasInvitationWhatsApp,
-  invitationWhatsAppUrl,
-  readSavedAttendance,
-} from "./invitation-actions-model";
+import { hasInvitationWhatsApp, invitationWhatsAppUrl, readSavedAttendance } from "./invitation-actions-model";
 import { invitationGiftGroups } from "./invitation-gifts";
 import { InvitationCard, invitationAccents, invitationDate } from "./invitation-card";
 import styles from "./presence-invitation.module.css";
@@ -72,7 +57,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
     },
     onSuccess: async (result, { request, whatsappPhone }) => {
       const counts = { adultCount: result.adultCount, childCount: result.childCount };
-      await invitation.apply((current) => ({
+      await invitation.apply(current => ({
         ...current,
         revision: result.revision,
         guest: { ...current.guest, ...counts, rsvpStatus: result.rsvpStatus },
@@ -88,7 +73,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
       );
       if (whatsappUrl) window.open(whatsappUrl, "_blank", "noopener,noreferrer");
     },
-    onError: (cause) => setError(cause.message),
+    onError: cause => setError(cause.message),
   });
 
   const reservation = useMutation({
@@ -145,7 +130,9 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
   if (invitation.loadError) {
     return (
       <main className={styles.centered}>
-        <div className={styles.errorMark}><X aria-hidden="true" /></div>
+        <div className={styles.errorMark}>
+          <X aria-hidden="true" />
+        </div>
         <h1>Convite indisponível</h1>
         <p role="alert">{invitation.loadError}</p>
         <button type="button" className={styles.secondaryButton} onClick={() => location.reload()}>
@@ -157,24 +144,24 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
 
   if (!state) return null;
   const { event, guest, gifts } = state;
-  const attendanceUnchanged =
-    adultCount === guest.adultCount && childCount === guest.childCount;
-  const confirmationSaved =
-    guest.rsvpStatus === "CONFIRMED" && attendanceUnchanged;
+  const attendanceUnchanged = adultCount === guest.adultCount && childCount === guest.childCount;
+  const confirmationSaved = guest.rsvpStatus === "CONFIRMED" && attendanceUnchanged;
   const whatsappPhone = event.theme.whatsappPhone;
-  const canConfirmWithWhatsApp =
-    event.confirmationOpen && !confirmationSaved && hasInvitationWhatsApp(whatsappPhone);
+  const canConfirmWithWhatsApp = event.confirmationOpen && !confirmationSaved && hasInvitationWhatsApp(whatsappPhone);
   const savedWhatsAppUrl = invitationWhatsAppUrl(whatsappPhone, guest);
   const giftGroups = invitationGiftGroups(gifts);
 
   return (
-    <main
-      className={styles.page}
-      style={{ "--presence-accent": invitationAccents[event.theme.accent].color } as React.CSSProperties}
-    >
+    <main className={styles.page} style={{ "--presence-accent": invitationAccents[event.theme.accent].color } as React.CSSProperties}>
       <div className={styles.tools}>
-        <button type="button" onClick={() => document.getElementById("resposta")?.focus()}>Sua presença</button>
-        {gifts.length > 0 && <button type="button" onClick={() => document.getElementById("presentes")?.focus()}>Presentes</button>}
+        <button type="button" onClick={() => document.getElementById("resposta")?.focus()}>
+          Sua presença
+        </button>
+        {gifts.length > 0 && (
+          <button type="button" onClick={() => document.getElementById("presentes")?.focus()}>
+            Presentes
+          </button>
+        )}
         <ThemeToggle />
       </div>
       <div className={styles.letter}>
@@ -185,64 +172,103 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
           <UserRoundCheck aria-hidden="true" />
           <div>
             <h2 id="rsvp-title">Sua presença</h2>
-            <p>{event.confirmationOpen
-              ? `Responda até ${invitationDate(event.confirmationDeadline, event.timeZone)}.`
-              : "O prazo de confirmação foi encerrado."}</p>
+            <p>
+              {event.confirmationOpen ? `Responda até ${invitationDate(event.confirmationDeadline, event.timeZone)}.` : "O prazo de confirmação foi encerrado."}
+            </p>
           </div>
         </div>
 
-        {event.confirmationOpen && <fieldset className={styles.attendanceSelector} disabled={pendingAction === "rsvp"}>
-          <legend>Quantas pessoas irão?</legend>
-          <p>Inclua pelo menos um adulto para confirmar.</p>
-          <div className={styles.attendanceGrid}>
-            <div className={styles.attendanceRow}>
-              <span><strong>Adultos</strong><small>Inclua você na contagem</small></span>
-              <div className={styles.stepper}>
-                <button type="button" aria-label="Remover adulto" disabled={adultCount === 0} onClick={() => step("adultCount", -1)}><Minus aria-hidden="true" /></button>
-                <output aria-live="polite" aria-label={`${adultCount} adultos`}>{adultCount}</output>
-                <button type="button" aria-label="Adicionar adulto" disabled={adultCount >= 999} onClick={() => step("adultCount", 1)}><Plus aria-hidden="true" /></button>
+        {event.confirmationOpen && (
+          <fieldset className={styles.attendanceSelector} disabled={pendingAction === "rsvp"}>
+            <legend>Quantas pessoas irão?</legend>
+            <p>Inclua pelo menos um adulto para confirmar.</p>
+            <div className={styles.attendanceGrid}>
+              <div className={styles.attendanceRow}>
+                <span>
+                  <strong>Adultos</strong>
+                  <small>Inclua você na contagem</small>
+                </span>
+                <div className={styles.stepper}>
+                  <button type="button" aria-label="Remover adulto" disabled={adultCount === 0} onClick={() => step("adultCount", -1)}>
+                    <Minus aria-hidden="true" />
+                  </button>
+                  <output aria-live="polite" aria-label={`${adultCount} adultos`}>
+                    {adultCount}
+                  </output>
+                  <button type="button" aria-label="Adicionar adulto" disabled={adultCount >= 999} onClick={() => step("adultCount", 1)}>
+                    <Plus aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div className={styles.attendanceRow}>
+                <span>
+                  <strong>Crianças</strong>
+                  <small>Informe somente quem comparecerá</small>
+                </span>
+                <div className={styles.stepper}>
+                  <button type="button" aria-label="Remover criança" disabled={childCount === 0} onClick={() => step("childCount", -1)}>
+                    <Minus aria-hidden="true" />
+                  </button>
+                  <output aria-live="polite" aria-label={`${childCount} crianças`}>
+                    {childCount}
+                  </output>
+                  <button type="button" aria-label="Adicionar criança" disabled={childCount >= 999} onClick={() => step("childCount", 1)}>
+                    <Plus aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
-            <div className={styles.attendanceRow}>
-              <span><strong>Crianças</strong><small>Informe somente quem comparecerá</small></span>
-              <div className={styles.stepper}>
-                <button type="button" aria-label="Remover criança" disabled={childCount === 0} onClick={() => step("childCount", -1)}><Minus aria-hidden="true" /></button>
-                <output aria-live="polite" aria-label={`${childCount} crianças`}>{childCount}</output>
-                <button type="button" aria-label="Adicionar criança" disabled={childCount >= 999} onClick={() => step("childCount", 1)}><Plus aria-hidden="true" /></button>
-              </div>
-            </div>
-          </div>
-        </fieldset>}
+          </fieldset>
+        )}
 
         <p className={styles.rsvpStatus} aria-live="polite">
           {guest.rsvpStatus === "CONFIRMED" && (
-            <><Check aria-hidden="true" /> Presença confirmada para {guest.adultCount + guest.childCount} pessoa(s): {guest.adultCount} adulto(s) e {guest.childCount} criança(s).</>
+            <>
+              <Check aria-hidden="true" /> Presença confirmada para {guest.adultCount + guest.childCount} pessoa(s): {guest.adultCount} adulto(s) e{" "}
+              {guest.childCount} criança(s).
+            </>
           )}
           {guest.rsvpStatus === "DECLINED" && (
-            <><X aria-hidden="true" /> Sua presença está desconfirmada.</>
+            <>
+              <X aria-hidden="true" /> Sua presença está desconfirmada.
+            </>
           )}
           {guest.rsvpStatus === "PENDING" && "Você ainda não respondeu ao convite."}
         </p>
 
         {event.confirmationOpen && !attendanceUnchanged && (
-          <p className={styles.rsvpHint} role="status">A quantidade escolhida ainda precisa ser salva.</p>
+          <p className={styles.rsvpHint} role="status">
+            A quantidade escolhida ainda precisa ser salva.
+          </p>
         )}
-        {event.confirmationOpen && <div className={styles.rsvpActions}>
-          <button type="button" aria-pressed={confirmationSaved} className={`${styles.primaryButton} ${confirmationSaved ? styles.confirmedButton : ""}`} disabled={pendingAction === "rsvp" || confirmationSaved || adultCount < 1} onClick={() => confirm("CONFIRMED")}>
-            {pendingAction === "rsvp" ? <LoaderCircle className={styles.spinner} aria-hidden="true" /> : <Check aria-hidden="true" />}
-            {confirmationSaved ? "Presença confirmada" : guest.rsvpStatus === "CONFIRMED" ? "Atualizar confirmação" : "Confirmar presença"}
-          </button>
-          <button type="button" aria-pressed={guest.rsvpStatus === "DECLINED"} className={`${styles.secondaryButton} ${guest.rsvpStatus === "DECLINED" ? styles.declinedButton : ""}`} disabled={pendingAction === "rsvp" || guest.rsvpStatus === "DECLINED"} onClick={() => confirm("DECLINED")}>
-            <X aria-hidden="true" /> {guest.rsvpStatus === "DECLINED" ? "Presença desconfirmada" : "Desconfirmar presença"}
-          </button>
-        </div>}
+        {event.confirmationOpen && (
+          <div className={styles.rsvpActions}>
+            <button
+              type="button"
+              aria-pressed={confirmationSaved}
+              className={`${styles.primaryButton} ${confirmationSaved ? styles.confirmedButton : ""}`}
+              disabled={pendingAction === "rsvp" || confirmationSaved || adultCount < 1}
+              onClick={() => confirm("CONFIRMED")}
+            >
+              {pendingAction === "rsvp" ? <LoaderCircle className={styles.spinner} aria-hidden="true" /> : <Check aria-hidden="true" />}
+              {confirmationSaved ? "Presença confirmada" : guest.rsvpStatus === "CONFIRMED" ? "Atualizar confirmação" : "Confirmar presença"}
+            </button>
+            <button
+              type="button"
+              aria-pressed={guest.rsvpStatus === "DECLINED"}
+              className={`${styles.secondaryButton} ${guest.rsvpStatus === "DECLINED" ? styles.declinedButton : ""}`}
+              disabled={pendingAction === "rsvp" || guest.rsvpStatus === "DECLINED"}
+              onClick={() => confirm("DECLINED")}
+            >
+              <X aria-hidden="true" /> {guest.rsvpStatus === "DECLINED" ? "Presença desconfirmada" : "Desconfirmar presença"}
+            </button>
+          </div>
+        )}
         {(canConfirmWithWhatsApp || savedWhatsAppUrl) && (
           <div className={styles.whatsappActions}>
             {canConfirmWithWhatsApp && (
               <>
-                <p id="whatsapp-rsvp-help">
-                  Sua confirmação será salva neste site primeiro. Depois, você pode enviar a mensagem pronta pelo WhatsApp.
-                </p>
+                <p id="whatsapp-rsvp-help">Sua confirmação será salva neste site primeiro. Depois, você pode enviar a mensagem pronta pelo WhatsApp.</p>
                 <button
                   type="button"
                   className={styles.secondaryButton}
@@ -267,10 +293,13 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
         <section id="presentes" tabIndex={-1} className={styles.giftSection} aria-labelledby="gift-title">
           <div className={styles.sectionHeading}>
             <Gift aria-hidden="true" />
-            <div><h2 id="gift-title">Lista de presentes</h2><p>Escolha um item. Suas escolhas aparecem primeiro e ficam destacadas.</p></div>
+            <div>
+              <h2 id="gift-title">Lista de presentes</h2>
+              <p>Escolha um item. Suas escolhas aparecem primeiro e ficam destacadas.</p>
+            </div>
           </div>
           <div className={styles.giftGroups}>
-            {giftGroups.map((group) => (
+            {giftGroups.map(group => (
               <section key={group.id} className={styles.giftGroup} aria-labelledby={`gift-category-${group.id}`}>
                 <div className={styles.giftCategoryHeading}>
                   <span aria-hidden="true">{group.emoji}</span>
@@ -278,7 +307,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
                   <small>{group.gifts.length}</small>
                 </div>
                 <div className={styles.giftGrid}>
-                  {group.gifts.map((gift) => {
+                  {group.gifts.map(gift => {
                     const url = safeExternalUrl(gift.externalUrl);
                     return (
                       <article
@@ -287,7 +316,9 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
                           gift.reserved && !gift.reservedByMe ? styles.reserved : ""
                         } ${gift.reservedByMe ? styles.reservedByMe : ""}`}
                       >
-                        <span className={styles.giftEmoji} aria-hidden="true">{gift.emoji}</span>
+                        <span className={styles.giftEmoji} aria-hidden="true">
+                          {gift.emoji}
+                        </span>
                         <div className={styles.giftCopy}>
                           <div className={styles.giftTitleRow}>
                             <h4>{gift.title}</h4>
@@ -302,13 +333,29 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
                           {gift.unlimited ? (
                             <p>∞ Disponível sem limite · {gift.reservedCount} escolha(s)</p>
                           ) : gift.quantity && gift.quantity > 1 ? (
-                            <p>{gift.availableCount} de {gift.quantity} disponíveis</p>
+                            <p>
+                              {gift.availableCount} de {gift.quantity} disponíveis
+                            </p>
                           ) : null}
                         </div>
                         <div className={styles.giftActions}>
-                          {url && <a href={url} target="_blank" rel="noreferrer" aria-label={`Ver ${gift.title}`}><ExternalLink aria-hidden="true" /></a>}
-                          <button type="button" disabled={(gift.reserved && !gift.reservedByMe) || pendingAction === gift.id} onClick={() => toggleGift(gift.id, gift.reservedByMe)}>
-                            {pendingAction === gift.id ? <LoaderCircle className={styles.spinner} aria-hidden="true" /> : gift.reservedByMe ? <X aria-hidden="true" /> : <Check aria-hidden="true" />}
+                          {url && (
+                            <a href={url} target="_blank" rel="noreferrer" aria-label={`Ver ${gift.title}`}>
+                              <ExternalLink aria-hidden="true" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            disabled={(gift.reserved && !gift.reservedByMe) || pendingAction === gift.id}
+                            onClick={() => toggleGift(gift.id, gift.reservedByMe)}
+                          >
+                            {pendingAction === gift.id ? (
+                              <LoaderCircle className={styles.spinner} aria-hidden="true" />
+                            ) : gift.reservedByMe ? (
+                              <X aria-hidden="true" />
+                            ) : (
+                              <Check aria-hidden="true" />
+                            )}
                             {gift.reservedByMe ? "Liberar" : gift.reserved ? "Escolhido" : "Escolher"}
                           </button>
                         </div>

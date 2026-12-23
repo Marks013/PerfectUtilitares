@@ -18,10 +18,10 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context
 import { isReviewInformation, shouldShowReviewIssue } from "./validation-guidance";
 
 function changesBetween(previous: EscalaAssignment[], next: EscalaAssignment[]) {
-  const before = new Map(previous.map((item) => [`${item.employeeId}:${item.date}`, item]));
-  const after = new Map(next.map((item) => [`${item.employeeId}:${item.date}`, item]));
+  const before = new Map(previous.map(item => [`${item.employeeId}:${item.date}`, item]));
+  const after = new Map(next.map(item => [`${item.employeeId}:${item.date}`, item]));
   const keys = new Set([...before.keys(), ...after.keys()]);
-  return [...keys].flatMap((key) => {
+  return [...keys].flatMap(key => {
     const old = before.get(key);
     const value = after.get(key);
     if (old?.kind === value?.kind && old?.shiftId === value?.shiftId && Boolean(old?.locked) === Boolean(value?.locked)) return [];
@@ -46,29 +46,29 @@ function dayText(assignment: EscalaAssignment | undefined, input: EscalaInput) {
     ? "Folga"
     : assignment.kind === "ABSENCE"
       ? "Ausência"
-      : (input.shifts.find((shift) => shift.id === assignment.shiftId)?.name ?? "Trabalho");
+      : (input.shifts.find(shift => shift.id === assignment.shiftId)?.name ?? "Trabalho");
 }
 
 function Changes({ input, assignments }: { input: EscalaInput; assignments: EscalaAssignment[] }) {
   const changes = changesBetween(input.assignments, assignments);
-  const changedIds = new Set(changes.map((change) => change.employeeId));
-  const employees = sortEmployees(input.employees).filter((employee) => changedIds.has(employee.id));
+  const changedIds = new Set(changes.map(change => change.employeeId));
+  const employees = sortEmployees(input.employees).filter(employee => changedIds.has(employee.id));
   return (
     <details className="space-y-3">
       <summary className="min-h-11 cursor-pointer py-2 font-semibold">
         Conferir todas as mudanças: {changes.length} dias de {employees.length} colaboradores
       </summary>
       <div className="max-h-96 space-y-4 overflow-y-auto pr-2">
-        {employees.map((employee) => (
+        {employees.map(employee => (
           <div key={employee.id} className="space-y-1 border-b border-app-border pb-3">
             <p className="text-sm font-semibold">
               {employee.sector} / {employee.role} · {employee.name} · {employee.registration}
             </p>
             <ul className="list-disc space-y-1 pl-5 text-xs">
               {changes
-                .filter((change) => change.employeeId === employee.id)
+                .filter(change => change.employeeId === employee.id)
                 .sort((a, b) => a.date.localeCompare(b.date))
-                .map((change) => (
+                .map(change => (
                   <li key={change.date}>
                     {displayDate(change.date)}: {dayText(change.before, input)} para {dayText(change.after, input)}
                     {change.after?.locked ? " (bloqueado)" : ""}
@@ -235,9 +235,9 @@ export const ValidationResults = memo(function ValidationResults({
   const canManageRules = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const expiry = canManageRules && customExpiryReminder(input);
   const diagnostics = useActiveDiagnostics(input, validation?.issues, active);
-  const errors = useMemo(() => diagnostics?.notices.filter((notice) => notice.severity === "ERROR") ?? [], [diagnostics]);
+  const errors = useMemo(() => diagnostics?.notices.filter(notice => notice.severity === "ERROR") ?? [], [diagnostics]);
   const reviews = useMemo(
-    () => diagnostics?.notices.filter((notice) => notice.severity === "PENDING" && !isReviewInformation(notice.code, notice.severity)) ?? [],
+    () => diagnostics?.notices.filter(notice => notice.severity === "PENDING" && !isReviewInformation(notice.code, notice.severity)) ?? [],
     [diagnostics],
   );
   const view = section ?? selectedView ?? (!errors.length && reviews.length ? "reviews" : "errors");
@@ -273,7 +273,7 @@ export const ValidationResults = memo(function ValidationResults({
       </p>
       <fieldset className={styles.reviewTabs}>
         <legend className="sr-only">Tipo de revisão</legend>
-        {menus.map((menu) => (
+        {menus.map(menu => (
           <button
             type="button"
             key={menu.id}
@@ -290,7 +290,7 @@ export const ValidationResults = memo(function ValidationResults({
         ))}
       </fieldset>
       {expiry && <p className={styles.muted}>{expiry}</p>}
-      <section id="escala-review-content" aria-label={`${menus.find((menu) => menu.id === view)?.label ?? "Revisão"} da escala`}>
+      <section id="escala-review-content" aria-label={`${menus.find(menu => menu.id === view)?.label ?? "Revisão"} da escala`}>
         <ReviewList
           key={view}
           rows={rows}

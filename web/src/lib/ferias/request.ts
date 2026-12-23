@@ -11,7 +11,9 @@ async function readBoundedBody(request: Request, signal: AbortSignal) {
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  const onAbort = () => { void reader.cancel().catch(() => undefined); };
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
   signal.addEventListener("abort", onAbort, { once: true });
   try {
     assertFeriasActive(signal);
@@ -73,7 +75,7 @@ export async function readFeriasRequest(request: Request, signal: AbortSignal, e
   } catch {
     throw new FeriasError("FERIAS_CHOICES_INVALID", "Revise as identificações selecionadas.");
   }
-  if (new Set(choices.map((choice) => choice.row)).size !== choices.length) {
+  if (new Set(choices.map(choice => choice.row)).size !== choices.length) {
     throw new FeriasError("FERIAS_CHOICES_INVALID", "Há identificações repetidas para a mesma linha.");
   }
   const revision = form.get("revision");

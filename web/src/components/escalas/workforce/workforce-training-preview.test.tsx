@@ -4,27 +4,50 @@ import type { EscalaTrainingTransfer } from "@/lib/escalas/types";
 import { TrainingRosterNotice } from "./training-roster-notice";
 import { trainingDayChanges } from "./training-transfer-management";
 import { startTrainingRequest, TrainingPreviewSummary, WorkforceTrainingPreview } from "./workforce-training-preview";
-import { cancelTrainingTransfer, confirmTrainingTransfer, lookupTrainingTransfer, previewTrainingChanges,
-  previewTrainingTransfer, updateTrainingChanges, type TrainingEditableDay } from "./workforce-training-preview-client";
+import {
+  cancelTrainingTransfer,
+  confirmTrainingTransfer,
+  lookupTrainingTransfer,
+  previewTrainingChanges,
+  previewTrainingTransfer,
+  updateTrainingChanges,
+  type TrainingEditableDay,
+} from "./workforce-training-preview-client";
 import { newInput } from "../workspace/workspace-model";
 
-const command = { branchCode: "07", registration: "0003", destinationBranchCode: "02",
-  startDate: "2026-12-29", endDate: "2026-12-31" };
-const preview = { branchCode: "07", destinationBranchCode: "02", startDate: command.startDate, endDate: command.endDate,
-  returnDate: "2027-01-01", sourceDrafts: 2, destinationDrafts: 1, editableAssignments: 3, conflicts: [] };
+const command = { branchCode: "07", registration: "0003", destinationBranchCode: "02", startDate: "2026-12-29", endDate: "2026-12-31" };
+const preview = {
+  branchCode: "07",
+  destinationBranchCode: "02",
+  startDate: command.startDate,
+  endDate: command.endDate,
+  returnDate: "2027-01-01",
+  sourceDrafts: 2,
+  destinationDrafts: 1,
+  editableAssignments: 3,
+  conflicts: [],
+};
 
 afterEach(() => vi.unstubAllGlobals());
 
 function delayedResult<T>() {
   let resolve: (value: T) => void = () => {};
   let reject: (error: Error) => void = () => {};
-  const response = new Promise<T>((onSuccess, onError) => { resolve = onSuccess; reject = onError; });
+  const response = new Promise<T>((onSuccess, onError) => {
+    resolve = onSuccess;
+    reject = onError;
+  });
   return { response, resolve, reject };
 }
 
 function requestCallbacks() {
-  return { onSuccess: vi.fn(), onError: vi.fn(), onDone: vi.fn(), onTrainingStatus: vi.fn(),
-    successMessage: () => "Recibo recebido. Recarregue os rascunhos." };
+  return {
+    onSuccess: vi.fn(),
+    onError: vi.fn(),
+    onDone: vi.fn(),
+    onTrainingStatus: vi.fn(),
+    successMessage: () => "Recibo recebido. Recarregue os rascunhos.",
+  };
 }
 
 describe("ciclo da solicitação ao trocar de ficha", () => {
@@ -71,7 +94,8 @@ describe("ciclo da solicitação ao trocar de ficha", () => {
     pending.reject(new Error("A autorização expirou."));
     await request.completion;
     expect(calls.onTrainingStatus).toHaveBeenNthCalledWith(2, {
-      phase: "error", message: "A autorização expirou. Faça uma nova prévia antes de tentar novamente.",
+      phase: "error",
+      message: "A autorização expirou. Faça uma nova prévia antes de tentar novamente.",
     });
     expect(calls.onSuccess).not.toHaveBeenCalled();
     expect(calls.onError).not.toHaveBeenCalled();
@@ -95,9 +119,9 @@ describe("conferência de realocação para treinamento", () => {
   });
 
   it("mostra retorno após o último dia, contagens e bloqueio, sem afirmar movimentação", () => {
-    const html = renderToStaticMarkup(<TrainingPreviewSummary preview={{ ...preview, conflicts: [
-      { code: "PUBLISHED", message: "Há marcação publicada na origem.", date: "2026-12-30" },
-    ] }} />);
+    const html = renderToStaticMarkup(
+      <TrainingPreviewSummary preview={{ ...preview, conflicts: [{ code: "PUBLISHED", message: "Há marcação publicada na origem.", date: "2026-12-30" }] }} />,
+    );
     expect(html).toContain("01/01/2027");
     expect(html).toContain("Rascunhos da origem no período: 2");
     expect(html).toContain("Rascunhos do destino no período: 1");
@@ -116,8 +140,11 @@ describe("conferência de realocação para treinamento", () => {
     const signal = new AbortController().signal;
     await expect(previewTrainingTransfer({ ...command, branchCode: "7", destinationBranchCode: "002" }, signal)).resolves.toEqual(preview);
     expect(request).toHaveBeenCalledExactlyOnceWith("/api/escalas/workforce/training-preview", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(command), cache: "no-store", signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(command),
+      cache: "no-store",
+      signal,
     });
   });
 
@@ -130,9 +157,9 @@ describe("conferência de realocação para treinamento", () => {
     expect(ready).not.toContain(prepared.confirmationToken);
     expect(onConfirm).not.toHaveBeenCalled();
     const withoutToken = renderToStaticMarkup(<TrainingPreviewSummary preview={preview} onConfirm={onConfirm} />);
-    const withConflict = renderToStaticMarkup(<TrainingPreviewSummary preview={{ ...prepared, conflicts: [
-      { code: "PUBLISHED", message: "Há um dia publicado." },
-    ] }} onConfirm={onConfirm} />);
+    const withConflict = renderToStaticMarkup(
+      <TrainingPreviewSummary preview={{ ...prepared, conflicts: [{ code: "PUBLISHED", message: "Há um dia publicado." }] }} onConfirm={onConfirm} />,
+    );
     expect(withoutToken).not.toContain(">Confirmar realocação</button>");
     expect(withConflict).not.toContain(">Confirmar realocação</button>");
   });
@@ -140,7 +167,9 @@ describe("conferência de realocação para treinamento", () => {
   it("preserva o token da prévia e confirma somente com o comando explícito", async () => {
     const token = "token-sintetico";
     const saved = { transferId: "transfer-sintetica", updatedDrafts: 2 };
-    const request = vi.fn().mockResolvedValueOnce(Response.json({ ...preview, confirmationToken: token }))
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...preview, confirmationToken: token }))
       .mockResolvedValueOnce(Response.json(saved));
     vi.stubGlobal("fetch", request);
     const signal = new AbortController().signal;
@@ -148,8 +177,11 @@ describe("conferência de realocação para treinamento", () => {
     expect(prepared.confirmationToken).toBe(token);
     await expect(confirmTrainingTransfer(command, token, signal)).resolves.toEqual(saved);
     expect(request).toHaveBeenNthCalledWith(2, "/api/escalas/workforce/training-preview", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...command, action: "CONFIRM", confirmationToken: token }), cache: "no-store", signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...command, action: "CONFIRM", confirmationToken: token }),
+      cache: "no-store",
+      signal,
     });
   });
 
@@ -169,8 +201,11 @@ describe("conferência de realocação para treinamento", () => {
     expect(second).toContain(">Confirmar que deseja desfazer</button>");
     expect(second).toContain(">Voltar sem desfazer</button>");
     expect(review.onUndo).not.toHaveBeenCalled();
-    for (const candidate of [preview, { ...preview, cancelTransferId: prepared.cancelTransferId },
-      { ...preview, cancellationToken: prepared.cancellationToken }]) {
+    for (const candidate of [
+      preview,
+      { ...preview, cancelTransferId: prepared.cancelTransferId },
+      { ...preview, cancellationToken: prepared.cancellationToken },
+    ]) {
       const unavailable = renderToStaticMarkup(<TrainingPreviewSummary preview={candidate} cancellation={review} />);
       expect(unavailable).not.toContain("Desfazer realocação");
     }
@@ -179,36 +214,49 @@ describe("conferência de realocação para treinamento", () => {
   it("envia o cancelamento com a seleção original, identificação e token da prévia", async () => {
     const receipt = { transferId: "transfer-sintetica", updatedDrafts: 2 };
     const token = "token-cancelamento";
-    const request = vi.fn().mockResolvedValueOnce(Response.json({
-      ...preview, cancelTransferId: receipt.transferId, cancellationToken: token,
-    })).mockResolvedValueOnce(Response.json(receipt));
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          ...preview,
+          cancelTransferId: receipt.transferId,
+          cancellationToken: token,
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(receipt));
     vi.stubGlobal("fetch", request);
     const signal = new AbortController().signal;
     const prepared = await previewTrainingTransfer(command, signal);
     expect(prepared).toMatchObject({ cancelTransferId: receipt.transferId, cancellationToken: token });
     await expect(cancelTrainingTransfer(command, receipt.transferId, token, signal)).resolves.toEqual(receipt);
     expect(request).toHaveBeenNthCalledWith(2, "/api/escalas/workforce/training-preview", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...command, action: "CANCEL", confirmationToken: token, transferId: receipt.transferId }), cache: "no-store", signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...command, action: "CANCEL", confirmationToken: token, transferId: receipt.transferId }),
+      cache: "no-store",
+      signal,
     });
   });
 
   it("não confirma cancelamento de outro vínculo por engano", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ transferId: "outro-vinculo", updatedDrafts: 2 })));
-    await expect(cancelTrainingTransfer(command, "transfer-sintetica", "token-cancelamento", new AbortController().signal))
-      .rejects.toThrow("Não foi possível verificar se a realocação foi desfeita.");
+    await expect(cancelTrainingTransfer(command, "transfer-sintetica", "token-cancelamento", new AbortController().signal)).rejects.toThrow(
+      "Não foi possível verificar se a realocação foi desfeita.",
+    );
   });
 
   it("não trata uma resposta inválida da confirmação como gravação comprovada", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(preview)));
-    await expect(confirmTrainingTransfer(command, "token-sintetico", new AbortController().signal))
-      .rejects.toThrow("Recarregue os rascunhos antes de tentar novamente.");
+    await expect(confirmTrainingTransfer(command, "token-sintetico", new AbortController().signal)).rejects.toThrow(
+      "Recarregue os rascunhos antes de tentar novamente.",
+    );
   });
 
   it("ao perder a resposta de confirmação, orienta a recarregar antes de tentar novamente", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Failed to fetch")));
-    await expect(confirmTrainingTransfer(command, "token-sintetico", new AbortController().signal))
-      .rejects.toThrow("Recarregue os rascunhos antes de tentar novamente.");
+    await expect(confirmTrainingTransfer(command, "token-sintetico", new AbortController().signal)).rejects.toThrow(
+      "Recarregue os rascunhos antes de tentar novamente.",
+    );
   });
 
   it.each([
@@ -230,7 +278,15 @@ describe("gestão de uma realocação existente", () => {
   const transferId = "transfer-sintetica";
   const selection = { ...command, transferId };
   const days: TrainingEditableDay[] = [
-    { date: "2026-12-29", kind: "WORK", currentShiftId: "a", shifts: [{ id: "a", label: "Atual" }, { id: "b", label: "Outro" }] },
+    {
+      date: "2026-12-29",
+      kind: "WORK",
+      currentShiftId: "a",
+      shifts: [
+        { id: "a", label: "Atual" },
+        { id: "b", label: "Outro" },
+      ],
+    },
     { date: "2026-12-30", kind: "OFF", shifts: [{ id: "c", label: "Válido para a data" }] },
   ];
 
@@ -239,14 +295,23 @@ describe("gestão de uma realocação existente", () => {
     expect(trainingDayChanges(days, "shift", days[0].date, "", "a")).toEqual([]);
     expect(trainingDayChanges(days, "rest", days[0].date, days[1].date, "b")).toEqual([]);
     expect(trainingDayChanges(days, "rest", days[0].date, days[1].date, "c")).toEqual([
-      { date: days[0].date, kind: "OFF" }, { date: days[1].date, kind: "WORK", shiftId: "c" },
+      { date: days[0].date, kind: "OFF" },
+      { date: days[1].date, kind: "WORK", shiftId: "c" },
     ]);
   });
 
   it("usa o segmento local só na consulta e a vigência integral na conferência e na gravação", async () => {
-    const fullPreview = { ...preview, endDate: "2027-01-04", returnDate: "2027-01-05", cancelTransferId: transferId, cancellationToken: "undo", editableDays: days };
+    const fullPreview = {
+      ...preview,
+      endDate: "2027-01-04",
+      returnDate: "2027-01-05",
+      cancelTransferId: transferId,
+      cancellationToken: "undo",
+      editableDays: days,
+    };
     const changes = trainingDayChanges(days, "shift", days[0].date, "", "b");
-    const request = vi.fn()
+    const request = vi
+      .fn()
       .mockResolvedValueOnce(Response.json(fullPreview))
       .mockResolvedValueOnce(Response.json({ ...fullPreview, updateToken: "apply" }))
       .mockResolvedValueOnce(Response.json({ transferId, updatedDrafts: 3 }));
@@ -258,15 +323,20 @@ describe("gestão de uma realocação existente", () => {
     expect(proposed.updateToken).toBe("apply");
     await expect(updateTrainingChanges(integral, changes, "apply", signal)).resolves.toEqual({ transferId, updatedDrafts: 3 });
     expect(request.mock.calls.map(call => JSON.parse(String(call[1].body)))).toEqual([
-      { ...selection, action: "LOOKUP" }, { ...integral, changes },
+      { ...selection, action: "LOOKUP" },
+      { ...integral, changes },
       { ...integral, changes, action: "UPDATE", confirmationToken: "apply" },
     ]);
   });
 
   it("recusa detalhes ou recibos pertencentes a outro vínculo", async () => {
-    vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(Response.json({ ...preview, cancelTransferId: "outro" }))
-      .mockResolvedValueOnce(Response.json({ transferId: "outro", updatedDrafts: 2 })));
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ ...preview, cancelTransferId: "outro" }))
+        .mockResolvedValueOnce(Response.json({ transferId: "outro", updatedDrafts: 2 })),
+    );
     const signal = new AbortController().signal;
     await expect(lookupTrainingTransfer(selection, signal)).rejects.toThrow("não corresponde");
     await expect(updateTrainingChanges(selection, [], "apply", signal)).rejects.toThrow("Não foi possível verificar");
@@ -285,10 +355,23 @@ describe("avisos de treinamento na grade", () => {
     { direction: "OUTBOUND", label: "Enviado para treinamento", branchCode: "07", peerBranchCode: "02" },
     { direction: "INBOUND", label: "Em treinamento nesta filial", branchCode: "02", peerBranchCode: "07" },
   ] as const)("mostra o vínculo $direction sem oferecer edição nem cancelamento", ({ direction, label, branchCode, peerBranchCode }) => {
-    const input = { ...newInput(branchCode, "Filial sintética", "2026-12", 42), trainingTransfers: [{
-      id: "transfer", direction, peerBranchCode, peerWorkspaceId: "privado-workspace", employeeId: "person",
-      employeeName: "Pessoa sintética", registration: "0003", startDate: "2026-12-29", endDate: "2027-01-01", days,
-    }] };
+    const input = {
+      ...newInput(branchCode, "Filial sintética", "2026-12", 42),
+      trainingTransfers: [
+        {
+          id: "transfer",
+          direction,
+          peerBranchCode,
+          peerWorkspaceId: "privado-workspace",
+          employeeId: "person",
+          employeeName: "Pessoa sintética",
+          registration: "0003",
+          startDate: "2026-12-29",
+          endDate: "2027-01-01",
+          days,
+        },
+      ],
+    };
     const html = renderToStaticMarkup(<TrainingRosterNotice input={input} />);
     expect(html).toContain(label);
     expect(html).toContain("Filial de origem: 07.");

@@ -57,10 +57,7 @@ export function parseClock(value: string) {
 export function newInput(branchCode: string, branchName: string, month: string, hours: WeeklyHours): EscalaInput {
   const period = monthPeriod(month);
   const weeklyTargets = [
-    ...new Set(
-      planningWeeks({ ...period, planningWeekStartsOn: "SUNDAY" })
-        .map(({ endDate }) => Math.min(hours, legalWeeklyHours(endDate))),
-    ),
+    ...new Set(planningWeeks({ ...period, planningWeekStartsOn: "SUNDAY" }).map(({ endDate }) => Math.min(hours, legalWeeklyHours(endDate)))),
   ];
   return {
     schemaVersion: 1,
@@ -141,18 +138,23 @@ export function changeBranchWeeklyHours(input: EscalaInput, hours: WeeklyHours):
   if (input.defaultWeeklyHours === hours) return input;
   // 42h keeps rest suggestions only. Leaving 42h restores the default mode, which suggests clocks again.
   const { generationMode, ...rest } = input;
-  const mode = clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? "REST_ONLY" as const
-    : clockSuggestionDisabled(input) ? undefined : generationMode;
-  return { ...rest, ...(mode ? { generationMode: mode } : {}), defaultWeeklyHours: hours, needsRegeneration: true,
-    employees: input.employees.map((person) => ({ ...person, ...planningWeeklyHours(person, input.defaultWeeklyHours, hours) })),
-    demands: input.demands.filter((demand) => !demand.estimated),
+  const mode = clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? ("REST_ONLY" as const) : clockSuggestionDisabled(input) ? undefined : generationMode;
+  return {
+    ...rest,
+    ...(mode ? { generationMode: mode } : {}),
+    defaultWeeklyHours: hours,
+    needsRegeneration: true,
+    employees: input.employees.map(person => ({ ...person, ...planningWeeklyHours(person, input.defaultWeeklyHours, hours) })),
+    demands: input.demands.filter(demand => !demand.estimated),
   };
 }
 
 /** Changing the calculation scope preserves every day and reference until regeneration. */
 export function changeGenerationMode(input: EscalaInput, generationMode: NonNullable<EscalaInput["generationMode"]>): EscalaInput {
   if ((input.generationMode ?? "DAYS_AND_HOURS") === generationMode) return input;
-  return { ...input, generationMode,
+  return {
+    ...input,
+    generationMode,
     needsRegeneration: input.needsRegeneration || input.assignments.length > 0 || generationMode === "HOURS_ONLY",
     demands: input.demands.filter(demand => demand.estimated !== true),
   };
@@ -182,13 +184,17 @@ export function changeContinuousWorkLimit(input: EscalaInput, enabled: boolean):
 export function mixed42EligibleSectors(input: EscalaInput): string[] {
   if (input.defaultWeeklyHours !== 42) return [];
   const weeks = planningWeekDates(input);
-  const scope = { ...input, simulation: true, mixed42Sectors: [...new Set(input.employees.map((person) => person.sector).filter(Boolean))] };
-  const eligible = input.employees.filter((person) => {
+  const scope = { ...input, simulation: true, mixed42Sectors: [...new Set(input.employees.map(person => person.sector).filter(Boolean))] };
+  const eligible = input.employees.filter(person => {
     const reference = { ...person, ...planningWeeklyHours(person, 42, 42) };
-    return weeks.some((week) => (!person.activeUntil || person.activeUntil >= week[0])
-      && (!person.activeFrom || person.activeFrom <= week[week.length - 1]) && usesMixed42Week(scope, reference, week[0]));
+    return weeks.some(
+      week =>
+        (!person.activeUntil || person.activeUntil >= week[0]) &&
+        (!person.activeFrom || person.activeFrom <= week[week.length - 1]) &&
+        usesMixed42Week(scope, reference, week[0]),
+    );
   });
-  return [...new Set(eligible.map((person) => person.sector))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return [...new Set(eligible.map(person => person.sector))].sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
 function mixed42Key(input: EscalaInput) {
@@ -196,12 +202,14 @@ function mixed42Key(input: EscalaInput) {
 }
 
 export function changeMixed42Sectors(input: EscalaInput, selected: string[]): EscalaInput {
-  const mixed42Sectors = mixed42EligibleSectors(input).filter((sector) => selected.includes(sector));
+  const mixed42Sectors = mixed42EligibleSectors(input).filter(sector => selected.includes(sector));
   if (mixed42Key(input) === mixed42Key({ ...input, mixed42Sectors })) return input;
-  return { ...input, mixed42Sectors: mixed42Sectors.length ? mixed42Sectors : undefined,
+  return {
+    ...input,
+    mixed42Sectors: mixed42Sectors.length ? mixed42Sectors : undefined,
     ...(mixed42Sectors.length ? { simulation: true } : {}),
     needsRegeneration: input.needsRegeneration || input.assignments.length > 0,
-    demands: input.demands.filter((demand) => !demand.estimated),
+    demands: input.demands.filter(demand => !demand.estimated),
   };
 }
 
@@ -214,20 +222,40 @@ export function pruneMixed42Sectors(input: EscalaInput): EscalaInput {
 
 /** Changes that make a previously generated scenario obsolete. Manual day edits remain intentional. */
 function absenceDays(input: EscalaInput): string {
-  return JSON.stringify(input.assignments.filter((item) => item.kind === "ABSENCE").map((item) => JSON.stringify([item.employeeId, item.date])).sort());
+  return JSON.stringify(
+    input.assignments
+      .filter(item => item.kind === "ABSENCE")
+      .map(item => JSON.stringify([item.employeeId, item.date]))
+      .sort(),
+  );
 }
 
 function coverageBandsChanged(previous: EscalaInput["demands"], next: EscalaInput["demands"]) {
-  return previous.length !== next.length || previous.some((before, index) => {
-    const after = next[index];
-    return before.id !== after.id || before.date !== after.date || before.sector !== after.sector
-      || before.role !== after.role || before.start !== after.start || before.end !== after.end || before.minimum !== after.minimum;
-  });
+  return (
+    previous.length !== next.length ||
+    previous.some((before, index) => {
+      const after = next[index];
+      return (
+        before.id !== after.id ||
+        before.date !== after.date ||
+        before.sector !== after.sector ||
+        before.role !== after.role ||
+        before.start !== after.start ||
+        before.end !== after.end ||
+        before.minimum !== after.minimum
+      );
+    })
+  );
 }
 
 function confirmedCoverageChanged(previous: EscalaInput, next: EscalaInput) {
-  return previous.demands !== next.demands
-    && coverageBandsChanged(previous.demands.filter(demand => demand.estimated !== true), next.demands.filter(demand => demand.estimated !== true));
+  return (
+    previous.demands !== next.demands &&
+    coverageBandsChanged(
+      previous.demands.filter(demand => demand.estimated !== true),
+      next.demands.filter(demand => demand.estimated !== true),
+    )
+  );
 }
 
 export function scenarioDefinitionChanged(previous: EscalaInput, next: EscalaInput): boolean {
@@ -240,26 +268,33 @@ export function scenarioDefinitionChanged(previous: EscalaInput, next: EscalaInp
   // A single person's manual clock is a local adjustment: it never makes the generated scenario obsolete.
   // Key and list order are presentation: reapplying an unchanged form or moving a person in the list changes nothing.
   const byId = (items: readonly { id?: unknown }[]) => [...items].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const before = withoutLocalClockChoices(withoutSaturdayClocks(previous)), after = withoutLocalClockChoices(withoutSaturdayClocks(next));
-  return (["employees", "shifts"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(byId(before[key])) !== stableEscalaJson(byId(after[key])))
-    || (["policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(previous[key]) !== stableEscalaJson(next[key]));
+  const before = withoutLocalClockChoices(withoutSaturdayClocks(previous)),
+    after = withoutLocalClockChoices(withoutSaturdayClocks(next));
+  return (
+    (["employees", "shifts"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(byId(before[key])) !== stableEscalaJson(byId(after[key]))) ||
+    (["policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && stableEscalaJson(previous[key]) !== stableEscalaJson(next[key]))
+  );
 }
 
 export function hasOutdatedResults(input: EscalaInput, validation: EscalaValidation | null): boolean {
   if (input.needsRegeneration || input.policy.maxConsecutiveWorkDays > 5) return true;
   // Workbook-imported grades are the source of truth: reduced clocks (8h/40h, 5h50) must not read as a stale proposal.
   if (input.scheduleWorkbookDates?.length) return false;
-  if (!validation?.issues.some((issue) => ['WEEKLY_MINUTES', 'WEEKLY_LIMIT'].includes(issue.code))) return false;
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
-  return input.employees.some((person) => person.scheduleMode !== "MISSING" && person.scheduleMode !== "UNTIMED"
-    && input.assignments.some((assignment) => {
-      if (assignment.employeeId !== person.id || assignment.kind !== "WORK") return false;
-      const shift = shifts.get(assignment.shiftId ?? "");
-      if (!shift) return false;
-      const minutes = shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
-      if (usesMixed42Week(input, person, assignment.date)) return minutes !== 480 && !isMixed42LongShift(shift);
-      return minutes !== effectiveWeeklyMinutes(person, assignment.date, input) / 5;
-    }));
+  if (!validation?.issues.some(issue => ["WEEKLY_MINUTES", "WEEKLY_LIMIT"].includes(issue.code))) return false;
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  return input.employees.some(
+    person =>
+      person.scheduleMode !== "MISSING" &&
+      person.scheduleMode !== "UNTIMED" &&
+      input.assignments.some(assignment => {
+        if (assignment.employeeId !== person.id || assignment.kind !== "WORK") return false;
+        const shift = shifts.get(assignment.shiftId ?? "");
+        if (!shift) return false;
+        const minutes = shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
+        if (usesMixed42Week(input, person, assignment.date)) return minutes !== 480 && !isMixed42LongShift(shift);
+        return minutes !== effectiveWeeklyMinutes(person, assignment.date, input) / 5;
+      }),
+  );
 }
 
 export function coverageDefinitionChanged(previous: EscalaInput, next: EscalaInput): boolean {
@@ -271,14 +306,18 @@ export function coverageDefinitionChanged(previous: EscalaInput, next: EscalaInp
   if (previous.defaultWeeklyHours !== next.defaultWeeklyHours || previous.startDate !== next.startDate || previous.endDate !== next.endDate) return true;
   if (previous.employees !== next.employees || previous.shifts !== next.shifts) return true;
   // An explicit confirmation of unchanged bands must not clear the newly selected review.
-  if (previous.policy.coverageReview !== "CONFIRMED" && next.policy.coverageReview === "CONFIRMED"
-    && !coverageBandsChanged(previous.demands, next.demands)
-    && previous.demands.every((demand, index) => demand.estimated === true || next.demands[index].estimated !== true)) return false;
+  if (
+    previous.policy.coverageReview !== "CONFIRMED" &&
+    next.policy.coverageReview === "CONFIRMED" &&
+    !coverageBandsChanged(previous.demands, next.demands) &&
+    previous.demands.every((demand, index) => demand.estimated === true || next.demands[index].estimated !== true)
+  )
+    return false;
   return confirmedCoverageChanged(previous, next);
 }
 
 export function replaceAssignment(assignments: EscalaAssignment[], next: EscalaAssignment) {
-  return [...assignments.filter((item) => item.employeeId !== next.employeeId || item.date !== next.date), next];
+  return [...assignments.filter(item => item.employeeId !== next.employeeId || item.date !== next.date), next];
 }
 
 export function errorMessage(error: unknown) {

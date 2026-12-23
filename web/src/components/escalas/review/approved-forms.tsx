@@ -44,7 +44,9 @@ export function useApprovedPolicies(
     loading,
     error: !loading && query.isError ? clientErrorMessage(query.error, "Não foi possível consultar as configurações. Tente novamente.") : "",
     // `refetch` also runs a disabled query, which would ask with an empty period.
-    refresh: () => { if (wanted) void query.refetch(); },
+    refresh: () => {
+      if (wanted) void query.refetch();
+    },
   };
 }
 
@@ -62,23 +64,22 @@ export function CreateApprovedPlan({
   openId?: string;
 }) {
   const access = useEscalaClientAccess();
-  const branches =
-    access?.branches.filter((branch) => branch.capabilities.includes("workspace.create") && branch.capabilities.includes("workspace.read")) ?? [];
+  const branches = access?.branches.filter(branch => branch.capabilities.includes("workspace.create") && branch.capabilities.includes("workspace.read")) ?? [];
   const [branchChoice, setBranch] = useState("");
-  const branchCode = branches.some((branch) => branch.code === branchChoice) ? branchChoice : branches.length === 1 ? branches[0].code : "";
+  const branchCode = branches.some(branch => branch.code === branchChoice) ? branchChoice : branches.length === 1 ? branches[0].code : "";
   const [chosenMonth, setMonth] = useState<string>();
   const month = chosenMonth ?? createPlanDefaults(plans, branchCode, openId).month;
   const [periodMode, setPeriodMode] = useState<EscalaPeriodMode>("CALENDAR_MONTH");
   const [selected, setSelected] = useState("");
   const period = selectedPlanningPeriod(month, periodMode);
   const policies = useApprovedPolicies(branchCode, period?.startDate ?? "", period?.endDate ?? "", Boolean(branchCode && period), 0, periodMode);
-  const available = policies.policies.filter((policy) => !policy.revokedAt);
-  const selection = available.find((policy) => policy.id === selected) ?? available[0];
+  const available = policies.policies.filter(policy => !policy.revokedAt);
+  const selection = available.find(policy => policy.id === selected) ?? available[0];
   const ready = !disabled && !policies.loading && Boolean(branchCode && period);
   const form = (
     <form
       className={styles.stackSmall}
-      onSubmit={(event) => {
+      onSubmit={event => {
         event.preventDefault();
         if (!ready) return;
         createMonth(branchCode, month, { periodMode, ...(selection ? { approvedPolicyVersionId: selection.id } : {}) });
@@ -89,19 +90,19 @@ export function CreateApprovedPlan({
       </p>
       <fieldset disabled={disabled} className={styles.formGrid}>
         <Field label="Filial autorizada">
-          {(id) => (
+          {id => (
             <select
               id={id}
               required
               className={controlClass}
               value={branchCode}
-              onChange={(event) => {
+              onChange={event => {
                 setBranch(event.target.value);
                 setSelected("");
               }}
             >
               <option value="">Escolha a filial</option>
-              {branches.map((branch) => (
+              {branches.map(branch => (
                 <option key={branch.code} value={branch.code}>
                   {branch.code} · {branch.label}
                 </option>
@@ -112,20 +113,20 @@ export function CreateApprovedPlan({
         <PlanningPeriodFields
           mode={periodMode}
           month={month}
-          onMode={(value) => {
+          onMode={value => {
             setPeriodMode(value);
             setSelected("");
           }}
-          onMonth={(value) => {
+          onMonth={value => {
             setMonth(value);
             setSelected("");
           }}
         />
         {selection && (
           <Field label="Configuração aprovada">
-            {(id) => (
-              <select id={id} className={controlClass} value={selection.id} onChange={(event) => setSelected(event.target.value)}>
-                {available.map((policy) => (
+            {id => (
+              <select id={id} className={controlClass} value={selection.id} onChange={event => setSelected(event.target.value)}>
+                {available.map(policy => (
                   <option key={policy.id} value={policy.id}>
                     Versão {policy.version} · aprovada em {new Date(policy.approvedAt).toLocaleDateString("pt-BR")}
                   </option>
@@ -176,7 +177,7 @@ export function ApprovedEmployeeForm({
   const approvalId = (workspace as EscalaWorkspace & Partial<EscalaWorkspaceAccessMetadata>).approvedPolicyVersionId;
   const input = workspace.input;
   const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, Boolean(approvalId), workspace.revision, input.periodMode);
-  const approval = policies.policies.find((policy) => policy.id === approvalId);
+  const approval = policies.policies.find(policy => policy.id === approvalId);
   const { register, handleSubmit, reset: resetFields, setValue, control } = useForm({ defaultValues: emptyEnrollment });
   const { modelId, name, registration, sex, activeFrom } = useWatch({ control, defaultValue: emptyEnrollment }) as typeof emptyEnrollment;
   const enrollment = useMutation({ gcTime: 0, mutationFn: add });
@@ -187,8 +188,8 @@ export function ApprovedEmployeeForm({
     : enrollment.data === false
       ? "O cadastro não foi confirmado. O preenchimento foi mantido; confira a orientação do planejamento antes de repetir."
       : "";
-  const model = approval?.regimeModels.find((item) => item.id === modelId);
-  const duplicate = Boolean(registration.trim() && input.employees.some((person) => person.registration === registration.trim()));
+  const model = approval?.regimeModels.find(item => item.id === modelId);
+  const duplicate = Boolean(registration.trim() && input.employees.some(person => person.registration === registration.trim()));
   const ready = Boolean(model && name.trim() && registration.trim() && sex && isDate(activeFrom) && !duplicate);
   const reset = () => {
     resetFields(emptyEnrollment);
@@ -215,20 +216,16 @@ export function ApprovedEmployeeForm({
           planejamento.
         </p>
         <fieldset disabled={disabled || submitting || policies.loading || !approval} className={styles.formGrid}>
-          <Field label="Nome completo">
-            {(id) => <input id={id} {...register("name")} className={controlClass} required maxLength={160} />}
-          </Field>
+          <Field label="Nome completo">{id => <input id={id} {...register("name")} className={controlClass} required maxLength={160} />}</Field>
           <Field
             label="Matrícula"
             hint="Mantenha os zeros do cadastro original."
             error={duplicate ? "Esta matrícula já está cadastrada na filial. Confira o cadastro existente." : undefined}
           >
-            {(id) => (
-              <input id={id} {...register("registration")} className={controlClass} required maxLength={50} />
-            )}
+            {id => <input id={id} {...register("registration")} className={controlClass} required maxLength={50} />}
           </Field>
           <Field label="Sexo cadastral">
-            {(id) => (
+            {id => (
               <select id={id} {...register("sex")} className={controlClass} required>
                 <option value="">Selecione</option>
                 <option value="F">Feminino</option>
@@ -237,15 +234,13 @@ export function ApprovedEmployeeForm({
             )}
           </Field>
           <Field label="Data real de admissão">
-            {(id) => (
-              <input id={id} {...register("activeFrom")} type="date" min="1900-01-01" max="2099-12-31" className={controlClass} required />
-            )}
+            {id => <input id={id} {...register("activeFrom")} type="date" min="1900-01-01" max="2099-12-31" className={controlClass} required />}
           </Field>
           <Field label="Modelo de jornada aprovado">
-            {(id) => (
-              <select id={id} required className={controlClass} value={model?.id ?? ""} onChange={(event) => setValue("modelId", event.target.value)}>
+            {id => (
+              <select id={id} required className={controlClass} value={model?.id ?? ""} onChange={event => setValue("modelId", event.target.value)}>
                 <option value="">Escolha o modelo</option>
-                {approval?.regimeModels.map((item) => (
+                {approval?.regimeModels.map(item => (
                   <option key={item.id} value={item.id}>
                     {item.label}
                   </option>

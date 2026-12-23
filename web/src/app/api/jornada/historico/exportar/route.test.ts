@@ -1,10 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
-import {
-  expectMethodNotAllowed,
-  expectUnauthenticated,
-  type TestRouteHandler,
-} from "@/test/api-route-contract";
+import { expectMethodNotAllowed, expectUnauthenticated, type TestRouteHandler } from "@/test/api-route-contract";
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -92,20 +88,23 @@ describe("/api/jornada/historico/exportar route", () => {
       user: { id: userId, role, status: "ACTIVE" },
     });
     mocks.findMany.mockImplementationOnce(
-      async ({ where }: {
+      async ({
+        where,
+      }: {
         where: {
           id: { in: string[] };
           valido: boolean;
           userId?: string;
           createdAt?: { gte: Date };
         };
-      }) => [record].filter(
-        (row) =>
-          where.id.in.includes(row.id) &&
-          row.valido === where.valido &&
-          (where.userId === undefined || row.userId === where.userId) &&
-          (where.createdAt === undefined || row.createdAt >= where.createdAt.gte),
-      ),
+      }) =>
+        [record].filter(
+          row =>
+            where.id.in.includes(row.id) &&
+            row.valido === where.valido &&
+            (where.userId === undefined || row.userId === where.userId) &&
+            (where.createdAt === undefined || row.createdAt >= where.createdAt.gte),
+        ),
     );
 
     try {
@@ -120,14 +119,16 @@ describe("/api/jornada/historico/exportar route", () => {
       );
 
       expect(response.status).toBe(expectedStatus);
-      expect(mocks.findMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        where: {
-          id: { in: [id] },
-          valido: true,
-          createdAt: { gte: cutoff },
-          ...(role === "ADMIN" ? {} : { userId }),
-        },
-      }));
+      expect(mocks.findMany).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          where: {
+            id: { in: [id] },
+            valido: true,
+            createdAt: { gte: cutoff },
+            ...(role === "ADMIN" ? {} : { userId }),
+          },
+        }),
+      );
 
       if (expectedStatus === 200) {
         expect(response.headers.get("content-type")).toBe("application/pdf");
@@ -142,24 +143,11 @@ describe("/api/jornada/historico/exportar route", () => {
     }
   });
 
-  it.each([
-    { method: "POST", handler: POST },
-  ])("rejects unauthenticated $method requests", async ({ method, handler }) => {
-    await expectUnauthenticated(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-    );
+  it.each([{ method: "POST", handler: POST }])("rejects unauthenticated $method requests", async ({ method, handler }) => {
+    await expectUnauthenticated(handler as unknown as TestRouteHandler, method, routePath);
   });
 
-  it.each([
-    { method: "GET", handler: GET, allow: "POST" },
-  ])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
-    await expectMethodNotAllowed(
-      handler as unknown as TestRouteHandler,
-      method,
-      routePath,
-      allow,
-    );
+  it.each([{ method: "GET", handler: GET, allow: "POST" }])("returns 405 for unsupported $method requests", async ({ method, handler, allow }) => {
+    await expectMethodNotAllowed(handler as unknown as TestRouteHandler, method, routePath, allow);
   });
 });

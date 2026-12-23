@@ -21,7 +21,9 @@ function fixture() {
 }
 describe("holiday calendar controls and closed-day visibility", () => {
   it("shows the municipality and three standard closures without offering a per-draft calendar mode", () => {
-    const input = fixture(), before = structuredClone(input), onChange = vi.fn();
+    const input = fixture(),
+      before = structuredClone(input),
+      onChange = vi.fn();
     const html = renderToStaticMarkup(<Rules input={input} disabled={false} onChange={onChange} />);
     expect(html).toContain("Referência municipal: Icaraíma-PR");
     expect(html).not.toContain('value="LOCAL" selected=""');
@@ -44,7 +46,8 @@ describe("holiday calendar controls and closed-day visibility", () => {
   it("keeps saved holidays separate from branch closures and points admins to the shared registry", () => {
     const input = fixture();
     input.policy.holidayDates.push("2026-12-28");
-    const render = (disabled = false) => renderToStaticMarkup(<Rules input={input} disabled={disabled} onChange={vi.fn()} holidaysHref="/admin/escalas/feriados" />);
+    const render = (disabled = false) =>
+      renderToStaticMarkup(<Rules input={input} disabled={disabled} onChange={vi.fn()} holidaysHref="/admin/escalas/feriados" />);
     const html = render();
     expect(html).toContain("Feriados registrados neste planejamento");
     expect(html).toContain("Natal · Loja fechada");
@@ -59,7 +62,8 @@ describe("holiday calendar controls and closed-day visibility", () => {
     expect(render(true)).not.toContain("Remover feriado manual de");
   });
   it("adds, removes and restores a non-holiday closure without changing holidays or assignments", () => {
-    const input = fixture(), added = changeManualBranchClosure(input, "2026-12-28", true);
+    const input = fixture(),
+      added = changeManualBranchClosure(input, "2026-12-28", true);
     if (!("input" in added)) throw new Error(added.error);
     const removed = changeManualBranchClosure(added.input, "2026-12-28", false);
     if (!("input" in removed)) throw new Error(removed.error);
@@ -83,7 +87,8 @@ describe("holiday calendar controls and closed-day visibility", () => {
     expect(changeManualBranchClosure(legacy, "2026-12-25", false)).toHaveProperty("error");
   });
   it("shows the branch transition option only on civil December drafts with variable weekends", () => {
-    const input = fixture(), onChange = vi.fn();
+    const input = fixture(),
+      onChange = vi.fn();
     const render = (period = input, draft = true, disabled = false) =>
       renderToStaticMarkup(<Rules input={period} draft={draft} disabled={disabled} onChange={onChange} />);
     const label = "Permitir uma só folga de 13 a 19/12/2026";
@@ -103,11 +108,11 @@ describe("holiday calendar controls and closed-day visibility", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
   it("adds or removes only the opt-in policy flag and marks the grade for reconference", () => {
-    const input = fixture(), onChange = vi.fn<(value: typeof input) => void>();
+    const input = fixture(),
+      onChange = vi.fn<(value: typeof input) => void>();
     function toggle(current: typeof input, enabled: boolean) {
       const option = DecemberTransitionRestOption({ input: current, onChange });
-      const checkbox = Children.toArray(option.props.children).find(child =>
-        isValidElement(child) && child.type === Check);
+      const checkbox = Children.toArray(option.props.children).find(child => isValidElement(child) && child.type === Check);
       if (!isValidElement<ComponentProps<typeof Check>>(checkbox)) throw new Error("Missing transition checkbox");
       checkbox.props.onChange(enabled);
     }
@@ -130,7 +135,9 @@ describe("holiday calendar controls and closed-day visibility", () => {
   });
   it("does not offer a dead review action for a closed holiday in the hourly view", () => {
     const input = fixture();
-    input.startDate = "2026-12-25"; input.endDate = "2026-12-25"; delete input.visibleMonth;
+    input.startDate = "2026-12-25";
+    input.endDate = "2026-12-25";
+    delete input.visibleMonth;
     const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock={false} onChange={vi.fn()} mode="hours" />);
     expect(html).toContain("Feriado — loja fechada");
     expect(html).not.toMatch(/<button[^>]*>(Consultar|Editar|Revisar) dia/);

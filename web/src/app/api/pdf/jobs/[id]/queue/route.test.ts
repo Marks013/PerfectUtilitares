@@ -21,8 +21,7 @@ vi.mock("@sentry/nextjs", () => ({
 
 vi.mock("@/lib/api/security", () => ({
   enforceSharedRateLimit: vi.fn().mockResolvedValue(null),
-  jsonError: (status: number, code: string, message: string) =>
-    Response.json({ error: { code, message } }, { status }),
+  jsonError: (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status }),
   methodNotAllowed: vi.fn(),
   requireSameOrigin: vi.fn().mockReturnValue(null),
 }));
@@ -95,8 +94,7 @@ const draftJob = {
   artifacts: [
     {
       id: "artifact-1",
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     },
   ],
   id: "job-12345678",
@@ -195,35 +193,32 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     expect(mocks.reserve).not.toHaveBeenCalled();
   });
 
-  it.each(["PDF_TO_WORD", "PDF_TO_EXCEL"])(
-    "publishes five PDFs for %s and rejects six before making a reservation",
-    async (operation) => {
-      const draft = {
-        ...draftJob,
-        operation,
-        artifacts: Array.from({ length: 5 }, (_, index) => ({
-          id: `input-${index}`,
-          mimeType: "application/pdf",
-        })),
-      };
-      const oversizedDraft = {
-        ...draft,
-        artifacts: [...draft.artifacts, { id: "input-5", mimeType: "application/pdf" }],
-      };
-      mocks.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce(oversizedDraft);
-      mocks.findUniqueOrThrow.mockResolvedValueOnce({ ...draft, status: "QUEUED" });
+  it.each(["PDF_TO_WORD", "PDF_TO_EXCEL"])("publishes five PDFs for %s and rejects six before making a reservation", async operation => {
+    const draft = {
+      ...draftJob,
+      operation,
+      artifacts: Array.from({ length: 5 }, (_, index) => ({
+        id: `input-${index}`,
+        mimeType: "application/pdf",
+      })),
+    };
+    const oversizedDraft = {
+      ...draft,
+      artifacts: [...draft.artifacts, { id: "input-5", mimeType: "application/pdf" }],
+    };
+    mocks.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce(oversizedDraft);
+    mocks.findUniqueOrThrow.mockResolvedValueOnce({ ...draft, status: "QUEUED" });
 
-      const accepted = await POST(request(), context);
-      const rejected = await POST(request(), context);
+    const accepted = await POST(request(), context);
+    const rejected = await POST(request(), context);
 
-      expect(accepted.status).toBe(202);
-      expect(await accepted.json()).toMatchObject({ job: { status: "QUEUED", operation } });
-      expect(rejected.status).toBe(409);
-      expect(await rejected.json()).toMatchObject({ error: { code: "PDF_OFFICE_BATCH_LIMIT" } });
-      expect(mocks.reserve).toHaveBeenCalledOnce();
-      expect(mocks.publish).toHaveBeenCalledOnce();
-    },
-  );
+    expect(accepted.status).toBe(202);
+    expect(await accepted.json()).toMatchObject({ job: { status: "QUEUED", operation } });
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: { code: "PDF_OFFICE_BATCH_LIMIT" } });
+    expect(mocks.reserve).toHaveBeenCalledOnce();
+    expect(mocks.publish).toHaveBeenCalledOnce();
+  });
 
   it("returns the queued recovery without publishing a second original delivery", async () => {
     const recovering = { ...draftJob, status: "QUEUED", recoveryAttempt: 1 };
@@ -239,16 +234,15 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
   });
 
   it("accepts two racing requests but only publishes from the winning reservation", async () => {
-    mocks.reserve.mockImplementationOnce(async (_request, publish) => {
-      await publish();
-      return true;
-    }).mockResolvedValueOnce(false);
+    mocks.reserve
+      .mockImplementationOnce(async (_request, publish) => {
+        await publish();
+        return true;
+      })
+      .mockResolvedValueOnce(false);
     mocks.findUnique.mockResolvedValue({ ...draftJob, status: "QUEUED" });
 
-    const [first, second] = await Promise.all([
-      POST(request(), context),
-      POST(request(), context),
-    ]);
+    const [first, second] = await Promise.all([POST(request(), context), POST(request(), context)]);
 
     expect([first.status, second.status]).toEqual([202, 202]);
     expect(mocks.reserve).toHaveBeenCalledTimes(2);
@@ -279,7 +273,9 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
 
   it("rejects a draft made before the synchronized app and worker release changed", async () => {
     mocks.findFirst.mockResolvedValueOnce({
-      ...draftJob, operation: "COMPRESS", options: { sourceRevision: "previous" },
+      ...draftJob,
+      operation: "COMPRESS",
+      options: { sourceRevision: "previous" },
       artifacts: [{ id: "artifact-1", mimeType: "application/pdf" }],
     });
     const response = await POST(request(), context);

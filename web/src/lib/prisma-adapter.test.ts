@@ -5,13 +5,11 @@ describe("createPrismaPgConfig", () => {
   it("mantém limites equivalentes ao comportamento anterior por padrão", () => {
     expect(
       createPrismaPgConfig({
-        DATABASE_URL:
-          "postgresql://postgres:secret@db:5432/app?schema=unimed&sslmode=require",
+        DATABASE_URL: "postgresql://postgres:secret@db:5432/app?schema=unimed&sslmode=require",
       }),
     ).toEqual({
       pool: {
-        connectionString:
-          "postgresql://postgres:secret@db:5432/app?sslmode=require",
+        connectionString: "postgresql://postgres:secret@db:5432/app?sslmode=require",
         max: 10,
         connectionTimeoutMillis: 5_000,
         idleTimeoutMillis: 300_000,
@@ -46,8 +44,6 @@ describe("createPrismaPgConfig", () => {
         DATABASE_POOL_MAX: "0",
       }),
     ).toThrow("DATABASE_POOL_MAX");
-    expect(() =>
-      createPrismaPgConfig({ DATABASE_URL: "mysql://db/app" }),
-    ).toThrow("postgresql://");
+    expect(() => createPrismaPgConfig({ DATABASE_URL: "mysql://db/app" })).toThrow("postgresql://");
   });
 });

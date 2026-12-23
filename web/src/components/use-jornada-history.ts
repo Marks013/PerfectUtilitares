@@ -36,69 +36,72 @@ export function useJornadaHistory({ enabled, signal }: { enabled: boolean; signa
   const query = useQuery({ queryKey: historyQueryKey, queryFn: fetchHistory, enabled });
 
   const items = useMemo(() => groupHistory(query.data ?? []), [query.data]);
-  const filtered = useMemo(() => (hideInvalid ? items.filter((item) => item.valido) : items), [hideInvalid, items]);
+  const filtered = useMemo(() => (hideInvalid ? items.filter(item => item.valido) : items), [hideInvalid, items]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / HISTORY_PAGE_SIZE));
   const page = Math.min(requestedPage, pageCount);
   const visible = filtered.slice((page - 1) * HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE);
-  const selected = items.filter((item) => Object.hasOwn(selection, item.key));
-  const selectedValid = selected.filter((item) => item.valido);
-  const selectedIds = [...new Set(selected.flatMap((item) => item.ids))];
+  const selected = items.filter(item => Object.hasOwn(selection, item.key));
+  const selectedValid = selected.filter(item => item.valido);
+  const selectedIds = [...new Set(selected.flatMap(item => item.ids))];
   // Válidas e com erro não se misturam numa mesma seleção.
   const selectionMode = selected.length === 0 ? null : selectedValid.length === selected.length ? "valid" : "invalid";
   const bulkMode =
     selectionMode ??
-    (visible.length > 0 && visible.every((item) => item.valido) ? "valid" : visible.length > 0 && visible.every((item) => !item.valido) ? "invalid" : null);
-  const selectableVisible = bulkMode === null ? [] : visible.filter((item) => item.valido === (bulkMode === "valid"));
-  const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every((item) => Object.hasOwn(selection, item.key));
+    (visible.length > 0 && visible.every(item => item.valido) ? "valid" : visible.length > 0 && visible.every(item => !item.valido) ? "invalid" : null);
+  const selectableVisible = bulkMode === null ? [] : visible.filter(item => item.valido === (bulkMode === "valid"));
+  const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every(item => Object.hasOwn(selection, item.key));
 
   const isBlocked = (item: HistoryItem) => (selectionMode === "valid" && !item.valido) || (selectionMode === "invalid" && item.valido);
 
   function toggleAllVisible() {
     if (!bulkMode) return;
-    setSelection((current) =>
+    setSelection(current =>
       allVisibleSelected
-        ? without(current, selectableVisible.map((item) => item.key))
+        ? without(
+            current,
+            selectableVisible.map(item => item.key),
+          )
         : selectableVisible.reduce(select, current),
     );
   }
 
   function toggle(item: HistoryItem) {
-    setSelection((current) => {
+    setSelection(current => {
       if (Object.hasOwn(current, item.key)) return without(current, [item.key]);
       return isBlocked(item) ? current : select(current, item);
     });
   }
 
   function addPerson(key: string) {
-    setSelection((current) => ({ ...current, [key]: [...(current[key] ?? []), createPdfPerson()] }));
+    setSelection(current => ({ ...current, [key]: [...(current[key] ?? []), createPdfPerson()] }));
   }
 
   function removePerson(key: string, personId: string) {
-    setSelection((current) => {
-      const people = (current[key] ?? []).filter((person) => person.localId !== personId);
+    setSelection(current => {
+      const people = (current[key] ?? []).filter(person => person.localId !== personId);
       // Sem ninguém no PDF, a jornada deixa de estar selecionada.
       return people.length ? { ...current, [key]: people } : without(current, [key]);
     });
   }
 
   function updatePerson(key: string, personId: string, field: keyof Omit<PdfPerson, "localId">, value: string) {
-    setSelection((current) => ({
+    setSelection(current => ({
       ...current,
-      [key]: (current[key] ?? []).map((person) => (person.localId === personId ? { ...person, [field]: value } : person)),
+      [key]: (current[key] ?? []).map(person => (person.localId === personId ? { ...person, [field]: value } : person)),
     }));
   }
 
   const exportPdf = useMutation({
     mutationFn: async () => {
-      const entries = selectedValid.flatMap((item) =>
-        (selection[item.key] ?? []).map((person) => ({
+      const entries = selectedValid.flatMap(item =>
+        (selection[item.key] ?? []).map(person => ({
           ids: item.ids,
           nome: person.nome.trim(),
           matricula: person.matricula.trim(),
           dataAlteracao: person.dataAlteracao,
         })),
       );
-      if (entries.length === 0 || entries.some((entry) => !entry.nome || !entry.dataAlteracao)) {
+      if (entries.length === 0 || entries.some(entry => !entry.nome || !entry.dataAlteracao)) {
         throw new Error("Informe nome e data de alteração para gerar o PDF.");
       }
       await downloadPdf(entries, signal());
@@ -109,7 +112,7 @@ export function useJornadaHistory({ enabled, signal }: { enabled: boolean; signa
   async function removeAtOnce(keep: (record: HistoryRecord) => boolean) {
     await queryClient.cancelQueries({ queryKey: historyQueryKey });
     const previous = queryClient.getQueryData<HistoryRecord[]>(historyQueryKey);
-    queryClient.setQueryData<HistoryRecord[]>(historyQueryKey, (current) => (current ?? []).filter(keep));
+    queryClient.setQueryData<HistoryRecord[]>(historyQueryKey, current => (current ?? []).filter(keep));
     return { previous };
   }
   const restore = (context: { previous?: HistoryRecord[] } | undefined) => {
@@ -130,11 +133,11 @@ export function useJornadaHistory({ enabled, signal }: { enabled: boolean; signa
   });
   const deleteSelected = useMutation({
     mutationFn: deleteSelectedHistory,
-    onMutate: async (ids) => {
+    onMutate: async ids => {
       const removed = new Set(ids);
-      const keys = items.filter((item) => item.ids.some((id) => removed.has(id))).map((item) => item.key);
-      const context = await removeAtOnce((record) => !removed.has(record.id));
-      setSelection((current) => without(current, keys));
+      const keys = items.filter(item => item.ids.some(id => removed.has(id))).map(item => item.key);
+      const context = await removeAtOnce(record => !removed.has(record.id));
+      setSelection(current => without(current, keys));
       return context;
     },
     onError: (_error, _variables, context) => restore(context),
@@ -151,7 +154,7 @@ export function useJornadaHistory({ enabled, signal }: { enabled: boolean; signa
     setPage: setRequestedPage,
     hideInvalid,
     toggleHideInvalid: () => {
-      setHideInvalid((value) => !value);
+      setHideInvalid(value => !value);
       setRequestedPage(1);
     },
     selection,

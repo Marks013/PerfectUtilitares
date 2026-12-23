@@ -26,8 +26,17 @@ describe("event adjustment model", () => {
   });
   it("does not treat missing payroll membership as a missing event", () => {
     const result = { received: false, issue: null };
-    const base = { registration: "1", employeeName: "Ana", branchAlias: "Filial A", months: [{ competency: { key: "06-2026" }, inPayroll: false, bonus565: result, indemnity901: result }] };
-    const filteredReport = { employees: [base, { ...base, registration: "2", months: [{ ...base.months[0], inPayroll: true }] }] } as unknown as EventAdjustmentReport;
-    expect(filterEventEmployees(filteredReport, { search: "filial a", competency: "06-2026", event: "bonus-missing" }).map(item => item.registration)).toEqual(["2"]);
+    const base = {
+      registration: "1",
+      employeeName: "Ana",
+      branchAlias: "Filial A",
+      months: [{ competency: { key: "06-2026" }, inPayroll: false, bonus565: result, indemnity901: result }],
+    };
+    const filteredReport = {
+      employees: [base, { ...base, registration: "2", months: [{ ...base.months[0], inPayroll: true }] }],
+    } as unknown as EventAdjustmentReport;
+    expect(filterEventEmployees(filteredReport, { search: "filial a", competency: "06-2026", event: "bonus-missing" }).map(item => item.registration)).toEqual([
+      "2",
+    ]);
   });
 });

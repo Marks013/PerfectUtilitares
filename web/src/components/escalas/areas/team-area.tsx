@@ -71,13 +71,7 @@ export function TeamArea(props: {
     resolve,
   } = props;
   return (
-    <section
-      hidden={area !== "team"}
-      inert={area !== "team"}
-      id="escala-area-team"
-      aria-labelledby="escala-team-title"
-      className={styles.stackSmall}
-    >
+    <section hidden={area !== "team"} inert={area !== "team"} id="escala-area-team" aria-labelledby="escala-team-title" className={styles.stackSmall}>
       <AreaContent active={area === "team"}>
         <div id="escala-team" tabIndex={-1}>
           <h2 id="escala-team-title" className={styles.sectionTitle}>
@@ -96,11 +90,7 @@ export function TeamArea(props: {
             <div className={styles.stackSmall}>
               <ImportEmployees
                 workspace={workspace}
-                disabled={
-                  workspace.status !== "DRAFT" ||
-                  !workspace.canEdit ||
-                  Boolean(model.recovery || model.generated || model.conflict)
-                }
+                disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)}
                 operationPending={Boolean(model.busy)}
                 pendingSave={model.dirty}
                 onSave={model.save}
@@ -108,11 +98,7 @@ export function TeamArea(props: {
               />
               <AbsenceImport
                 workspace={workspace}
-                disabled={
-                  workspace.status !== "DRAFT" ||
-                  !workspace.canEdit ||
-                  Boolean(model.recovery || model.generated || model.conflict)
-                }
+                disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)}
                 operationPending={Boolean(model.busy)}
                 pendingSave={model.dirty}
                 onSave={model.save}
@@ -131,23 +117,17 @@ export function TeamArea(props: {
               workspace={workspace}
               administrator={unrestricted}
               legacyOnly={globalTeam}
-              disabled={Boolean(
-                !model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict,
-              )}
+              disabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
               changeAbsence={model.changeAbsence}
             />
           )}
         {input.employees.length > 0 && (
           <div id="escala-team-restrictions" className={styles.stackSmall}>
-            <div
-              id="escala-team-review"
-              tabIndex={-1}
-              className="scroll-mt-24 rounded-md p-2 focus:outline-2 focus:outline-app-action-blue"
-            >
+            <div id="escala-team-review" tabIndex={-1} className="scroll-mt-24 rounded-md p-2 focus:outline-2 focus:outline-app-action-blue">
               {reviewContext?.target === "team" && (
                 <p className={styles.muted}>
-                  Confira as folgas fixas e os horários permitidos do colaborador indicado. Dias bloqueados e ausências
-                  aparecem na área Escala. Nada será alterado apenas por abrir esta conferência.
+                  Confira as folgas fixas e os horários permitidos do colaborador indicado. Dias bloqueados e ausências aparecem na área Escala. Nada será
+                  alterado apenas por abrir esta conferência.
                 </p>
               )}
             </div>
@@ -161,55 +141,31 @@ export function TeamArea(props: {
               disabled={!editTeam}
               managedTeam={globalTeam}
               swapDisabled={swapDisabled}
-              onStandingHolidayRest={
-                unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRest : undefined
-              }
-              onStandingHolidayRestAll={
-                unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRestAll : undefined
-              }
-              standingHolidayRestDisabled={Boolean(
-                !model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict,
-              )}
+              onStandingHolidayRest={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRest : undefined}
+              onStandingHolidayRestAll={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRestAll : undefined}
+              standingHolidayRestDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
               renderSwap={canSwapShift ? swapEditor : undefined}
               onRemoveEmployee={globalTeam ? undefined : model.removeEmployee}
-              onChange={(next) => model.update(manageSettings ? pruneMixed42Sectors(next) : next)}
+              onChange={next => model.update(manageSettings ? pruneMixed42Sectors(next) : next)}
               review={reviewContext?.target === "team" ? reviewContext : undefined}
               headerAction={importButton}
             />
           </div>
         )}
-        {globalTeam &&
-          !needsWorkforceSync &&
-          workspace.canEdit &&
-          workspace.status === "DRAFT" &&
-          can("workspace.save") &&
-          can("employee.manage") && (
-            <AbsencesSyncPanel
-              preview={model.workforcePreview}
-              disabled={Boolean(
-                model.busy ||
-                  model.dirty ||
-                  model.recovery ||
-                  model.generated ||
-                  model.conflict ||
-                  model.pendingOpen ||
-                  model.saveState !== "saved",
-              )}
-              onPreview={model.previewAbsencesUpdate}
-              onApply={model.applyWorkforceUpdate}
-              onCancel={model.dismissWorkforceUpdate}
-            />
-          )}
-        {input.employees.length === 0 && unrestricted && !globalTeam && (
-          <Employees input={input} disabled={!editTeam} onChange={model.update} />
-        )}
-        {!globalTeam && can("employee.manage") && (
-          <ApprovedEmployeeForm
-            key={workspace.id}
-            workspace={workspace}
-            disabled={!editTeam || Boolean(model.generated)}
-            add={model.addEmployee}
+        {globalTeam && !needsWorkforceSync && workspace.canEdit && workspace.status === "DRAFT" && can("workspace.save") && can("employee.manage") && (
+          <AbsencesSyncPanel
+            preview={model.workforcePreview}
+            disabled={Boolean(
+              model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.saveState !== "saved",
+            )}
+            onPreview={model.previewAbsencesUpdate}
+            onApply={model.applyWorkforceUpdate}
+            onCancel={model.dismissWorkforceUpdate}
           />
+        )}
+        {input.employees.length === 0 && unrestricted && !globalTeam && <Employees input={input} disabled={!editTeam} onChange={model.update} />}
+        {!globalTeam && can("employee.manage") && (
+          <ApprovedEmployeeForm key={workspace.id} workspace={workspace} disabled={!editTeam || Boolean(model.generated)} add={model.addEmployee} />
         )}
         {included > 0 && (
           <div className={styles.inlineActions}>

@@ -11,8 +11,7 @@ describe("último horário do período", () => {
   });
 
   it("depois de várias mudanças mostra o último horário e o primeiro dia dele", () => {
-    expect(latestClockChange([day(2, "A"), day(3, "B"), day(4, "C"), day(5, "A"), day(6, "A")]))
-      .toEqual({ schedule: "A", since: "2026-11-05", shiftId: "A" });
+    expect(latestClockChange([day(2, "A"), day(3, "B"), day(4, "C"), day(5, "A"), day(6, "A")])).toEqual({ schedule: "A", since: "2026-11-05", shiftId: "A" });
   });
 
   it("não trata o horário de sábado nem as semanas de 8h e 9h como alteração", () => {
@@ -22,8 +21,11 @@ describe("último horário do período", () => {
 
   it("traz só o horário atual de quem mudou, sem o do sábado", () => {
     const cells = [day(6, "A"), day(7, "S"), day(9, "B"), day(14, "S"), day(16, "B")];
-    const proposedVariants = ["A", "B", "S"].map(shiftId => ({ shiftId, schedule: shiftId,
-      dates: cells.filter(cell => cell.shiftId === shiftId).map(cell => cell.date) }));
+    const proposedVariants = ["A", "B", "S"].map(shiftId => ({
+      shiftId,
+      schedule: shiftId,
+      dates: cells.filter(cell => cell.shiftId === shiftId).map(cell => cell.date),
+    }));
     expect(latestVariants({ cells, proposedVariants })).toEqual([
       { shiftId: "B", schedule: "B", dates: ["2026-11-09", "2026-11-16"], changedOn: "2026-11-09" },
     ]);

@@ -138,7 +138,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
   }, [recovery.error]);
 
   const commitPages = useCallback((update: (current: WorkspacePage[]) => WorkspacePage[]) => {
-    setHistory((current) => commitHistory(current, update(current.present), HISTORY_LIMIT));
+    setHistory(current => commitHistory(current, update(current.present), HISTORY_LIMIT));
   }, []);
 
   async function addFiles(acceptedFiles: File[], signal: AbortSignal) {
@@ -165,7 +165,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
             contentType: "application/pdf",
             file,
             jobId: currentJobId,
-            onProgress: (progress) => setUpload({ fileName: file.name, progress }),
+            onProgress: progress => setUpload({ fileName: file.name, progress }),
             signal,
           });
           signal.throwIfAborted();
@@ -186,7 +186,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
           }),
         );
 
-        commitPages((current) => [...current, ...importedPages]);
+        commitPages(current => [...current, ...importedPages]);
       }
     } catch (caught) {
       const unusedDraft = documents.current.size === 0 ? createdJobId : null;
@@ -268,16 +268,16 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
   }
 
   function handleSelect(event: MouseEvent, id: string) {
-    const index = pages.findIndex((page) => page.id === id);
+    const index = pages.findIndex(page => page.id === id);
     if (index < 0) return;
     const additive = event.ctrlKey || event.metaKey;
-    const previousIndex = event.shiftKey ? pages.findIndex((page) => page.id === lastSelectedId.current) : -1;
+    const previousIndex = event.shiftKey ? pages.findIndex(page => page.id === lastSelectedId.current) : -1;
 
-    setSelectedIds((current) => {
+    setSelectedIds(current => {
       if (previousIndex >= 0) {
         const start = Math.min(previousIndex, index);
         const end = Math.max(previousIndex, index);
-        return new Set(pages.slice(start, end + 1).map((page) => page.id));
+        return new Set(pages.slice(start, end + 1).map(page => page.id));
       }
 
       if (additive) {
@@ -300,7 +300,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
 
   function rotate(ids: Set<string>) {
     if (!ids.size) return;
-    commitPages((current) => current.map((page) => (ids.has(page.id) ? rotateWorkspacePage(page) : page)));
+    commitPages(current => current.map(page => (ids.has(page.id) ? rotateWorkspacePage(page) : page)));
     if (cropPreviewPage && ids.has(cropPreviewPage.id)) {
       form.setValue("cropMargins", sourceMarginsToDisplay(90, form.getValues("cropMargins")));
     }
@@ -309,7 +309,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
 
   function remove(ids: Set<string>) {
     if (!ids.size) return;
-    commitPages((current) => current.filter((page) => !ids.has(page.id)));
+    commitPages(current => current.filter(page => !ids.has(page.id)));
     clearSelection();
   }
 
@@ -320,9 +320,9 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
       setError(pageLimitMessage);
       return;
     }
-    setError((current) => (current === pageLimitMessage ? null : current));
-    const copies = new Map([...ids].map((id) => [id, crypto.randomUUID()]));
-    commitPages((current) => {
+    setError(current => (current === pageLimitMessage ? null : current));
+    const copies = new Map([...ids].map(id => [id, crypto.randomUUID()]));
+    commitPages(current => {
       const next: WorkspacePage[] = [];
       for (const page of current) {
         next.push(page);
@@ -364,7 +364,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
   const canReverse = showReverse && pages.length > 1 && !processingLocked && !upload && !activeId;
   function reversePages() {
     if (!canReverse) return;
-    commitPages((current) => [...current].reverse());
+    commitPages(current => [...current].reverse());
     setMenuPageId(null);
   }
 
@@ -381,9 +381,9 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
 
   function movePage(id: string, destination: string | number) {
     if (processingLocked) return;
-    commitPages((current) => {
-      const from = current.findIndex((page) => page.id === id);
-      const to = typeof destination === "number" ? destination - 1 : current.findIndex((page) => page.id === destination);
+    commitPages(current => {
+      const from = current.findIndex(page => page.id === id);
+      const to = typeof destination === "number" ? destination - 1 : current.findIndex(page => page.id === destination);
       return from < 0 || !Number.isInteger(to) || to < 0 || to >= current.length || from === to ? current : arrayMove(current, from, to);
     });
   }
@@ -395,7 +395,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
           operation === "CROP" && cropPending
             ? await cropWorkspacePages(pages, selectedIds.size ? selectedIds : new Set([pages[0].id]), cropMargins, documents.current)
             : pages;
-        if (operation === "CROP" && !finalPages.some((page) => page.crop)) {
+        if (operation === "CROP" && !finalPages.some(page => page.crop)) {
           throw new PdfWorkspaceError("Ajuste a área de recorte antes de salvar o PDF.");
         }
         controller.signal.throwIfAborted();
@@ -414,7 +414,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
         },
         isOutput: (artifact): artifact is PdfOutput => artifact?.kind === "OUTPUT" && typeof artifact.id === "string" && artifact.id.length > 0,
         onConnectionIssue(message) {
-          setError((current) => message ?? (current?.startsWith("Conexão com o servidor interrompida") ? null : current));
+          setError(current => message ?? (current?.startsWith("Conexão com o servidor interrompida") ? null : current));
         },
         onUpdate(job, validOutputs) {
           setProcessing({
@@ -435,7 +435,7 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
       triggerDownload(downloadUrl);
     } catch (caught) {
       if (isAbortError(caught) || controller.signal.aborted) return;
-      setProcessing((current) => ({
+      setProcessing(current => ({
         ...current,
         status: "FAILED",
       }));
@@ -447,11 +447,11 @@ export function usePdfOrganizerWorkspaceController({ operation = "ORGANIZE" }: {
     if (!jobId || !pages.length || processingLocked || upload || finishRun.isRunning()) return;
     setError(null);
     setProcessing({ status: "QUEUED", progress: 0, outputs: [] });
-    finishRun.start((controller) => finishDraft(jobId, controller));
+    finishRun.start(controller => finishDraft(jobId, controller));
   }
 
-  const selected = useMemo(() => pages.filter((page) => selectedIds.has(page.id)), [pages, selectedIds]);
-  const activePage = pages.find((page) => page.id === activeId);
+  const selected = useMemo(() => pages.filter(page => selectedIds.has(page.id)), [pages, selectedIds]);
+  const activePage = pages.find(page => page.id === activeId);
   const cropPreviewPage = selected[0] ?? pages[0];
 
   function updateCropMargins(margins: typeof NO_CROP) {

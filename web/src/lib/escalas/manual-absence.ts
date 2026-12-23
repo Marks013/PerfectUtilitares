@@ -24,30 +24,38 @@ function updateDraftAbsence(input: EscalaInput, command: Extract<EscalaAbsenceCo
   const removed = changeDraftAbsence(input, { action: "REMOVE_ABSENCE", employeeId, startDate: previousStartDate, endDate: previousEndDate }, administrator);
   if (removed.changedDates.size !== dateRange(previousStartDate, previousEndDate).length)
     throw new EscalaError(409, "ESCALA_ABSENCE_CHANGED", "O afastamento original mudou. Reabra o rascunho e confira o intervalo.");
-  if (startDate === previousStartDate && endDate === previousEndDate)
-    return { input, changedDates: new Set<string>(), registration: removed.registration };
-  const reasons = new Set(input.assignments.filter(day => day.employeeId === employeeId && removed.changedDates.has(day.date))
-    .map(day => day.absenceReason));
-  if (reasons.size > 1) throw new EscalaError(409, "ESCALA_ABSENCE_CHANGED", "Este intervalo contém afastamentos com motivos diferentes. Edite cada período separadamente.");
+  if (startDate === previousStartDate && endDate === previousEndDate) return { input, changedDates: new Set<string>(), registration: removed.registration };
+  const reasons = new Set(input.assignments.filter(day => day.employeeId === employeeId && removed.changedDates.has(day.date)).map(day => day.absenceReason));
+  if (reasons.size > 1)
+    throw new EscalaError(409, "ESCALA_ABSENCE_CHANGED", "Este intervalo contém afastamentos com motivos diferentes. Edite cada período separadamente.");
   const [reason] = reasons;
   const added = changeDraftAbsence(removed.input, { action: "ADD_ABSENCE", employeeId, startDate, endDate }, administrator, "reject");
-  if (reason) added.input = { ...added.input, assignments: added.input.assignments.map(day =>
-    day.employeeId === employeeId && added.changedDates.has(day.date) ? { ...day, absenceReason: reason } : day) };
+  if (reason)
+    added.input = {
+      ...added.input,
+      assignments: added.input.assignments.map(day =>
+        day.employeeId === employeeId && added.changedDates.has(day.date) ? { ...day, absenceReason: reason } : day,
+      ),
+    };
   return { ...added, changedDates: new Set([...removed.changedDates, ...added.changedDates]) };
 }
 
-function changeDraftAbsence(input: EscalaInput, command: Exclude<EscalaAbsenceCommand, { action: "UPDATE_ABSENCE" }>,
-  administrator: boolean, overlap: "keep" | "reject" = "keep") {
+function changeDraftAbsence(
+  input: EscalaInput,
+  command: Exclude<EscalaAbsenceCommand, { action: "UPDATE_ABSENCE" }>,
+  administrator: boolean,
+  overlap: "keep" | "reject" = "keep",
+) {
   const { action, employeeId, startDate, endDate } = command;
   const visible = operationalDates(input);
-  const first = visible[0], last = visible.at(-1);
+  const first = visible[0],
+    last = visible.at(-1);
   if (!first || !last || !isDate(startDate) || !isDate(endDate) || startDate > endDate || startDate < first || endDate > last) {
     throw new EscalaError(422, "ESCALA_ABSENCE_PERIOD", "Informe um intervalo dentro das datas exibidas no rascunho.");
   }
   const dates = dateRange(startDate, endDate);
   const shown = new Set(visible);
-  if (dates.some(date => !shown.has(date)))
-    throw new EscalaError(422, "ESCALA_ABSENCE_PERIOD", "Escolha apenas datas visíveis neste rascunho.");
+  if (dates.some(date => !shown.has(date))) throw new EscalaError(422, "ESCALA_ABSENCE_PERIOD", "Escolha apenas datas visíveis neste rascunho.");
   const person = input.employees.find(person => person.id === employeeId);
   if (!person || (action === "ADD_ABSENCE" && (startDate < person.activeFrom || (person.activeUntil && endDate > person.activeUntil)))) {
     throw new EscalaError(422, "ESCALA_ABSENCE_EMPLOYEE", "O colaborador não pertence à equipe atual durante todo o período.");
@@ -61,50 +69,72 @@ function changeDraftAbsence(input: EscalaInput, command: Exclude<EscalaAbsenceCo
     for (const date of dates) {
       const existing = before.get(date);
       if (existing?.kind === "ABSENCE") {
-        if (overlap === "reject") throw new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `Já existe outro afastamento em ${date}. Escolha datas livres para editar este lançamento.`);
+        if (overlap === "reject")
+          throw new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `Já existe outro afastamento em ${date}. Escolha datas livres para editar este lançamento.`);
         continue;
       }
-      if (closed.has(date) || existing?.kind === "HOLIDAY" || existing?.locked === true
-        || !administrator && existing && existing.locked !== false) throw conflict(date);
+      if (closed.has(date) || existing?.kind === "HOLIDAY" || existing?.locked === true || (!administrator && existing && existing.locked !== false))
+        throw conflict(date);
       changedDates.add(date);
     }
   } else {
-    for (const day of selected) if (day.kind === "ABSENCE") {
-      if (day.locked === true) throw conflict(day.date);
-      if (!administrator && day.absenceSource !== "MANUAL") {
-        throw new EscalaError(403, "ESCALA_ABSENCE_IMPORT_PROTECTED", "Somente a administração pode excluir afastamentos importados ou históricos.");
+    for (const day of selected)
+      if (day.kind === "ABSENCE") {
+        if (day.locked === true) throw conflict(day.date);
+        if (!administrator && day.absenceSource !== "MANUAL") {
+          throw new EscalaError(403, "ESCALA_ABSENCE_IMPORT_PROTECTED", "Somente a administração pode excluir afastamentos importados ou históricos.");
+        }
+        changedDates.add(day.date);
       }
-      changedDates.add(day.date);
-    }
   }
   if (!changedDates.size) return { input, changedDates, registration: person.registration };
   const assignments = input.assignments.filter(day => day.employeeId !== employeeId || !changedDates.has(day.date));
-  if (action === "ADD_ABSENCE") for (const date of changedDates) {
-    assignments.push({ employeeId, date, kind: "ABSENCE", absenceSource: "MANUAL" });
-  }
-  return { input: { ...input, assignments, needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined }, changedDates, registration: person.registration };
+  if (action === "ADD_ABSENCE")
+    for (const date of changedDates) {
+      assignments.push({ employeeId, date, kind: "ABSENCE", absenceSource: "MANUAL" });
+    }
+  return {
+    input: { ...input, assignments, needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined },
+    changedDates,
+    registration: person.registration,
+  };
 }
 
 /** Only the server-calculated mutation and the confirmed import may change manually recorded days. */
 export function preserveManualAbsences(previous: EscalaInput, next: EscalaInput) {
-  const manual = (input: EscalaInput) => input.assignments.filter(day => day.absenceSource === "MANUAL" || day.absenceReason !== undefined)
-    .sort((a, b) => assignmentKey(a).localeCompare(assignmentKey(b)));
+  const manual = (input: EscalaInput) =>
+    input.assignments
+      .filter(day => day.absenceSource === "MANUAL" || day.absenceReason !== undefined)
+      .sort((a, b) => assignmentKey(a).localeCompare(assignmentKey(b)));
   if (stableEscalaJson(manual(previous)) !== stableEscalaJson(manual(next))) {
     throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "Use o lançamento dedicado para alterar os afastamentos manuais.");
   }
 }
 
-export async function assertNoPublishedAbsenceChanges(tx: Prisma.TransactionClient, tenantId: string, workspaceId: string, input: EscalaInput,
-  edit: ReturnType<typeof editDraftAbsences>) {
+export async function assertNoPublishedAbsenceChanges(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  workspaceId: string,
+  input: EscalaInput,
+  edit: ReturnType<typeof editDraftAbsences>,
+) {
   const dates = [...edit.changedDates].sort();
-  const first = dates[0], last = dates.at(-1);
+  const first = dates[0],
+    last = dates.at(-1);
   if (!first || !last) return;
   const lockKey = `escalas-publication:${JSON.stringify([tenantId, input.branchCode])}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
   const peers = await tx.escalaWorkspace.findMany({
     // Reopening keeps our publication immutable; only other workspaces still published constrain this new draft.
-    where: { tenantId, branchCode: input.branchCode, id: { not: workspaceId }, startDate: { lte: last },
-      endDate: { gte: addDays(first, -1) }, status: "PUBLISHED", revisions: { some: { tenantId, status: "PUBLISHED" } } },
+    where: {
+      tenantId,
+      branchCode: input.branchCode,
+      id: { not: workspaceId },
+      startDate: { lte: last },
+      endDate: { gte: addDays(first, -1) },
+      status: "PUBLISHED",
+      revisions: { some: { tenantId, status: "PUBLISHED" } },
+    },
     select: { revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
   for (const peer of peers) {

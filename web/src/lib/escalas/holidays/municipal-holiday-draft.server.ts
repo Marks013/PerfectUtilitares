@@ -32,50 +32,73 @@ async function project(actor: EscalaActor, current: Awaited<ReturnType<typeof re
 }
 
 function fingerprint(actor: EscalaActor, workspaceId: string, revision: number, impact: Awaited<ReturnType<typeof project>>) {
-  return createHash("sha256").update(stableEscalaJson([
-    actor.tenantId, actor.userId, actor.moduleSessionId, workspaceId, revision, impact.details, impact.input,
-  ])).digest("hex");
+  return createHash("sha256")
+    .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, workspaceId, revision, impact.details, impact.input]))
+    .digest("hex");
 }
 
 export async function previewMunicipalHolidayDraft(actor: EscalaActor, workspaceId: string, revision: number) {
   const current = await readDraft(actor, workspaceId, revision);
   const impact = await project(actor, current);
-  return { ...impact.details, ...(current.canEdit && impact.relevant && !impact.details.conflicts.length
-    ? { impactToken: fingerprint(actor, workspaceId, revision, impact) } : {}) };
+  return {
+    ...impact.details,
+    ...(current.canEdit && impact.relevant && !impact.details.conflicts.length ? { impactToken: fingerprint(actor, workspaceId, revision, impact) } : {}),
+  };
 }
 
 export async function applyMunicipalHolidayDraft(actor: EscalaActor, workspaceId: string, revision: number, token: string) {
   const current = await readDraft(actor, workspaceId, revision);
   requireEscalaPermission(current, "edit");
-  return prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    const where = { tenantId: actor.tenantId, id: workspaceId, revision, status: "DRAFT" as const };
-    const row = await tx.escalaWorkspace.findFirst({ where, select: { branchCode: true, revision: true } });
-    if (!row || row.branchCode !== current.input.branchCode) throw changed();
-    await requireEscalaCapability(actor, "workspace.save", row.branchCode, tx);
-    await requireEscalaCapability(actor, "schedule.apply", row.branchCode, tx);
-    if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, tx, current.input);
-    const impact = await project(actor, current, tx);
-    if (!impact.relevant || impact.details.conflicts.length) throw changed();
-    const expected = fingerprint(actor, workspaceId, revision, impact);
-    if (!/^[a-f0-9]{64}$/.test(token) || !timingSafeEqual(Buffer.from(token, "hex"), Buffer.from(expected, "hex"))) throw changed();
-    const input = escalaInputSchema.parse(impact.input);
-    if (input.trainingTransfers?.length) await assertTrainingWritable(tx, actor.tenantId, workspaceId, current.input, input, false);
-    await checkWorkforceWrite(tx, actor.tenantId, current, input);
-    const updatedAt = new Date();
-    const nextRevision = revision + 1;
-    const updated = await tx.escalaWorkspace.updateMany({ where, data: { revision: nextRevision, updatedAt } });
-    if (updated.count !== 1) throw changed();
-    const provenance = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
-    await tx.escalaRevision.create({ data: {
-      tenantId: actor.tenantId, workspaceId, revision: nextRevision, status: "DRAFT",
-      input: JSON.parse(JSON.stringify(input)) as Prisma.InputJsonValue, createdById: actor.userId,
-      approvedPolicyVersionId: current.approvedPolicyVersionId, ...provenance,
-    } });
-    await tx.auditLog.create({ data: { userId: actor.userId, action: "UPDATE", entity: "EscalaWorkspace", entityId: workspaceId,
-      metadata: { ...provenance, tenantId: actor.tenantId, previousRevision: revision, revision: nextRevision,
-        municipalCalendar: { municipality: impact.details.municipality, dates: impact.details.dates, filledEmptyCells: impact.details.changedAssignments } },
-    } });
-    return { ...current, input, validation: validateSavedEscala(input), revision: nextRevision, updatedAt: updatedAt.toISOString() };
-  }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
+  return prisma.$transaction(
+    async tx => {
+      await lockEscalaAccess(tx, actor.tenantId);
+      const where = { tenantId: actor.tenantId, id: workspaceId, revision, status: "DRAFT" as const };
+      const row = await tx.escalaWorkspace.findFirst({ where, select: { branchCode: true, revision: true } });
+      if (!row || row.branchCode !== current.input.branchCode) throw changed();
+      await requireEscalaCapability(actor, "workspace.save", row.branchCode, tx);
+      await requireEscalaCapability(actor, "schedule.apply", row.branchCode, tx);
+      if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, tx, current.input);
+      const impact = await project(actor, current, tx);
+      if (!impact.relevant || impact.details.conflicts.length) throw changed();
+      const expected = fingerprint(actor, workspaceId, revision, impact);
+      if (!/^[a-f0-9]{64}$/.test(token) || !timingSafeEqual(Buffer.from(token, "hex"), Buffer.from(expected, "hex"))) throw changed();
+      const input = escalaInputSchema.parse(impact.input);
+      if (input.trainingTransfers?.length) await assertTrainingWritable(tx, actor.tenantId, workspaceId, current.input, input, false);
+      await checkWorkforceWrite(tx, actor.tenantId, current, input);
+      const updatedAt = new Date();
+      const nextRevision = revision + 1;
+      const updated = await tx.escalaWorkspace.updateMany({ where, data: { revision: nextRevision, updatedAt } });
+      if (updated.count !== 1) throw changed();
+      const provenance = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
+      await tx.escalaRevision.create({
+        data: {
+          tenantId: actor.tenantId,
+          workspaceId,
+          revision: nextRevision,
+          status: "DRAFT",
+          input: JSON.parse(JSON.stringify(input)) as Prisma.InputJsonValue,
+          createdById: actor.userId,
+          approvedPolicyVersionId: current.approvedPolicyVersionId,
+          ...provenance,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          action: "UPDATE",
+          entity: "EscalaWorkspace",
+          entityId: workspaceId,
+          metadata: {
+            ...provenance,
+            tenantId: actor.tenantId,
+            previousRevision: revision,
+            revision: nextRevision,
+            municipalCalendar: { municipality: impact.details.municipality, dates: impact.details.dates, filledEmptyCells: impact.details.changedAssignments },
+          },
+        },
+      });
+      return { ...current, input, validation: validateSavedEscala(input), revision: nextRevision, updatedAt: updatedAt.toISOString() };
+    },
+    { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 },
+  );
 }

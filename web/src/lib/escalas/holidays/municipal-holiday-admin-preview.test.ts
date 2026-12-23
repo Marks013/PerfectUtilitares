@@ -31,7 +31,12 @@ describe("comparação do cadastro municipal", () => {
     ]);
     expect(holidayCalendarFor).toHaveBeenCalledTimes(2);
     expect(municipalHolidayCalendarEntries(after, "UMUARAMA", "2027")).toContainEqual({
-      date: "2027-01-01", name: "Ano Novo", automatic: true, manual: true, automaticClosure: true, closed: true,
+      date: "2027-01-01",
+      name: "Ano Novo",
+      automatic: true,
+      manual: true,
+      automaticClosure: true,
+      closed: true,
     });
   });
 

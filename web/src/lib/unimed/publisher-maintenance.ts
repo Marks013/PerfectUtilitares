@@ -2,18 +2,11 @@ import type { Prisma } from "@/generated/prisma/client";
 import { createPayrollLoanMatcher, normalizedPayrollName } from "@/lib/unimed/payroll-loan-identity";
 import { UnimedPublishError } from "@/lib/unimed/publisher-support";
 
-export const CORE_IMPORT_SOURCES = [
-  "BENEFICIARIES",
-  "INVOICES",
-  "ADDRESSES",
-] as const;
+export const CORE_IMPORT_SOURCES = ["BENEFICIARIES", "INVOICES", "ADDRESSES"] as const;
 
 export type CoreImportSource = (typeof CORE_IMPORT_SOURCES)[number];
 
-export async function detachPayrollLoans(
-  tx: Prisma.TransactionClient,
-  competencyId: string,
-) {
+export async function detachPayrollLoans(tx: Prisma.TransactionClient, competencyId: string) {
   const loans = await tx.unimedPayrollLoan.findMany({
     where: { competencyId },
     select: {
@@ -28,7 +21,7 @@ export async function detachPayrollLoans(
       },
     },
   });
-  if (loans.some((loan) => loan.beneficiary)) {
+  if (loans.some(loan => loan.beneficiary)) {
     await tx.unimedPayrollLoan.updateMany({
       where: { competencyId, beneficiaryId: { not: null } },
       data: { beneficiaryId: null },
@@ -37,17 +30,13 @@ export async function detachPayrollLoans(
   return loans;
 }
 
-export async function relinkPayrollLoans(
-  tx: Prisma.TransactionClient,
-  competencyId: string,
-  loans: Awaited<ReturnType<typeof detachPayrollLoans>>,
-) {
+export async function relinkPayrollLoans(tx: Prisma.TransactionClient, competencyId: string, loans: Awaited<ReturnType<typeof detachPayrollLoans>>) {
   if (!loans.length) return;
   const beneficiaries = await tx.unimedBeneficiary.findMany({
     where: { competencyId, category: "HOLDER" },
     select: { id: true, sourceKey: true, cpf: true, registration: true, fullName: true, companyCnpj: true },
   });
-  const bySourceKey = new Map(beneficiaries.map((row) => [row.sourceKey, row]));
+  const bySourceKey = new Map(beneficiaries.map(row => [row.sourceKey, row]));
   const match = createPayrollLoanMatcher(beneficiaries);
   for (const loan of loans) {
     if (!loan.sourceIdentityRecorded) {
@@ -56,11 +45,17 @@ export async function relinkPayrollLoans(
       const original = loan.beneficiary;
       if (!original) continue;
       const holder = bySourceKey.get(original.sourceKey);
-      if (!holder || holder.cpf !== original.cpf || holder.registration !== original.registration ||
-          holder.companyCnpj !== original.companyCnpj ||
-          normalizedPayrollName(holder.fullName) !== normalizedPayrollName(original.fullName)) {
-        throw new UnimedPublishError("IMPORT_REJECTED",
-          "A nova base altera um titular de consignado sem origem de CPF registrada. Confira o consignado desta competência antes de republicar.");
+      if (
+        !holder ||
+        holder.cpf !== original.cpf ||
+        holder.registration !== original.registration ||
+        holder.companyCnpj !== original.companyCnpj ||
+        normalizedPayrollName(holder.fullName) !== normalizedPayrollName(original.fullName)
+      ) {
+        throw new UnimedPublishError(
+          "IMPORT_REJECTED",
+          "A nova base altera um titular de consignado sem origem de CPF registrada. Confira o consignado desta competência antes de republicar.",
+        );
       }
       await tx.unimedPayrollLoan.update({
         where: { id: loan.id },
@@ -80,10 +75,7 @@ export async function relinkPayrollLoans(
   }
 }
 
-export async function pruneImportBatches(
-  tx: Prisma.TransactionClient,
-  competencyId: string,
-) {
+export async function pruneImportBatches(tx: Prisma.TransactionClient, competencyId: string) {
   const oldBatches = await tx.unimedImportBatch.findMany({
     where: {
       competencyId,

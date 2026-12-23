@@ -74,20 +74,20 @@ export function validateCoverage(
       }
     }
   }
-  const demandedDates = new Set(input.demands.map((demand) => `${demand.sector}\0${demand.date}`));
+  const demandedDates = new Set(input.demands.map(demand => `${demand.sector}\0${demand.date}`));
   for (const sector of new Set(
     input.employees
-      .filter((person) => person.planningEnabled !== false && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING")
-      .map((person) => person.sector)
+      .filter(person => person.planningEnabled !== false && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING")
+      .map(person => person.sector)
       .filter(Boolean),
   )) {
     const members = input.employees.filter(
-      (person) => person.planningEnabled !== false && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING" && person.sector === sector,
+      person => person.planningEnabled !== false && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING" && person.sector === sector,
     );
     const missing = (scope ?? dateRange(input.startDate, input.endDate)).filter(
-      (day) =>
+      day =>
         !input.policy.closedDates.includes(day) &&
-        members.some((person) => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) &&
+        members.some(person => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) &&
         !demandedDates.has(`${sector}\0${day}`),
     );
     if (missing.length)

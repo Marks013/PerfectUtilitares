@@ -21,18 +21,27 @@ export function addMovementSelection(input: EscalaInput, selection: MovementSele
     : [{ startDate, endDate, level, ...(sector ? { sector } : {}) }];
   if (existing.length + additions.length > 250)
     return { ok: false, error: "O limite é de 250 indicações. Remova uma indicação anterior ou escolha um período menor." };
-  const conflicts = additions.filter(next => existing.some(item => (item.sector ?? "") === (sector ?? "")
-    && item.startDate <= next.endDate && next.startDate <= item.endDate));
+  const conflicts = additions.filter(next =>
+    existing.some(item => (item.sector ?? "") === (sector ?? "") && item.startDate <= next.endDate && next.startDate <= item.endDate),
+  );
   if (conflicts.length)
-    return { ok: false, error: "Já há uma indicação para essas datas e esse setor. Confira a lista abaixo: remova a indicação anterior ou escolha outras datas. Nenhuma indicação foi alterada." };
+    return {
+      ok: false,
+      error:
+        "Já há uma indicação para essas datas e esse setor. Confira a lista abaixo: remova a indicação anterior ou escolha outras datas. Nenhuma indicação foi alterada.",
+    };
   return { ok: true, priorities: [...existing, ...additions], dates: dates.length };
 }
 
 /** Display order must not change stored priority precedence or removal identity. */
 export function movementRows(priorities: Priority[]) {
-  return priorities.map((priority, index) => ({ priority, index })).sort((a, b) =>
-    compareSectors(a.priority.sector ?? "", b.priority.sector ?? "")
-    || a.priority.startDate.localeCompare(b.priority.startDate)
-    || a.priority.endDate.localeCompare(b.priority.endDate)
-    || a.index - b.index);
+  return priorities
+    .map((priority, index) => ({ priority, index }))
+    .sort(
+      (a, b) =>
+        compareSectors(a.priority.sector ?? "", b.priority.sector ?? "") ||
+        a.priority.startDate.localeCompare(b.priority.startDate) ||
+        a.priority.endDate.localeCompare(b.priority.endDate) ||
+        a.index - b.index,
+    );
 }

@@ -10,9 +10,7 @@ const output = (originalName: string, imagePages?: number[]) => ({
 
 describe("warning about pages kept as pictures", () => {
   it("names each file and its pages", () => {
-    const html = renderToStaticMarkup(
-      <PdfImagePagesNotice outputs={[output("contrato.docx", [3]), output("recibos.docx", [1, 2, 5]), output("ok.docx")]} />,
-    );
+    const html = renderToStaticMarkup(<PdfImagePagesNotice outputs={[output("contrato.docx", [3]), output("recibos.docx", [1, 2, 5]), output("ok.docx")]} />);
 
     expect(html).toContain("contrato.docx: página 3");
     expect(html).toContain("recibos.docx: páginas 1, 2 e 5");

@@ -1,38 +1,24 @@
 import type { UnimedCalculationInput } from "@/lib/unimed/types";
 import { approximateUnimedAge } from "@/lib/unimed/pricing";
 import type { UnimedBeneficiary, UnimedPricingContext } from "./unimed-beneficiary-search";
-import type {
-  DependentValues,
-  FieldErrors,
-  FormValues,
-  UnimedCalculationRequest,
-} from "./unimed-calculation-types";
+import type { DependentValues, FieldErrors, FormValues, UnimedCalculationRequest } from "./unimed-calculation-types";
 import { dateInput, defaultMoney, formatCpf, MAX_DEPENDENTS, pricingIssue } from "./unimed-calculation-utils";
 
 export const AUTOMATIC_CALCULATION_DEBOUNCE_MS = 450;
 
-export function buildUnimedCalculationRequest(
-  form: FormValues,
-  beneficiaryId: string,
-): UnimedCalculationRequest {
-  const selectedDependents = form.dependents.filter(
-    (dependent) => dependent.selected,
-  );
+export function buildUnimedCalculationRequest(form: FormValues, beneficiaryId: string): UnimedCalculationRequest {
+  const selectedDependents = form.dependents.filter(dependent => dependent.selected);
 
   return {
     beneficiaryId,
-    dependentIds: selectedDependents
-      .filter((dependent) => dependent.source === "OFFICIAL")
-      .map((dependent) => dependent.id),
+    dependentIds: selectedDependents.filter(dependent => dependent.source === "OFFICIAL").map(dependent => dependent.id),
     manualDependents: selectedDependents
-      .filter((dependent) => dependent.source === "MANUAL")
-      .map((dependent) => ({
+      .filter(dependent => dependent.source === "MANUAL")
+      .map(dependent => ({
         clientId: dependent.id,
         fullName: dependent.name.trim(),
         birthDate: dependent.birthDate ?? "",
-        ...(dependent.inclusionDate
-          ? { inclusionDate: dependent.inclusionDate }
-          : {}),
+        ...(dependent.inclusionDate ? { inclusionDate: dependent.inclusionDate } : {}),
         hasAddon: dependent.hasAddon,
       })),
     reasonCode: Number(form.reasonCode),
@@ -42,24 +28,17 @@ export function buildUnimedCalculationRequest(
   };
 }
 
-export function buildAutomaticCalculationFingerprint(
-  form: FormValues,
-  beneficiaryId: string | null,
-) {
+export function buildAutomaticCalculationFingerprint(form: FormValues, beneficiaryId: string | null) {
   if (!beneficiaryId || !form.reasonCode || !form.exclusionDate) return null;
 
   const input = buildUnimedCalculationRequest(form, beneficiaryId);
-  if (
-    form.reasonCode === "1" &&
-    input.dependentIds.length === 0 &&
-    input.manualDependents.length === 0
-  ) {
+  if (form.reasonCode === "1" && input.dependentIds.length === 0 && input.manualDependents.length === 0) {
     return null;
   }
 
   return JSON.stringify({
     ...input,
-    manualDependents: input.manualDependents.map((dependent) => ({
+    manualDependents: input.manualDependents.map(dependent => ({
       clientId: dependent.clientId,
       fullName: dependent.fullName,
       birthDate: dependent.birthDate,
@@ -69,15 +48,8 @@ export function buildAutomaticCalculationFingerprint(
   });
 }
 
-export function mergeOfficialCalculationInput(
-  current: FormValues,
-  officialInput: UnimedCalculationInput,
-): FormValues {
-  const resolvedDependents = new Map(
-    officialInput.dependents.flatMap((dependent) =>
-      dependent.clientId ? [[dependent.clientId, dependent] as const] : [],
-    ),
-  );
+export function mergeOfficialCalculationInput(current: FormValues, officialInput: UnimedCalculationInput): FormValues {
+  const resolvedDependents = new Map(officialInput.dependents.flatMap(dependent => (dependent.clientId ? [[dependent.clientId, dependent] as const] : [])));
 
   return {
     ...current,
@@ -88,20 +60,16 @@ export function mergeOfficialCalculationInput(
       payrollPlanAmount: defaultMoney(officialInput.holder.payrollPlanAmount),
       addonAmount: defaultMoney(officialInput.holder.addonAmount),
     },
-    dependents: current.dependents.map((dependent) => {
+    dependents: current.dependents.map(dependent => {
       if (!dependent.selected) return dependent;
       const official = resolvedDependents.get(dependent.id);
       return {
         ...dependent,
         age:
           dependent.source === "MANUAL" && dependent.birthDate
-            ? approximateUnimedAge(
-                new Date(`${dependent.birthDate}T00:00:00.000Z`),
-                new Date(`${officialInput.exclusionDate}T00:00:00.000Z`),
-              )
+            ? approximateUnimedAge(new Date(`${dependent.birthDate}T00:00:00.000Z`), new Date(`${officialInput.exclusionDate}T00:00:00.000Z`))
             : dependent.age,
-        inclusionDate:
-          official?.planEnrollmentDate ?? dependent.inclusionDate,
+        inclusionDate: official?.planEnrollmentDate ?? dependent.inclusionDate,
         invoicePlanAmount: defaultMoney(official?.invoicePlanAmount),
         addonAmount: defaultMoney(official?.addonAmount),
       };
@@ -114,7 +82,7 @@ export function errorsAfterFormEdit<K extends keyof FormValues>(errors: FieldErr
   if (field in next) delete next[field as keyof FieldErrors];
   if (field === "reasonCode" || field === "dependents") delete next.dependents;
   if (field === "dependents") {
-    const retained = new Set((value as DependentValues[]).map((item) => `dependent-${item.id}`));
+    const retained = new Set((value as DependentValues[]).map(item => `dependent-${item.id}`));
     for (const key of Object.keys(next)) {
       if (key.startsWith("dependent-") && !retained.has(key)) delete next[key as `dependent-${string}`];
     }
@@ -138,10 +106,9 @@ export function prefillFromBeneficiary(
   referenceDate = form.exclusionDate,
 ): { form: FormValues; warnings: string[] } {
   const warnings: string[] = [];
-  const previousSelection = new Map(form.dependents.map((dependent) => [dependent.name.trim().toLocaleUpperCase("pt-BR"), dependent.selected]));
+  const previousSelection = new Map(form.dependents.map(dependent => [dependent.name.trim().toLocaleUpperCase("pt-BR"), dependent.selected]));
   const sameHolder = Boolean(
-    previous &&
-      ((previous.cpf && previous.cpf === beneficiary.cpf) || (previous.registration && previous.registration === beneficiary.registration)),
+    previous && ((previous.cpf && previous.cpf === beneficiary.cpf) || (previous.registration && previous.registration === beneficiary.registration)),
   );
   const pricingMatches = Boolean(referenceDate) && pricingContext.referenceDate === referenceDate;
 
@@ -163,7 +130,7 @@ export function prefillFromBeneficiary(
   }
 
   const holderAddonAmount = addonAmount(beneficiary.hasAddon, "Titular");
-  const dependents: DependentValues[] = beneficiary.dependents.slice(0, MAX_DEPENDENTS).map((item) => {
+  const dependents: DependentValues[] = beneficiary.dependents.slice(0, MAX_DEPENDENTS).map(item => {
     const resolved = pricingMatches && item.pricing.status === "RESOLVED";
     if (pricingMatches && !resolved) {
       warnings.push(`${item.fullName}: valor por idade não preenchido (${pricingIssue(item.pricing.status)}).`);

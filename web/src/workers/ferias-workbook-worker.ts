@@ -15,9 +15,11 @@ async function main() {
       throw new Error("Unsupported workbook action.");
     }
   } catch (error) {
-    parentPort.postMessage(error instanceof FeriasError
-      ? { ok: false, code: error.code, message: error.message, status: error.status }
-      : { ok: false, code: "FERIAS_WORKBOOK_INVALID", message: "Não foi possível ler esta planilha. Confira o formato e tente novamente.", status: 422 });
+    parentPort.postMessage(
+      error instanceof FeriasError
+        ? { ok: false, code: error.code, message: error.message, status: error.status }
+        : { ok: false, code: "FERIAS_WORKBOOK_INVALID", message: "Não foi possível ler esta planilha. Confira o formato e tente novamente.", status: 422 },
+    );
   } finally {
     parentPort.close();
   }

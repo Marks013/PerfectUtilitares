@@ -20,7 +20,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
   const analysis = model.analysis;
   const employees = analysis?.employees;
   const roles = useMemo(
-    () => [...new Set(employees?.map((employee) => employee.role) ?? [])].sort((left, right) => left.localeCompare(right, "pt-BR")),
+    () => [...new Set(employees?.map(employee => employee.role) ?? [])].sort((left, right) => left.localeCompare(right, "pt-BR")),
     [employees],
   );
   const matchesSearch = createEmployeeSearchMatcher(model.search);
@@ -44,7 +44,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           className="peer sr-only"
           disabled={model.busy}
-          onChange={(event) => {
+          onChange={event => {
             model.setFile(event.target.files?.[0] ?? null);
             event.target.value = "";
           }}
@@ -107,7 +107,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                     title: "Somente selecionados nas regras",
                     description: "Aceita várias regras e inclui no PDF somente quem foi selecionado nelas.",
                   },
-                ].map((option) => (
+                ].map(option => (
                   <label key={option.value} className="flex cursor-pointer gap-3 rounded-xl border border-app-border-strong bg-app-input p-4">
                     <input
                       type="radio"
@@ -139,7 +139,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                 placeholder="4,42"
                 value={model.percentage}
                 disabled={model.busy || !model.usesGeneralPercentage}
-                onChange={(event) => model.setPercentage(event.target.value)}
+                onChange={event => model.setPercentage(event.target.value)}
                 className="mt-2 w-full rounded-xl border border-app-border-strong bg-app-input px-4 py-3 font-bold text-app-fg outline-none focus:border-app-teal focus-visible:ring-2 focus-visible:ring-app-teal"
               />
               <p className="mt-2 text-xs text-app-muted">
@@ -165,7 +165,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
             </div>
 
             <div className="mt-4 space-y-5">
-              {model.rules.map((rule) => {
+              {model.rules.map(rule => {
                 const candidates = candidatesForRule(analysis, rule);
                 const unavailable = selectedByOtherRules(model.rules, rule.id);
                 const visible = candidates.filter(matchesSearch);
@@ -182,7 +182,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                           id={`rule-name-${rule.id}`}
                           value={rule.name}
                           disabled={model.busy}
-                          onChange={(event) => model.updateRule(rule.id, { name: event.target.value })}
+                          onChange={event => model.updateRule(rule.id, { name: event.target.value })}
                           className="mt-1 w-full app-radius-lg border border-app-border-strong bg-app-input px-3 py-2 font-bold text-app-fg"
                         />
                       </div>
@@ -212,8 +212,8 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                               value={value}
                               disabled={model.busy}
                               placeholder={placeholder}
-                              onChange={(event) => model.updateRule(rule.id, { [field]: event.target.value })}
-                              onBlur={(event) => model.updateRule(rule.id, { [field]: normalizeMoneyInput(event.target.value) })}
+                              onChange={event => model.updateRule(rule.id, { [field]: event.target.value })}
+                              onBlur={event => model.updateRule(rule.id, { [field]: normalizeMoneyInput(event.target.value) })}
                               className="w-full app-radius-lg border border-app-border-strong bg-app-input py-2 pl-10 pr-3 font-bold text-app-fg"
                             />
                           </span>
@@ -226,11 +226,11 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                         <select
                           value={rule.roleFilter ?? ""}
                           disabled={model.busy}
-                          onChange={(event) => model.updateRule(rule.id, { roleFilter: event.target.value })}
+                          onChange={event => model.updateRule(rule.id, { roleFilter: event.target.value })}
                           className="mt-1 w-full min-w-0 app-radius-lg border border-app-border-strong bg-app-input px-3 py-2 text-app-fg"
                         >
                           <option value="">Todos os cargos na faixa</option>
-                          {roles.map((role) => (
+                          {roles.map(role => (
                             <option key={role} value={role}>
                               {role}
                             </option>
@@ -242,7 +242,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                         <select
                           value={rule.calculation ?? "fixed"}
                           disabled={model.busy}
-                          onChange={(event) => model.updateRule(rule.id, { calculation: event.target.value as "fixed" | "general_percentage" | "percentage" })}
+                          onChange={event => model.updateRule(rule.id, { calculation: event.target.value as "fixed" | "general_percentage" | "percentage" })}
                           className="mt-1 w-full app-radius-lg border border-app-border-strong bg-app-input px-3 py-2 text-app-fg"
                         >
                           <option value="general_percentage">Percentual geral</option>
@@ -261,8 +261,8 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                           value={rule.newSalary}
                           disabled={model.busy}
                           placeholder="2.250,00"
-                          onChange={(event) => model.updateRule(rule.id, { newSalary: event.target.value })}
-                          onBlur={(event) => model.updateRule(rule.id, { newSalary: normalizeMoneyInput(event.target.value) })}
+                          onChange={event => model.updateRule(rule.id, { newSalary: event.target.value })}
+                          onBlur={event => model.updateRule(rule.id, { newSalary: normalizeMoneyInput(event.target.value) })}
                           className="mt-1 w-full app-radius-lg border border-app-border-strong bg-app-input px-3 py-2 text-app-fg"
                         />
                       </label>
@@ -276,7 +276,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                           value={rule.percentage ?? ""}
                           disabled={model.busy}
                           placeholder="1,03"
-                          onChange={(event) => model.updateRule(rule.id, { percentage: event.target.value })}
+                          onChange={event => model.updateRule(rule.id, { percentage: event.target.value })}
                           className="mt-1 w-full app-radius-lg border border-app-border-strong bg-app-input px-3 py-2 text-app-fg"
                         />
                       </label>
@@ -319,7 +319,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                             type="search"
                             value={model.search}
                             disabled={model.busy}
-                            onChange={(event) => model.setSearch(event.target.value)}
+                            onChange={event => model.setSearch(event.target.value)}
                             placeholder="Filtrar por nome, cadastro, cargo ou filial"
                             className="w-full app-radius-lg border border-app-border-strong bg-app-input py-2 pl-9 pr-3 text-sm text-app-fg"
                           />
@@ -340,7 +340,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
                               </tr>
                             </thead>
                             <tbody>
-                              {visibleCandidates.map((employee) => {
+                              {visibleCandidates.map(employee => {
                                 const locked = unavailable.has(employee.registration);
                                 return (
                                   <tr key={employee.registration} className="border-t border-app-border text-app-fg">
@@ -390,7 +390,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
           <div className="mt-5 rounded-xl border app-border-danger app-bg-danger-soft p-4 text-sm app-text-danger" role="alert">
             <p className="font-black">Revise os dados:</p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
-              {model.state.messages.map((message) => (
+              {model.state.messages.map(message => (
                 <li key={message}>{message}</li>
               ))}
             </ul>

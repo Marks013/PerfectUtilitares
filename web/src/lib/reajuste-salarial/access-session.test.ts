@@ -58,26 +58,19 @@ describe("salary adjustment module session", () => {
   it("uses a module-bound signature that rejects an Unimed cookie", () => {
     const token = "a".repeat(43);
     const value = encodeReajusteSessionCookie(token);
-    const unimedSignature = createHmac(
-      "sha256",
-      process.env.REAJUSTE_ACCESS_COOKIE_SECRET ?? "",
-    )
+    const unimedSignature = createHmac("sha256", process.env.REAJUSTE_ACCESS_COOKIE_SECRET ?? "")
       .update(token)
       .digest("base64url");
 
     expect(decodeReajusteSessionCookie(value)).toBe(token);
-    expect(
-      decodeReajusteSessionCookie(`${token}.${unimedSignature}`),
-    ).toBeNull();
+    expect(decodeReajusteSessionCookie(`${token}.${unimedSignature}`)).toBeNull();
   });
 
   it("stores the session only in the dedicated Reajuste table", async () => {
     const created = await createReajusteModuleSession();
 
     expect(created.role).toBe("STANDARD");
-    expect(mocks.sessionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skip: 19, take: 1_000 }),
-    );
+    expect(mocks.sessionFindMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 19, take: 1_000 }));
     expect(mocks.sessionCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         tenantId: "tenant-1",
@@ -96,17 +89,14 @@ describe("salary adjustment module session", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
 
-    await expect(
-      verifyReajusteModuleSessionCookie(
-        encodeReajusteSessionCookie("b".repeat(43)),
-      ),
-    ).resolves.toMatchObject({ role: "STANDARD", tenantId: "tenant-1" });
+    await expect(verifyReajusteModuleSessionCookie(encodeReajusteSessionCookie("b".repeat(43)))).resolves.toMatchObject({
+      role: "STANDARD",
+      tenantId: "tenant-1",
+    });
   });
 
   it("revokes only the matching dedicated session", async () => {
-    await revokeReajusteModuleSessionCookie(
-      encodeReajusteSessionCookie("c".repeat(43)),
-    );
+    await revokeReajusteModuleSessionCookie(encodeReajusteSessionCookie("c".repeat(43)));
     expect(mocks.sessionUpdateMany).toHaveBeenCalledWith({
       where: {
         tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),

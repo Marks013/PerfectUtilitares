@@ -19,11 +19,24 @@ function team() {
 const management: EscalaCapability[] = ["workspace.read", "workspace.save", "employee.manage"];
 
 function renderOperator(capabilities: EscalaCapability[], options: { branchCode?: string; remove?: boolean; disabled?: boolean } = {}) {
-  return renderToStaticMarkup(<EscalaAccessProvider value={{ channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-    branches: [{ code: options.branchCode ?? "07", label: "Filial autorizada", capabilities }] }}>
-    <Employees input={team()} disabled={options.disabled ?? false} onChange={vi.fn()}
-      onRemoveEmployee={options.remove === false ? undefined : vi.fn(async () => true)} />
-  </EscalaAccessProvider>);
+  return renderToStaticMarkup(
+    <EscalaAccessProvider
+      value={{
+        channel: "USERNAME",
+        roleLabel: "Operador",
+        administrator: false,
+        allBranches: false,
+        branches: [{ code: options.branchCode ?? "07", label: "Filial autorizada", capabilities }],
+      }}
+    >
+      <Employees
+        input={team()}
+        disabled={options.disabled ?? false}
+        onChange={vi.fn()}
+        onRemoveEmployee={options.remove === false ? undefined : vi.fn(async () => true)}
+      />
+    </EscalaAccessProvider>,
+  );
 }
 
 describe("manual team removal actions", () => {

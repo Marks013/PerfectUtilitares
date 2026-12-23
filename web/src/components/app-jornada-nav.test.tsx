@@ -6,9 +6,9 @@ vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
 import { JornadaNavTabs } from "./app-jornada-nav";
 
 describe("JornadaNavTabs", () => {
-  it.each(["validar", "regras", "codigos", "historico"])("marks only %s as the current route without a dropdown", (route) => {
+  it.each(["validar", "regras", "codigos", "historico"])("marks only %s as the current route without a dropdown", route => {
     state.pathname = `/jornada/${route}`;
-    const items = ["validar", "regras", "codigos", "historico"].map((slug) => ({ href: `/jornada/${slug}`, label: slug }));
+    const items = ["validar", "regras", "codigos", "historico"].map(slug => ({ href: `/jornada/${slug}`, label: slug }));
     const html = renderToStaticMarkup(<JornadaNavTabs items={items} />);
     expect(html).toContain('aria-label="Ferramentas de Jornada"');
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);

@@ -31,15 +31,24 @@ function restoreSyncLoss(input: EscalaInput, before: EscalaInput, after: EscalaI
     if (!official.has(person.id) || worked.has(person.id) || person.manualShiftOverrides?.length) return person;
     const previous = previousPeople.get(person.id);
     const synced = syncedPeople.get(person.id);
-    if (!previous || !synced || previous.registration !== person.registration || synced.registration !== person.registration
-      || stableEscalaJson(clockReferences(person)) !== stableEscalaJson(clockReferences(synced))
-      || stableEscalaJson(clockReferences(previous)) === stableEscalaJson(clockReferences(synced))
-      || stableEscalaJson(person.sourceSchedule) !== stableEscalaJson(synced.sourceSchedule)
-      || person.shiftIds.some(id => stableEscalaJson(currentShifts.get(id)?.segments) !== stableEscalaJson(syncedShifts.get(id)?.segments))
-      || !canRetainPreparedWorkforceClock(input, previous, person, priorShifts, currentShifts)) return person;
+    if (
+      !previous ||
+      !synced ||
+      previous.registration !== person.registration ||
+      synced.registration !== person.registration ||
+      stableEscalaJson(clockReferences(person)) !== stableEscalaJson(clockReferences(synced)) ||
+      stableEscalaJson(clockReferences(previous)) === stableEscalaJson(clockReferences(synced)) ||
+      stableEscalaJson(person.sourceSchedule) !== stableEscalaJson(synced.sourceSchedule) ||
+      person.shiftIds.some(id => stableEscalaJson(currentShifts.get(id)?.segments) !== stableEscalaJson(syncedShifts.get(id)?.segments)) ||
+      !canRetainPreparedWorkforceClock(input, previous, person, priorShifts, currentShifts)
+    )
+      return person;
 
-    const priorIds = new Set([...previous.shiftIds, ...(previous.originalShiftIds ?? []),
-      ...(previous.fixedImportedShiftId ? [previous.fixedImportedShiftId] : [])]);
+    const priorIds = new Set([
+      ...previous.shiftIds,
+      ...(previous.originalShiftIds ?? []),
+      ...(previous.fixedImportedShiftId ? [previous.fixedImportedShiftId] : []),
+    ]);
     const restored = [...priorIds].flatMap(id => {
       const shift = priorShifts.get(id);
       const existing = currentShifts.get(id);
@@ -54,26 +63,50 @@ function restoreSyncLoss(input: EscalaInput, before: EscalaInput, after: EscalaI
 }
 
 /** Retry a rest preview with references lost in an audited sync of this same draft. */
-export async function prepareWithWorkforceClockRecovery<T>(db: ClockHistory, scope: Scope, input: EscalaInput,
-  officialFpre136EmployeeIds: readonly string[] | undefined, prepare: (input: EscalaInput) => T): Promise<T> {
-  try { return prepare(input); }
-  catch (error) {
-    if (input.generationMode !== "REST_ONLY" || !officialFpre136EmployeeIds?.length || scope.revision < 2
-      || !(error instanceof EscalaError) || error.code !== "ESCALA_REST_ONLY_CLOCK_REQUIRED") throw error;
+export async function prepareWithWorkforceClockRecovery<T>(
+  db: ClockHistory,
+  scope: Scope,
+  input: EscalaInput,
+  officialFpre136EmployeeIds: readonly string[] | undefined,
+  prepare: (input: EscalaInput) => T,
+): Promise<T> {
+  try {
+    return prepare(input);
+  } catch (error) {
+    if (
+      input.generationMode !== "REST_ONLY" ||
+      !officialFpre136EmployeeIds?.length ||
+      scope.revision < 2 ||
+      !(error instanceof EscalaError) ||
+      error.code !== "ESCALA_REST_ONLY_CLOCK_REQUIRED"
+    )
+      throw error;
     const events = await db.auditLog.findMany({
-      where: { entity: "EscalaWorkspace", entityId: scope.workspaceId, action: "SYNC_WORKFORCE",
-        metadata: { path: ["tenantId"], equals: scope.tenantId } },
-      orderBy: { createdAt: "desc" }, take: 5, select: { metadata: true },
+      where: { entity: "EscalaWorkspace", entityId: scope.workspaceId, action: "SYNC_WORKFORCE", metadata: { path: ["tenantId"], equals: scope.tenantId } },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: { metadata: true },
     });
-    const syncs = events.flatMap(({ metadata }) => {
-      const { revision, previousRevision } = (metadata ?? {}) as { revision?: unknown; previousRevision?: unknown };
-      return typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 2
-        && revision <= scope.revision && previousRevision === revision - 1 ? [revision] : [];
-    }).sort((a, b) => b - a);
+    const syncs = events
+      .flatMap(({ metadata }) => {
+        const { revision, previousRevision } = (metadata ?? {}) as { revision?: unknown; previousRevision?: unknown };
+        return typeof revision === "number" &&
+          Number.isSafeInteger(revision) &&
+          revision >= 2 &&
+          revision <= scope.revision &&
+          previousRevision === revision - 1
+          ? [revision]
+          : [];
+      })
+      .sort((a, b) => b - a);
     if (!syncs.length) throw error;
     const rows = await db.escalaRevision.findMany({
-      where: { tenantId: scope.tenantId, workspaceId: scope.workspaceId, status: "DRAFT",
-        revision: { in: [...new Set(syncs.flatMap(revision => [revision - 1, revision]))] } },
+      where: {
+        tenantId: scope.tenantId,
+        workspaceId: scope.workspaceId,
+        status: "DRAFT",
+        revision: { in: [...new Set(syncs.flatMap(revision => [revision - 1, revision]))] },
+      },
       select: { revision: true, input: true },
     });
     const versions = new Map(rows.map(row => [row.revision, escalaInputSchema.safeParse(row.input)]));

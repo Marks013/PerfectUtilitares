@@ -65,15 +65,15 @@ export function validateEscala(
       minimumCoverageMargin: null,
       issues: parsed.error.issues
         .slice(0, 50)
-        .map((entry) => ({ code: "INPUT_INVALID", severity: "ERROR", message: `${entry.path.join(".")}: ${entry.message}` })),
+        .map(entry => ({ code: "INPUT_INVALID", severity: "ERROR", message: `${entry.path.join(".")}: ${entry.message}` })),
     };
   const raw = operationalEscalaInput(parsed.data);
-  const shiftsById = new Map(raw.shifts.map((shift) => [shift.id, shift]));
+  const shiftsById = new Map(raw.shifts.map(shift => [shift.id, shift]));
   // A published snapshot is read with the same operational preparation used when it was published, so the
   // screen can never show impediments that publication did not see. Only the checks added after publication stay off.
   const operational = {
     ...raw,
-    employees: raw.employees.map((person) => {
+    employees: raw.employees.map(person => {
       if (!isEscalaPlanningParticipant(person)) return person;
       const reference = withEffectiveFpre136Reference(person);
       const eligible = reference.planningEnabled === false ? applyRestEligibility(reference) : reference;
@@ -90,7 +90,7 @@ export function validateEscala(
   const issues: EscalaIssue[] = options.publishedSnapshot
     ? []
     : [...(options.solverProposal ? variableRestIssues(input, restProtection?.lockedDays) : []), ...trainingJourneyIssues(input)];
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   if (!options.publishedSnapshot)
     for (const day of workAfterStoreClosing(input))
       issues.push({
@@ -100,8 +100,8 @@ export function validateEscala(
         date: day.date,
         message: storeClosingIssueMessage(input, shifts.get(day.shiftId ?? "")),
       });
-  const mixedPeople = new Map(input.employees.filter((person) => usesMixed42(input, person)).map((person) => [person.id, person]));
-  const peopleById = new Map(input.employees.map((person) => [person.id, person]));
+  const mixedPeople = new Map(input.employees.filter(person => usesMixed42(input, person)).map(person => [person.id, person]));
+  const peopleById = new Map(input.employees.map(person => [person.id, person]));
   if (input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length)
     issues.push({
       code: "MIXED_42_SIMULATION",
@@ -125,13 +125,13 @@ export function validateEscala(
   if (!input.employees.length) issues.push({ code: "EMPLOYEES_PENDING", severity: "PENDING", message: "Cadastre os colaboradores da filial." });
   else if (
     !input.employees.some(
-      (person) => person.planningEnabled !== false && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate),
+      person => person.planningEnabled !== false && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate),
     )
   )
     issues.push({ code: "ACTIVE_EMPLOYEES_PENDING", severity: "PENDING", message: "Nenhum colaborador está incluído na geração neste período." });
   if (
     !input.shifts.length &&
-    input.employees.some((person) => person.planningEnabled !== false && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING")
+    input.employees.some(person => person.planningEnabled !== false && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING")
   )
     issues.push({ code: "SHIFTS_PENDING", severity: "PENDING", message: "Cadastre os horários permitidos antes de gerar a escala." });
   if (!input.policy.reviewed || !input.policy.source || !input.policy.reviewedBy)
@@ -180,8 +180,8 @@ export function validateEscala(
     return instant;
   };
   const journeysByEmployee = new Map<string, WorkJourney[]>();
-  const prior = input.employees.flatMap((person) => {
-    const records = new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])].map((item) => [item.date, item]));
+  const prior = input.employees.flatMap(person => {
+    const records = new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])].map(item => [item.date, item]));
     return [...records.values()];
   });
   const assignments = [...prior, ...input.assignments];
@@ -205,11 +205,11 @@ export function validateEscala(
         );
       } else if (
         (assignment.date < input.startDate || excludedByWorkbook(assignment.date)) &&
-        journey.occupiedDates.some((day) => day >= input.startDate && day <= input.endDate && !excludedByWorkbook(day))
+        journey.occupiedDates.some(day => day >= input.startDate && day <= input.endDate && !excludedByWorkbook(day))
       ) {
         issues.push(
           ...validateJourney(input, journey, toAbsoluteMinute).filter(
-            (issue) =>
+            issue =>
               (issue.code === "CLOSED_DATE" || issue.code === "HOLIDAY_WORK") &&
               issue.date &&
               issue.date >= input.startDate &&
@@ -234,8 +234,8 @@ export function validateEscala(
   for (const assignment of input.assignments) addEmployeeEntry(assignmentsByEmployee, assignment.employeeId, assignment);
   for (const reservation of boundaryReservations) addEmployeeEntry(reservationsByEmployee, reservation.employeeId, reservation);
   const days = dateRange(input.startDate, input.endDate);
-  const weekByDate = new Map(days.map((day) => [day, weekStart(day, input)]));
-  const results = sortEmployees(input.employees).map((person) =>
+  const weekByDate = new Map(days.map(day => [day, weekStart(day, input)]));
+  const results = sortEmployees(input.employees).map(person =>
     validateEmployee(input, person, {
       current: assignmentsByEmployee.get(person.id) ?? [],
       journeys: journeysByEmployee.get(person.id) ?? [],
@@ -250,7 +250,7 @@ export function validateEscala(
       restProtection,
     }),
   );
-  issues.push(...results.flatMap((result) => result.issues));
+  issues.push(...results.flatMap(result => result.issues));
   if (input.simulation) {
     const evidencePending = new Set([
       "COMPENSATION_REQUIRED",
@@ -275,10 +275,10 @@ export function validateEscala(
   issues.push(...referenceExpiryNotice(input));
   const reviewedIssues = withoutCoverageAdvisories(referenceNotices(issues));
   return {
-    valid: !reviewedIssues.some((issue) => issue.severity === "ERROR"),
-    readyToPublish: !reviewedIssues.some((issue) => issue.severity !== "WARNING"),
+    valid: !reviewedIssues.some(issue => issue.severity === "ERROR"),
+    readyToPublish: !reviewedIssues.some(issue => issue.severity !== "WARNING"),
     issues: reviewedIssues,
-    summaries: results.map((result) => result.summary),
+    summaries: results.map(result => result.summary),
     minimumCoverageMargin: coverage.minimumCoverageMargin,
     boundaryReservations,
   };
