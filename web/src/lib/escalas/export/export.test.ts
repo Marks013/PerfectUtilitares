@@ -11,6 +11,7 @@ import { buildEscalaSchedule, escalaDuration } from "../presentation";
 import { exportedPdfRowPattern, exportedDurationMinutes } from "./export-test-utils";
 import { coverageBasis } from "../generation/automatic-coverage";
 import { analyzeCoverage } from "../staffing/coverage-analysis";
+import { readScheduleWorkbook } from "../workbook/schedule-workbook";
 import { SCHEDULE_WORKBOOK_CLOCK_METADATA } from "../workbook/schedule-workbook-contracts";
 
 function fixture(month = "2026-11"): EscalaWorkspace {
@@ -355,6 +356,39 @@ describe("Escalas shared monthly presentation and real exports", { timeout: 30_0
       .flat().map(item => item.str).join(" ").replace(/\s+/g, " ");
     expect(text).toContain("08:00-12:00 / 13:00-17:24 Datas: 14/12/2026 12:00-13:00 08:24");
     expect(text).toContain("08:00-12:00 / 13:00-17:24 Datas: 15/12/2026 a 16/12/2026 12:00-13:00 (pausa remunerada) 09:24");
+  });
+
+  it.each(["hours", "rest"] as const)("leaves the Saturday clock out of the %s export and keeps the Saturday worked", async mode => {
+    const workspace = fixture("2026-12");
+    const { input } = workspace;
+    const original = input.shifts.find(shift => shift.id === "day");
+    if (!original) throw new Error("Day shift missing from the fixture");
+    input.scheduleWorkbookDates = dateRange("2026-12-14", "2026-12-26");
+    input.employees = [{ ...input.employees[0], sector: "ADMINISTRATIVO", shiftIds: ["day", "saturday"] }];
+    input.shifts = [original, { id: "saturday", name: "Sábado", segments: [{ start: 510, end: 1050, kind: "WORK" }] }];
+    input.assignments = ["2026-12-14", "2026-12-15", "2026-12-19", "2026-12-21", "2026-12-26"].map(date => ({
+      employeeId: "p1", date, kind: "WORK", shiftId: ["2026-12-19", "2026-12-26"].includes(date) ? "saturday" : "day",
+    }));
+    const text = (await pdfContent(await exportEscalaPdf(workspace, mode, { projection: "BASIC_SCHEDULE" })))
+      .flat().map(item => item.str).join(" ").replace(/\s+/g, " ");
+    expect(text).toContain("08:00-12:00 / 13:00-17:24");
+    expect(text).not.toMatch(/08:30|Datas:/);
+    expect(text.match(/Áurea Silva/g)).toHaveLength(1);
+    const bytes = exportEscalaXlsx(workspace, mode);
+    const rows = await readSheet(Buffer.from(bytes), mode === "hours" ? "Horarios" : "Escala");
+    const person = rows.filter(row => row[1] === "0001");
+    expect(person).toHaveLength(1);
+    expect(person[0][mode === "hours" ? 5 : 4]).toBe("08:00-12:00 / 13:00-17:24");
+    // Horário que cabe na coluna fica numa linha só, sem altura de sobra.
+    expect(strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"])).toContain('<row r="5" ht="22"');
+    if (mode !== "rest") return;
+    // Ida e volta: o sábado guardado não é apagado nem trocado pelo horário da semana, e nada vira edição.
+    const imported = (await readScheduleWorkbook(Buffer.from(bytes), input)).find(row => row.registration === "0001");
+    expect(imported?.clocks.get("2026-12-19")).toEqual(imported?.clocks.get("2026-12-26"));
+    expect(imported?.clocks.get("2026-12-19")).not.toEqual(imported?.clocks.get("2026-12-21"));
+    expect(imported?.clocks.get("2026-12-19")).toBeDefined();
+    expect(imported?.proposedClockEdited).toBeUndefined();
+    expect(imported?.legacyClock).toBeUndefined();
   });
 
   it("shows a single current clock instead of a long monthly list in the rest PDF", async () => {

@@ -1,4 +1,4 @@
-import { dayOfWeek } from "../dates";
+import { addDays, dayOfWeek } from "../dates";
 
 export type ClockDay = { date: string; shiftId?: string; schedule: string; restCode?: string };
 export type LatestClock = { schedule: string; since: string; shiftId: string };
@@ -37,14 +37,18 @@ export function saturdayClockAfterChange(person: ClockPerson) {
 const variantOf = <V extends { shiftId: string }>(variants: readonly V[], shiftId: string | undefined) =>
   variants.filter(item => item.shiftId === shiftId || item.shiftId.endsWith(`:${shiftId}`)).at(-1);
 
-/** As linhas do horário atual de quem mudou de horário (semana e, se diferente, sábado); vazio para quem tem um só. */
+const isSaturday = (date: string) => dayOfWeek(date) === 5;
+/** Nos arquivos exportados o horário próprio de sábado não aparece; o sistema continua guardando e usando. */
+export function withoutSaturdayClock<V extends { dates: string[] }>(variants: readonly V[]): V[] {
+  const week = variants.flatMap(variant => variant.dates.filter(date => !isSaturday(date)));
+  // Próprio de sábado: só sábados, todos em semanas em que a pessoa tem outro horário de segunda a sexta.
+  const ownSaturday = (date: string) => isSaturday(date) && week.some(other => other >= addDays(date, -6) && other <= addDays(date, 6));
+  return variants.filter(variant => !variant.dates.length || !variant.dates.every(ownSaturday));
+}
+
+/** A linha do horário atual de quem mudou de horário; vazio para quem tem um só. */
 export function latestVariants<V extends { shiftId: string; schedule: string; dates: string[] }>(person: ClockPerson & { proposedVariants: readonly V[] }) {
   const latest = latestClockOf(person);
   const variant = latest && variantOf(person.proposedVariants, latest.shiftId);
-  if (!variant) return [];
-  const rows = [{ ...variant, schedule: latest.schedule, changedOn: latest.since as string | undefined }];
-  const saturday = saturdayClockAfterChange(person);
-  const own = saturday && variantOf(person.proposedVariants, saturday.shiftId);
-  if (own) rows.push({ ...own, schedule: saturday.schedule, dates: own.dates.filter(date => date >= latest.since), changedOn: undefined });
-  return rows;
+  return variant ? [{ ...variant, schedule: latest.schedule, changedOn: latest.since as string | undefined }] : [];
 }

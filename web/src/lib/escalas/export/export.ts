@@ -12,7 +12,7 @@ import type { CoverageReport } from "../reports/coverage-report-contracts";
 import { coverageObservation, coverageReportRows } from "../reports/operational-report";
 import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDateLabel, escalaDuration, type EscalaExportMode } from "../presentation";
 import { compareDisplayRank, hourEntries, proposedRows, appliedDates, reportPeriod, type ReportPerson } from "./export-hour-rows";
-import { lastChangeLine, latestClockLabel, latestClockOf, saturdayClockAfterChange } from "../imports/latest-clock";
+import { lastChangeLine, latestClockLabel, latestClockOf, withoutSaturdayClock } from "../imports/latest-clock";
 import { storeClosingLabel } from "../store-hours";
 import { operationalDates, weekStart } from "../dates";
 import { usesMixed42Week } from "../validation/labor-rules";
@@ -143,11 +143,13 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     const { cells = [], proposedVariants = [], hasUndatedWorkbookVariants, workbookProposedSchedule: reference = "" } = person ?? {};
     // Só o horário atual fica à vista; as datas de cada horário seguem nos dados ocultos para a reimportação.
     const latest = person && !hasUndatedWorkbookVariants && (view || reference.startsWith("Varia no mês: ")) ? latestClockOf(person) : undefined;
-    const options = view || hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference)
-      .map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
-    // O sábado próprio só entra na planilha de consulta: a importável não muda de formato.
-    const saturday = view && latest && person ? saturdayClockAfterChange(person) : undefined;
-    const display = latest ? [latest.schedule, saturday && `Sábado: ${saturday.schedule}`, lastChangeLine(latest.since)].filter(Boolean).join("\n") : [...new Set(options)].join("\n") || reference;
+    const editable = view || hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference);
+    const clocksOf = (variants: typeof editable) => [...new Set(variants.map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean))];
+    const options = clocksOf(editable);
+    // O horário de sábado fica fora da célula à vista; os dados ocultos o mantêm para a reimportação.
+    const weekOnly = withoutSaturdayClock(proposedVariants);
+    const period = view && weekOnly.length < proposedVariants.length ? [...new Set(weekOnly.map(variant => variant.schedule))].join("\n") : "";
+    const display = latest ? [latest.schedule, lastChangeLine(latest.since)].join("\n") : clocksOf(withoutSaturdayClock(editable)).join("\n") || period || reference;
     const arrival = incoming?.get(employee.registration);
     const away = outgoing?.get(employee.registration);
     const trainingDates = model.dates.filter(date => arrival?.days.has(date) || away?.has(date));
@@ -522,7 +524,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     }) : localCells;
     const names = wrapText(`${employee.registration} - ${employee.name}`, labelWidth - 12, bold, 9);
     const roles = wrapText(days ? pdfTrainingRole(employee.role) : employee.role, labelWidth - 12, font, 7.5);
-    const schedules = person ? proposedRows(person, "pdf", draftForReview) : [];
+    const schedules = person ? withoutSaturdayClock(proposedRows(person, "pdf", draftForReview)) : [];
     const first = schedules[0];
     const restCodeByDate = new Map(localCells.map(cell => [cell.date, cell.restCode]));
     const variantCodes = schedules.map(entry => new Set(entry.dates.map(date => restCodeByDate.get(date))));
@@ -603,7 +605,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       const capacity = capacities.get(employee.sector);
       const group = { employee, baseReferenceOnly: !referencesOnly && row.baseReferenceOnly };
       const title = pdfRosterGroupTitle(group);
-      return { ...group, lines, title, sectorHeight: sectionHeight(title) + headerHeight + (capacity ? textHeight(nominalReportText(capacity, workspace.input), 8) : 0) };
+      return { ...group, lines, title, sectorHeight: sectionHeight(title) + headerHeight + (capacity ? textHeight(nominalReportText(capacity, workspace.input), 8) + 4 : 0) };
     });
     const first = rows[0];
     if (grouped && first && y - sectionHeight(reportTitle) - textHeight(description) - first.sectorHeight - firstRowHeight(first.lines) < 45) newPage(false);
@@ -616,7 +618,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
         section(title); hoursGroup = row;
         const capacity = capacities.get(employee.sector);
         if (capacity && !capacityShown.has(employee.sector)) {
-          paragraph(nominalReportText(capacity, workspace.input), 8); capacityShown.add(employee.sector);
+          paragraph(nominalReportText(capacity, workspace.input), 8); y -= 4; capacityShown.add(employee.sector);
         }
         hoursHeader();
       }
