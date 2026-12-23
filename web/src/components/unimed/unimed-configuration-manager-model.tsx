@@ -116,14 +116,6 @@ export type ConfigurationResponse = {
   priceHistory: PriceHistoryPeriod[];
 };
 
-export type SaveResponse = {
-  validFrom: string;
-  ageBrackets: number;
-  planPrices: number;
-  addonPrices: number;
-  reasons: number;
-};
-
 export type Feedback =
   | { type: "success"; message: string }
   | { type: "error"; messages: string[] }

@@ -1,11 +1,63 @@
 "use client";
 
+import { Plus, Trash2, UsersRound } from "lucide-react";
 import type { useUnimedConfigurationManagerController } from "./unimed-configuration-manager";
+import {
+  type AgeBracketForm,
+  ConfigSection,
+  DecimalInput,
+  FieldLabel,
+  newAgeBracket,
+  newPlanPrice,
+  type PlanPriceForm,
+  TextInput,
+} from "./unimed-configuration-manager-model";
 
 type Model = ReturnType<typeof useUnimedConfigurationManagerController>;
 
 export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
-  const { ConfigSection, DecimalInput, FieldLabel, Plus, TextInput, Trash2, UsersRound, fieldErrors, form, newAgeBracket, newPlanPrice, setForm, updateAge, updatePlan } = model;
+  const { fieldErrors, update, values: form } = model;
+
+  // `planPrices[i]` is the price of `ageBrackets[i]`: they are loaded, added and removed together.
+  // Matching by code would mix up brackets that still have no code.
+  function updateAge(index: number, field: keyof Omit<AgeBracketForm, "localId">, value: string) {
+    update((current) => ({
+      ...current,
+      ageBrackets: current.ageBrackets.map((bracket, i) => (i === index ? { ...bracket, [field]: value } : bracket)),
+      planPrices:
+        field === "code"
+          ? current.planPrices.map((price, i) => (i === index ? { ...price, ageBracketCode: value } : price))
+          : current.planPrices,
+    }));
+  }
+
+  function updatePrice(index: number, field: keyof Pick<PlanPriceForm, "companyAmount" | "employeeAmount">, value: string) {
+    update((current) => ({
+      ...current,
+      planPrices: current.planPrices.map((price, i) => (i === index ? { ...price, [field]: value } : price)),
+    }));
+  }
+
+  function addBracket() {
+    update((current) => {
+      const next = Math.max(-1, ...current.ageBrackets.map((bracket) => Number(bracket.sortOrder) || 0)) + 1;
+      const bracket = newAgeBracket(next);
+      return {
+        ...current,
+        ageBrackets: [...current.ageBrackets, bracket],
+        planPrices: [...current.planPrices, newPlanPrice(bracket.code)],
+      };
+    });
+  }
+
+  function removeBracket(index: number) {
+    update((current) => ({
+      ...current,
+      ageBrackets: current.ageBrackets.filter((_, i) => i !== index),
+      planPrices: current.planPrices.filter((_, i) => i !== index),
+    }));
+  }
+
   return (
 <ConfigSection
           id="config-age-brackets-section"
@@ -21,19 +73,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <button
               type="button"
-              onClick={() =>
-                setForm((current) => {
-                  const bracket = newAgeBracket(current.ageBrackets.length);
-                  return {
-                    ...current,
-                    ageBrackets: [...current.ageBrackets, bracket],
-                    planPrices: [
-                      ...current.planPrices,
-                      newPlanPrice(bracket.code),
-                    ],
-                  };
-                })
-              }
+              onClick={addBracket}
               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
               <Plus className="size-4" aria-hidden="true" />
@@ -66,9 +106,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                     <TextInput
                       id={`age-code-${bracket.localId}`}
                       value={bracket.code}
-                      onChange={(value) =>
-                        updateAge(bracket.localId, "code", value)
-                      }
+                      onChange={(value) => updateAge(index, "code", value)}
                     />
                   </div>
                   <div>
@@ -77,18 +115,8 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                     </FieldLabel>
                     <DecimalInput
                       id={`age-company-${bracket.localId}`}
-                      value={
-                        form.planPrices.find(
-                          (price) => price.ageBracketCode === bracket.code,
-                        )?.companyAmount ?? ""
-                      }
-                      onChange={(value) => {
-                        const price = form.planPrices.find(
-                          (item) => item.ageBracketCode === bracket.code,
-                        );
-                        if (price)
-                          updatePlan(price.localId, "companyAmount", value);
-                      }}
+                      value={form.planPrices[index]?.companyAmount ?? ""}
+                      onChange={(value) => updatePrice(index, "companyAmount", value)}
                     />
                   </div>
                   <div>
@@ -97,18 +125,8 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                     </FieldLabel>
                     <DecimalInput
                       id={`age-employee-${bracket.localId}`}
-                      value={
-                        form.planPrices.find(
-                          (price) => price.ageBracketCode === bracket.code,
-                        )?.employeeAmount ?? ""
-                      }
-                      onChange={(value) => {
-                        const price = form.planPrices.find(
-                          (item) => item.ageBracketCode === bracket.code,
-                        );
-                        if (price)
-                          updatePlan(price.localId, "employeeAmount", value);
-                      }}
+                      value={form.planPrices[index]?.employeeAmount ?? ""}
+                      onChange={(value) => updatePrice(index, "employeeAmount", value)}
                     />
                   </div>
                   <div>
@@ -118,9 +136,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                     <TextInput
                       id={`age-label-${bracket.localId}`}
                       value={bracket.label}
-                      onChange={(value) =>
-                        updateAge(bracket.localId, "label", value)
-                      }
+                      onChange={(value) => updateAge(index, "label", value)}
                     />
                   </div>
                   <div>
@@ -132,9 +148,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                       type="number"
                       inputMode="numeric"
                       value={bracket.minAge}
-                      onChange={(value) =>
-                        updateAge(bracket.localId, "minAge", value)
-                      }
+                      onChange={(value) => updateAge(index, "minAge", value)}
                     />
                   </div>
                   <div>
@@ -147,9 +161,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                       inputMode="numeric"
                       placeholder="Sem limite"
                       value={bracket.maxAge}
-                      onChange={(value) =>
-                        updateAge(bracket.localId, "maxAge", value)
-                      }
+                      onChange={(value) => updateAge(index, "maxAge", value)}
                     />
                   </div>
                   <div>
@@ -161,26 +173,13 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                       type="number"
                       inputMode="numeric"
                       value={bracket.sortOrder}
-                      onChange={(value) =>
-                        updateAge(bracket.localId, "sortOrder", value)
-                      }
+                      onChange={(value) => updateAge(index, "sortOrder", value)}
                     />
                   </div>
                   <div className="flex items-end">
                     <button
                       type="button"
-                      onClick={() => {
-                        const removedCode = bracket.code;
-                        setForm((current) => ({
-                          ...current,
-                          ageBrackets: current.ageBrackets.filter(
-                            (item) => item.localId !== bracket.localId,
-                          ),
-                          planPrices: current.planPrices.filter(
-                            (price) => price.ageBracketCode !== removedCode,
-                          ),
-                        }));
-                      }}
+                      onClick={() => removeBracket(index)}
                       className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                       aria-label={`Remover faixa ${index + 1}`}
                     >

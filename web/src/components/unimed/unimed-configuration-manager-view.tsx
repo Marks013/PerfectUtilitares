@@ -1,53 +1,56 @@
 "use client";
 
-import { effectiveDocumentKind, hasFixedDocument } from "@/lib/unimed/defaults";
+import { CalendarRange, Clock3, FileCog, Loader2, Mail, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { DEFAULT_UNIMED_EMAIL_SUBJECT, effectiveDocumentKind, hasFixedDocument } from "@/lib/unimed/defaults";
 import type { useUnimedConfigurationManagerController } from "./unimed-configuration-manager";
-import type { ReasonForm } from "./unimed-configuration-manager-model";
+import {
+  type AddonPriceForm,
+  ConfigFieldContext,
+  ConfigSection,
+  type ConfigurationForm,
+  DecimalInput,
+  FieldLabel,
+  newAddonPrice,
+  newReason,
+  type ReasonForm,
+  TextInput,
+} from "./unimed-configuration-manager-model";
 import { UnimedConfigurationPriceHistory } from "./unimed-configuration-manager-price-history";
 import { UnimedConfigurationPlansSection } from "./unimed-configuration-manager-unimed-configuration-plans-section";
 import { UnimedExcelDevices } from "./unimed-excel-devices";
+import { UnimedNoticeToast } from "./unimed-notice-toast";
 import styles from "./unimed.module.css";
 
 type Model = ReturnType<typeof useUnimedConfigurationManagerController>;
 
 export function UnimedConfigurationManagerView({ model }: { model: Model }) {
-  const {
-    loading,
-    CalendarRange,
-    CircleDollarSign,
-    Clock3,
-    ConfigFieldContext,
-    ConfigSection,
-    DEFAULT_UNIMED_EMAIL_SUBJECT,
-    DecimalInput,
-    FieldLabel,
-    FileCog,
-    Loader2,
-    Mail,
-    Plus,
-    RefreshCw,
-    Save,
-    SectionHeading,
-    TextInput,
-    Trash2,
-    UnimedNoticeToast,
-    bracketOptions,
-    clearFieldError,
-    feedback,
-    fieldErrors,
-    form,
-    loadConfiguration,
-    newAddonPrice,
-    newPlanPrice,
-    newReason,
-    saveConfiguration,
-    saving,
-    setFeedback,
-    setForm,
-    updateAddon,
-    updatePlan,
-    updateReason,
-  } = model;
+  const { clearFieldError, feedback, fieldErrors, loadError, loading, saving, update, values: form } = model;
+
+  function updateAddon(localId: string, field: keyof Omit<AddonPriceForm, "localId">, value: string) {
+    update((current) => ({
+      ...current,
+      addonPrices: current.addonPrices.map((price) => (price.localId === localId ? { ...price, [field]: value } : price)),
+    }));
+  }
+
+  function updateReason<K extends "label" | "documentKind">(localId: string, field: K, value: ReasonForm[K]) {
+    update((current) => ({
+      ...current,
+      reasons: current.reasons.map((reason) => (reason.localId === localId ? { ...reason, [field]: value } : reason)),
+    }));
+  }
+
+  const notice = feedback
+    ? {
+        id: feedback.type === "success" ? "config-success" : "config-error",
+        type: feedback.type,
+        title: feedback.type === "success" ? "Configuração atualizada" : "Não foi possível salvar",
+        message: feedback.type === "success" ? feedback.message : feedback.messages.join(" "),
+      }
+    : loadError
+      ? { id: "config-load-error", type: "error" as const, title: "Não foi possível carregar", message: loadError }
+      : null;
+
   if (loading) {
     return (
       <div className="grid min-h-[30rem] place-items-center" role="status">
@@ -68,7 +71,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               <h1 className={styles.title}>Configurações e valores</h1>
               <p className={styles.subtitle}>O sistema mantém a tabela ativa e a competência anterior. Valores financeiros usam duas casas decimais.</p>
             </div>
-            <button type="button" onClick={() => void loadConfiguration(model.savedReloadPending)} disabled={saving} className={styles.secondaryAction}>
+            <button type="button" onClick={() => void model.reload()} disabled={saving} className={styles.secondaryAction}>
               <RefreshCw className="size-4" aria-hidden="true" />
               Recarregar
             </button>
@@ -81,19 +84,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           </p>
         ) : null}
 
-        <UnimedNoticeToast
-          notice={
-            feedback
-              ? {
-                  id: feedback.type === "success" ? "config-success" : "config-error",
-                  type: feedback.type,
-                  title: feedback.type === "success" ? "Configuração atualizada" : "Não foi possível salvar",
-                  message: feedback.type === "success" ? feedback.message : feedback.messages.join(" "),
-                }
-              : null
-          }
-          onClose={() => setFeedback(null)}
-        />
+        <UnimedNoticeToast notice={notice} onClose={model.dismissNotice} />
 
         <nav
           aria-label="Seções das configurações"
@@ -136,10 +127,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 id="config-valid-from"
                 type="date"
                 value={form.validFrom}
-                onChange={(validFrom) => {
-                  setForm((current) => ({ ...current, validFrom }));
-                  setFeedback(null);
-                }}
+                onChange={(validFrom) => update((current) => ({ ...current, validFrom }))}
               />
             </div>
             <div>
@@ -149,11 +137,8 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 value={form.billingClosure}
                 onChange={(event) => {
                   clearFieldError("config-closure");
-                  setForm((current) => ({
-                    ...current,
-                    billingClosure: event.target.value as "" | "OPEN" | "AUTOMATIC_DAY_25",
-                  }));
-                  setFeedback(null);
+                  const billingClosure = event.target.value as ConfigurationForm["billingClosure"];
+                  update((current) => ({ ...current, billingClosure }));
                 }}
                 aria-invalid={Boolean(fieldErrors["config-closure"])}
                 aria-describedby={fieldErrors["config-closure"] ? "config-closure-error" : undefined}
@@ -175,12 +160,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 id="config-adjustment"
                 prefix="%"
                 value={form.annualAdjustmentPercent}
-                onChange={(annualAdjustmentPercent) =>
-                  setForm((current) => ({
-                    ...current,
-                    annualAdjustmentPercent,
-                  }))
-                }
+                onChange={(annualAdjustmentPercent) => update((current) => ({ ...current, annualAdjustmentPercent }))}
               />
             </div>
             <div>
@@ -189,7 +169,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 id="config-difference"
                 prefix="%"
                 value={form.differencePercent}
-                onChange={(differencePercent) => setForm((current) => ({ ...current, differencePercent }))}
+                onChange={(differencePercent) => update((current) => ({ ...current, differencePercent }))}
               />
             </div>
           </div>
@@ -199,105 +179,16 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           </div>
         </ConfigSection>
 
-        <UnimedConfigurationPriceHistory model={model} />
+        <UnimedConfigurationPriceHistory priceHistory={model.priceHistory} />
 
         <UnimedConfigurationPlansSection model={model} />
-
-        <section className="hidden rounded-(--app-radius-lg) border border-app-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <SectionHeading icon={CircleDollarSign} title="Preços do plano" description="Parcela da empresa e do colaborador por plano e faixa." />
-            <button
-              type="button"
-              disabled={bracketOptions.length === 0}
-              onClick={() =>
-                setForm((current) => ({
-                  ...current,
-                  planPrices: [...current.planPrices, newPlanPrice(bracketOptions[0]?.code ?? "")],
-                }))
-              }
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg disabled:opacity-45"
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              Adicionar preço
-            </button>
-          </div>
-          {form.planPrices.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-app-border-strong bg-app-surface p-5 text-center text-sm text-app-muted">
-              Cadastre faixa etária e depois inclua preços reais.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {form.planPrices.map((price, index) => (
-                <div
-                  key={price.localId}
-                  className="grid gap-3 rounded-2xl border border-app-border bg-app-surface p-4 md:grid-cols-2 xl:grid-cols-[1.2fr_1.2fr_1fr_1fr_auto]"
-                >
-                  <div>
-                    <FieldLabel htmlFor={`plan-code-${price.localId}`}>Código/nome do plano</FieldLabel>
-                    <TextInput id={`plan-code-${price.localId}`} value={price.planCode} onChange={(value) => updatePlan(price.localId, "planCode", value)} />
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor={`plan-age-${price.localId}`}>Faixa etária</FieldLabel>
-                    <select
-                      id={`plan-age-${price.localId}`}
-                      value={price.ageBracketCode}
-                      onChange={(event) => updatePlan(price.localId, "ageBracketCode", event.target.value)}
-                      className="min-h-11 w-full rounded-xl border border-app-border bg-app-input px-3 py-2.5 text-sm font-semibold text-app-fg"
-                    >
-                      <option value="">Selecione</option>
-                      {bracketOptions.map((bracket) => (
-                        <option key={bracket.localId} value={bracket.code}>
-                          {bracket.label || bracket.code}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor={`plan-company-${price.localId}`}>Empresa</FieldLabel>
-                    <DecimalInput
-                      id={`plan-company-${price.localId}`}
-                      value={price.companyAmount}
-                      onChange={(value) => updatePlan(price.localId, "companyAmount", value)}
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor={`plan-employee-${price.localId}`}>Colaborador</FieldLabel>
-                    <DecimalInput
-                      id={`plan-employee-${price.localId}`}
-                      value={price.employeeAmount}
-                      onChange={(value) => updatePlan(price.localId, "employeeAmount", value)}
-                    />
-                  </div>
-                  <div className="flex items-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((current) => ({
-                          ...current,
-                          planPrices: current.planPrices.filter((item) => item.localId !== price.localId),
-                        }))
-                      }
-                      className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
-                      aria-label={`Remover preço ${index + 1}`}
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
 
         <ConfigSection id="config-addons-section" icon={FileCog} title="Adicionais" description="Valores extras opcionais vinculados ao plano.">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <button
               type="button"
               onClick={() =>
-                setForm((current) => ({
-                  ...current,
-                  addonPrices: [...current.addonPrices, newAddonPrice()],
-                }))
+                update((current) => ({ ...current, addonPrices: [...current.addonPrices, newAddonPrice()] }))
               }
               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
@@ -332,10 +223,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                     <button
                       type="button"
                       onClick={() =>
-                        setForm((current) => ({
-                          ...current,
-                          addonPrices: current.addonPrices.filter((item) => item.localId !== price.localId),
-                        }))
+                        update((current) => ({ ...current, addonPrices: current.addonPrices.filter((item) => item.localId !== price.localId) }))
                       }
                       className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft"
                       aria-label={`Remover adicional ${index + 1}`}
@@ -360,10 +248,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
             <button
               type="button"
               onClick={() =>
-                setForm((current) => ({
-                  ...current,
-                  reasons: [...current.reasons, newReason(current.reasons)],
-                }))
+                update((current) => ({ ...current, reasons: [...current.reasons, newReason(current.reasons)] }))
               }
               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-sm font-black text-app-fg"
             >
@@ -426,10 +311,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                   <button
                     type="button"
                     onClick={() =>
-                      setForm((current) => ({
-                        ...current,
-                        reasons: current.reasons.filter((item) => item.localId !== reason.localId),
-                      }))
+                      update((current) => ({ ...current, reasons: current.reasons.filter((item) => item.localId !== reason.localId) }))
                     }
                     disabled={form.reasons.length <= 1}
                     className="grid size-11 place-items-center rounded-xl border border-app-border text-app-danger-text hover:bg-app-danger-soft disabled:cursor-not-allowed disabled:opacity-40"
@@ -448,12 +330,10 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
             <input
               type="checkbox"
               checked={form.emailEnabled}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  emailEnabled: event.target.checked,
-                }))
-              }
+              onChange={(event) => {
+                const emailEnabled = event.target.checked;
+                update((current) => ({ ...current, emailEnabled }));
+              }}
               className="mt-1 size-4"
             />
             <span>
@@ -471,10 +351,8 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
                 placeholder={"um@email.com\noutro@email.com"}
                 onChange={(event) => {
                   clearFieldError("config-email-recipients");
-                  setForm((current) => ({
-                    ...current,
-                    emailRecipients: event.target.value,
-                  }));
+                  const emailRecipients = event.target.value;
+                  update((current) => ({ ...current, emailRecipients }));
                 }}
                 aria-invalid={Boolean(fieldErrors["config-email-recipients"])}
                 aria-describedby={fieldErrors["config-email-recipients"] ? "config-email-recipients-error" : undefined}
@@ -503,7 +381,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           <p className="text-xs leading-5 text-app-muted">Salvar cria ou atualiza versão da vigência informada.</p>
           <button
             type="button"
-            onClick={() => void saveConfiguration()}
+            onClick={model.save}
             disabled={saving || model.savedReloadPending}
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-app-action-blue px-6 py-3 text-sm font-black text-app-action-text transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
           >

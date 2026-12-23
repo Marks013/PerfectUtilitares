@@ -132,7 +132,7 @@ export function DecimalInput({
   );
 }
 
-export function SectionHeading({
+function SectionHeading({
   icon: Icon,
   title,
   description,

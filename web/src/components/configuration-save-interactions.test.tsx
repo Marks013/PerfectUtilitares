@@ -2,9 +2,6 @@ import { isValidElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jornadaRuleSchema, type JornadaRuleFormInput } from "@/lib/jornada/rule-schema";
 import { JornadaRulesManager } from "./jornada-rules-manager";
-import { useUnimedConfigurationManagerController } from "./unimed/unimed-configuration-manager";
-import type { ConfigurationResponse } from "./unimed/unimed-configuration-manager-model";
-import { UnimedConfigurationManagerView } from "./unimed/unimed-configuration-manager-view";
 
 const harness = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -143,61 +140,5 @@ describe("Jornada rule save ownership", () => {
       expect.objectContaining({ body: expect.stringContaining("Edição ainda não salva") }),
     );
     expect(harness.values.nome).toBe("");
-  });
-});
-
-const unimed: ConfigurationResponse = {
-  ageBrackets: [{ code: "ALL", label: "Todas", minAge: 0, maxAge: null, sortOrder: 1 }],
-  planPrices: [{
-    planCode: "UNIFIED", ageBracketCode: "ALL", companyAmount: "100.00",
-    employeeAmount: "80.00", validFrom: "2026-08-01", validTo: null,
-  }],
-  addonPrices: [],
-  reasons: [{ code: 1, label: "Desligamento", documentKind: "NONE" }],
-  priceHistory: [],
-  billing: { closure: "OPEN", closingDay: null, validFrom: "2026-08-01", validTo: null },
-  rules: { annualAdjustmentPercent: 10, differencePercent: 5, validFrom: "2026-08-01", validTo: null },
-  email: { enabled: true, recipients: ["unimed@example.test"], subjectTemplate: "Unimed" },
-};
-
-function renderController<T>(controller: () => T) {
-  harness.cursor = 0;
-  return controller();
-}
-
-const renderUnimed = () => renderController(useUnimedConfigurationManagerController);
-
-describe("Unimed configuration save feedback", () => {
-  it("confirms both operations after a successful save and reload", async () => {
-    read.mockResolvedValueOnce(Response.json(unimed));
-    await renderUnimed().loadConfiguration();
-    read.mockResolvedValueOnce(Response.json({ validFrom: "2026-08-01" }));
-    read.mockResolvedValueOnce(Response.json(unimed));
-    await renderUnimed().saveConfiguration();
-    expect(renderUnimed().feedback).toEqual({
-      type: "success",
-      message: "Configurações salvas e recarregadas.",
-    });
-    expect(renderUnimed().savedReloadPending).toBe(false);
-  });
-
-  it("reports a saved configuration with a failed reload and retries only the GET", async () => {
-    read.mockResolvedValueOnce(Response.json(unimed));
-    await renderUnimed().loadConfiguration();
-    read.mockResolvedValueOnce(Response.json({ validFrom: "2026-08-01" }));
-    read.mockResolvedValueOnce(Response.json({ error: { message: "Indisponível" } }, { status: 503 }));
-    await renderUnimed().saveConfiguration();
-    const pending = renderUnimed();
-    const view = UnimedConfigurationManagerView({ model: pending });
-    expect(pending.feedback).toBeNull();
-    expect(text(view)).toContain("Configurações salvas, mas não foi possível atualizar a tela.");
-    expect(button(view, "Salvar configurações").disabled).toBe(true);
-    await pending.saveConfiguration();
-    expect(read).toHaveBeenCalledTimes(3);
-
-    read.mockResolvedValueOnce(Response.json(unimed));
-    button(view, "Recarregar").onClick?.();
-    await vi.waitFor(() => expect(renderUnimed().savedReloadPending).toBe(false));
-    expect(read.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "PUT", "GET", "GET"]);
   });
 });

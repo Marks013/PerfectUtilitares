@@ -2,9 +2,7 @@
 
 import { CalendarDays, History } from "lucide-react";
 import { useState } from "react";
-import type { useUnimedConfigurationManagerController } from "./unimed-configuration-manager";
-
-type Model = ReturnType<typeof useUnimedConfigurationManagerController>;
+import { ConfigSection, type PriceHistoryPeriod } from "./unimed-configuration-manager-model";
 
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -20,8 +18,7 @@ function formatCurrency(value: string) {
   return currencyFormatter.format(Number(value));
 }
 
-export function UnimedConfigurationPriceHistory({ model }: { model: Model }) {
-  const { ConfigSection, priceHistory } = model;
+export function UnimedConfigurationPriceHistory({ priceHistory }: { priceHistory: PriceHistoryPeriod[] }) {
   const [selectedPeriod, setSelectedPeriod] = useState(0);
 
   const activePeriodIndex = priceHistory[selectedPeriod] ? selectedPeriod : 0;
