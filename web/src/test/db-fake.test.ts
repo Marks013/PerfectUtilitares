@@ -55,6 +55,12 @@ describe("dublê de banco: forma canônica", () => {
     expect(dbFake.query).toHaveBeenCalledWith({ sql: "SELECT ?", values: [["a"]] });
   });
 
+  it("substitui o select anterior e mantém as relações incluídas", async () => {
+    await orm.User.select("id").include("tenant").select("email").first();
+
+    expect(dbFake.models.User.first).toHaveBeenCalledWith({ select: { email: true, tenant: true } });
+  });
+
   it("devolve padrões neutros e simula falhas", async () => {
     await expect(orm.User.where({ id: "u" }).first()).resolves.toBeNull();
     await expect(orm.User.where({ id: "u" }).updateAndCount({ name: "x" })).resolves.toBe(0);
@@ -72,6 +78,7 @@ describe("dublê de banco: recusa o que o Prisma 8 erraria", () => {
     ["massa sem where", () => (orm.User as unknown as { deleteAndCount(): unknown }).deleteAndCount(), "exige .where()"],
     ["updateFirst sem chave primária", () => orm.User.where({ email: "a", name: "b" }).updateFirst({ name: "c" }), "chave primária"],
     ["deleteFirst sem chave primária", () => orm.User.where({ email: "a" }).deleteFirst(), "chave primária"],
+    ["updateAndCount sem campos", () => orm.User.where({ id: "u" }).updateAndCount({ name: undefined as never }), "não grava"],
     ["callback em upsert", () => orm.SeoWebVital.upsert({ create: {} as never, update: (() => ({})) as never }), "SQL direto"],
   ])("%s", (_label, operation, message) => {
     expect(operation).toThrow(message);

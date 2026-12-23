@@ -91,6 +91,18 @@ describe("escritas condicionais", () => {
   });
 });
 
+describe("diferenças que o dublê reproduz", () => {
+  it("o segundo select substitui o primeiro", async () => {
+    const row = await orm.User.where({ id: userId }).select("id").select("name").first();
+    expect(Object.keys(row ?? {})).toEqual(["name"]);
+  });
+
+  it("updateAndCount sem campos devolve 0, onde o Prisma 7 contava as linhas", async () => {
+    expect(await orm.User.where({ id: userId }).updateAndCount({})).toBe(0);
+    expect(await prisma.user.updateMany({ where: { id: userId }, data: {} })).toEqual({ count: 1 });
+  });
+});
+
 describe("tipos", () => {
   it("grava o dia UTC em @db.Date, como o Prisma 7, em fuso negativo", async () => {
     const instant = new Date("2026-03-16T02:30:00.000Z");

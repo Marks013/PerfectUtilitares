@@ -277,7 +277,10 @@ function chain(model: string, state: State, run: Executor, refinement = false): 
     },
     updateAndCount: (data: unknown) => {
       requireWhere("updateAndCount");
-      return run("updateAndCount", { ...canonical(state), data: dataFrom(model, data) });
+      const changes = dataFrom(model, data);
+      if (!Object.keys(changes).length)
+        throw new Error(`${model}.updateAndCount sem nenhum campo não grava e devolve 0 no Prisma 8; o Prisma 7 devolvia a contagem das linhas`);
+      return run("updateAndCount", { ...canonical(state), data: changes });
     },
     deleteFirst: () => {
       requirePrimaryKey("deleteFirst");
@@ -299,7 +302,8 @@ function chain(model: string, state: State, run: Executor, refinement = false): 
     where,
     select: (...fields: string[]) => {
       for (const field of fields) if (!modelOf(model).fields[field]) throw new Error(`Campo inexistente: ${model}.${field}`);
-      return next({ select: { ...state.select, ...Object.fromEntries(fields.map(field => [field, true])) } });
+      // Como no Prisma 8, um segundo `select` substitui o primeiro; os `include` permanecem.
+      return next({ select: Object.fromEntries(fields.map(field => [field, true])) });
     },
     include: (name: string, refine?: (related: Record<string, unknown>) => unknown) => {
       const relation = modelOf(model).relations[name];
