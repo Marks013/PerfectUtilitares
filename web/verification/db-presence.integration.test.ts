@@ -450,6 +450,9 @@ describe("presentes e categorias", () => {
     expect(await one(`SELECT "version","reservedByGuestId" FROM "PresenceGift" WHERE "id" = $1`, [giftId])).toEqual({ version: 1, reservedByGuestId: null });
     expect((await patchGift(eventId, giftId, { reservedManually: true })).body.reservedAt).toEqual(expect.any(String));
     expect((await patchGift(eventId, giftId, { reservedManually: false })).body.reservedAt).toBeNull();
+    // Sem nenhum campo a gravar, a resposta continua sendo o presente atual.
+    const untouched = await patchGift(eventId, giftId, { clearReservation: false });
+    expect([untouched.status, untouched.body.title, untouched.body.reservedCount]).toEqual([200, "Livre", 0]);
     expect((await remove()).status).toBe(200);
     expect(await total("PresenceGift", `"id" = $1`, [giftId])).toBe(0);
 
@@ -477,6 +480,25 @@ describe("presentes e categorias", () => {
       reservedAt: null,
     });
     expect(await releasePresenceGift({ eventId, guestId: loser.id }, target)).toEqual({ ok: true, value: { revision: unchanged + 2 } });
+  });
+
+  it("recusa o presente além do limite sem deixar a revisão avançar", async () => {
+    const { body: event } = await createEvent("evento-limite");
+    await sql.rows(
+      `INSERT INTO "PresenceGift" ("id","eventId","title","position","updatedAt") SELECT 'presence-limit-' || n, $1, 'x', n, now() FROM generate_series(1, 1000) AS n`,
+      [event.id],
+    );
+    const refused = await createGift(event.id, "Mais um");
+    expect([refused.status, refused.body.error.code]).toEqual([409, "GIFT_LIMIT_REACHED"]);
+    expect(await revision(event.id)).toBe(0);
+    const orderedIds = (await sql.rows<{ id: string }>(`SELECT "id" FROM "PresenceGift" WHERE "eventId" = $1 ORDER BY "position" DESC`, [event.id])).map(row => row.id);
+    // O esquema exige cuid; identificadores sintéticos não passam pela reordenação.
+    await sql.rows(`UPDATE "PresenceGift" SET "id" = 'c' || lpad("position"::text, 24, '0') WHERE "eventId" = $1`, [event.id]);
+    const renamed = orderedIds.map(id => `c${id.replace("presence-limit-", "").padStart(24, "0")}`);
+    const reordered = await giftsRoute.PATCH(call("PATCH", "/x", { orderedIds: renamed }), params({ eventId: event.id }));
+    expect(await reordered.json()).toEqual({ reordered: 1000 });
+    expect(await one(`SELECT "id","position" FROM "PresenceGift" WHERE "eventId" = $1 ORDER BY "position" LIMIT 1`, [event.id])).toEqual({ id: renamed[0], position: 0 });
+    expect(await revision(event.id)).toBe(1);
   });
 
   it("mantém categorias únicas, ordenadas e solta os presentes ao excluir", async () => {
