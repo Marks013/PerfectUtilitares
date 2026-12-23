@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceLocalRateLimit, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 
 const bodySchema = z.object({
   id: z
@@ -47,10 +47,10 @@ export async function POST(request: Request) {
   }
 
   const { id: metricId, ...metric } = parsed.data;
-  await prisma.seoWebVital.upsert({
-    where: { metricId },
-    update: metric,
+  await db.orm.public.SeoWebVital.upsert({
     create: { ...metric, metricId },
+    update: metric,
+    conflictOn: ["metricId"],
   });
 
   return new NextResponse(null, {

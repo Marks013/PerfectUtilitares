@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import { constants as fsConstants } from "node:fs";
 import { access, rename, writeFile } from "node:fs/promises";
 import type { JobWithMetadata } from "pg-boss";
+import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { registerPasswordRecoveryWorker } from "@/lib/auth/password-recovery-worker";
 import { processPdfJob } from "@/lib/pdf/processor";
@@ -376,6 +377,7 @@ async function shutdown(signal: string) {
   await seoMaintenancePromise;
   await presenceMaintenancePromise;
   await stopPdfQueue();
+  await db.close();
   await prisma.$disconnect();
   await Sentry.close(2_000);
   process.exit(0);

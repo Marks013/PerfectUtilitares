@@ -1,11 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { dbFake } from "@/test/db-fake";
 import { getWebVitalsSnapshot, percentile75, rateVital } from "./web-vitals";
 
-const { findMany, deleteMany } = vi.hoisted(() => ({
-  findMany: vi.fn(),
-  deleteMany: vi.fn(),
-}));
-vi.mock("@/lib/prisma", () => ({ prisma: { seoWebVital: { findMany, deleteMany } } }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 describe("web vitals aggregation", () => {
   it("calculates the nearest-rank 75th percentile", () => {
@@ -22,20 +19,23 @@ describe("web vitals aggregation", () => {
 
   it("does not delete data on read and reports a truncated sample", async () => {
     const sample = { metric: "CLS", value: 0.1, path: "/dashboard" };
-    findMany.mockResolvedValueOnce(Array.from({ length: 50_001 }, () => sample));
+    const { all } = dbFake.models.SeoWebVital;
+    all.mockResolvedValueOnce(Array.from({ length: 50_001 }, () => sample));
     expect(await getWebVitalsSnapshot()).toMatchObject({
       truncated: true,
       totalSamples: 50_000,
       routes: [{ path: "/dashboard", count: 50_000 }],
     });
-    expect(findMany).toHaveBeenCalledWith(
+    expect(all).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: { createdAt: { gte: expect.any(Date) }, metricId: { not: null } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 50_001,
         select: { metric: true, value: true, path: true },
       }),
     );
-    expect(deleteMany).not.toHaveBeenCalled();
-    findMany.mockResolvedValueOnce([sample]);
+    expect(dbFake.calls.map(call => call.terminal)).toEqual(["all"]);
+    all.mockResolvedValueOnce([sample]);
     expect(await getWebVitalsSnapshot()).toMatchObject({ truncated: false });
   });
 });

@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectMethodNotAllowed, expectOriginRequired, type TestRouteHandler } from "@/test/api-route-contract";
 
-const mocks = vi.hoisted(() => ({ upsert: vi.fn() }));
-
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: { seoWebVital: { upsert: mocks.upsert } },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
+import { dbFake } from "@/test/db-fake";
 import { GET, POST } from "./route";
 
 const routePath = "/api/seo/web-vitals";
 
 describe("/api/seo/web-vitals route", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbFake.reset();
+  });
 
   it("rejects POST requests without a trusted origin", async () => {
     await expectOriginRequired(POST as unknown as TestRouteHandler, "POST", routePath);
@@ -40,8 +40,8 @@ describe("/api/seo/web-vitals route", () => {
     );
 
     expect(response.status).toBe(204);
-    expect(mocks.upsert).toHaveBeenCalledWith({
-      where: { metricId: "v5-navigation-lcp" },
+    expect(dbFake.models.SeoWebVital.upsert).toHaveBeenCalledWith({
+      conflictOn: ["metricId"],
       update: {
         path: "/pdf/comprimir",
         metric: "LCP",
@@ -79,7 +79,7 @@ describe("/api/seo/web-vitals route", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(dbFake.calls).toEqual([]);
   });
 
   it("returns 405 for GET", async () => {

@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
+import { and, db, or } from "@/lib/db";
 
 export const REAJUSTE_ACCESS_COOKIE = "perfectutilitares.reajuste-salarial-access";
 const DEFAULT_TTL_MINUTES = 480;
@@ -64,56 +64,41 @@ export function reajusteSessionCookieOptions(maxAgeSeconds: number) {
 }
 
 export async function createReajusteModuleSession() {
-  const tenant = await prisma.tenant.findUnique({
-    where: { slug: process.env.DEFAULT_TENANT_SLUG?.trim() || "principal" },
-    select: { id: true },
-  });
+  const tenant = await db.orm.public.Tenant.select("id").first({ slug: process.env.DEFAULT_TENANT_SLUG?.trim() || "principal" });
   if (!tenant) throw new Error("Default tenant was not found");
 
   const now = new Date();
   const ttlMinutes = sessionTtlMinutes();
   const expiresAt = new Date(now.getTime() + ttlMinutes * 60_000);
   const token = randomBytes(32).toString("base64url");
-  const excessActiveSessions = await prisma.reajusteSalarialSession.findMany({
-    where: {
-      tenantId: tenant.id,
-      revokedAt: null,
-      expiresAt: { gt: now },
-    },
-    orderBy: { createdAt: "desc" },
-    skip: 19,
-    take: 1_000,
-    select: { id: true },
-  });
+  const excessActiveSessions = await db.orm.public.ReajusteSalarialSession.where(session =>
+    and(session.tenantId.eq(tenant.id), session.revokedAt.isNull(), session.expiresAt.gt(now)),
+  )
+    .select("id")
+    .orderBy(session => session.createdAt.desc())
+    .offset(19)
+    .limit(1_000)
+    .all();
 
-  const session = await prisma.$transaction(async tx => {
-    await tx.reajusteSalarialSession.deleteMany({
-      where: {
-        OR: [{ expiresAt: { lt: now } }, { revokedAt: { lt: new Date(now.getTime() - 24 * 60 * 60_000) } }],
-      },
+  const session = await db.transaction(async tx => {
+    const revokedBefore = new Date(now.getTime() - 24 * 60 * 60_000);
+    await tx.orm.public.ReajusteSalarialSession.where(session => or(session.expiresAt.lt(now), session.revokedAt.lt(revokedBefore))).deleteAndCount();
+    const excessIds = excessActiveSessions.map(({ id }) => id);
+    await tx.orm.public.ReajusteSalarialSession.where(session => session.id.in(excessIds)).deleteAndCount();
+    const created = await tx.orm.public.ReajusteSalarialSession.select("id").create({
+      tenantId: tenant.id,
+      tokenHash: tokenHash(token),
+      operatorName: REAJUSTE_STANDARD_OPERATOR,
+      expiresAt,
     });
-    await tx.reajusteSalarialSession.deleteMany({
-      where: { id: { in: excessActiveSessions.map(({ id }) => id) } },
-    });
-    const created = await tx.reajusteSalarialSession.create({
-      data: {
-        tenantId: tenant.id,
-        tokenHash: tokenHash(token),
+    await tx.orm.public.AuditLog.create({
+      action: "LOGIN",
+      entity: "ReajusteSalarialSession",
+      entityId: created.id,
+      metadata: {
+        accessChannel: "REAJUSTE_SALARIAL_MODULE_PASSWORD",
+        accessLevel: "STANDARD",
         operatorName: REAJUSTE_STANDARD_OPERATOR,
-        expiresAt,
-      },
-      select: { id: true },
-    });
-    await tx.auditLog.create({
-      data: {
-        action: "LOGIN",
-        entity: "ReajusteSalarialSession",
-        entityId: created.id,
-        metadata: {
-          accessChannel: "REAJUSTE_SALARIAL_MODULE_PASSWORD",
-          accessLevel: "STANDARD",
-          operatorName: REAJUSTE_STANDARD_OPERATOR,
-        },
       },
     });
     return created;
@@ -138,19 +123,10 @@ export async function verifyReajusteModuleSessionCookie(cookieValue: string | nu
   }
   if (!token) return null;
 
-  const session = await prisma.reajusteSalarialSession.findFirst({
-    where: {
-      tokenHash: tokenHash(token),
-      revokedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    select: {
-      id: true,
-      tenantId: true,
-      operatorName: true,
-      expiresAt: true,
-    },
-  });
+  const hash = tokenHash(token);
+  const session = await db.orm.public.ReajusteSalarialSession.where(row => and(row.tokenHash.eq(hash), row.revokedAt.isNull(), row.expiresAt.gt(new Date())))
+    .select("id", "tenantId", "operatorName", "expiresAt")
+    .first();
   return session ? { ...session, role: "STANDARD" } : null;
 }
 
@@ -168,8 +144,5 @@ export async function revokeReajusteModuleSessionCookie(cookieValue: string | nu
   }
   if (!token) return;
 
-  await prisma.reajusteSalarialSession.updateMany({
-    where: { tokenHash: tokenHash(token), revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
+  await db.orm.public.ReajusteSalarialSession.where({ tokenHash: tokenHash(token), revokedAt: null }).updateAndCount({ revokedAt: new Date() });
 }
