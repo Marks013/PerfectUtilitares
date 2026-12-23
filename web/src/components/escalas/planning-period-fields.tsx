@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { EscalaClockOrigin } from "@/lib/escalas/access/access-contracts";
 import { type EscalaPeriodMode, planningPeriodForMonth } from "@/lib/escalas/planning-calendar";
 import { planningMonth } from "@/lib/escalas/planning-month";
 import { buttonClass, controlClass, Field } from "./controls";
@@ -14,6 +15,18 @@ export function selectedPlanningPeriod(month: string, mode: EscalaPeriodMode) {
   if (!month) return;
   try { return planningPeriodForMonth(month, mode); }
   catch { /* Invalid or unsupported date selections stay outside requests. */ }
+}
+
+export function ClockOriginField({ value, onChange }: { value: EscalaClockOrigin; onChange: (value: EscalaClockOrigin) => void }) {
+  return <Field label="Origem dos horários" hint={value === "PREVIOUS"
+    ? "Repete o horário de cada pessoa no mês anterior, com as trocas manuais. Quem não estava nele usa a Base."
+    : "Usa o horário da Base. Quem não tem na Base um horário que complete a semana pode manter a troca do mês anterior."}>
+    {id => <select id={id} className={controlClass} value={value}
+      onChange={event => onChange(event.target.value === "PREVIOUS" ? "PREVIOUS" : "BASE")}>
+      <option value="BASE">Da Base Global</option>
+      <option value="PREVIOUS">Do planejamento anterior</option>
+    </select>}
+  </Field>;
 }
 
 export function PlanningPeriodFields({ mode, month, onMode, onMonth }: {

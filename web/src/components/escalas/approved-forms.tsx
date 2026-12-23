@@ -2,7 +2,7 @@
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useRef, useState } from "react";
-import type { EscalaApprovedPolicyView, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
+import type { EscalaApprovedPolicyView, EscalaClockOrigin, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -11,7 +11,7 @@ import { approvedPoliciesFor } from "./operational-client";
 import { createPlanDefaults } from "./create-plan-defaults";
 import type { WorkspaceSummary } from "./use-escalas-workspace";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
-import { PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
+import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
 import type { CreateMonth } from "./workspace-team-actions";
 import styles from "./escalas.module.css";
 
@@ -43,6 +43,7 @@ export function CreateApprovedPlan({ disabled, createMonth, embedded = false, pl
   const month = chosenMonth ?? createPlanDefaults(plans, branchCode, openId).month;
   const [periodMode, setPeriodMode] = useState<EscalaPeriodMode>("CALENDAR_MONTH");
   const [selected, setSelected] = useState("");
+  const [clockOrigin, setClockOrigin] = useState<EscalaClockOrigin>("BASE");
   const period = selectedPlanningPeriod(month, periodMode);
   const policies = useApprovedPolicies(branchCode, period?.startDate ?? "", period?.endDate ?? "", Boolean(branchCode && period), 0, periodMode);
   const available = policies.policies.filter(policy => !policy.revokedAt);
@@ -51,13 +52,14 @@ export function CreateApprovedPlan({ disabled, createMonth, embedded = false, pl
   const form = <form className={styles.stackSmall} onSubmit={event => {
       event.preventDefault();
       if (!ready) return;
-      createMonth(branchCode, month, { periodMode, ...(selection ? { approvedPolicyVersionId: selection.id } : {}) });
+      createMonth(branchCode, month, { periodMode, ...(selection ? { approvedPolicyVersionId: selection.id } : {}), ...(clockOrigin === "PREVIOUS" ? { clockOrigin } : {}) });
     }}>
       <p className={styles.muted}>Escolha o período da filial. A configuração aprovada dessa faixa tem prioridade. Se precisar, o sistema confere a configuração do planejamento anterior.</p>
       <fieldset disabled={disabled} className={styles.formGrid}>
         <Field label="Filial autorizada">{id => <select id={id} required className={controlClass} value={branchCode} onChange={event => { setBranch(event.target.value); setSelected(""); }}><option value="">Escolha a filial</option>{branches.map(branch => <option key={branch.code} value={branch.code}>{branch.code} · {branch.label}</option>)}</select>}</Field>
         <PlanningPeriodFields mode={periodMode} month={month}
           onMode={value => { setPeriodMode(value); setSelected(""); }} onMonth={value => { setMonth(value); setSelected(""); }} />
+        <ClockOriginField value={clockOrigin} onChange={setClockOrigin} />
         {selection && <Field label="Configuração aprovada">{id => <select id={id} className={controlClass} value={selection.id} onChange={event => setSelected(event.target.value)}>{available.map(policy => <option key={policy.id} value={policy.id}>Versão {policy.version} · aprovada em {new Date(policy.approvedAt).toLocaleDateString("pt-BR")}</option>)}</select>}</Field>}
       </fieldset>
       {policies.loading && <p role="status">Consultando configurações aprovadas…</p>}
