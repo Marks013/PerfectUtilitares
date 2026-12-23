@@ -1,29 +1,8 @@
 "use client";
 
-import {
-  CalendarRange,
-  CircleDollarSign,
-  Clock3,
-  FileCog,
-  Loader2,
-  Mail,
-  Plus,
-  RefreshCw,
-  Save,
-  Settings2,
-  Trash2,
-  UsersRound,
-} from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-import {
-  errorMessagesFromBody,
-  parsePtBrDecimal,
-} from "@/components/unimed/form-utils";
+import { CalendarRange, CircleDollarSign, Clock3, FileCog, Loader2, Mail, Plus, RefreshCw, Save, Settings2, Trash2, UsersRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { errorMessagesFromBody, parsePtBrDecimal } from "@/components/unimed/form-utils";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
 import { UnimedNoticeToast } from "./unimed-notice-toast";
 import {
@@ -54,7 +33,7 @@ import {
   TextInput,
   DecimalInput,
   SectionHeading,
-  ConfigSection
+  ConfigSection,
 } from "./unimed-configuration-manager-model";
 export * from "./unimed-configuration-manager-model";
 import { UnimedConfigurationManagerView } from "./unimed-configuration-manager-view";
@@ -100,17 +79,9 @@ export function useUnimedConfigurationManagerController() {
       const response = await fetch("/api/unimed/configuration", {
         cache: "no-store",
       });
-      const body = (await response.json().catch(() => null)) as
-        | ConfigurationResponse
-        | { error?: { message?: string; details?: unknown } }
-        | null;
+      const body = (await response.json().catch(() => null)) as ConfigurationResponse | { error?: { message?: string; details?: unknown } } | null;
       if (!response.ok || !body || !("ageBrackets" in body)) {
-        throw new Error(
-          errorMessagesFromBody(
-            body && "error" in body ? body : null,
-            "Não foi possível carregar as configurações.",
-          ).join(" "),
-        );
+        throw new Error(errorMessagesFromBody(body && "error" in body ? body : null, "Não foi possível carregar as configurações.").join(" "));
       }
       setForm(configurationToForm(body));
       setPriceHistory(body.priceHistory ?? []);
@@ -123,11 +94,7 @@ export function useUnimedConfigurationManagerController() {
       } else {
         setFeedback({
           type: "error",
-          messages: [
-            error instanceof Error
-              ? error.message
-              : "Não foi possível carregar as configurações.",
-          ],
+          messages: [error instanceof Error ? error.message : "Não foi possível carregar as configurações."],
         });
       }
       return false;
@@ -140,78 +107,43 @@ export function useUnimedConfigurationManagerController() {
     void loadConfiguration();
   }, [loadConfiguration]);
 
-  const bracketOptions = useMemo(
-    () => form.ageBrackets.filter((bracket) => bracket.code.trim().length > 0),
-    [form.ageBrackets],
-  );
+  const bracketOptions = useMemo(() => form.ageBrackets.filter((bracket) => bracket.code.trim().length > 0), [form.ageBrackets]);
 
-  function updateAge(
-    localId: string,
-    field: keyof Omit<AgeBracketForm, "localId">,
-    value: string,
-  ) {
+  function updateAge(localId: string, field: keyof Omit<AgeBracketForm, "localId">, value: string) {
     setForm((current) => {
-      const previousCode = current.ageBrackets.find(
-        (bracket) => bracket.localId === localId,
-      )?.code;
+      const previousCode = current.ageBrackets.find((bracket) => bracket.localId === localId)?.code;
       return {
         ...current,
-        ageBrackets: current.ageBrackets.map((bracket) =>
-          bracket.localId === localId
-            ? { ...bracket, [field]: value }
-            : bracket,
-        ),
+        ageBrackets: current.ageBrackets.map((bracket) => (bracket.localId === localId ? { ...bracket, [field]: value } : bracket)),
         planPrices:
           field === "code"
-            ? current.planPrices.map((price) =>
-                price.ageBracketCode === previousCode
-                  ? { ...price, ageBracketCode: value }
-                  : price,
-              )
+            ? current.planPrices.map((price) => (price.ageBracketCode === previousCode ? { ...price, ageBracketCode: value } : price))
             : current.planPrices,
       };
     });
     setFeedback(null);
   }
 
-  function updatePlan(
-    localId: string,
-    field: keyof Omit<PlanPriceForm, "localId">,
-    value: string,
-  ) {
+  function updatePlan(localId: string, field: keyof Omit<PlanPriceForm, "localId">, value: string) {
     setForm((current) => ({
       ...current,
-      planPrices: current.planPrices.map((price) =>
-        price.localId === localId ? { ...price, [field]: value } : price,
-      ),
+      planPrices: current.planPrices.map((price) => (price.localId === localId ? { ...price, [field]: value } : price)),
     }));
     setFeedback(null);
   }
 
-  function updateAddon(
-    localId: string,
-    field: keyof Omit<AddonPriceForm, "localId">,
-    value: string,
-  ) {
+  function updateAddon(localId: string, field: keyof Omit<AddonPriceForm, "localId">, value: string) {
     setForm((current) => ({
       ...current,
-      addonPrices: current.addonPrices.map((price) =>
-        price.localId === localId ? { ...price, [field]: value } : price,
-      ),
+      addonPrices: current.addonPrices.map((price) => (price.localId === localId ? { ...price, [field]: value } : price)),
     }));
     setFeedback(null);
   }
 
-  function updateReason<K extends "label" | "documentKind">(
-    localId: string,
-    field: K,
-    value: ReasonForm[K],
-  ) {
+  function updateReason<K extends "label" | "documentKind">(localId: string, field: K, value: ReasonForm[K]) {
     setForm((current) => ({
       ...current,
-      reasons: current.reasons.map((reason) =>
-        reason.localId === localId ? { ...reason, [field]: value } : reason,
-      ),
+      reasons: current.reasons.map((reason) => (reason.localId === localId ? { ...reason, [field]: value } : reason)),
     }));
     setFeedback(null);
   }
@@ -273,10 +205,7 @@ export function useUnimedConfigurationManagerController() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const body = (await response.json().catch(() => null)) as
-        | SaveResponse
-        | { error?: { message?: string; details?: unknown } }
-        | null;
+      const body = (await response.json().catch(() => null)) as SaveResponse | { error?: { message?: string; details?: unknown } } | null;
       if (!response.ok || !body || !("validFrom" in body)) {
         const issues = fieldIssuesFromApiBody(body, form);
         if (issues.length > 0) {
@@ -288,10 +217,7 @@ export function useUnimedConfigurationManagerController() {
           messages:
             issues.length > 0
               ? ["Revise o campo destacado antes de salvar."]
-              : errorMessagesFromBody(
-                  body && "error" in body ? body : null,
-                  "Não foi possível salvar as configurações.",
-                ),
+              : errorMessagesFromBody(body && "error" in body ? body : null, "Não foi possível salvar as configurações."),
         });
         return;
       }
@@ -311,9 +237,49 @@ export function useUnimedConfigurationManagerController() {
     }
   }
 
-
-
-    return { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, Settings2, TextInput, Trash2, UnimedNoticeToast, UsersRound, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newAgeBracket, newPlanPrice, newReason, priceHistory, saveConfiguration, savedReloadPending, saving, setFeedback, setForm, updateAddon, updateAge, updatePlan, updateReason };
+  return {
+    loading,
+    CalendarRange,
+    CircleDollarSign,
+    Clock3,
+    ConfigFieldContext,
+    ConfigSection,
+    DEFAULT_UNIMED_EMAIL_SUBJECT,
+    DecimalInput,
+    FieldLabel,
+    FileCog,
+    Loader2,
+    Mail,
+    Plus,
+    RefreshCw,
+    Save,
+    SectionHeading,
+    Settings2,
+    TextInput,
+    Trash2,
+    UnimedNoticeToast,
+    UsersRound,
+    bracketOptions,
+    clearFieldError,
+    feedback,
+    fieldErrors,
+    form,
+    loadConfiguration,
+    newAddonPrice,
+    newAgeBracket,
+    newPlanPrice,
+    newReason,
+    priceHistory,
+    saveConfiguration,
+    savedReloadPending,
+    saving,
+    setFeedback,
+    setForm,
+    updateAddon,
+    updateAge,
+    updatePlan,
+    updateReason,
+  };
 }
 
 export function UnimedConfigurationManager() {

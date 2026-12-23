@@ -26,21 +26,76 @@ function PhotoLotThumbnail({ file }: { file: File }) {
 }
 
 export function Photo3x4WorkspaceView({ model }: { model: Model }) {
-  const { Archive, ChevronLeft, ChevronRight, Cropper, Download, ImageIcon, Loader2, PHOTO_ASPECT, PHOTO_DEFAULTS, RotateCcw, ScanFace, Scissors, Upload, X, clearFiles, cropAreaBorderWidth, cropModeDescription, detectFace, detectFacesInBatch, downloadResult, editorStates, faceStatus, files, form, getEditorState, getFileKey, getPhotoFormErrorMessages, goToPhoto, hasFiles, isBatch, isBusy, isDetectingBatchFaces, isDetectingFace, previewBorderColor, previewBorderWidth, previewFilter, previewUrl, processPhotoFile, processZip, processingFileKey, progressPercent, resetAdjustments, selectedEditor, selectedFile, selectedIndex, selectedKey, setCropGeometry, setSelectedEditorState, setSelectedIndex, singlePhotoMutation, singleResult, updateFiles, watchedAddBorder, watchedBorderColor, watchedQuality, workPreview, workProgress, zipMutation, zipResult } = model;
+  const {
+    Archive,
+    ChevronLeft,
+    ChevronRight,
+    Cropper,
+    Download,
+    ImageIcon,
+    Loader2,
+    PHOTO_ASPECT,
+    PHOTO_DEFAULTS,
+    RotateCcw,
+    ScanFace,
+    Scissors,
+    Upload,
+    X,
+    clearFiles,
+    cropAreaBorderWidth,
+    cropModeDescription,
+    detectFace,
+    detectFacesInBatch,
+    downloadResult,
+    editorStates,
+    faceStatus,
+    files,
+    form,
+    getEditorState,
+    getFileKey,
+    getPhotoFormErrorMessages,
+    goToPhoto,
+    hasFiles,
+    isBatch,
+    isBusy,
+    isDetectingBatchFaces,
+    isDetectingFace,
+    previewBorderColor,
+    previewBorderWidth,
+    previewFilter,
+    previewUrl,
+    processPhotoFile,
+    processZip,
+    processingFileKey,
+    progressPercent,
+    resetAdjustments,
+    selectedEditor,
+    selectedFile,
+    selectedIndex,
+    selectedKey,
+    setCropGeometry,
+    setSelectedEditorState,
+    setSelectedIndex,
+    singlePhotoMutation,
+    singleResult,
+    updateFiles,
+    watchedAddBorder,
+    watchedBorderColor,
+    watchedQuality,
+    workPreview,
+    workProgress,
+    zipMutation,
+    zipResult,
+  } = model;
   const parsedBorder = photoSettingsSchema.shape.borderWidth.safeParse(form.watch("borderWidth"));
   const maxBorderWidth = maxPhotoBorderWidth(PHOTO_DEFAULTS.width, PHOTO_DEFAULTS.height);
-  const outputBorder = !watchedAddBorder ? 0
-    : parsedBorder.success && parsedBorder.data <= maxBorderWidth ? parsedBorder.data : null;
-  const borderError = outputBorder === null
-    ? parsedBorder.success ? photoBorderWidthError(maxBorderWidth) : parsedBorder.error.issues[0]?.message
-    : undefined;
-  const outputSize = outputBorder === null
-    ? "Confira a borda"
-    : `${PHOTO_DEFAULTS.width} × ${PHOTO_DEFAULTS.height} px`;
+  const outputBorder = !watchedAddBorder ? 0 : parsedBorder.success && parsedBorder.data <= maxBorderWidth ? parsedBorder.data : null;
+  const borderError =
+    outputBorder === null ? (parsedBorder.success ? photoBorderWidthError(maxBorderWidth) : parsedBorder.error.issues[0]?.message) : undefined;
+  const outputSize = outputBorder === null ? "Confira a borda" : `${PHOTO_DEFAULTS.width} × ${PHOTO_DEFAULTS.height} px`;
   const processingError = singlePhotoMutation.error ?? zipMutation.error;
-  const processingErrorMessage = processingError instanceof PhotoWorkspaceError
-    ? processingError.message
-    : "Não foi possível preparar o download. Confira sua conexão e tente novamente.";
+  const processingErrorMessage =
+    processingError instanceof PhotoWorkspaceError ? processingError.message : "Não foi possível preparar o download. Confira sua conexão e tente novamente.";
   return (
     <div className="photo-studio">
       <header className="photo-studio__header">
@@ -67,12 +122,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
           <div className="photo-file-list">
             <div className="photo-file-list__header">
               <h2>Fotos do lote</h2>
-              <button
-                type="button"
-                onClick={clearFiles}
-                disabled={isBusy}
-                className="photo-mini-button"
-              >
+              <button type="button" onClick={clearFiles} disabled={isBusy} className="photo-mini-button">
                 <X className="size-3" aria-hidden="true" />
                 Limpar
               </button>
@@ -81,19 +131,10 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
               {files.map((file, index) => {
                 const fileKey = getFileKey(file);
                 const fileState = getEditorState(editorStates, fileKey);
-                const hasFaceCrop =
-                  fileState.cropMode === "manual" && Boolean(fileState.croppedArea);
-                const isProcessingThisFile =
-                  singlePhotoMutation.isPending && processingFileKey === fileKey;
+                const hasFaceCrop = fileState.cropMode === "manual" && Boolean(fileState.croppedArea);
+                const isProcessingThisFile = singlePhotoMutation.isPending && processingFileKey === fileKey;
                 return (
-                  <div
-                    key={fileKey}
-                    className={
-                      index === selectedIndex
-                        ? "photo-file-row photo-file-row--active"
-                        : "photo-file-row"
-                    }
-                  >
+                  <div key={fileKey} className={index === selectedIndex ? "photo-file-row photo-file-row--active" : "photo-file-row"}>
                     <button
                       type="button"
                       onClick={() => setSelectedIndex(index)}
@@ -102,7 +143,9 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                       className="photo-file-row__select"
                     >
                       <PhotoLotThumbnail file={file} />
-                      <span className="photo-file-row__index" aria-hidden="true">{index + 1}</span>
+                      <span className="photo-file-row__index" aria-hidden="true">
+                        {index + 1}
+                      </span>
                       <span className="photo-file-row__name">{file.name}</span>
                     </button>
                     <span className="photo-file-row__meta">
@@ -136,32 +179,20 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
             <div className="space-y-4">
               <div className="photo-current-file">
                 <div>
-                  <p className="text-xs font-semibold uppercase app-text-muted">
-                    Editando
-                  </p>
+                  <p className="text-xs font-semibold uppercase app-text-muted">Editando</p>
                   <p className="truncate text-sm font-semibold app-text" title={selectedFile?.name}>
                     {selectedFile?.name}
                   </p>
                 </div>
                 {isBatch ? (
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => goToPhoto(-1)}
-                      className="photo-icon-button"
-                      aria-label="Foto anterior"
-                    >
+                    <button type="button" onClick={() => goToPhoto(-1)} className="photo-icon-button" aria-label="Foto anterior">
                       <ChevronLeft className="size-4" aria-hidden="true" />
                     </button>
                     <span className="min-w-16 text-center text-sm font-medium app-text-muted">
                       {selectedIndex + 1}/{files.length}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => goToPhoto(1)}
-                      className="photo-icon-button"
-                      aria-label="Próxima foto"
-                    >
+                    <button type="button" onClick={() => goToPhoto(1)} className="photo-icon-button" aria-label="Próxima foto">
                       <ChevronRight className="size-4" aria-hidden="true" />
                     </button>
                   </div>
@@ -181,21 +212,13 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                     <span>
                       {workProgress.current}/{workProgress.total}
                     </span>
-                    {workProgress.detail ? (
-                      <span title={workProgress.detail}>
-                        {workProgress.detail}
-                      </span>
-                    ) : null}
+                    {workProgress.detail ? <span title={workProgress.detail}>{workProgress.detail}</span> : null}
                   </div>
                 </div>
               ) : null}
 
               <div className="photo-preview-stage">
-                {workProgress &&
-                (isDetectingFace ||
-                  isDetectingBatchFaces ||
-                  singlePhotoMutation.isPending ||
-                  zipMutation.isPending) ? (
+                {workProgress && (isDetectingFace || isDetectingBatchFaces || singlePhotoMutation.isPending || zipMutation.isPending) ? (
                   <div className="photo-preview-overlay" aria-hidden="true">
                     <Loader2 className="size-8 animate-spin" />
                     <span>{workProgress.label}</span>
@@ -220,9 +243,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                     zoom={selectedEditor.zoom}
                     zoomWithScroll={false}
                     aspect={PHOTO_ASPECT}
-                    initialCroppedAreaPixels={
-                      selectedEditor.croppedArea ?? undefined
-                    }
+                    initialCroppedAreaPixels={selectedEditor.croppedArea ?? undefined}
                     onCropChange={(nextCrop) => {
                       if (selectedEditor.pendingFaceArea) return;
                       setSelectedEditorState({ crop: nextCrop });
@@ -235,8 +256,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                       if (!selectedKey) return;
                       setCropGeometry((current) => ({
                         key: selectedKey,
-                        mediaSize:
-                          current.key === selectedKey ? current.mediaSize : null,
+                        mediaSize: current.key === selectedKey ? current.mediaSize : null,
                         cropSize: nextCropSize,
                       }));
                     }}
@@ -245,8 +265,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                       setCropGeometry((current) => ({
                         key: selectedKey,
                         mediaSize: nextMediaSize,
-                        cropSize:
-                          current.key === selectedKey ? current.cropSize : null,
+                        cropSize: current.key === selectedKey ? current.cropSize : null,
                       }));
                     }}
                     onZoomChange={(nextZoom) => {
@@ -277,12 +296,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                       }}
                     >
                       {/* biome-ignore lint/performance/noImgElement: preview local recortado do editor 3x4 */}
-                      <img
-                        src={previewUrl}
-                        alt=""
-                        className="h-full w-full object-cover"
-                        style={{ filter: previewFilter }}
-                      />
+                      <img src={previewUrl} alt="" className="h-full w-full object-cover" style={{ filter: previewFilter }} />
                     </div>
                   </div>
                 ) : (
@@ -297,11 +311,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                   type="button"
                   aria-pressed={selectedEditor.cropMode === "auto"}
                   onClick={() => setSelectedEditorState({ cropMode: "auto" })}
-                  className={
-                    selectedEditor.cropMode === "auto"
-                      ? "photo-mode-button photo-mode-button--active"
-                      : "photo-mode-button"
-                  }
+                  className={selectedEditor.cropMode === "auto" ? "photo-mode-button photo-mode-button--active" : "photo-mode-button"}
                 >
                   Recorte automático
                 </button>
@@ -309,34 +319,16 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                   type="button"
                   aria-pressed={selectedEditor.cropMode === "manual"}
                   onClick={() => setSelectedEditorState({ cropMode: "manual" })}
-                  className={
-                    selectedEditor.cropMode === "manual"
-                      ? "photo-mode-button photo-mode-button--active"
-                      : "photo-mode-button"
-                  }
+                  className={selectedEditor.cropMode === "manual" ? "photo-mode-button photo-mode-button--active" : "photo-mode-button"}
                 >
                   Recorte manual
                 </button>
-                <button
-                  type="button"
-                  onClick={detectFace}
-                  disabled={!previewUrl || isBusy}
-                  className="photo-mode-button"
-                >
-                  {isDetectingFace ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <ScanFace className="size-4" aria-hidden="true" />
-                  )}
+                <button type="button" onClick={detectFace} disabled={!previewUrl || isBusy} className="photo-mode-button">
+                  {isDetectingFace ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ScanFace className="size-4" aria-hidden="true" />}
                   {isDetectingFace ? "Detectando..." : "Auto detectar rosto"}
                 </button>
                 {isBatch ? (
-                  <button
-                    type="button"
-                    onClick={detectFacesInBatch}
-                    disabled={!hasFiles || isBusy}
-                    className="photo-mode-button"
-                  >
+                  <button type="button" onClick={detectFacesInBatch} disabled={!hasFiles || isBusy} className="photo-mode-button">
                     {isDetectingBatchFaces ? (
                       <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                     ) : (
@@ -346,9 +338,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                   </button>
                 ) : null}
               </div>
-              <p className="text-xs app-text-muted">
-                {cropModeDescription}
-              </p>
+              <p className="text-xs app-text-muted">{cropModeDescription}</p>
               {selectedEditor.cropMode === "manual" ? (
                 <label className="photo-zoom-control">
                   Zoom
@@ -358,9 +348,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                     max={3}
                     step={0.05}
                     value={selectedEditor.zoom}
-                    onChange={(event) =>
-                      setSelectedEditorState({ zoom: Number(event.target.value) })
-                    }
+                    onChange={(event) => setSelectedEditorState({ zoom: Number(event.target.value) })}
                     disabled={!previewUrl}
                     className="w-full"
                   />
@@ -378,7 +366,6 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
               {faceStatus}
             </p>
           ) : null}
-
         </section>
 
         <aside className="photo-controls-panel">
@@ -386,11 +373,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
           <div className="mt-4 grid gap-4">
             <label className="block text-sm font-medium app-text">
               Formato
-              <select
-                {...form.register("format")}
-                aria-label="Formato"
-                className={textFieldClass}
-              >
+              <select {...form.register("format")} aria-label="Formato" className={textFieldClass}>
                 <option value="jpeg">JPG</option>
                 <option value="png">PNG</option>
                 <option value="webp">WEBP</option>
@@ -405,14 +388,10 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                 max={3}
                 step={0.05}
                 value={selectedEditor.brightness}
-                onChange={(event) =>
-                  setSelectedEditorState({ brightness: Number(event.target.value) })
-                }
+                onChange={(event) => setSelectedEditorState({ brightness: Number(event.target.value) })}
                 className="mt-2 w-full"
               />
-              <span className="mt-1 block text-xs app-text-muted">
-                {Number(selectedEditor.brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}
-              </span>
+              <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}</span>
             </label>
 
             <label className="block text-sm font-medium app-text">
@@ -423,21 +402,14 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                 max={3}
                 step={0.05}
                 value={selectedEditor.contrast}
-                onChange={(event) =>
-                  setSelectedEditorState({ contrast: Number(event.target.value) })
-                }
+                onChange={(event) => setSelectedEditorState({ contrast: Number(event.target.value) })}
                 className="mt-2 w-full"
               />
-              <span className="mt-1 block text-xs app-text-muted">
-                {Number(selectedEditor.contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}
-              </span>
+              <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}</span>
             </label>
 
             <label className="photo-border-control">
-              <input
-                type="checkbox"
-                {...form.register("addBorder")}
-              />
+              <input type="checkbox" {...form.register("addBorder")} />
               Adicionar borda
             </label>
 
@@ -462,10 +434,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                 </label>
                 <label className="block text-sm font-medium app-text">
                   Cor
-                  <select
-                    {...form.register("borderColor")}
-                    className={textFieldClass}
-                  >
+                  <select {...form.register("borderColor")} className={textFieldClass}>
                     <option value="black">Preta</option>
                     <option value="white">Branca</option>
                   </select>
@@ -475,17 +444,8 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
 
             <label className="block text-sm font-medium app-text">
               Qualidade
-              <input
-                type="range"
-                min={40}
-                max={100}
-                step={1}
-                {...form.register("quality", { valueAsNumber: true })}
-                className="mt-2 w-full"
-              />
-              <span className="mt-1 block text-xs app-text-muted">
-                {Number(watchedQuality || PHOTO_DEFAULTS.quality)}
-              </span>
+              <input type="range" min={40} max={100} step={1} {...form.register("quality", { valueAsNumber: true })} className="mt-2 w-full" />
+              <span className="mt-1 block text-xs app-text-muted">{Number(watchedQuality || PHOTO_DEFAULTS.quality)}</span>
             </label>
           </div>
 
@@ -500,59 +460,37 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
             </div>
           ) : null}
 
-            <div className="photo-actions">
-              <button
-                type="button"
-                onClick={() => processPhotoFile(selectedFile)}
-                disabled={!hasFiles || isBusy}
-                className="photo-primary-button"
-              >
-                {singlePhotoMutation.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Scissors className="size-4" aria-hidden="true" />
-                )}
-                {singlePhotoMutation.isPending ? "Processando..." : "Baixar foto atual"}
+          <div className="photo-actions">
+            <button type="button" onClick={() => processPhotoFile(selectedFile)} disabled={!hasFiles || isBusy} className="photo-primary-button">
+              {singlePhotoMutation.isPending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Scissors className="size-4" aria-hidden="true" />
+              )}
+              {singlePhotoMutation.isPending ? "Processando..." : "Baixar foto atual"}
+            </button>
+
+            {isBatch ? (
+              <button type="button" onClick={processZip} disabled={!hasFiles || isBusy} className="photo-secondary-button">
+                {zipMutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Archive className="size-4" aria-hidden="true" />}
+                Baixar ZIP
               </button>
+            ) : null}
 
-              {isBatch ? (
-                <button
-                  type="button"
-                  onClick={processZip}
-                  disabled={!hasFiles || isBusy}
-                  className="photo-secondary-button"
-                >
-                  {zipMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Archive className="size-4" aria-hidden="true" />
-                  )}
-                  Baixar ZIP
-                </button>
-              ) : null}
+            {singleResult ? (
+              <button type="button" onClick={() => downloadResult(singleResult)} className="photo-secondary-button">
+                <Download className="size-4" aria-hidden="true" />
+                Baixar foto novamente
+              </button>
+            ) : null}
 
-              {singleResult ? (
-                <button
-                  type="button"
-                  onClick={() => downloadResult(singleResult)}
-                  className="photo-secondary-button"
-                >
-                  <Download className="size-4" aria-hidden="true" />
-                  Baixar foto novamente
-                </button>
-              ) : null}
-
-              {zipResult ? (
-                <button
-                  type="button"
-                  onClick={() => downloadResult(zipResult)}
-                  className="photo-secondary-button"
-                >
-                  <Download className="size-4" aria-hidden="true" />
-                  Baixar ZIP novamente
-                </button>
-              ) : null}
-            </div>
+            {zipResult ? (
+              <button type="button" onClick={() => downloadResult(zipResult)} className="photo-secondary-button">
+                <Download className="size-4" aria-hidden="true" />
+                Baixar ZIP novamente
+              </button>
+            ) : null}
+          </div>
           {singlePhotoMutation.isError || zipMutation.isError ? (
             <p role="alert" className={`mt-3 ${dangerNotice}`}>
               {processingErrorMessage}
@@ -571,17 +509,13 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
               </button>
 
               <div className="app-radius-md border app-border app-bg-surface p-3">
-                <p className="text-xs font-semibold uppercase app-text-muted">
-                  Dimensões da imagem
-                </p>
+                <p className="text-xs font-semibold uppercase app-text-muted">Dimensões da imagem</p>
                 <output className="mt-1 block text-lg font-semibold app-text" aria-live="polite">
                   {outputSize}
                 </output>
                 <p className="mt-1 text-xs app-text-muted">
                   Área da foto: {PHOTO_DEFAULTS.width} × {PHOTO_DEFAULTS.height} px (3x4).
-                  {outputBorder !== null && outputBorder > 0
-                    ? ` A borda ocupa ${outputBorder} px em cada lado da imagem final.`
-                    : ""}
+                  {outputBorder !== null && outputBorder > 0 ? ` A borda ocupa ${outputBorder} px em cada lado da imagem final.` : ""}
                 </p>
               </div>
             </div>

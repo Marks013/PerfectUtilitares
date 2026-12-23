@@ -10,29 +10,15 @@ export type UnimedNotice = {
   message: string;
 };
 
-export function UnimedNoticeToast({
-  notice,
-  onClose,
-}: {
-  notice: UnimedNotice | null;
-  onClose: () => void;
-}) {
+export function UnimedNoticeToast({ notice, onClose }: { notice: UnimedNotice | null; onClose: () => void }) {
   useEffect(() => {
     if (!notice) return;
-    const timeout = window.setTimeout(
-      onClose,
-      notice.type === "error" ? 9_000 : notice.type === "info" ? 7_000 : 5_000,
-    );
+    const timeout = window.setTimeout(onClose, notice.type === "error" ? 9_000 : notice.type === "info" ? 7_000 : 5_000);
     return () => window.clearTimeout(timeout);
   }, [notice, onClose]);
 
   if (!notice) return null;
-  const Icon =
-    notice.type === "error"
-      ? AlertCircle
-      : notice.type === "success"
-        ? CheckCircle2
-        : Info;
+  const Icon = notice.type === "error" ? AlertCircle : notice.type === "success" ? CheckCircle2 : Info;
 
   return (
     <div
@@ -47,12 +33,8 @@ export function UnimedNoticeToast({
         aria-hidden="true"
       />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-black text-app-fg">
-          {notice.title}
-        </p>
-        <p className="mt-1 text-xs leading-5 text-app-muted">
-          {notice.message}
-        </p>
+        <p className="text-sm font-black text-app-fg">{notice.title}</p>
+        <p className="mt-1 text-xs leading-5 text-app-muted">{notice.message}</p>
       </div>
       <button
         type="button"

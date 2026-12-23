@@ -6,24 +6,71 @@ import type { usePdfEditorWorkspaceController } from "./pdf-editor-workspace";
 type Model = ReturnType<typeof usePdfEditorWorkspaceController>;
 
 export function PdfEditorWorkspaceView({ model }: { model: Model }) {
-  const { ArrowLeft, Check, Download, EditorCanvas, Eraser, Link, Loader2, PdfPageThumbnail, Redo2, Save, TOOL_OPTIONS, Trash2, Undo2, Upload, annotations, color, commitAnnotations, document, error, fileName, finish, fontSize, future, getInputProps, getRootProps, historyVersion, isDragActive, jobId, lineWidth, locked, opacity, operation, pageAnnotations, pages, past, processing, recovering, redo, saveState, selectedPage, setColor, setFontSize, setLineWidth, setOpacity, setSelectedPageId, setText, setTool, text, tool, triggerDownload, undo, uploadProgress } = model;
+  const {
+    ArrowLeft,
+    Check,
+    Download,
+    EditorCanvas,
+    Eraser,
+    Link,
+    Loader2,
+    PdfPageThumbnail,
+    Redo2,
+    Save,
+    TOOL_OPTIONS,
+    Trash2,
+    Undo2,
+    Upload,
+    annotations,
+    color,
+    commitAnnotations,
+    document,
+    error,
+    fileName,
+    finish,
+    fontSize,
+    future,
+    getInputProps,
+    getRootProps,
+    historyVersion,
+    isDragActive,
+    jobId,
+    lineWidth,
+    locked,
+    opacity,
+    operation,
+    pageAnnotations,
+    pages,
+    past,
+    processing,
+    recovering,
+    redo,
+    saveState,
+    selectedPage,
+    setColor,
+    setFontSize,
+    setLineWidth,
+    setOpacity,
+    setSelectedPageId,
+    setText,
+    setTool,
+    text,
+    tool,
+    triggerDownload,
+    undo,
+    uploadProgress,
+  } = model;
   const annotatedPageIds = useMemo(() => new Set(annotations.map((annotation) => annotation.pageId)), [annotations]);
   return (
-<div className="pdf-workspace pdf-editor-workspace">
+    <div className="pdf-workspace pdf-editor-workspace">
       <header className="pdf-workspace__header">
         <div>
           <Link href="/pdf" className="pdf-back-link">
             <ArrowLeft className="size-4" aria-hidden="true" />
             Ferramentas PDF
           </Link>
-          <p className="pdf-eyebrow">
-            {operation === "ANNOTATE" ? "Anotar PDF" : "Editar PDF"}
-          </p>
-          <h1>
-            {operation === "ANNOTATE"
-              ? "Destaque e registre observações"
-              : "Adicione conteúdo ao documento"}
-          </h1>
+          <p className="pdf-eyebrow">{operation === "ANNOTATE" ? "Anotar PDF" : "Editar PDF"}</p>
+          <h1>{operation === "ANNOTATE" ? "Destaque e registre observações" : "Adicione conteúdo ao documento"}</h1>
         </div>
         <div className="pdf-editor-header-actions">
           <span className="pdf-save-state" data-state={saveState}>
@@ -35,36 +82,18 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   ? "Falha ao salvar"
                   : "Rascunho automático"}
           </span>
-          {saveState === "error" ? (
-            <span role="alert">Alterações não salvas. Use Salvar PDF para tentar novamente.</span>
-          ) : null}
-          <button
-            type="button"
-            className="pdf-icon-button"
-            title="Desfazer"
-            disabled={!past.current.length || locked}
-            onClick={undo}
-          >
+          {saveState === "error" ? <span role="alert">Alterações não salvas. Use Salvar PDF para tentar novamente.</span> : null}
+          <button type="button" className="pdf-icon-button" title="Desfazer" disabled={!past.current.length || locked} onClick={undo}>
             <Undo2 className="size-4" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="pdf-icon-button"
-            title="Refazer"
-            disabled={!future.current.length || locked}
-            onClick={redo}
-          >
+          <button type="button" className="pdf-icon-button" title="Refazer" disabled={!future.current.length || locked} onClick={redo}>
             <Redo2 className="size-4" aria-hidden="true" />
           </button>
         </div>
       </header>
 
       {!document || !selectedPage ? (
-        <div
-          {...getRootProps()}
-          className="pdf-dropzone pdf-editor-dropzone"
-          data-active={isDragActive}
-        >
+        <div {...getRootProps()} className="pdf-dropzone pdf-editor-dropzone" data-active={isDragActive}>
           <input {...getInputProps({ "aria-label": "Selecionar um arquivo PDF" })} />
           {recovering ? (
             <>
@@ -105,15 +134,9 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   data-selected={page.id === selectedPage.id}
                   onClick={() => setSelectedPageId(page.id)}
                 >
-                  <PdfPageThumbnail
-                    document={document}
-                    pageNumber={page.sourcePage}
-                    rotation={page.rotation}
-                  />
+                  <PdfPageThumbnail document={document} pageNumber={page.sourcePage} rotation={page.rotation} />
                   <span>Página {index + 1}</span>
-                  {annotatedPageIds.has(page.id) ? (
-                    <Check className="size-3.5" aria-label="Página alterada" />
-                  ) : null}
+                  {annotatedPageIds.has(page.id) ? <Check className="size-3.5" aria-label="Página alterada" /> : null}
                 </button>
               ))}
             </div>
@@ -151,9 +174,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 page={selectedPage}
                 text={text}
                 tool={tool}
-                onAdd={(annotation) =>
-                  commitAnnotations((current) => [...current, annotation])
-                }
+                onAdd={(annotation) => commitAnnotations((current) => [...current, annotation])}
               />
             </div>
           </main>
@@ -164,12 +185,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
               <label>
                 Cor
                 <span className="pdf-color-control">
-                  <input
-                    type="color"
-                    value={color}
-                    disabled={locked}
-                    onChange={(event) => setColor(event.target.value)}
-                  />
+                  <input type="color" value={color} disabled={locked} onChange={(event) => setColor(event.target.value)} />
                   <code>{color.toUpperCase()}</code>
                 </span>
               </label>
@@ -177,47 +193,21 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 <>
                   <label>
                     Texto
-                    <textarea
-                      value={text}
-                      maxLength={2_000}
-                      disabled={locked}
-                      rows={4}
-                      onChange={(event) => setText(event.target.value)}
-                    />
+                    <textarea value={text} maxLength={2_000} disabled={locked} rows={4} onChange={(event) => setText(event.target.value)} />
                   </label>
                   <label>
                     Tamanho <span>{fontSize} pt</span>
-                    <input
-                      type="range"
-                      min="8"
-                      max="96"
-                      value={fontSize}
-                      disabled={locked}
-                      onChange={(event) =>
-                        setFontSize(Number(event.target.value))
-                      }
-                    />
+                    <input type="range" min="8" max="96" value={fontSize} disabled={locked} onChange={(event) => setFontSize(Number(event.target.value))} />
                   </label>
                 </>
               ) : null}
               {tool === "DRAW" ? (
                 <label>
                   Espessura <span>{lineWidth} pt</span>
-                  <input
-                    type="range"
-                    min="1"
-                    max="24"
-                    value={lineWidth}
-                    disabled={locked}
-                    onChange={(event) =>
-                      setLineWidth(Number(event.target.value))
-                    }
-                  />
+                  <input type="range" min="1" max="24" value={lineWidth} disabled={locked} onChange={(event) => setLineWidth(Number(event.target.value))} />
                 </label>
               ) : null}
-              {tool === "HIGHLIGHT" ||
-              tool === "RECTANGLE" ||
-              tool === "DRAW" ? (
+              {tool === "HIGHLIGHT" || tool === "RECTANGLE" || tool === "DRAW" ? (
                 <label>
                   Opacidade <span>{Math.round(opacity * 100)}%</span>
                   <input
@@ -242,10 +232,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                 {pageAnnotations.length ? (
                   pageAnnotations.map((annotation, index) => (
                     <div key={annotation.id}>
-                      <span
-                        className="pdf-editor-elements__swatch"
-                        style={{ background: annotation.color }}
-                      />
+                      <span className="pdf-editor-elements__swatch" style={{ background: annotation.color }} />
                       <span>
                         {annotation.type === "TEXT"
                           ? annotation.text
@@ -259,11 +246,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                         type="button"
                         title="Excluir elemento"
                         disabled={locked}
-                        onClick={() =>
-                          commitAnnotations((current) =>
-                            current.filter((item) => item.id !== annotation.id),
-                          )
-                        }
+                        onClick={() => commitAnnotations((current) => current.filter((item) => item.id !== annotation.id))}
                       >
                         <Trash2 className="size-4" aria-hidden="true" />
                       </button>
@@ -278,13 +261,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   type="button"
                   className="pdf-editor-clear"
                   disabled={locked}
-                  onClick={() =>
-                    commitAnnotations((current) =>
-                      current.filter(
-                        (annotation) => annotation.pageId !== selectedPage.id,
-                      ),
-                    )
-                  }
+                  onClick={() => commitAnnotations((current) => current.filter((annotation) => annotation.pageId !== selectedPage.id))}
                 >
                   <Eraser className="size-4" aria-hidden="true" />
                   Limpar página
@@ -304,8 +281,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
       {document ? (
         <footer className="pdf-workspace__footer">
           <div>
-            {processing.status === "QUEUED" ||
-            processing.status === "RUNNING" ? (
+            {processing.status === "QUEUED" || processing.status === "RUNNING" ? (
               <>
                 <span>Aplicando suas alterações</span>
                 <div className="pdf-progress">
@@ -333,23 +309,15 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                   const output = processing.output;
                   if (!output) return;
 
-                  triggerDownload(
-                    `/api/pdf/jobs/${jobId}/outputs/${output.id}`,
-                  );
+                  triggerDownload(`/api/pdf/jobs/${jobId}/outputs/${output.id}`);
                 }}
               >
                 <Download className="size-4" aria-hidden="true" />
                 Baixar novamente
               </button>
             ) : null}
-            <button
-              type="button"
-              className="pdf-primary-action"
-              disabled={!jobId || locked || saveState === "saving"}
-              onClick={() => void finish()}
-            >
-              {processing.status === "QUEUED" ||
-              processing.status === "RUNNING" ? (
+            <button type="button" className="pdf-primary-action" disabled={!jobId || locked || saveState === "saving"} onClick={() => void finish()}>
+              {processing.status === "QUEUED" || processing.status === "RUNNING" ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               ) : (
                 <Save className="size-4" aria-hidden="true" />

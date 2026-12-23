@@ -10,12 +10,7 @@ import { buildReviewRows } from "./review-model";
 import { ReviewList, type ResolveReview } from "./review-list";
 import styles from "./escalas.module.css";
 import { sortEmployees } from "@/lib/escalas/order";
-import type {
-  EscalaAssignment,
-  EscalaInput,
-  EscalaSolveResult,
-  EscalaValidation,
-} from "@/lib/escalas/types";
+import type { EscalaAssignment, EscalaInput, EscalaSolveResult, EscalaValidation } from "@/lib/escalas/types";
 import { buttonClass, panelClass, primaryClass } from "./controls";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 import { displayDate } from "./workspace-model";
@@ -29,8 +24,7 @@ function changesBetween(previous: EscalaAssignment[], next: EscalaAssignment[]) 
   return [...keys].flatMap((key) => {
     const old = before.get(key);
     const value = after.get(key);
-    if (old?.kind === value?.kind && old?.shiftId === value?.shiftId && Boolean(old?.locked) === Boolean(value?.locked))
-      return [];
+    if (old?.kind === value?.kind && old?.shiftId === value?.shiftId && Boolean(old?.locked) === Boolean(value?.locked)) return [];
     const assignment = value ?? old;
     return assignment
       ? [
@@ -143,55 +137,171 @@ function OptimizationSearchSummary({ optimization }: { optimization?: Optimizati
     if (label && !recorded.has(objective)) skipped.add(label);
   }
 
-  return <>
-    {skipped.size > 0 && <p className={styles.muted}>Etapas sem início ({[...skipped].join(", ")}).</p>}
-    {inconclusive.size > 0 && <p className={styles.muted}>Buscas iniciadas e sem conclusão ({[...inconclusive].join(", ")}).</p>}
-  </>;
+  return (
+    <>
+      {skipped.size > 0 && <p className={styles.muted}>Etapas sem início ({[...skipped].join(", ")}).</p>}
+      {inconclusive.size > 0 && <p className={styles.muted}>Buscas iniciadas e sem conclusão ({[...inconclusive].join(", ")}).</p>}
+    </>
+  );
 }
 
-export const Proposals = memo(function Proposals({ input: nextInput, generated: nextGenerated, disabled, onGenerated, onDismiss, active = true }: {
-  input: EscalaInput; generated: { result: { status: string; message: string; outcome?: EscalaSolveResult["outcome"]; optimization?: EscalaSolveResult["optimization"]; restQuality?: { search: RestDistributionSearch } }; proposalInput: EscalaInput; validation: EscalaValidation } | null;
-  disabled: boolean; onGenerated: () => void; onDismiss: () => void; active?: boolean;
+export const Proposals = memo(function Proposals({
+  input: nextInput,
+  generated: nextGenerated,
+  disabled,
+  onGenerated,
+  onDismiss,
+  active = true,
+}: {
+  input: EscalaInput;
+  generated: {
+    result: {
+      status: string;
+      message: string;
+      outcome?: EscalaSolveResult["outcome"];
+      optimization?: EscalaSolveResult["optimization"];
+      restQuality?: { search: RestDistributionSearch };
+    };
+    proposalInput: EscalaInput;
+    validation: EscalaValidation;
+  } | null;
+  disabled: boolean;
+  onGenerated: () => void;
+  onDismiss: () => void;
+  active?: boolean;
 }) {
   const { input, generated } = useActiveSnapshot({ input: nextInput, generated: nextGenerated }, active);
   if (!generated) return null;
   const retained = generated.result.outcome?.kind === "REFERENCE_RETAINED";
-  return <section className={`${panelClass} border-app-teal`} aria-labelledby="escala-proposals-title">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="escala-proposals-title" className="text-lg font-bold">{retained ? "Referência mantida" : "Proposta pronta para revisão"}</h2><p className="mt-1 text-sm text-app-muted">{retained ? "O cálculo não substituiu a referência verificada. A grade salva não foi alterada." : "A sugestão ainda não foi aplicada à grade atual nem aos arquivos. Os horários originais e os dias bloqueados foram preservados."}</p></div><span className="text-sm font-semibold">{generated.proposalInput.defaultWeeklyHours}h por semana</span></div>
-    <p className="text-sm">{!retained && !isHoursReferenceOnly(generated.proposalInput) && (generated.result.status === "OPTIMAL" ? "Melhor solução comprovada para o modelo. " : "Solução viável encontrada. ")}{generated.result.message}</p>
-    <OptimizationSearchSummary optimization={generated.result.optimization} />
-    <LeadershipSummary counts={generated.result.optimization?.leadership} />
-    <RestDistributionSummary input={generated.proposalInput} previousInput={input} search={generated.result.restQuality?.search} />
-    <Changes input={input} assignments={generated.proposalInput.assignments} />
-    <div className="flex flex-wrap gap-3"><button type="button" className={primaryClass} disabled={disabled || !generated.validation.valid} onClick={onGenerated}>Aplicar proposta à grade</button><button type="button" className={buttonClass} disabled={disabled} onClick={onDismiss}>Descartar sugestão</button></div>
-  </section>;
+  return (
+    <section className={`${panelClass} border-app-teal`} aria-labelledby="escala-proposals-title">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="escala-proposals-title" className="text-lg font-bold">
+            {retained ? "Referência mantida" : "Proposta pronta para revisão"}
+          </h2>
+          <p className="mt-1 text-sm text-app-muted">
+            {retained
+              ? "O cálculo não substituiu a referência verificada. A grade salva não foi alterada."
+              : "A sugestão ainda não foi aplicada à grade atual nem aos arquivos. Os horários originais e os dias bloqueados foram preservados."}
+          </p>
+        </div>
+        <span className="text-sm font-semibold">{generated.proposalInput.defaultWeeklyHours}h por semana</span>
+      </div>
+      <p className="text-sm">
+        {!retained &&
+          !isHoursReferenceOnly(generated.proposalInput) &&
+          (generated.result.status === "OPTIMAL" ? "Melhor solução comprovada para o modelo. " : "Solução viável encontrada. ")}
+        {generated.result.message}
+      </p>
+      <OptimizationSearchSummary optimization={generated.result.optimization} />
+      <LeadershipSummary counts={generated.result.optimization?.leadership} />
+      <RestDistributionSummary input={generated.proposalInput} previousInput={input} search={generated.result.restQuality?.search} />
+      <Changes input={input} assignments={generated.proposalInput.assignments} />
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className={primaryClass} disabled={disabled || !generated.validation.valid} onClick={onGenerated}>
+          Aplicar proposta à grade
+        </button>
+        <button type="button" className={buttonClass} disabled={disabled} onClick={onDismiss}>
+          Descartar sugestão
+        </button>
+      </div>
+    </section>
+  );
 }, inactiveViewPropsEqual);
 
 export type ReviewSection = "errors" | "reviews";
 
-export const ValidationResults = memo(function ValidationResults({ input: nextInput, validation: nextValidation, onResolve, onOpenRoster, section, onSectionChange, active = true }: { input: EscalaInput; validation: EscalaValidation | null; onResolve?: ResolveReview; onOpenRoster?: ResolveReview; section?: ReviewSection; onSectionChange?: (section: ReviewSection) => void; active?: boolean }) {
+export const ValidationResults = memo(function ValidationResults({
+  input: nextInput,
+  validation: nextValidation,
+  onResolve,
+  onOpenRoster,
+  section,
+  onSectionChange,
+  active = true,
+}: {
+  input: EscalaInput;
+  validation: EscalaValidation | null;
+  onResolve?: ResolveReview;
+  onOpenRoster?: ResolveReview;
+  section?: ReviewSection;
+  onSectionChange?: (section: ReviewSection) => void;
+  active?: boolean;
+}) {
   const [selectedView, setView] = useState<ReviewSection>();
   const { input, validation } = useActiveSnapshot({ input: nextInput, validation: nextValidation }, active);
   const access = useEscalaClientAccess();
   const canManageRules = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const expiry = canManageRules && customExpiryReminder(input);
   const diagnostics = useActiveDiagnostics(input, validation?.issues, active);
-  const errors = useMemo(() => diagnostics?.notices.filter(notice => notice.severity === "ERROR") ?? [], [diagnostics]);
-  const reviews = useMemo(() => diagnostics?.notices.filter(notice => notice.severity === "PENDING" && !isReviewInformation(notice.code, notice.severity)) ?? [], [diagnostics]);
+  const errors = useMemo(() => diagnostics?.notices.filter((notice) => notice.severity === "ERROR") ?? [], [diagnostics]);
+  const reviews = useMemo(
+    () => diagnostics?.notices.filter((notice) => notice.severity === "PENDING" && !isReviewInformation(notice.code, notice.severity)) ?? [],
+    [diagnostics],
+  );
   const view = section ?? selectedView ?? (!errors.length && reviews.length ? "reviews" : "errors");
   const rows = useMemo(() => buildReviewRows(input, view === "errors" ? errors : reviews), [input, view, errors, reviews]);
-  if (!validation) return <section className={panelClass}><h2 className={styles.sectionTitle}>Revisão do cenário</h2><p className="text-sm">A edição ainda não foi conferida. Aguarde o salvamento ou gere uma proposta para atualizar os resultados.</p></section>;
+  if (!validation)
+    return (
+      <section className={panelClass}>
+        <h2 className={styles.sectionTitle}>Revisão do cenário</h2>
+        <p className="text-sm">A edição ainda não foi conferida. Aguarde o salvamento ou gere uma proposta para atualizar os resultados.</p>
+      </section>
+    );
   if (!diagnostics) return null;
-  const menus = [{ id: "errors", label: "Erros", count: errors.length }, { id: "reviews", label: "Avisos", count: reviews.length }] as const;
-  return <section className={panelClass} aria-labelledby="escala-validation-title">
-    <div className={styles.header}><h2 id="escala-validation-title" className={styles.sectionTitle}>Pendências e orientações</h2><span className={styles.muted}>{errors.length} erro(s) · {reviews.length} aviso(s)</span></div>
-    <p className="text-sm">{errors.length ? "Corrija os itens em Erros e confira a revisão novamente." : reviews.length ? "Confira os avisos desta revisão. A publicação fica em Aprovação interna, logo abaixo." : "Nenhum erro ou aviso encontrado nesta conferência."}</p>
-    <fieldset className={styles.reviewTabs}><legend className="sr-only">Tipo de revisão</legend>{menus.map(menu => <button type="button" key={menu.id} className={buttonClass} aria-pressed={view === menu.id} aria-controls="escala-review-content" onClick={() => { setView(menu.id); onSectionChange?.(menu.id); }}>{menu.label} ({menu.count})</button>)}</fieldset>
-    {expiry && <p className={styles.muted}>{expiry}</p>}
-    <section id="escala-review-content" aria-label={`${menus.find(menu => menu.id === view)?.label ?? "Revisão"} da escala`}>
-      <ReviewList key={view} rows={rows} severity={view === "errors" ? "ERROR" : "PENDING"} onResolve={onResolve} onOpenRoster={onOpenRoster} canManageRules={canManageRules} />
+  const menus = [
+    { id: "errors", label: "Erros", count: errors.length },
+    { id: "reviews", label: "Avisos", count: reviews.length },
+  ] as const;
+  return (
+    <section className={panelClass} aria-labelledby="escala-validation-title">
+      <div className={styles.header}>
+        <h2 id="escala-validation-title" className={styles.sectionTitle}>
+          Pendências e orientações
+        </h2>
+        <span className={styles.muted}>
+          {errors.length} erro(s) · {reviews.length} aviso(s)
+        </span>
+      </div>
+      <p className="text-sm">
+        {errors.length
+          ? "Corrija os itens em Erros e confira a revisão novamente."
+          : reviews.length
+            ? "Confira os avisos desta revisão. A publicação fica em Aprovação interna, logo abaixo."
+            : "Nenhum erro ou aviso encontrado nesta conferência."}
+      </p>
+      <fieldset className={styles.reviewTabs}>
+        <legend className="sr-only">Tipo de revisão</legend>
+        {menus.map((menu) => (
+          <button
+            type="button"
+            key={menu.id}
+            className={buttonClass}
+            aria-pressed={view === menu.id}
+            aria-controls="escala-review-content"
+            onClick={() => {
+              setView(menu.id);
+              onSectionChange?.(menu.id);
+            }}
+          >
+            {menu.label} ({menu.count})
+          </button>
+        ))}
+      </fieldset>
+      {expiry && <p className={styles.muted}>{expiry}</p>}
+      <section id="escala-review-content" aria-label={`${menus.find((menu) => menu.id === view)?.label ?? "Revisão"} da escala`}>
+        <ReviewList
+          key={view}
+          rows={rows}
+          severity={view === "errors" ? "ERROR" : "PENDING"}
+          onResolve={onResolve}
+          onOpenRoster={onOpenRoster}
+          canManageRules={canManageRules}
+        />
+      </section>
     </section>
-  </section>;
+  );
 }, inactiveViewPropsEqual);
 
 export { Publication } from "./publication";

@@ -4,7 +4,10 @@ type SundayRestRule = "PROTECTIVE" | "UNREVIEWED" | "CLT_386" | "COMMERCE";
 export const escalaAbsenceReasons = ["VACATION", "ABSENCE", "MEDICAL_CERTIFICATE", "WORK_ACCIDENT"] as const;
 export type EscalaAbsenceReason = (typeof escalaAbsenceReasons)[number];
 export const escalaAbsenceReasonLabels: Record<EscalaAbsenceReason, string> = {
-  VACATION: "Férias", ABSENCE: "Falta", MEDICAL_CERTIFICATE: "Atestado", WORK_ACCIDENT: "Acidente de trabalho",
+  VACATION: "Férias",
+  ABSENCE: "Falta",
+  MEDICAL_CERTIFICATE: "Atestado",
+  WORK_ACCIDENT: "Acidente de trabalho",
 };
 export type EscalaAssignment = {
   employeeId: string;
@@ -123,16 +126,30 @@ export type EscalaPolicy = {
   allowSingleRestDec2026Transition?: boolean;
   coverageReview?: "SUGGESTED" | "CONFIRMED";
   collectiveAgreement?: {
-    source: string; validFrom: string; validUntil: string; reviewedBy: string; reviewed: boolean;
+    source: string;
+    validFrom: string;
+    validUntil: string;
+    reviewedBy: string;
+    reviewed: boolean;
   };
   /** Specific, reviewed evidence for an unpaid meal interval above the general two-hour ceiling. */
   mealIntervalAgreement?: {
-    source: string; validFrom: string; validUntil: string; reviewedBy: string; reviewed: boolean;
+    source: string;
+    validFrom: string;
+    validUntil: string;
+    reviewedBy: string;
+    reviewed: boolean;
     maximumMinutes: number;
   };
   operationalCertificate?: {
-    identifier: string; validFrom: string; validUntil: string; reviewedBy: string; reviewed: boolean;
-    sundays: boolean; holidays: boolean; after20: boolean;
+    identifier: string;
+    validFrom: string;
+    validUntil: string;
+    reviewedBy: string;
+    reviewed: boolean;
+    sundays: boolean;
+    holidays: boolean;
+    after20: boolean;
   };
   minInterShiftMinutes: number;
   minWeeklyRestMinutes: number;
@@ -251,7 +268,25 @@ export type EscalaGenerationConflict = {
   role?: string;
 };
 type EscalaOptimizationPhase = {
-  objective: "COVERAGE" | "MOVEMENT_COVERAGE" | "SUNDAY_COVERAGE" | "SUNDAY_PEAK" | "CLOSING_COVERAGE" | "REST_DISTRIBUTION" | "SUNDAY_BALANCE" | "LEADERSHIP" | "REST_SPACING" | "UNTIMED_ROTATION" | "SATURDAY_BALANCE" | "WEEKEND_BALANCE" | "REST_ROTATION" | "PEOPLE_CHANGED" | "STABILITY" | "PREFERENCES" | "TIE_BREAK" | "SECONDARY_POLISH";
+  objective:
+    | "COVERAGE"
+    | "MOVEMENT_COVERAGE"
+    | "SUNDAY_COVERAGE"
+    | "SUNDAY_PEAK"
+    | "CLOSING_COVERAGE"
+    | "REST_DISTRIBUTION"
+    | "SUNDAY_BALANCE"
+    | "LEADERSHIP"
+    | "REST_SPACING"
+    | "UNTIMED_ROTATION"
+    | "SATURDAY_BALANCE"
+    | "WEEKEND_BALANCE"
+    | "REST_ROTATION"
+    | "PEOPLE_CHANGED"
+    | "STABILITY"
+    | "PREFERENCES"
+    | "TIE_BREAK"
+    | "SECONDARY_POLISH";
   status: "OPTIMAL" | "FEASIBLE" | "INFEASIBLE" | "UNKNOWN" | "MODEL_INVALID";
   wallTimeSeconds: number;
   budgetSeconds: number;
@@ -273,7 +308,6 @@ type EscalaOptimizationPhase = {
     initialValue: number;
     incumbentValue: number;
   }[];
-
 };
 type EscalaGenerationOutcome =
   | { kind: "NEW_PROPOSAL" }
@@ -286,15 +320,29 @@ export type EscalaSolveResult = {
   outcome?: EscalaGenerationOutcome;
   /** Independently derived diagnostics; never accepted as input or persisted as scheduling rules. */
   restQuality?: {
-    before: import("./rest/rest-quality").RestPairSummary; after: import("./rest/rest-quality").RestPairSummary;
+    before: import("./rest/rest-quality").RestPairSummary;
+    after: import("./rest/rest-quality").RestPairSummary;
     search: { attempted: boolean; retainedReference: boolean; retentionReason?: string };
-    preparationSeconds: number; requestSeconds: number;
+    preparationSeconds: number;
+    requestSeconds: number;
   };
   /** Numeric diagnostics only; no employee identifiers or personal payload. */
-  optimization?: { budgetSeconds: number; phases: EscalaOptimizationPhase[]; unattemptedObjectives?: EscalaOptimizationPhase["objective"][];
-    constructionSeconds?: number; feasibilitySeconds?: number; refinementSeconds?: number; stopReason?: string;
-    leadership?: { criticalSectorDays: number; criticalSectorDaysWithoutLeader: number; prioritizedSectorDays: number;
-      prioritizedSectorDaysWithoutLeader: number; timedCoverageIncluded: false } };
+  optimization?: {
+    budgetSeconds: number;
+    phases: EscalaOptimizationPhase[];
+    unattemptedObjectives?: EscalaOptimizationPhase["objective"][];
+    constructionSeconds?: number;
+    feasibilitySeconds?: number;
+    refinementSeconds?: number;
+    stopReason?: string;
+    leadership?: {
+      criticalSectorDays: number;
+      criticalSectorDaysWithoutLeader: number;
+      prioritizedSectorDays: number;
+      prioritizedSectorDaysWithoutLeader: number;
+      timedCoverageIncluded: false;
+    };
+  };
   /** Safe explanatory families; never a full model dump or a minimum-conflict guarantee. */
   solverDiagnostics?: { family: string; message: string; dates?: string[] }[];
   /** Safe evidence marker derived from the private processor contract. */

@@ -3,27 +3,11 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock3,
-  Download,
-  FileSpreadsheet,
-  History,
-  Loader2,
-  RotateCcw,
-  TableProperties,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock3, Download, FileSpreadsheet, History, Loader2, RotateCcw, TableProperties, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import {
-  calcularDuracaoEntrada,
-  formatarHorariosEntrada,
-  temTrabalhoNoturno,
-} from "@/lib/jornada/input-format";
+import { calcularDuracaoEntrada, formatarHorariosEntrada, temTrabalhoNoturno } from "@/lib/jornada/input-format";
 import {
   AUTO_FORMAT_KEY,
   HISTORY_PAGE_SIZE,
@@ -55,7 +39,7 @@ import {
   clearOwnHistory,
   deleteSelectedHistory,
   validateBatchSpreadsheet,
-  downloadBatchReportPdf
+  downloadBatchReportPdf,
 } from "./jornada-validation-form-model";
 export * from "./jornada-validation-form-model";
 import { JornadaValidationFormView } from "./jornada-validation-form-view";
@@ -79,8 +63,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
   const [batchValidarPeriodos, setBatchValidarPeriodos] = useState(true);
   const [batchValidarJornada, setBatchValidarJornada] = useState(true);
   const [batchValidarIntervalos, setBatchValidarIntervalos] = useState(true);
-  const [batchUsarHorariosAgrupados, setBatchUsarHorariosAgrupados] =
-    useState(false);
+  const [batchUsarHorariosAgrupados, setBatchUsarHorariosAgrupados] = useState(false);
   const [batchPdfDetalhado, setBatchPdfDetalhado] = useState(false);
   const [batchPdfError, setBatchPdfError] = useState<string | null>(null);
   const [isBatchPdfExporting, setIsBatchPdfExporting] = useState(false);
@@ -99,14 +82,8 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
   const sabadoHorarios = form.watch("sabadoHorarios");
   const autoFormatar = form.watch("autoFormatar");
   const interjornadaAtiva = form.watch("interjornadaAtiva");
-  const duracaoPrincipal = useMemo(
-    () => calcularDuracaoEntrada(horarios),
-    [horarios],
-  );
-  const duracaoSegundaJornada = useMemo(
-    () => calcularDuracaoEntrada(segundaJornadaHorarios ?? ""),
-    [segundaJornadaHorarios],
-  );
+  const duracaoPrincipal = useMemo(() => calcularDuracaoEntrada(horarios), [horarios]);
+  const duracaoSegundaJornada = useMemo(() => calcularDuracaoEntrada(segundaJornadaHorarios ?? ""), [segundaJornadaHorarios]);
   const ownExceptionsQuery = useQuery({
     queryKey: ["jornada", "excecoes", "mine"],
     queryFn: fetchOwnJornadaExceptions,
@@ -117,38 +94,24 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     return Boolean(
       normalized &&
         (ownExceptionsQuery.data ?? []).some(
-          (exception) =>
-            exception.active !== false &&
-            exception.horariosNormalizado === normalized &&
-            exception.sabadoNormalizado,
+          (exception) => exception.active !== false && exception.horariosNormalizado === normalized && exception.sabadoNormalizado,
         ),
     );
   };
-  const shouldValidateWithSaturday = (value: string) =>
-    isValidPrincipalEightHours(value) || hasAuthorizedSaturdayException(value);
-  const canShowSabado =
-    !interjornadaAtiva && shouldValidateWithSaturday(horarios);
+  const shouldValidateWithSaturday = (value: string) => isValidPrincipalEightHours(value) || hasAuthorizedSaturdayException(value);
+  const canShowSabado = !interjornadaAtiva && shouldValidateWithSaturday(horarios);
   const temJornadaNoturna = useMemo(
     () =>
       temTrabalhoNoturno(horarios) ||
-      (interjornadaAtiva &&
-        temTrabalhoNoturno(segundaJornadaHorarios ?? "")) ||
+      (interjornadaAtiva && temTrabalhoNoturno(segundaJornadaHorarios ?? "")) ||
       (canShowSabado && temTrabalhoNoturno(sabadoHorarios ?? "")),
-    [
-      canShowSabado,
-      horarios,
-      interjornadaAtiva,
-      sabadoHorarios,
-      segundaJornadaHorarios,
-    ],
+    [canShowSabado, horarios, interjornadaAtiva, sabadoHorarios, segundaJornadaHorarios],
   );
   const autoFormatStorageKey = getAutoFormatStorageKey(userId);
 
   useEffect(() => {
     try {
-      const stored =
-        window.localStorage.getItem(autoFormatStorageKey) ??
-        window.localStorage.getItem(AUTO_FORMAT_KEY);
+      const stored = window.localStorage.getItem(autoFormatStorageKey) ?? window.localStorage.getItem(AUTO_FORMAT_KEY);
       form.setValue("autoFormatar", stored !== "false");
     } catch {
       // A configuração padrão continua disponível quando o armazenamento está bloqueado.
@@ -172,55 +135,27 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     queryFn: fetchHistory,
     enabled: hasAccount,
   });
-  const historico = useMemo(
-    () => groupHistory(historicoQuery.data ?? []),
-    [historicoQuery.data],
-  );
-  const filteredHistorico = useMemo(
-    () =>
-      hideInvalidHistory
-        ? historico.filter((item) => item.valido)
-        : historico,
-    [hideInvalidHistory, historico],
-  );
-  const historyPageCount = Math.max(
-    1,
-    Math.ceil(filteredHistorico.length / HISTORY_PAGE_SIZE),
-  );
+  const historico = useMemo(() => groupHistory(historicoQuery.data ?? []), [historicoQuery.data]);
+  const filteredHistorico = useMemo(() => (hideInvalidHistory ? historico.filter((item) => item.valido) : historico), [hideInvalidHistory, historico]);
+  const historyPageCount = Math.max(1, Math.ceil(filteredHistorico.length / HISTORY_PAGE_SIZE));
   const visibleHistorico = useMemo(
-    () =>
-      filteredHistorico.slice(
-        (historyPage - 1) * HISTORY_PAGE_SIZE,
-        historyPage * HISTORY_PAGE_SIZE,
-      ),
+    () => filteredHistorico.slice((historyPage - 1) * HISTORY_PAGE_SIZE, historyPage * HISTORY_PAGE_SIZE),
     [filteredHistorico, historyPage],
   );
   const selectedSet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
-  const selectedItemCount = historico.filter((item) =>
-    selectedSet.has(item.key),
-  ).length;
-  const selectedValidCount = historico.filter(
-    (item) => item.valido && selectedSet.has(item.key),
-  ).length;
+  const selectedItemCount = historico.filter((item) => selectedSet.has(item.key)).length;
+  const selectedValidCount = historico.filter((item) => item.valido && selectedSet.has(item.key)).length;
   const selectedErrorCount = selectedItemCount - selectedValidCount;
-  const selectionMode =
-    selectedItemCount === 0
-      ? null
-      : selectedValidCount === selectedItemCount
-      ? "valid"
-      : "invalid";
+  const selectionMode = selectedItemCount === 0 ? null : selectedValidCount === selectedItemCount ? "valid" : "invalid";
   const bulkSelectionMode =
     selectionMode ??
     (visibleHistorico.length > 0 && visibleHistorico.every((item) => item.valido)
       ? "valid"
-      : visibleHistorico.length > 0 &&
-        visibleHistorico.every((item) => !item.valido)
-      ? "invalid"
-      : null);
+      : visibleHistorico.length > 0 && visibleHistorico.every((item) => !item.valido)
+        ? "invalid"
+        : null);
   const selectedHistoryIds = useMemo(() => {
-    const ids = historico
-      .filter((item) => selectedSet.has(item.key))
-      .flatMap((item) => item.ids);
+    const ids = historico.filter((item) => selectedSet.has(item.key)).flatMap((item) => item.ids);
     return [...new Set(ids)];
   }, [historico, selectedSet]);
   const selectableVisibleHistorico = useMemo(() => {
@@ -232,9 +167,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     }
     return [];
   }, [bulkSelectionMode, visibleHistorico]);
-  const allVisibleSelected =
-    selectableVisibleHistorico.length > 0 &&
-    selectableVisibleHistorico.every((item) => selectedSet.has(item.key));
+  const allVisibleSelected = selectableVisibleHistorico.length > 0 && selectableVisibleHistorico.every((item) => selectedSet.has(item.key));
   const totalValidCount = historico.filter((item) => item.valido).length;
   const totalErrorCount = historico.length - totalValidCount;
 
@@ -244,9 +177,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     }
   }, [historyPage, historyPageCount]);
 
-  function formatField(
-    field: "horarios" | "segundaJornadaHorarios" | "sabadoHorarios",
-  ) {
+  function formatField(field: "horarios" | "segundaJornadaHorarios" | "sabadoHorarios") {
     if (!form.getValues("autoFormatar")) return;
     form.setValue(field, formatarHorariosEntrada(form.getValues(field) ?? ""), {
       shouldDirty: true,
@@ -258,12 +189,8 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     if (!bulkSelectionMode) return;
 
     if (allVisibleSelected) {
-      const visibleKeys = new Set(
-        selectableVisibleHistorico.map((item) => item.key),
-      );
-      setSelectedKeys((current) =>
-        current.filter((key) => !visibleKeys.has(key)),
-      );
+      const visibleKeys = new Set(selectableVisibleHistorico.map((item) => item.key));
+      setSelectedKeys((current) => current.filter((key) => !visibleKeys.has(key)));
       setPdfPeopleByKey((current) => {
         const next = { ...current };
         visibleKeys.forEach((key) => {
@@ -274,12 +201,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
       return;
     }
 
-    setSelectedKeys((current) => [
-      ...new Set([
-        ...current,
-        ...selectableVisibleHistorico.map((item) => item.key),
-      ]),
-    ]);
+    setSelectedKeys((current) => [...new Set([...current, ...selectableVisibleHistorico.map((item) => item.key)])]);
     setPdfPeopleByKey((current) => {
       const next = { ...current };
       selectableVisibleHistorico.forEach((item) => {
@@ -292,14 +214,10 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
   }
 
   function toggleOne(item: HistoryItem) {
-    if (
-      selectionMode === "valid" && !item.valido && !selectedSet.has(item.key)
-    ) {
+    if (selectionMode === "valid" && !item.valido && !selectedSet.has(item.key)) {
       return;
     }
-    if (
-      selectionMode === "invalid" && item.valido && !selectedSet.has(item.key)
-    ) {
+    if (selectionMode === "invalid" && item.valido && !selectedSet.has(item.key)) {
       return;
     }
 
@@ -349,17 +267,10 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     });
   }
 
-  function updatePdfPerson(
-    itemKey: string,
-    personId: string,
-    field: keyof Omit<PdfPerson, "localId">,
-    value: string,
-  ) {
+  function updatePdfPerson(itemKey: string, personId: string, field: keyof Omit<PdfPerson, "localId">, value: string) {
     setPdfPeopleByKey((current) => ({
       ...current,
-      [itemKey]: (current[itemKey] ?? [createPdfPerson()]).map((person) =>
-        person.localId === personId ? { ...person, [field]: value } : person,
-      ),
+      [itemKey]: (current[itemKey] ?? [createPdfPerson()]).map((person) => (person.localId === personId ? { ...person, [field]: value } : person)),
     }));
   }
 
@@ -367,9 +278,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     setExportError(null);
     setIsExporting(true);
     try {
-      const selectedItems = historico.filter(
-        (item) => selectedSet.has(item.key) && item.valido,
-      );
+      const selectedItems = historico.filter((item) => selectedSet.has(item.key) && item.valido);
       const entries = selectedItems.flatMap((item) =>
         (pdfPeopleByKey[item.key] ?? []).map((person) => ({
           ids: item.ids,
@@ -379,18 +288,13 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
         })),
       );
 
-      if (
-        entries.length === 0 ||
-        entries.some((entry) => !entry.nome || !entry.dataAlteracao)
-      ) {
+      if (entries.length === 0 || entries.some((entry) => !entry.nome || !entry.dataAlteracao)) {
         throw new Error("Informe nome e data de alteração para gerar o PDF.");
       }
 
       await downloadPdf(entries, sessionRequest.current.signal);
     } catch (exception) {
-      setExportError(
-        clientErrorMessage(exception, "Falha ao exportar PDF"),
-      );
+      setExportError(clientErrorMessage(exception, "Falha ao exportar PDF"));
     } finally {
       setIsExporting(false);
     }
@@ -403,22 +307,20 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
         ? {
             modo: "interjornada",
             horarios: horariosFormatados,
-            horarios2: formatarHorariosEntrada(
-              values.segundaJornadaHorarios ?? "",
-            ),
+            horarios2: formatarHorariosEntrada(values.segundaJornadaHorarios ?? ""),
             validarInterjornada: true,
           }
         : shouldValidateWithSaturday(horariosFormatados)
-        ? {
-            modo: "sabado-combinado",
-            horarios: horariosFormatados,
-            horarios2: formatarHorariosEntrada(values.sabadoHorarios ?? ""),
-            validarInterjornada: false,
-          }
-        : {
-            modo: "simples",
-            horarios: horariosFormatados,
-          };
+          ? {
+              modo: "sabado-combinado",
+              horarios: horariosFormatados,
+              horarios2: formatarHorariosEntrada(values.sabadoHorarios ?? ""),
+              validarInterjornada: false,
+            }
+          : {
+              modo: "simples",
+              horarios: horariosFormatados,
+            };
 
       const body = JSON.stringify(payload);
       if (hasAccount && payload.modo !== "simples" && pendingPair.current?.body !== body) {
@@ -449,8 +351,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
   });
 
   const batchMutation = useMutation({
-    mutationFn: (values: Parameters<typeof validateBatchSpreadsheet>[0]) =>
-      validateBatchSpreadsheet(values, sessionRequest.current.signal),
+    mutationFn: (values: Parameters<typeof validateBatchSpreadsheet>[0]) => validateBatchSpreadsheet(values, sessionRequest.current.signal),
   });
 
   function submitBatchValidation() {
@@ -472,31 +373,26 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     setBatchPdfError(null);
     setIsBatchPdfExporting(true);
     try {
-      await downloadBatchReportPdf({
-        file: batchFile,
-        validarPeriodos: batchValidarPeriodos,
-        validarJornada: batchValidarJornada,
-        validarIntervalos: batchValidarIntervalos,
-        usarHorariosAgrupados: batchUsarHorariosAgrupados,
-        pdfDetalhado: batchPdfDetalhado,
-      }, sessionRequest.current.signal);
-    } catch (exception) {
-      setBatchPdfError(
-        exception instanceof Error
-          ? exception.message
-          : "Falha ao gerar relatório PDF",
+      await downloadBatchReportPdf(
+        {
+          file: batchFile,
+          validarPeriodos: batchValidarPeriodos,
+          validarJornada: batchValidarJornada,
+          validarIntervalos: batchValidarIntervalos,
+          usarHorariosAgrupados: batchUsarHorariosAgrupados,
+          pdfDetalhado: batchPdfDetalhado,
+        },
+        sessionRequest.current.signal,
       );
+    } catch (exception) {
+      setBatchPdfError(exception instanceof Error ? exception.message : "Falha ao gerar relatório PDF");
     } finally {
       setIsBatchPdfExporting(false);
     }
   }
 
   function submitValidation(values: FormValues) {
-    if (
-      !values.interjornadaAtiva &&
-      shouldValidateWithSaturday(values.horarios) &&
-      !values.sabadoHorarios?.trim()
-    ) {
+    if (!values.interjornadaAtiva && shouldValidateWithSaturday(values.horarios) && !values.sabadoHorarios?.trim()) {
       form.setError("sabadoHorarios", {
         type: "manual",
         message: "Digite a jornada de sábado com exatamente 04:00.",
@@ -510,8 +406,7 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     mutationFn: clearOwnHistory,
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: historyQueryKey });
-      const previousHistory =
-        queryClient.getQueryData<HistoryRecord[]>(historyQueryKey);
+      const previousHistory = queryClient.getQueryData<HistoryRecord[]>(historyQueryKey);
 
       queryClient.setQueryData<HistoryRecord[]>(historyQueryKey, []);
       setSelectedKeys([]);
@@ -533,21 +428,12 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     mutationFn: deleteSelectedHistory,
     onMutate: async (ids) => {
       await queryClient.cancelQueries({ queryKey: historyQueryKey });
-      const previousHistory =
-        queryClient.getQueryData<HistoryRecord[]>(historyQueryKey);
+      const previousHistory = queryClient.getQueryData<HistoryRecord[]>(historyQueryKey);
       const idSet = new Set(ids);
-      const keysToRemove = new Set(
-        historico
-          .filter((item) => item.ids.some((id) => idSet.has(id)))
-          .map((item) => item.key),
-      );
+      const keysToRemove = new Set(historico.filter((item) => item.ids.some((id) => idSet.has(id))).map((item) => item.key));
 
-      queryClient.setQueryData<HistoryRecord[]>(historyQueryKey, (current) =>
-        (current ?? []).filter((record) => !idSet.has(record.id)),
-      );
-      setSelectedKeys((current) =>
-        current.filter((key) => !keysToRemove.has(key)),
-      );
+      queryClient.setQueryData<HistoryRecord[]>(historyQueryKey, (current) => (current ?? []).filter((record) => !idSet.has(record.id)));
+      setSelectedKeys((current) => current.filter((key) => !keysToRemove.has(key)));
       setPdfPeopleByKey((current) => {
         const next = { ...current };
         keysToRemove.forEach((key) => {
@@ -585,7 +471,97 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     .sort(([, left], [, right]) => right - left)
     .slice(0, 6);
 
-    return { AlertTriangle, CheckCircle2, Clock3, Download, FileSpreadsheet, History, INTERJORNADA_HELP_TEXT, Link, Loader2, ResultCard, RotateCcw, TableProperties, Trash2, Upload, addPdfPerson, allVisibleSelected, autoFormatar, autoFormatarField, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, bulkSelectionMode, canShowSabado, clearHistoryMutation, createPdfPerson, duracaoPrincipal, duracaoSegundaJornada, exportError, exportSelected, filteredHistorico, form, formatDate, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, getPrimaryMessage, getSecondaryMessages, hasAccount, hideInvalidHistory, historico, historicoQuery, historyPage, historyPageCount, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, isExporting, joinCodigos, mutation, pdfPeopleByKey, removePdfPerson, sabadoField, segundaJornadaField, selectableVisibleHistorico, selectedDeleteMutation, selectedErrorCount, selectedHistoryIds, selectedItemCount, selectedSet, selectedValidCount, selectionMode, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, setHideInvalidHistory, setHistoryPage, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna, toggleAllVisible, toggleOne, totalErrorCount, totalValidCount, updatePdfPerson, visibleHistorico };
+  return {
+    AlertTriangle,
+    CheckCircle2,
+    Clock3,
+    Download,
+    FileSpreadsheet,
+    History,
+    INTERJORNADA_HELP_TEXT,
+    Link,
+    Loader2,
+    ResultCard,
+    RotateCcw,
+    TableProperties,
+    Trash2,
+    Upload,
+    addPdfPerson,
+    allVisibleSelected,
+    autoFormatar,
+    autoFormatarField,
+    batchFile,
+    batchMutation,
+    batchPdfDetalhado,
+    batchPdfError,
+    batchRepeated,
+    batchTopErrors,
+    batchUsarHorariosAgrupados,
+    batchValidarIntervalos,
+    batchValidarJornada,
+    batchValidarPeriodos,
+    bulkSelectionMode,
+    canShowSabado,
+    clearHistoryMutation,
+    createPdfPerson,
+    duracaoPrincipal,
+    duracaoSegundaJornada,
+    exportError,
+    exportSelected,
+    filteredHistorico,
+    form,
+    formatDate,
+    formatField,
+    getCombinedMonthlyHours,
+    getCombinedWeeklyHours,
+    getPrimaryMessage,
+    getSecondaryMessages,
+    hasAccount,
+    hideInvalidHistory,
+    historico,
+    historicoQuery,
+    historyPage,
+    historyPageCount,
+    horariosField,
+    interjornadaAtiva,
+    isBatchPdfExporting,
+    isCombinedResponse,
+    isExporting,
+    joinCodigos,
+    mutation,
+    pdfPeopleByKey,
+    removePdfPerson,
+    sabadoField,
+    segundaJornadaField,
+    selectableVisibleHistorico,
+    selectedDeleteMutation,
+    selectedErrorCount,
+    selectedHistoryIds,
+    selectedItemCount,
+    selectedSet,
+    selectedValidCount,
+    selectionMode,
+    setBatchFile,
+    setBatchPdfDetalhado,
+    setBatchPdfError,
+    setBatchUsarHorariosAgrupados,
+    setBatchValidarIntervalos,
+    setBatchValidarJornada,
+    setBatchValidarPeriodos,
+    setHideInvalidHistory,
+    setHistoryPage,
+    submitBatchPdfExport,
+    submitBatchValidation,
+    submitValidation,
+    sumDurations,
+    temJornadaNoturna,
+    toggleAllVisible,
+    toggleOne,
+    totalErrorCount,
+    totalValidCount,
+    updatePdfPerson,
+    visibleHistorico,
+  };
 }
 
 function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJornadaValidationFormController>[0] & { onClear: () => void }) {
@@ -594,9 +570,5 @@ function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJo
 
 export function JornadaValidationForm(props: Parameters<typeof useJornadaValidationFormController>[0]) {
   const [session, setSession] = useState(0);
-  return <JornadaValidationSession
-    key={session}
-    {...props}
-    onClear={() => setSession((value) => value + 1)}
-  />;
+  return <JornadaValidationSession key={session} {...props} onClear={() => setSession((value) => value + 1)} />;
 }

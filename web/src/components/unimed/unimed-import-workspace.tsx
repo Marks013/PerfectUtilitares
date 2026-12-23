@@ -25,10 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  bytesLabel,
-  errorMessagesFromBody,
-} from "@/components/unimed/form-utils";
+import { bytesLabel, errorMessagesFromBody } from "@/components/unimed/form-utils";
 import {
   MAX_FILES,
   MAX_FILE_BYTES,
@@ -42,7 +39,7 @@ import {
   mergeFiles,
   selectedMonthLabel,
   FileGroup,
-  SummaryMetric
+  SummaryMetric,
 } from "./unimed-import-workspace-model";
 export * from "./unimed-import-workspace-model";
 import { UnimedImportWorkspaceView } from "./unimed-import-workspace-view";
@@ -59,8 +56,7 @@ export function useUnimedImportWorkspaceController() {
   const [invoiceFiles, setInvoiceFiles] = useState<File[]>([]);
   const [addressFiles, setAddressFiles] = useState<File[]>([]);
   const [payrollLoanFiles, setPayrollLoanFiles] = useState<File[]>([]);
-  const [confirmationTarget, setConfirmationTarget] =
-    useState<ConfirmationTarget | null>(null);
+  const [confirmationTarget, setConfirmationTarget] = useState<ConfirmationTarget | null>(null);
   const [state, setState] = useState<ImportState>({
     status: "idle",
     progress: 0,
@@ -70,21 +66,12 @@ export function useUnimedImportWorkspaceController() {
     progress: 0,
   });
 
-  const baseFiles = useMemo(
-    () => [...beneficiaryFiles, ...invoiceFiles, ...addressFiles],
-    [beneficiaryFiles, invoiceFiles, addressFiles],
-  );
-  const baseBytes = useMemo(
-    () => baseFiles.reduce((total, file) => total + file.size, 0),
-    [baseFiles],
-  );
+  const baseFiles = useMemo(() => [...beneficiaryFiles, ...invoiceFiles, ...addressFiles], [beneficiaryFiles, invoiceFiles, addressFiles]);
+  const baseBytes = useMemo(() => baseFiles.reduce((total, file) => total + file.size, 0), [baseFiles]);
   const payrollLoanBytes = payrollLoanFiles[0]?.size ?? 0;
   const csvCount = beneficiaryFiles.length + invoiceFiles.length;
-  const isBaseBusy =
-    state.status === "uploading" || state.status === "processing";
-  const isPayrollLoanBusy =
-    payrollLoanState.status === "uploading" ||
-    payrollLoanState.status === "processing";
+  const isBaseBusy = state.status === "uploading" || state.status === "processing";
+  const isPayrollLoanBusy = payrollLoanState.status === "uploading" || payrollLoanState.status === "processing";
   const isBusy = isBaseBusy || isPayrollLoanBusy;
 
   const selectedBaseSources = useMemo(() => {
@@ -144,16 +131,10 @@ export function useUnimedImportWorkspaceController() {
     if (addressFiles.length > 1) {
       messages.push("Selecione no máximo uma planilha XLSX de endereços.");
     }
-    if (
-      [...beneficiaryFiles, ...invoiceFiles].some(
-        (file) => !file.name.toLowerCase().endsWith(".csv"),
-      )
-    ) {
+    if ([...beneficiaryFiles, ...invoiceFiles].some((file) => !file.name.toLowerCase().endsWith(".csv"))) {
       messages.push("Beneficiários e faturas aceitam somente arquivos CSV.");
     }
-    if (
-      addressFiles.some((file) => !file.name.toLowerCase().endsWith(".xlsx"))
-    ) {
+    if (addressFiles.some((file) => !file.name.toLowerCase().endsWith(".xlsx"))) {
       messages.push("Endereços aceitam somente uma planilha XLSX.");
     }
     if (csvCount > MAX_FILES) {
@@ -175,11 +156,7 @@ export function useUnimedImportWorkspaceController() {
     if (payrollLoanFiles.length !== 1) {
       messages.push("Selecione uma planilha XLSX de empréstimo consignado.");
     }
-    if (
-      payrollLoanFiles.some(
-        (file) => !file.name.toLowerCase().endsWith(".xlsx"),
-      )
-    ) {
+    if (payrollLoanFiles.some((file) => !file.name.toLowerCase().endsWith(".xlsx"))) {
       messages.push("Empréstimo consignado aceita somente planilha XLSX.");
     }
     if (payrollLoanFiles.some((file) => file.size > MAX_FILE_BYTES)) {
@@ -189,10 +166,7 @@ export function useUnimedImportWorkspaceController() {
   }
 
   function requestConfirmation(target: ConfirmationTarget) {
-    const messages =
-      target === "base"
-        ? validateBaseSelection()
-        : validatePayrollLoanSelection();
+    const messages = target === "base" ? validateBaseSelection() : validatePayrollLoanSelection();
     if (messages.length > 0) {
       if (target === "base") {
         setState({ status: "error", progress: 0, messages });
@@ -236,10 +210,7 @@ export function useUnimedImportWorkspaceController() {
 
     request.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable) return;
-      const progress = Math.min(
-        99,
-        Math.round((event.loaded / event.total) * 100),
-      );
+      const progress = Math.min(99, Math.round((event.loaded / event.total) * 100));
       setState({ status: "uploading", progress });
     });
     request.upload.addEventListener("load", () => {
@@ -255,12 +226,7 @@ export function useUnimedImportWorkspaceController() {
       requestRef.current = null;
       releaseBaseFiles();
 
-      if (
-        request.status >= 200 &&
-        request.status < 300 &&
-        body &&
-        "import" in body
-      ) {
+      if (request.status >= 200 && request.status < 300 && body && "import" in body) {
         setState({
           status: "success",
           progress: 100,
@@ -272,10 +238,7 @@ export function useUnimedImportWorkspaceController() {
       setState({
         status: "error",
         progress: 0,
-        messages: errorMessagesFromBody(
-          body && "error" in body ? body : null,
-          "Não foi possível validar e publicar esta importação.",
-        ),
+        messages: errorMessagesFromBody(body && "error" in body ? body : null, "Não foi possível validar e publicar esta importação."),
       });
     });
     request.addEventListener("error", () => {
@@ -284,9 +247,7 @@ export function useUnimedImportWorkspaceController() {
       setState({
         status: "error",
         progress: 0,
-        messages: [
-          "Falha de conexão durante a importação. Selecione os arquivos novamente.",
-        ],
+        messages: ["Falha de conexão durante a importação. Selecione os arquivos novamente."],
       });
     });
     request.addEventListener("abort", () => {
@@ -333,12 +294,7 @@ export function useUnimedImportWorkspaceController() {
       payrollLoanRequestRef.current = null;
       releasePayrollLoanFile();
 
-      if (
-        request.status >= 200 &&
-        request.status < 300 &&
-        body &&
-        "import" in body
-      ) {
+      if (request.status >= 200 && request.status < 300 && body && "import" in body) {
         setPayrollLoanState({
           status: "success",
           progress: 100,
@@ -350,10 +306,7 @@ export function useUnimedImportWorkspaceController() {
       setPayrollLoanState({
         status: "error",
         progress: 0,
-        messages: errorMessagesFromBody(
-          body && "error" in body ? body : null,
-          "Não foi possível validar e importar os empréstimos consignados.",
-        ),
+        messages: errorMessagesFromBody(body && "error" in body ? body : null, "Não foi possível validar e importar os empréstimos consignados."),
       });
     });
     request.addEventListener("error", () => {
@@ -362,9 +315,7 @@ export function useUnimedImportWorkspaceController() {
       setPayrollLoanState({
         status: "error",
         progress: 0,
-        messages: [
-          "Falha de conexão durante a importação. Selecione a planilha novamente.",
-        ],
+        messages: ["Falha de conexão durante a importação. Selecione a planilha novamente."],
       });
     });
     request.addEventListener("abort", () => {
@@ -374,7 +325,64 @@ export function useUnimedImportWorkspaceController() {
     request.send(data);
   }
 
-    return { AlertCircle, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Archive, CalendarDays, CheckCircle2, Database, FileGroup, FileSpreadsheet, FileText, Loader2, LockKeyhole, RotateCcw, ShieldCheck, SummaryMetric, UsersRound, addressFiles, addressInputRef, baseBytes, baseFiles, beneficiaryFiles, beneficiaryInputRef, bytesLabel, competency, confirmationTarget, fileKey, invoiceFiles, invoiceInputRef, isBusy, isPayrollLoanBusy, mergeFiles, payrollLoanBytes, payrollLoanFiles, payrollLoanInputRef, payrollLoanState, publishBase, publishPayrollLoan, requestConfirmation, reset, selectedBaseSources, selectedMonthLabel, setAddressFiles, setBeneficiaryFiles, setCompetency, setConfirmationTarget, setInvoiceFiles, setPayrollLoanFiles, setPayrollLoanState, setState, state };
+  return {
+    AlertCircle,
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    Archive,
+    CalendarDays,
+    CheckCircle2,
+    Database,
+    FileGroup,
+    FileSpreadsheet,
+    FileText,
+    Loader2,
+    LockKeyhole,
+    RotateCcw,
+    ShieldCheck,
+    SummaryMetric,
+    UsersRound,
+    addressFiles,
+    addressInputRef,
+    baseBytes,
+    baseFiles,
+    beneficiaryFiles,
+    beneficiaryInputRef,
+    bytesLabel,
+    competency,
+    confirmationTarget,
+    fileKey,
+    invoiceFiles,
+    invoiceInputRef,
+    isBusy,
+    isPayrollLoanBusy,
+    mergeFiles,
+    payrollLoanBytes,
+    payrollLoanFiles,
+    payrollLoanInputRef,
+    payrollLoanState,
+    publishBase,
+    publishPayrollLoan,
+    requestConfirmation,
+    reset,
+    selectedBaseSources,
+    selectedMonthLabel,
+    setAddressFiles,
+    setBeneficiaryFiles,
+    setCompetency,
+    setConfirmationTarget,
+    setInvoiceFiles,
+    setPayrollLoanFiles,
+    setPayrollLoanState,
+    setState,
+    state,
+  };
 }
 
 export function UnimedImportWorkspace() {

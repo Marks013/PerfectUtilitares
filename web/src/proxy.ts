@@ -32,9 +32,7 @@ function keepsRequestType(request: NextRequest) {
 
 function requestIdFor(request: NextRequest) {
   const received = request.headers.get("x-request-id")?.trim();
-  return received && REQUEST_ID_PATTERN.test(received)
-    ? received
-    : crypto.randomUUID();
+  return received && REQUEST_ID_PATTERN.test(received) ? received : crypto.randomUUID();
 }
 
 function nonce() {
@@ -43,8 +41,7 @@ function nonce() {
 }
 
 function contentSecurityPolicy(value: string) {
-  const developmentEval =
-    process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
+  const developmentEval = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
 
   return [
     "default-src 'self'",
@@ -73,14 +70,15 @@ export function proxy(request: NextRequest) {
   requestHeaders.set("x-request-id", requestId);
 
   const pathname = request.nextUrl.pathname;
-  const disabled = !isEventsEnabled() && isEventsPath(pathname)
-    ? NextResponse.json(
-        { error: "O módulo Eventos está temporariamente desativado.", code: "EVENTS_DISABLED" },
-        { status: 503, headers: { "Cache-Control": "no-store" } },
-      )
-    : isReajusteSalarialPath(pathname)
-      ? reajusteDisabledResponse()
-      : null;
+  const disabled =
+    !isEventsEnabled() && isEventsPath(pathname)
+      ? NextResponse.json(
+          { error: "O módulo Eventos está temporariamente desativado.", code: "EVENTS_DISABLED" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        )
+      : isReajusteSalarialPath(pathname)
+        ? reajusteDisabledResponse()
+        : null;
   const response = disabled ?? NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("x-request-id", requestId);

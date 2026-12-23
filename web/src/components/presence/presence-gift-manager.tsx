@@ -1,19 +1,7 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import {
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  EyeOff,
-  FolderOpen,
-  Gift,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, FolderOpen, Gift, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { type SubmitEvent, useRef, useState } from "react";
 import {
   AlertDialog,
@@ -26,11 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import {
-  type PresenceEventDetail,
-  type PresenceGiftAdmin,
-  presenceApi,
-} from "./presence-admin-model";
+import { type PresenceEventDetail, type PresenceGiftAdmin, presenceApi } from "./presence-admin-model";
 import styles from "./presence-gift-manager.module.css";
 
 const categoryEmojiOptions = [
@@ -123,20 +107,16 @@ const giftEmojiOptions = [
 
 type GiftCategory = PresenceEventDetail["giftCategories"][number];
 
-function IconSelect({
-  value,
-  options,
-}: {
-  value: string;
-  options: ReadonlyArray<readonly [string, string]>;
-}) {
+function IconSelect({ value, options }: { value: string; options: ReadonlyArray<readonly [string, string]> }) {
   return (
     <label className={styles.field}>
       Ícone
       <select name="emoji" defaultValue={value}>
         {!options.some(([icon]) => icon === value) && <option value={value}>{value}</option>}
         {options.map(([icon, label]) => (
-          <option key={icon} value={icon}>{icon} {label}</option>
+          <option key={icon} value={icon}>
+            {icon} {label}
+          </option>
         ))}
       </select>
     </label>
@@ -145,7 +125,9 @@ function IconSelect({
 
 function CategoryOptions({ categories }: { categories: GiftCategory[] }) {
   return categories.map((category) => (
-    <option key={category.id} value={category.id}>{category.emoji} {category.name}</option>
+    <option key={category.id} value={category.id}>
+      {category.emoji} {category.name}
+    </option>
   ));
 }
 
@@ -196,15 +178,17 @@ function GiftForm({
           <select name="reservation" defaultValue={gift ? "KEEP" : "AVAILABLE"}>
             {gift && (
               <option value="KEEP">
-                {gift.reservedCount === 1 && gift.reservedByGuest
-                  ? `Manter escolha de ${gift.reservedByGuest.name}`
-                  : "Manter situação atual"}
+                {gift.reservedCount === 1 && gift.reservedByGuest ? `Manter escolha de ${gift.reservedByGuest.name}` : "Manter situação atual"}
               </option>
             )}
             <option value="AVAILABLE">{gift?.reservedCount ? "Disponível (liberar todas as escolhas)" : "Disponível"}</option>
             <option value="MARKED">Marcar como já escolhido</option>
             <optgroup label="Vincular a uma pessoa">
-              {detail.guests.map((guest) => <option key={guest.id} value={`guest:${guest.id}`}>{guest.name}</option>)}
+              {detail.guests.map((guest) => (
+                <option key={guest.id} value={`guest:${guest.id}`}>
+                  {guest.name}
+                </option>
+              ))}
             </optgroup>
           </select>
         </label>
@@ -218,7 +202,9 @@ function GiftForm({
         </label>
       </fieldset>
       <div className={styles.actions}>
-        <button type="button" className={styles.button} onClick={onCancel} disabled={busy}>Cancelar</button>
+        <button type="button" className={styles.button} onClick={onCancel} disabled={busy}>
+          Cancelar
+        </button>
         <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={busy}>
           {saving ? "Salvando…" : gift ? "Salvar presente" : "Adicionar presente"}
         </button>
@@ -275,15 +261,14 @@ function ConfirmAction({
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{action} {title}?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {action} {title}?
+          </AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel className={styles.button}>Cancelar</AlertDialogCancel>
-          <AlertDialogAction
-            className={`${styles.button} ${action === "Excluir" ? styles.danger : styles.primary}`}
-            onClick={onConfirm}
-          >
+          <AlertDialogAction className={`${styles.button} ${action === "Excluir" ? styles.danger : styles.primary}`} onClick={onConfirm}>
             {action}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -303,9 +288,7 @@ function giftIsAvailable(gift: PresenceGiftAdmin) {
 function giftPayload(data: FormData) {
   const reservation = String(data.get("reservation") ?? "AVAILABLE");
   const parsedQuantity = Number(data.get("quantity") ?? 1);
-  const quantity = Number.isFinite(parsedQuantity) && parsedQuantity >= 1
-    ? Math.min(9999, Math.trunc(parsedQuantity))
-    : 1;
+  const quantity = Number.isFinite(parsedQuantity) && parsedQuantity >= 1 ? Math.min(9999, Math.trunc(parsedQuantity)) : 1;
   return {
     categoryId: String(data.get("categoryId") ?? "") || null,
     emoji: String(data.get("emoji") ?? "🎁") || "🎁",
@@ -313,10 +296,12 @@ function giftPayload(data: FormData) {
     description: String(data.get("description") ?? ""),
     externalUrl: String(data.get("externalUrl") ?? "") || null,
     quantity: data.get("availability") === "UNLIMITED" ? null : quantity,
-    ...(reservation === "KEEP" ? {} : {
-      reservedManually: reservation === "MARKED",
-      reservedByGuestId: reservation.startsWith("guest:") ? reservation.slice(6) : null,
-    }),
+    ...(reservation === "KEEP"
+      ? {}
+      : {
+          reservedManually: reservation === "MARKED",
+          reservedByGuestId: reservation.startsWith("guest:") ? reservation.slice(6) : null,
+        }),
   };
 }
 
@@ -421,7 +406,7 @@ export function PresenceGiftManager({
     const peers = detail.gifts.filter((item) => item.categoryId === gift.categoryId);
     const target = peers[peers.findIndex((item) => item.id === gift.id) + delta];
     if (!target) return;
-    const orderedIds = detail.gifts.map(({ id }) => id === gift.id ? target.id : id === target.id ? gift.id : id);
+    const orderedIds = detail.gifts.map(({ id }) => (id === gift.id ? target.id : id === target.id ? gift.id : id));
     void run("gift-order", giftUrl, "PATCH", "Ordem dos presentes atualizada.", { orderedIds });
   }
 
@@ -436,27 +421,21 @@ export function PresenceGiftManager({
   const hasFilters = Boolean(normalizedQuery) || statusFilter !== "ALL" || categoryFilter !== "ALL";
   const filteredGifts = detail.gifts.filter((gift) => {
     const matchesQuery =
-      !normalizedQuery ||
-      normalizeSearch(gift.title).includes(normalizedQuery) ||
-      normalizeSearch(gift.description ?? "").includes(normalizedQuery);
+      !normalizedQuery || normalizeSearch(gift.title).includes(normalizedQuery) || normalizeSearch(gift.description ?? "").includes(normalizedQuery);
     const matchesStatus =
       statusFilter === "ALL" ||
       (statusFilter === "AVAILABLE" && giftIsAvailable(gift)) ||
       (statusFilter === "RESERVED" && gift.reservedCount > 0) ||
       (statusFilter === "HIDDEN" && !gift.active);
-    const matchesCategory =
-      categoryFilter === "ALL" ||
-      (categoryFilter === "UNCATEGORIZED" && !gift.categoryId) ||
-      gift.categoryId === categoryFilter;
+    const matchesCategory = categoryFilter === "ALL" || (categoryFilter === "UNCATEGORIZED" && !gift.categoryId) || gift.categoryId === categoryFilter;
     return matchesQuery && matchesStatus && matchesCategory;
   });
-  const groups = [
-    ...detail.giftCategories.map(({ id, emoji, name }) => ({ id, emoji, name })),
-    { id: null, emoji: "", name: "Sem categoria" },
-  ].map((group) => ({
-    ...group,
-    gifts: filteredGifts.filter((gift) => gift.categoryId === group.id),
-  })).filter((group) => group.gifts.length > 0);
+  const groups = [...detail.giftCategories.map(({ id, emoji, name }) => ({ id, emoji, name })), { id: null, emoji: "", name: "Sem categoria" }]
+    .map((group) => ({
+      ...group,
+      gifts: filteredGifts.filter((gift) => gift.categoryId === group.id),
+    }))
+    .filter((group) => group.gifts.length > 0);
   const available = detail.gifts.filter(giftIsAvailable).length;
   const reserved = detail.gifts.reduce((total, gift) => total + gift.reservedCount, 0);
 
@@ -471,7 +450,9 @@ export function PresenceGiftManager({
           <IconSelect options={categoryEmojiOptions} value={category?.emoji ?? "🏠"} />
         </fieldset>
         <div className={styles.actions}>
-          <button type="button" className={styles.button} disabled={Boolean(busy)} onClick={closeCategoryEditor}>Cancelar</button>
+          <button type="button" className={styles.button} disabled={Boolean(busy)} onClick={closeCategoryEditor}>
+            Cancelar
+          </button>
           <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={Boolean(busy)}>
             {busy === (category?.id ?? "new-category") ? "Salvando…" : category ? "Salvar categoria" : "Criar categoria"}
           </button>
@@ -484,17 +465,31 @@ export function PresenceGiftManager({
     <section className={styles.manager} aria-label="Lista de presentes">
       <header className={styles.header}>
         <div className={styles.heading}>
-          <span className={styles.headingIcon}><Gift aria-hidden="true" /></span>
+          <span className={styles.headingIcon}>
+            <Gift aria-hidden="true" />
+          </span>
           <div>
             <h2>Lista de presentes</h2>
             <p className={styles.counts}>
-              <span>{detail.gifts.length} {detail.gifts.length === 1 ? "presente" : "presentes"}</span>
-              <span>{available} {available === 1 ? "item disponível" : "itens disponíveis"}</span>
-              <span>{reserved} {reserved === 1 ? "escolha" : "escolhas"}</span>
+              <span>
+                {detail.gifts.length} {detail.gifts.length === 1 ? "presente" : "presentes"}
+              </span>
+              <span>
+                {available} {available === 1 ? "item disponível" : "itens disponíveis"}
+              </span>
+              <span>
+                {reserved} {reserved === 1 ? "escolha" : "escolhas"}
+              </span>
             </p>
           </div>
         </div>
-        <button type="button" className={`${styles.button} ${styles.primary}`} aria-expanded={giftEditor === "new"} disabled={Boolean(busy)} onClick={(event) => giftEditor === "new" ? closeGiftEditor() : openGiftEditor("new", event.currentTarget)}>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.primary}`}
+          aria-expanded={giftEditor === "new"}
+          disabled={Boolean(busy)}
+          onClick={(event) => (giftEditor === "new" ? closeGiftEditor() : openGiftEditor("new", event.currentTarget))}
+        >
           <Plus aria-hidden="true" /> Novo presente
         </button>
       </header>
@@ -511,7 +506,13 @@ export function PresenceGiftManager({
           <ChevronDown className={styles.chevron} aria-hidden="true" />
         </summary>
         <div className={styles.categoryList}>
-          <button type="button" className={styles.button} aria-expanded={categoryEditor === "new"} disabled={Boolean(busy)} onClick={(event) => toggleCategoryEditor("new", event.currentTarget)}>
+          <button
+            type="button"
+            className={styles.button}
+            aria-expanded={categoryEditor === "new"}
+            disabled={Boolean(busy)}
+            onClick={(event) => toggleCategoryEditor("new", event.currentTarget)}
+          >
             <Plus aria-hidden="true" /> Nova categoria
           </button>
           {categoryEditor === "new" && categoryForm()}
@@ -519,18 +520,41 @@ export function PresenceGiftManager({
             <div key={category.id} className={styles.categoryItem}>
               <div className={styles.row}>
                 <div className={styles.itemIdentity}>
-                  <span className={styles.emoji} aria-hidden="true">{category.emoji}</span>
+                  <span className={styles.emoji} aria-hidden="true">
+                    {category.emoji}
+                  </span>
                   <div>
                     <p className={styles.itemName}>{category.name}</p>
-                    <p className={styles.detail}>{category._count.gifts} {category._count.gifts === 1 ? "presente" : "presentes"}</p>
+                    <p className={styles.detail}>
+                      {category._count.gifts} {category._count.gifts === 1 ? "presente" : "presentes"}
+                    </p>
                   </div>
                 </div>
                 <div className={styles.actions}>
-                  <ReorderButtons name={category.name} first={index === 0} last={index === detail.giftCategories.length - 1} disabled={Boolean(busy)} onMove={(delta) => moveCategory(index, delta)} />
-                  <button type="button" className={styles.button} aria-expanded={categoryEditor === category.id} aria-label={`Editar categoria ${category.name}`} disabled={Boolean(busy)} onClick={(event) => toggleCategoryEditor(category.id, event.currentTarget)}>
+                  <ReorderButtons
+                    name={category.name}
+                    first={index === 0}
+                    last={index === detail.giftCategories.length - 1}
+                    disabled={Boolean(busy)}
+                    onMove={(delta) => moveCategory(index, delta)}
+                  />
+                  <button
+                    type="button"
+                    className={styles.button}
+                    aria-expanded={categoryEditor === category.id}
+                    aria-label={`Editar categoria ${category.name}`}
+                    disabled={Boolean(busy)}
+                    onClick={(event) => toggleCategoryEditor(category.id, event.currentTarget)}
+                  >
                     <Pencil aria-hidden="true" /> Editar
                   </button>
-                  <ConfirmAction action="Excluir" title={`a categoria ${category.name}`} description="Os presentes da categoria serão mantidos e movidos para “Sem categoria”." disabled={Boolean(busy)} onConfirm={() => void deleteCategory(category)} />
+                  <ConfirmAction
+                    action="Excluir"
+                    title={`a categoria ${category.name}`}
+                    description="Os presentes da categoria serão mantidos e movidos para “Sem categoria”."
+                    disabled={Boolean(busy)}
+                    onConfirm={() => void deleteCategory(category)}
+                  />
                 </div>
               </div>
               {categoryEditor === category.id && categoryForm(category)}
@@ -564,23 +588,35 @@ export function PresenceGiftManager({
             <option value="HIDDEN">Ocultos</option>
           </select>
         </label>
-        {hasFilters && <button type="button" className={styles.button} onClick={clearFilters}>Limpar filtros</button>}
+        {hasFilters && (
+          <button type="button" className={styles.button} onClick={clearFilters}>
+            Limpar filtros
+          </button>
+        )}
       </div>
 
       <p className={styles.status} role="status">
         {busy ? "Atualizando lista…" : notice}
-        {hasFilters && <span>{filteredGifts.length} {filteredGifts.length === 1 ? "resultado" : "resultados"}</span>}
+        {hasFilters && (
+          <span>
+            {filteredGifts.length} {filteredGifts.length === 1 ? "resultado" : "resultados"}
+          </span>
+        )}
       </p>
 
       {groups.map((group) => (
         <section key={group.id ?? "uncategorized"} className={styles.group}>
-          <h3>{group.emoji && <span aria-hidden="true">{group.emoji}</span>} {group.name}</h3>
+          <h3>
+            {group.emoji && <span aria-hidden="true">{group.emoji}</span>} {group.name}
+          </h3>
           <ul className={styles.gifts}>
             {group.gifts.map((gift, index) => (
               <li key={gift.id}>
                 <div className={styles.row}>
                   <div className={styles.itemIdentity}>
-                    <span className={styles.emoji} aria-hidden="true">{gift.emoji}</span>
+                    <span className={styles.emoji} aria-hidden="true">
+                      {gift.emoji}
+                    </span>
                     <div>
                       <div className={styles.itemTitle}>
                         <p className={styles.itemName}>{gift.title}</p>
@@ -596,23 +632,66 @@ export function PresenceGiftManager({
                     </div>
                   </div>
                   <div className={styles.actions}>
-                    {!hasFilters && <ReorderButtons name={gift.title} first={index === 0} last={index === group.gifts.length - 1} disabled={Boolean(busy)} onMove={(delta) => moveGift(gift, delta)} />}
-                    <button type="button" className={styles.button} aria-expanded={giftEditor === gift.id} aria-label={`Editar ${gift.title}`} disabled={Boolean(busy)} onClick={(event) => giftEditor === gift.id ? closeGiftEditor() : openGiftEditor(gift.id, event.currentTarget)}>
+                    {!hasFilters && (
+                      <ReorderButtons
+                        name={gift.title}
+                        first={index === 0}
+                        last={index === group.gifts.length - 1}
+                        disabled={Boolean(busy)}
+                        onMove={(delta) => moveGift(gift, delta)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className={styles.button}
+                      aria-expanded={giftEditor === gift.id}
+                      aria-label={`Editar ${gift.title}`}
+                      disabled={Boolean(busy)}
+                      onClick={(event) => (giftEditor === gift.id ? closeGiftEditor() : openGiftEditor(gift.id, event.currentTarget))}
+                    >
                       <Pencil aria-hidden="true" /> Editar
                     </button>
-                    <button type="button" className={styles.button} aria-label={`${gift.active ? "Ocultar" : "Exibir"} ${gift.title}`} disabled={Boolean(busy)} onClick={() => void run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", gift.active ? "Presente ocultado." : "Presente exibido.", { active: !gift.active })}>
+                    <button
+                      type="button"
+                      className={styles.button}
+                      aria-label={`${gift.active ? "Ocultar" : "Exibir"} ${gift.title}`}
+                      disabled={Boolean(busy)}
+                      onClick={() =>
+                        void run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", gift.active ? "Presente ocultado." : "Presente exibido.", { active: !gift.active })
+                      }
+                    >
                       {gift.active ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                       {gift.active ? "Ocultar" : "Exibir"}
                     </button>
                     {gift.reservedCount > 0 ? (
-                      <ConfirmAction action="Liberar" title={gift.title} description="Todas as escolhas deste presente serão liberadas." disabled={Boolean(busy)} onConfirm={() => void run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", "Escolhas liberadas.", { clearReservation: true })} />
+                      <ConfirmAction
+                        action="Liberar"
+                        title={gift.title}
+                        description="Todas as escolhas deste presente serão liberadas."
+                        disabled={Boolean(busy)}
+                        onConfirm={() => void run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", "Escolhas liberadas.", { clearReservation: true })}
+                      />
                     ) : (
-                      <ConfirmAction action="Excluir" title={gift.title} description="O presente será removido da lista." disabled={Boolean(busy)} onConfirm={() => void run(gift.id, `${giftUrl}/${gift.id}`, "DELETE", "Presente excluído.")} />
+                      <ConfirmAction
+                        action="Excluir"
+                        title={gift.title}
+                        description="O presente será removido da lista."
+                        disabled={Boolean(busy)}
+                        onConfirm={() => void run(gift.id, `${giftUrl}/${gift.id}`, "DELETE", "Presente excluído.")}
+                      />
                     )}
                   </div>
                 </div>
                 {giftEditor === gift.id && (
-                  <GiftForm key={gift.id} detail={detail} gift={gift} busy={Boolean(busy)} saving={busy === gift.id} onCancel={closeGiftEditor} onSubmit={(event) => void saveGift(event, gift)} />
+                  <GiftForm
+                    key={gift.id}
+                    detail={detail}
+                    gift={gift}
+                    busy={Boolean(busy)}
+                    saving={busy === gift.id}
+                    onCancel={closeGiftEditor}
+                    onSubmit={(event) => void saveGift(event, gift)}
+                  />
                 )}
               </li>
             ))}

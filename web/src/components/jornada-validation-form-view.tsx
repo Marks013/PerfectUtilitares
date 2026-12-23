@@ -6,7 +6,57 @@ import { JornadaHistorySection } from "./jornada-validation-form-jornada-history
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 
 export function JornadaValidationFormView({ model, onClear }: { model: Model; onClear?: () => void }) {
-  const { CheckCircle2, Clock3, Download, FileSpreadsheet, INTERJORNADA_HELP_TEXT, Loader2, ResultCard, RotateCcw, TableProperties, Upload, autoFormatar, autoFormatarField, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, canShowSabado, duracaoPrincipal, duracaoSegundaJornada, form, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, joinCodigos, mutation, sabadoField, segundaJornadaField, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna } = model;
+  const {
+    CheckCircle2,
+    Clock3,
+    Download,
+    FileSpreadsheet,
+    INTERJORNADA_HELP_TEXT,
+    Loader2,
+    ResultCard,
+    RotateCcw,
+    TableProperties,
+    Upload,
+    autoFormatar,
+    autoFormatarField,
+    batchFile,
+    batchMutation,
+    batchPdfDetalhado,
+    batchPdfError,
+    batchRepeated,
+    batchTopErrors,
+    batchUsarHorariosAgrupados,
+    batchValidarIntervalos,
+    batchValidarJornada,
+    batchValidarPeriodos,
+    canShowSabado,
+    duracaoPrincipal,
+    duracaoSegundaJornada,
+    form,
+    formatField,
+    getCombinedMonthlyHours,
+    getCombinedWeeklyHours,
+    horariosField,
+    interjornadaAtiva,
+    isBatchPdfExporting,
+    isCombinedResponse,
+    joinCodigos,
+    mutation,
+    sabadoField,
+    segundaJornadaField,
+    setBatchFile,
+    setBatchPdfDetalhado,
+    setBatchPdfError,
+    setBatchUsarHorariosAgrupados,
+    setBatchValidarIntervalos,
+    setBatchValidarJornada,
+    setBatchValidarPeriodos,
+    submitBatchPdfExport,
+    submitBatchValidation,
+    submitValidation,
+    sumDurations,
+    temJornadaNoturna,
+  } = model;
   return (
     <div className="jornada-studio">
       <section className="jornada-command" aria-labelledby="jornada-validator-title">
@@ -14,45 +64,27 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
           <h1 id="jornada-validator-title">Validar jornada</h1>
           {temJornadaNoturna ? (
             <aside className="rounded-xl border border-amber-300/40 bg-amber-100/10 p-4 text-sm leading-relaxed text-app-muted">
-            <strong className="block text-app-fg">
-              Hora noturna reduzida — aviso orientativo
-            </strong>
-            <span className="mt-1 block">
-              No trabalho urbano entre 22h e 5h, cada 52min30s corresponde a 1
-              hora noturna: 7 horas reais equivalem a 8 horas computadas, com
-              adicional de no mínimo 20%. Se a jornada noturna for cumprida e
-              continuar após 5h, a prorrogação pode receber tratamento noturno
-              conforme o caso. Confirme sempre a convenção, o acordo coletivo e
-              a orientação do RH.
-            </span>
+              <strong className="block text-app-fg">Hora noturna reduzida — aviso orientativo</strong>
+              <span className="mt-1 block">
+                No trabalho urbano entre 22h e 5h, cada 52min30s corresponde a 1 hora noturna: 7 horas reais equivalem a 8 horas computadas, com adicional de no
+                mínimo 20%. Se a jornada noturna for cumprida e continuar após 5h, a prorrogação pode receber tratamento noturno conforme o caso. Confirme
+                sempre a convenção, o acordo coletivo e a orientação do RH.
+              </span>
             </aside>
           ) : null}
         </header>
 
-        <form
-          onSubmit={form.handleSubmit(submitValidation)}
-          className="jornada-validator-panel"
-        >
+        <form onSubmit={form.handleSubmit(submitValidation)} className="jornada-validator-panel">
           <fieldset className="jornada-mode">
             <legend className="sr-only">Modo de validação</legend>
-            <button
-              type="button"
-              aria-pressed={!interjornadaAtiva}
-              onClick={() => form.setValue("interjornadaAtiva", false)}
-            >
+            <button type="button" aria-pressed={!interjornadaAtiva} onClick={() => form.setValue("interjornadaAtiva", false)}>
               Uma jornada
             </button>
-            <button
-              type="button"
-              aria-pressed={interjornadaAtiva}
-              onClick={() => form.setValue("interjornadaAtiva", true)}
-            >
+            <button type="button" aria-pressed={interjornadaAtiva} onClick={() => form.setValue("interjornadaAtiva", true)}>
               Descanso entre jornadas
             </button>
           </fieldset>
-          {interjornadaAtiva ? (
-            <p className="jornada-field-hint">{INTERJORNADA_HELP_TEXT}</p>
-          ) : null}
+          {interjornadaAtiva ? <p className="jornada-field-hint">{INTERJORNADA_HELP_TEXT}</p> : null}
 
           <label className="jornada-field">
             <span>{interjornadaAtiva ? "Primeira jornada" : "Marcações de segunda a sexta"}</span>
@@ -76,9 +108,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
           ) : null}
           <p id="jornada-horarios-hint" className="jornada-field-hint">
             <Clock3 className="size-3.5" aria-hidden="true" />
-            {duracaoPrincipal
-              ? `Duração detectada: ${duracaoPrincipal.duracaoFormatada}`
-              : "Digite 2 ou 4 horários separados por espaço"}
+            {duracaoPrincipal ? `Duração detectada: ${duracaoPrincipal.duracaoFormatada}` : "Digite 2 ou 4 horários separados por espaço"}
           </p>
 
           {interjornadaAtiva ? (
@@ -135,28 +165,20 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
                 </p>
               ) : (
                 <p id="jornada-sabado-hint" className="jornada-field-success">
-                  A jornada principal está apta; informe 04:00 no sábado para
-                  completar 44h semanais quando a regra ou exceção permitir.
+                  A jornada principal está apta; informe 04:00 no sábado para completar 44h semanais quando a regra ou exceção permitir.
                 </p>
               )}
             </>
           ) : null}
 
           <label className="jornada-format-toggle">
-            <input
-              type="checkbox"
-              role="switch"
-              aria-checked={autoFormatar}
-              {...autoFormatarField}
-            />
+            <input type="checkbox" role="switch" aria-checked={autoFormatar} {...autoFormatarField} />
             <span>Formatar horários automaticamente</span>
           </label>
 
           <div className="jornada-validator-actions">
             <button type="submit" disabled={mutation.isPending} className="jornada-primary-button">
-              {mutation.isPending
-                ? <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                : <CheckCircle2 className="size-4" aria-hidden="true" />}
+              {mutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
               {mutation.isPending ? "Validando..." : "Validar jornada"}
             </button>
             {onClear && (
@@ -172,18 +194,10 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
             <h2 id="jornada-diagnostic-title">Diagnóstico da validação</h2>
             <span
               className={
-                mutation.data
-                  ? mutation.data.valido
-                    ? "jornada-status jornada-status--valid"
-                    : "jornada-status jornada-status--invalid"
-                  : "jornada-status"
+                mutation.data ? (mutation.data.valido ? "jornada-status jornada-status--valid" : "jornada-status jornada-status--invalid") : "jornada-status"
               }
             >
-              {mutation.data
-                ? mutation.data.valido
-                  ? "Válida"
-                  : "Com ajuste"
-                : "Aguardando"}
+              {mutation.data ? (mutation.data.valido ? "Válida" : "Com ajuste") : "Aguardando"}
             </span>
           </div>
           {mutation.isError ? (
@@ -199,41 +213,19 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
                   result={{
                     valido: mutation.data.valido,
                     mensagem: mutation.data.mensagemInterjornada,
-                    duracaoCalculada: sumDurations(
-                      mutation.data.jornada1.duracaoCalculada,
-                      mutation.data.jornada2.duracaoCalculada,
-                    ),
-                    codigo: joinCodigos(
-                      mutation.data.jornada1.codigo,
-                      mutation.data.jornada2.codigo,
-                    ),
+                    duracaoCalculada: sumDurations(mutation.data.jornada1.duracaoCalculada, mutation.data.jornada2.duracaoCalculada),
+                    codigo: joinCodigos(mutation.data.jornada1.codigo, mutation.data.jornada2.codigo),
                     horasSemanais: getCombinedWeeklyHours(mutation.data),
                     horasMensais: getCombinedMonthlyHours(mutation.data),
                     intervalo:
                       mutation.data.interjornadaMinutos == null
                         ? undefined
-                        : `${Math.floor(mutation.data.interjornadaMinutos / 60)}h${String(
-                            mutation.data.interjornadaMinutos % 60,
-                          ).padStart(2, "0")}`,
+                        : `${Math.floor(mutation.data.interjornadaMinutos / 60)}h${String(mutation.data.interjornadaMinutos % 60).padStart(2, "0")}`,
                   }}
                   intervalLabel="Interjornada"
                 />
-                <ResultCard
-                  title={
-                    mutation.data.modo === "interjornada"
-                      ? "Primeira jornada"
-                      : "Segunda a sexta"
-                  }
-                  result={mutation.data.jornada1}
-                />
-                <ResultCard
-                  title={
-                    mutation.data.modo === "interjornada"
-                      ? "Segunda jornada"
-                      : "Sábado"
-                  }
-                  result={mutation.data.jornada2}
-                />
+                <ResultCard title={mutation.data.modo === "interjornada" ? "Primeira jornada" : "Segunda a sexta"} result={mutation.data.jornada1} />
+                <ResultCard title={mutation.data.modo === "interjornada" ? "Segunda jornada" : "Sábado"} result={mutation.data.jornada2} />
               </div>
             ) : (
               <div className="jornada-result-stack">
@@ -244,10 +236,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
             <div className="jornada-result-empty">
               <div>
                 <strong>Aguardando validação</strong>
-                <p>
-                  Depois de validar, este painel mostra duração, código,
-                  intervalo e motivo do erro quando houver.
-                </p>
+                <p>Depois de validar, este painel mostra duração, código, intervalo e motivo do erro quando houver.</p>
               </div>
             </div>
           )}
@@ -261,14 +250,9 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
               <FileSpreadsheet className="size-4" aria-hidden="true" />
               <h2>Validação por planilha</h2>
             </div>
-            <p>
-              Importação XLSX em lote. Clique para abrir as opções, validar e
-              gerar relatório PDF.
-            </p>
+            <p>Importação XLSX em lote. Clique para abrir as opções, validar e gerar relatório PDF.</p>
           </div>
-          <span className="jornada-status">
-            {batchMutation.data ? `${batchMutation.data.totalLinhas} linhas` : "XLSX"}
-          </span>
+          <span className="jornada-status">{batchMutation.data ? `${batchMutation.data.totalLinhas} linhas` : "XLSX"}</span>
         </summary>
 
         <div className="jornada-batch-grid">
@@ -289,103 +273,49 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
 
             <div className="jornada-batch-options">
               <label className="jornada-toggle">
-                <input
-                  type="checkbox"
-                  checked={batchValidarPeriodos}
-                  onChange={(event) =>
-                    setBatchValidarPeriodos(event.target.checked)
-                  }
-                />
+                <input type="checkbox" checked={batchValidarPeriodos} onChange={(event) => setBatchValidarPeriodos(event.target.checked)} />
                 <span>
                   <strong>Validar períodos</strong>
                   <small>Cada período antes/depois do intervalo deve respeitar 04:00.</small>
                 </span>
               </label>
               <label className="jornada-toggle">
-                <input
-                  type="checkbox"
-                  checked={batchValidarJornada}
-                  onChange={(event) =>
-                    setBatchValidarJornada(event.target.checked)
-                  }
-                />
+                <input type="checkbox" checked={batchValidarJornada} onChange={(event) => setBatchValidarJornada(event.target.checked)} />
                 <span>
                   <strong>Validar duração da jornada</strong>
                   <small>Compara o total trabalhado com as regras ativas.</small>
                 </span>
               </label>
               <label className="jornada-toggle">
-                <input
-                  type="checkbox"
-                  checked={batchValidarIntervalos}
-                  onChange={(event) =>
-                    setBatchValidarIntervalos(event.target.checked)
-                  }
-                />
+                <input type="checkbox" checked={batchValidarIntervalos} onChange={(event) => setBatchValidarIntervalos(event.target.checked)} />
                 <span>
                   <strong>Validar intervalos</strong>
                   <small>Confere mínimo e máximo conforme a jornada encontrada.</small>
                 </span>
               </label>
               <label className="jornada-toggle">
-                <input
-                  type="checkbox"
-                  checked={batchUsarHorariosAgrupados}
-                  onChange={(event) =>
-                    setBatchUsarHorariosAgrupados(event.target.checked)
-                  }
-                />
+                <input type="checkbox" checked={batchUsarHorariosAgrupados} onChange={(event) => setBatchUsarHorariosAgrupados(event.target.checked)} />
                 <span>
                   <strong>Horários agrupados na coluna B</strong>
-                  <small>
-                    Use para planilhas com código na coluna A e a jornada completa
-                    em uma única célula.
-                  </small>
+                  <small>Use para planilhas com código na coluna A e a jornada completa em uma única célula.</small>
                 </span>
               </label>
               <label className="jornada-toggle">
-                <input
-                  type="checkbox"
-                  checked={batchPdfDetalhado}
-                  onChange={(event) =>
-                    setBatchPdfDetalhado(event.target.checked)
-                  }
-                />
+                <input type="checkbox" checked={batchPdfDetalhado} onChange={(event) => setBatchPdfDetalhado(event.target.checked)} />
                 <span>
                   <strong>PDF Detalhado</strong>
-                  <small>
-                    Lista cada colaborador com matrícula, horário principal e
-                    horário de sábado quando existir.
-                  </small>
+                  <small>Lista cada colaborador com matrícula, horário principal e horário de sábado quando existir.</small>
                 </span>
               </label>
             </div>
 
-            <button
-              type="button"
-              className="jornada-primary-button"
-              disabled={!batchFile || batchMutation.isPending}
-              onClick={submitBatchValidation}
-            >
-              {batchMutation.isPending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Upload className="size-4" aria-hidden="true" />
-              )}
+            <button type="button" className="jornada-primary-button" disabled={!batchFile || batchMutation.isPending} onClick={submitBatchValidation}>
+              {batchMutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
               {batchMutation.isPending ? "Validando planilha..." : "Validar planilha"}
             </button>
 
-            <button
-              type="button"
-              className="jornada-secondary-button"
-              disabled={!batchFile || isBatchPdfExporting}
-              onClick={submitBatchPdfExport}
-            >
-              {isBatchPdfExporting ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Download className="size-4" aria-hidden="true" />
-              )}
+            <button type="button" className="jornada-secondary-button" disabled={!batchFile || isBatchPdfExporting} onClick={submitBatchPdfExport}>
+              {isBatchPdfExporting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
               {isBatchPdfExporting ? "Gerando relatório..." : "Gerar relatório PDF"}
             </button>
 
@@ -462,9 +392,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
                 </table>
               </div>
             ) : (
-              <div className="jornada-alert jornada-alert--success">
-                Nenhum erro encontrado na planilha importada.
-              </div>
+              <div className="jornada-alert jornada-alert--success">Nenhum erro encontrado na planilha importada.</div>
             )}
 
             {batchRepeated.length > 0 ? (
@@ -474,9 +402,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
                     {jornada} - {count}
                   </span>
                 ))}
-                <strong>
-                  Total de validações - {batchMutation.data.totalLinhas}
-                </strong>
+                <strong>Total de validações - {batchMutation.data.totalLinhas}</strong>
               </div>
             ) : null}
           </div>
