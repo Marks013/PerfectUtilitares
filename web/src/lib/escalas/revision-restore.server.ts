@@ -75,6 +75,10 @@ function withCurrentEmployment(saved: EscalaEmployee, now: EscalaEmployee | unde
   });
 }
 
+/** What a proposal depends on; a corrected name or registration does not ask for a new one. */
+const planningEmployment = (employees: readonly EscalaEmployee[]) =>
+  stableEscalaJson(employees.map(({ name: _name, registration: _registration, ...rest }) => rest));
+
 /**
  * The older grid comes back as it was, except what never belongs to one revision: the absences in force now
  * (the source of truth for afastamentos), the employment data, the stamped branch profile and the branch label.
@@ -91,11 +95,10 @@ function restoredRevisionInput(current: EscalaInput, source: EscalaInput): Escal
   const assignments = source.assignments.filter(day => day.kind !== "ABSENCE" && !absences.has(cellKey(day)) && employed(day));
   for (const day of absences.values()) if (byId.has(day.employeeId)) assignments.push(day);
   const restored = { ...source, branchName: current.branchName, employees, assignments };
-  if (stableEscalaJson(employees) === stableEscalaJson(source.employees)) return keepBranchProfile(current, restored);
+  if (planningEmployment(employees) === planningEmployment(source.employees)) return keepBranchProfile(current, restored);
   // Sectors and days may have left the restored grid: it needs a new proposal and no stale coverage.
-  const movementPriorities = withoutOrphanMovementPriorities(restored);
   return keepBranchProfile(current, {
-    ...restored, ...(movementPriorities ? { movementPriorities } : {}),
+    ...restored, movementPriorities: withoutOrphanMovementPriorities(restored),
     needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined,
   });
 }

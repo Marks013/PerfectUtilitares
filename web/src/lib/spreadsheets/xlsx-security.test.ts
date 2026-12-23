@@ -116,8 +116,21 @@ describe("conteúdo do XLSX antes da leitura", () => {
     ["referência escondida por aspas", '<row r="1"><c r="A1"><v>1</v></c></row><row r="1048576"><c x=">" r="XFD1048576"><v>1</v></c></row>'],
     ["referência escondida por comentário", '<row r="1"><c r="A1"><v>1</v></c></row><!-- <c a=" --><row r="1048576"><c r="XFD1048576" s="1"><v>1</v></c></row>'],
     ["referência codificada", '<row r="1"><c r="&#88;FD1048576"><v>1</v></c></row>'],
+    ["abertura de comentário dentro de um atributo", '<row r="1" a="<!--"><c r="A1"><v>1</v></c></row><row r="1048574"><c r="XFD1048574"><v>1</v></c></row><row r="1048575" b="-->"/>'],
+    ["referência com prefixo, que o leitor também aceita", '<row r="1"><c r="A1"><v>1</v></c></row><row r="1048576"><c x:r="XFD1048576"><v>1</v></c></row>'],
   ])("recusa %s", (_label, rows) => {
     expect(() => prepareXlsxArchive(workbook(sheet(rows)))).toThrow(XlsxSecurityError);
+  });
+
+  it("confere também a planilha gravada numa parte .rels, que o leitor descompacta", () => {
+    const bytes = workbook({ "xl/worksheets/sheet1.xml.rels": strToU8(
+      '<worksheet><sheetData><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>') });
+    expect(() => prepareXlsxArchive(bytes)).toThrow(XlsxSecurityError);
+  });
+
+  it("aceita a declaração do espaço de nomes r numa linha", () => {
+    const bytes = workbook(sheet('<row r="1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c r="A1"><v>1</v></c></row>'));
+    expect(() => prepareXlsxArchive(bytes)).not.toThrow();
   });
 
   it("aceita célula vazia formatada longe dos dados", () => {

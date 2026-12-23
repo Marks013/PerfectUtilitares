@@ -203,9 +203,9 @@ export function applyEscalaWorkforceFphi105(
 type AbsenceEdit = { registration: string; startDate: string; endDate: string | null;
   previousStartDate?: string; reason?: Absence["reason"] };
 
-/** Creates a manual absence, or edits the one that begins at previousStartDate. */
+/** Creates a manual absence, or edits the one that begins at previousStartDate. keepOrigin preserves where it came from. */
 export function setEscalaWorkforceAbsence(
-  snapshot: EscalaWorkforceSnapshot, person: EscalaWorkforceSnapshot["people"][number], command: AbsenceEdit,
+  snapshot: EscalaWorkforceSnapshot, person: EscalaWorkforceSnapshot["people"][number], command: AbsenceEdit, keepOrigin = false,
 ): EscalaWorkforceSnapshot {
   const { registration, startDate, endDate, previousStartDate } = command;
   const previous = snapshot.absences.find((absence) =>
@@ -226,7 +226,8 @@ export function setEscalaWorkforceAbsence(
   if (snapshot.absences.some((absence) => absence !== previous && absence.registration === registration && absence.startDate === startDate)) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE", "Já existe um afastamento com esse início.");
   }
-  const next = { registration, startDate, endDate, source: "MANUAL", ...(reason ? { reason } : {}) } as const;
+  const source = keepOrigin && previous ? previous.source : "MANUAL";
+  const next: Absence = { registration, startDate, endDate, source, ...(reason ? { reason } : {}) };
   return { ...snapshot, absences: previous
     ? snapshot.absences.map((absence) => absence === previous ? next : absence)
     : [...snapshot.absences, next] };

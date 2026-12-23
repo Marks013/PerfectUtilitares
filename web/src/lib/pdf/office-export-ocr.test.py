@@ -206,13 +206,15 @@ class SelectiveOcrTests(unittest.TestCase):
             with self.assertRaisesRegex(engine.ExportError, "PDF_OFFICE_OCR_PARTIAL"):
                 engine.recognize_mixed_pages(source, target, mixed, 30)
 
-    def run_main(self, pages, extension, recognized=None):
+    def run_main(self, pages, extension, recognized=None, redo_exit=0):
         """Run the whole export with an OCR stub; `recognized` maps page number to its OCR result."""
         source, output = self.directory / "source.pdf", self.directory / ("result." + extension)
         make_pdf(source, pages)
         current = list(pages)
 
         def fake_ocr(args, **_):
+            if redo_exit and "--redo-ocr" in args:
+                return SimpleNamespace(returncode=redo_exit)
             for number in map(int, args[args.index("--pages") + 1].split(",")):
                 current[number - 1] = (recognized or {}).get(number, current[number - 1])
             make_pdf(Path(args[-1]), current)
@@ -256,6 +258,16 @@ class SelectiveOcrTests(unittest.TestCase):
             self.assertIn("Arquivo interno", values)
         finally:
             workbook.close()
+
+    def test_a_refused_recognition_of_a_mixed_page_keeps_it_as_image_instead_of_failing(self):
+        # ocrmypdf refuses fillable forms and signed files; their text is already readable.
+        pages = [sample(["DIGITAL PAYLOAD 123"], visible=True, background=False),
+                 {**sample([]), "commands": [FOOTER]}]
+        word = Document(self.run_main(pages, "docx", redo_exit=2))
+        body = "".join(text.text or "" for text in word.element.body.xpath(".//w:t"))
+        self.assertIn("DIGITAL PAYLOAD 123", body)
+        self.assertEqual(body.count("Arquivo interno"), 1)
+        self.assertEqual(len(word.element.xpath("//wp:anchor[@behindDoc='1']")), 1)
 
     def test_fails_only_when_no_page_yields_any_text(self):
         for extension in ("docx", "xlsx"):

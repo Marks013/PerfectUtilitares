@@ -134,6 +134,39 @@ describe("histórico e restauração de revisões", () => {
     expect(input.needsRegeneration).toBe(true);
   });
 
+  it("descarta a prioridade de movimento de um setor que não existe mais na grade restaurada", async () => {
+    const { old, now } = inputs();
+    old.demands = [];
+    old.movementPriorities = [{ startDate: "2027-01-04", endDate: "2027-01-10", sector: "Loja", level: "HIGH" }];
+    now.demands = [];
+    now.employees = [{ ...now.employees[0], sector: "Depósito" }];
+    mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
+      .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
+    mocks.revision.mockImplementation(async ({ where }) => ({
+      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old, approvedPolicyVersionId: null,
+    }));
+    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
+    expect(response.status).toBe(200);
+    expect(mocks.createRevision.mock.calls[0][0].data.input.movementPriorities).toBeUndefined();
+  });
+
+  it("não exige nova proposta quando só o nome cadastral mudou", async () => {
+    const { old, now } = inputs();
+    now.employees = [{ ...now.employees[0], name: "Pessoa renomeada" }];
+    mocks.getEscala.mockResolvedValueOnce({ id: "w", revision: 4, status: "DRAFT", input: now })
+      .mockResolvedValueOnce({ id: "w", revision: 5, status: "DRAFT", input: now });
+    mocks.revision.mockImplementation(async ({ where }) => ({
+      input: where.tenantId_workspaceId_revision.revision === 4 ? now : old, approvedPolicyVersionId: null,
+    }));
+    mocks.updateWorkspace.mockResolvedValue({ count: 1 });
+    const response = await POST(post({ action: "RESTORE", id: "w", expectedRevision: 4, revision: 2 }));
+    expect(response.status).toBe(200);
+    const { input } = mocks.createRevision.mock.calls[0][0].data;
+    expect(input.employees[0].name).toBe("Pessoa renomeada");
+    expect(input.needsRegeneration).toBeFalsy();
+  });
+
   it("recusa operador, publicação sem reabrir, revisão já removida e equipe da Base Global diferente, sem gravar", async () => {
     const { old, now } = inputs();
     mocks.guard.mockImplementationOnce(async () => ({ ok: true, actor: { tenantId, userId: "operator", admin: false } }));

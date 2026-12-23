@@ -33,7 +33,7 @@ import { manualCatalogShift } from "../shift-catalog/manual-override";
 import { escalaAbsenceReasons, type EscalaShift } from "../types";
 import { assertNoTrainingAbsenceOverlap } from "../training/training-absence-guard.server";
 import { partialFileBranches } from "./global-workforce-coverage";
-import { protectedWorkforceChange } from "./global-workforce-protected";
+import { ownReturnCorrection, protectedWorkforceChange, returnTrail } from "./global-workforce-protected";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
@@ -116,7 +116,7 @@ function newAbsenceTime(previous: EscalaWorkforceSnapshot, next: EscalaWorkforce
 
 async function persistChange(
   tx: Prisma.TransactionClient, actor: EscalaActor, current: Awaited<ReturnType<typeof loadSnapshot>>,
-  next: EscalaWorkforceSnapshot, action: string, summary: { branchCode: string } | { rowCount: number },
+  next: EscalaWorkforceSnapshot, action: string, summary: { branchCode: string; returnKey?: string } | { rowCount: number },
 ) {
   if (next === current.snapshot) return { revision: current.revision, changed: false };
   const validated = escalaWorkforceSnapshotSchema.safeParse(next);
@@ -288,7 +288,8 @@ async function resolveLegacyPersonClock(tx: Prisma.TransactionClient, actor: Esc
 }
 
 function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson,
-  command: Exclude<ManualCommand, { action: "CREATE_PERSON" | "ADD_BRANCH_SHIFT" | "CREATE_BRANCH_SHIFT" | "SET_PERSON_SHIFT" }>): EscalaWorkforceSnapshot {
+  command: Exclude<ManualCommand, { action: "CREATE_PERSON" | "ADD_BRANCH_SHIFT" | "CREATE_BRANCH_SHIFT" | "SET_PERSON_SHIFT" }>,
+  keepOrigin: boolean): EscalaWorkforceSnapshot {
   switch (command.action) {
     case "UPDATE_PERSON": {
       const { name, sector, role, activeFrom, sex } = command;
@@ -299,7 +300,7 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
       return { ...snapshot, people: snapshot.people.map((item) => item === person ? { ...item, employee } : item) };
     }
     case "SET_ABSENCE":
-      return setEscalaWorkforceAbsence(snapshot, person, command);
+      return setEscalaWorkforceAbsence(snapshot, person, command, keepOrigin);
     case "REMOVE_ABSENCE": {
       const absences = snapshot.absences.filter((absence) => absence.registration !== command.registration || absence.startDate !== command.startDate);
       return absences.length === snapshot.absences.length ? snapshot : { ...snapshot, absences };
@@ -371,14 +372,17 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
       item.branchCode === command.branchCode && item.employee.registration === command.registration);
     if (!person) throw new EscalaError(404, "ESCALA_WORKFORCE_PERSON_NOT_FOUND", "Não foi encontrada uma matrícula correspondente nesta filial.");
     const protectedChange = protectedWorkforceChange(current.snapshot, person, command);
-    if (protectedChange) {
+    const corrected = protectedChange && !actor.admin
+      ? await ownReturnCorrection(tx, actor.tenantId, current.snapshot, person.employee.registration, command) : false;
+    if (protectedChange && !corrected) {
       if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", protectedChange);
       await requireEscalaCapability(actor, "settings.manage", undefined, tx);
     }
     const next = command.action === "SET_PERSON_SHIFT"
       ? await resolvePersonClock(tx, actor, current.snapshot, person, command)
-      : applyManualChange(current.snapshot, person, command);
-    return persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
+      : applyManualChange(current.snapshot, person, command, corrected);
+    return persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode,
+      ...returnTrail(next, person.employee.registration, command, corrected) });
   }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
 }
 

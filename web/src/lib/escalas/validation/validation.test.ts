@@ -496,6 +496,18 @@ describe("independent Escalas validation", () => {
     expect(result.summaries[0].workedMinutes).toBe(2016);
   });
 
+  it.each([
+    ["avisa quando há três folgas além do afastamento", ["ABSENCE", "OFF", "WORK", "WORK", "WORK", "OFF", "OFF"], true],
+    ["não avisa com quatro dias de trabalho e duas folgas", ["ABSENCE", "WORK", "WORK", "WORK", "WORK", "OFF", "OFF"], false],
+    ["não avisa quando o afastamento cai no dia que seria folga", ["WORK", "WORK", "WORK", "WORK", "WORK", "OFF", "ABSENCE"], false],
+  ] as const)("numa semana com afastamento, %s", (_label, week, warns) => {
+    const input = fixture();
+    input.assignments = week.map((kind, index) => ({
+      employeeId: "person-1", date: addDays(input.startDate, index), kind, ...(kind === "WORK" ? { shiftId: "day" } : {}),
+    }));
+    expect(codes(input).includes("ABSENCE_WEEK_REST")).toBe(warns);
+  });
+
   it("measures real rest instead of accepting a blank day: 33h is less than 35h", () => {
     const input = fixture(40, 2);
     input.demands = [];

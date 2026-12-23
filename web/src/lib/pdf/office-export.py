@@ -237,8 +237,14 @@ def main():
     if mixed:
         before = source
         target = str(Path(output).parent / "recognized-mixed.pdf")
-        kept = recognize_mixed_pages(source, target, mixed, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
-        source = target
+        try:
+            kept = recognize_mixed_pages(source, target, mixed, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
+            source = target
+        except ExportError as error:
+            # Forms and signed files refuse recognition and their text is already readable: keep those pages.
+            if str(error) != "PDF_OFFICE_OCR_FAILED":
+                raise
+            kept = list(mixed)
     name = "word" if extension == "docx" else "excel"
     spec = importlib.util.spec_from_file_location("office_export_" + name,
                                                  Path(__file__).with_name("office-export-" + name + ".py"))

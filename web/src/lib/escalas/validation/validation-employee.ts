@@ -387,6 +387,13 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
         : `Nesta semana, podem ser marcados até ${maxWork} dias de trabalho no período.`;
       issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
     }
+    // O afastamento substitui trabalho ou folga: os dias que sobram continuam com no máximo as folgas da semana.
+    const absentDays = weeklyEntries.filter(entry => entry?.kind === "ABSENCE").length;
+    const dueWork = Math.max(0, regularWork - absentDays);
+    if (absentDays && wholeActiveWeek && (completeBoundary || active.length === 7) && !fixedWeekend
+      && input.generationMode !== "HOURS_ONLY" && totalWork < dueWork && totalOff > expectedOff) {
+      issue("ABSENCE_WEEK_REST", `Semana com ${absentDays} ${absentDays === 1 ? "dia de afastamento" : "dias de afastamento"}: há ${totalOff} folgas e ${totalWork} ${totalWork === 1 ? "dia" : "dias"} de trabalho. São previstos ${dueWork} dias de trabalho e até ${expectedOff} folgas.`, start, "WARNING", weekPeriod);
+    }
     const fullWorkWeek = fixedWeekend
       ? (completeBoundary || active.length === 7) && !weeklyEntries.some(entry => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
       : !limitedAvailability;

@@ -11,7 +11,7 @@ import type { EscalaCapability } from "../access/permissions";
 const db = vi.hoisted(() => ({
   execute: vi.fn(), query: vi.fn(), policy: vi.fn(), session: vi.fn(), user: vi.fn(),
   find: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(), catalogList: vi.fn(), catalogCreate: vi.fn(),
-  trainingPeers: vi.fn(), revisions: vi.fn(),
+  trainingPeers: vi.fn(), revisions: vi.fn(), auditFind: vi.fn(),
   sequenceRead: vi.fn(), sequenceInit: vi.fn(), sequenceUpdate: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => {
@@ -27,7 +27,7 @@ vi.mock("@/lib/prisma", () => {
     globalShiftCatalogEntry: { findUnique: db.catalogFind, findMany: db.catalogList, create: db.catalogCreate },
     escalaPayrollShiftReference: { findFirst: async () => null, findMany: async () => [] },
     globalShiftCatalogSequence: { findUnique: db.sequenceRead, upsert: db.sequenceInit, update: db.sequenceUpdate },
-    auditLog: { create: db.audit },
+    auditLog: { create: db.audit, findFirst: db.auditFind },
   };
   return { prisma: { $transaction: async <T>(work: (transaction: typeof tx) => Promise<T>) => work(tx) } };
 });
@@ -481,6 +481,34 @@ describe("serviço interno da base global de Escalas", () => {
     await expect(editEscalaWorkforce(operator, { ...target, ...command }))
       .rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  /** O operador informa o retorno de um afastamento importado; a auditoria gravada fica consultável. */
+  async function informReturn() {
+    db.auditFind.mockImplementation(async ({ where }) => db.audit.mock.calls
+      .find(([call]) => call.data.metadata.returnKey === where.metadata.equals)?.[0].data ?? null);
+    await editEscalaWorkforce(operator, { ...target, action: "SET_RETURN_DATE", startDate, returnDate: "2026-12-12" });
+    db.find.mockResolvedValue({ revision: 4, snapshot: changes().snapshot });
+    return { ...target, expectedRevision: 4 };
+  }
+
+  it.each([
+    ["o retorno", { action: "SET_RETURN_DATE", startDate, returnDate: "2026-12-10" }, "2026-12-09"],
+    ["o intervalo, mantendo o início", { action: "SET_ABSENCE", previousStartDate: startDate, startDate, endDate: "2026-12-15", reason: "MEDICAL_CERTIFICATE" }, "2026-12-15"],
+  ])("deixa o operador corrigir %s que ele mesmo informou, sem perder a origem importada", async (_label, command, endDate) => {
+    const next = await informReturn();
+    await expect(editEscalaWorkforce(operator, { ...next, ...command })).resolves.toEqual({ revision: 5, changed: true });
+    expect(changes().snapshot.absences[0]).toMatchObject({ registration: "0007", startDate, endDate, source: "FPHI105" });
+  });
+
+  it.each([
+    ["retirar o afastamento", { action: "REMOVE_ABSENCE", startDate }],
+    ["mudar o início", { action: "SET_ABSENCE", previousStartDate: startDate, startDate: "2026-12-08", endDate: "2026-12-11" }],
+  ])("continua sem deixar o operador %s depois de informar o retorno", async (_label, command) => {
+    const next = await informReturn();
+    await expect(editEscalaWorkforce(operator, { ...next, ...command }))
+      .rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });
+    expect(db.update).toHaveBeenCalledTimes(1);
   });
 
   it("não sobrescreve um afastamento existente quando o pedido é de um novo", async () => {

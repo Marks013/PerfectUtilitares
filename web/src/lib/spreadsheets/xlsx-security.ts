@@ -340,7 +340,8 @@ export function prepareXlsxArchive(
   for (const entry of entries) {
     if (entry.name.endsWith("/")) continue;
     const content = inflateEntry(bytes, entry);
-    if (entry.name.toLowerCase().endsWith(".xml") && content.includes("sheetData")) {
+    // O leitor descompacta .xml e .xml.rels, e a relação de uma planilha pode apontar para qualquer um.
+    if (/\.(?:xml|rels)$/i.test(entry.name) && content.includes("sheetData")) {
       const problem = sheetBoundsProblem(content.toString("utf8"));
       if (problem) invalid(problem);
     }
