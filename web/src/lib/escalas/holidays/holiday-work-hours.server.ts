@@ -1,5 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { and, db, type DatabaseExecutor } from "@/lib/db";
+import { fromDbList } from "@/lib/db-values";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { holidayCalendarFor } from "../calendar";
@@ -21,25 +21,22 @@ async function readWorkspace(actor: EscalaActor, id: string, revision: number) {
 
 type DaySelection = ReturnType<typeof eligibleHolidayWork>;
 
-async function readEntries(
-  tenantId: string,
-  workspace: EscalaWorkspace,
-  days: DaySelection,
-  db: Prisma.TransactionClient = prisma,
-): Promise<HolidayWorkEntry[]> {
+async function readEntries(tenantId: string, workspace: EscalaWorkspace, days: DaySelection, executor: DatabaseExecutor = db): Promise<HolidayWorkEntry[]> {
   if (!days.some(day => day.employees.length)) return [];
-  const rows = await db.escalaHolidayWorkHours.findMany({
-    where: { tenantId, workspaceId: workspace.id, revision: { lte: workspace.revision }, date: { in: days.map(day => day.date) } },
-    orderBy: { revision: "desc" },
-    distinct: ["employeeId", "date"],
-    select: { employeeId: true, date: true, category: true, punches: true, workedMinutes: true, version: true, removed: true },
-  });
+  const rows = await executor.orm.public.EscalaHolidayWorkHours.where(row =>
+    and(row.tenantId.eq(tenantId), row.workspaceId.eq(workspace.id), row.revision.lte(workspace.revision), row.date.in(days.map(day => day.date))),
+  )
+    .orderBy(row => row.revision.desc())
+    .distinct("employeeId", "date")
+    .select("employeeId", "date", "category", "punches", "workedMinutes", "version", "removed")
+    .all();
   const allowed = new Set(days.flatMap(day => day.employees.map(person => holidayWorkKey(person.id, day.date))));
-  return rows.flatMap(({ removed, category, punches, ...row }) =>
-    !removed && (category === "ENC" || category === "EMPLOYEE") && allowed.has(holidayWorkKey(row.employeeId, row.date))
+  return rows.flatMap(({ removed, category, punches: stored, ...row }) => {
+    const punches = fromDbList(stored);
+    return !removed && (category === "ENC" || category === "EMPLOYEE") && allowed.has(holidayWorkKey(row.employeeId, row.date))
       ? [{ ...row, category, punches: punches.length ? punches : null }]
-      : [],
-  );
+      : [];
+  });
 }
 
 async function canEditEntries(actor: EscalaActor, workspace: EscalaWorkspace) {
@@ -86,11 +83,15 @@ export async function saveHolidayWorkHours(actor: EscalaActor, command: HolidayW
   if (value && !durations)
     throw new EscalaError(422, "ESCALA_HOLIDAY_WORK_HOURS", "Informe um total maior que zero ou quatro horários em ordem, com intervalo, no mesmo dia.");
   const { tenantId } = actor;
-  return prisma.$transaction(
+  return db.transaction(
     async tx => {
       await lockEscalaAccess(tx, tenantId);
-      const [row] = await tx.$queryRaw<{ branchCode: string }[]>`SELECT "branchCode" FROM "EscalaWorkspace"
-      WHERE "id" = ${workspaceId} AND "tenantId" = ${tenantId} AND "revision" = ${revision} AND "status" = 'DRAFT' FOR UPDATE`;
+      const [row] = await tx.query(
+        tx.raw.sql`SELECT "branchCode" FROM "EscalaWorkspace"
+          WHERE "id" = ${workspaceId} AND "tenantId" = ${tenantId} AND "revision" = ${revision} AND "status" = 'DRAFT' FOR UPDATE`
+          .returnsRow({ branchCode: "pg/text@1" })
+          .build(),
+      );
       if (!row || row.branchCode !== workspace.input.branchCode) throw changed();
       await requireEscalaCapability(actor, "workspace.save", row.branchCode, tx);
       await requireEscalaCapability(actor, "schedule.apply", row.branchCode, tx);
@@ -101,7 +102,12 @@ export async function saveHolidayWorkHours(actor: EscalaActor, command: HolidayW
         throw new EscalaError(409, "ESCALA_HOLIDAY_WORK_DISABLED", "O cadastro deste feriado não permite lançamentos. O registro existente foi preservado.");
       await checkWorkforceWrite(tx, tenantId, workspace);
       const key = { tenantId, workspaceId, employeeId, date };
-      const before = await tx.escalaHolidayWorkHours.findFirst({ where: { ...key, revision: { lte: revision } }, orderBy: { revision: "desc" } });
+      const before = await tx.orm.public.EscalaHolidayWorkHours.where(row =>
+        and(row.tenantId.eq(tenantId), row.workspaceId.eq(workspaceId), row.employeeId.eq(employeeId), row.date.eq(date), row.revision.lte(revision)),
+      )
+        .orderBy(row => row.revision.desc())
+        .select("version", "removed", "category")
+        .first();
       const currentVersion = before && !before.removed ? before.version : null;
       if (currentVersion !== expectedVersion) throw changed();
       if (durations && currentVersion !== null && before?.category !== person.category) {
@@ -119,25 +125,23 @@ export async function saveHolidayWorkHours(actor: EscalaActor, command: HolidayW
           punches: durations?.punches ?? [],
           removed: durations === null,
         };
-        await tx.escalaHolidayWorkHours.upsert({
-          where: { tenantId_workspaceId_revision_employeeId_date: { ...key, revision } },
+        await tx.orm.public.EscalaHolidayWorkHours.upsert({
           create: { ...key, revision, ...data },
           update: data,
+          conflictOn: ["tenantId", "workspaceId", "revision", "employeeId", "date"],
         });
-        await tx.auditLog.create({
-          data: {
-            userId: actor.userId,
-            action: "UPDATE",
-            entity: "EscalaHolidayWorkHours",
-            entityId: workspaceId,
-            metadata: {
-              tenantId,
-              revision,
-              date,
-              version: data.version,
-              operation: durations ? "RECORD" : "REMOVE",
-              ...(actor.moduleSessionId ? { moduleSessionId: actor.moduleSessionId } : {}),
-            },
+        await tx.orm.public.AuditLog.create({
+          userId: actor.userId,
+          action: "UPDATE",
+          entity: "EscalaHolidayWorkHours",
+          entityId: workspaceId,
+          metadata: {
+            tenantId,
+            revision,
+            date,
+            version: data.version,
+            operation: durations ? "RECORD" : "REMOVE",
+            ...(actor.moduleSessionId ? { moduleSessionId: actor.moduleSessionId } : {}),
           },
         });
       }
@@ -147,7 +151,7 @@ export async function saveHolidayWorkHours(actor: EscalaActor, command: HolidayW
         entries: await readEntries(tenantId, workspace, days, tx),
       };
     },
-    { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 },
+    { isolationLevel: "ReadCommitted", timeout: 15000 },
   );
 }
 

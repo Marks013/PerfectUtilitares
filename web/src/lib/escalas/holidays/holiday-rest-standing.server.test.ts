@@ -2,8 +2,8 @@ import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaInput, EscalaWorkspace } from "../types";
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), change: vi.fn(), capability: vi.fn(), work: vi.fn(), holidays: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaHolidayWorkHours: { findMany: mocks.work } } }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), change: vi.fn(), capability: vi.fn(), holidays: vi.fn() }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("./municipal-holiday-projection.server", () => ({ requireCurrentMunicipalHolidays: mocks.holidays }));
 vi.mock("../service", () => ({ getEscala: mocks.get, saveEscala: mocks.save }));
 vi.mock("./holiday-rest-approval.server", () => ({ changeClosedHolidayRest: mocks.change }));
@@ -12,6 +12,9 @@ vi.mock("../access/access", async () => ({
   requireEscalaCapability: mocks.capability,
 }));
 import { setStandingHolidayRest, setStandingHolidayRestAll } from "./holiday-rest-standing.server";
+import { dbFake } from "@/test/db-fake";
+
+const work = dbFake.models.EscalaHolidayWorkHours.all;
 
 const admin = { tenantId: "t", userId: "a", admin: true };
 const dates = ["2026-12-08", "2026-12-25"];
@@ -51,6 +54,7 @@ function workspace(extra: Partial<EscalaInput["employees"][number]> = {}, approv
 
 beforeEach(() => {
   vi.resetAllMocks();
+  dbFake.reset();
   // Unset means on: only 0 pauses new approvals.
   vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", undefined);
   mocks.capability.mockResolvedValue({});
@@ -131,10 +135,6 @@ describe("folga permanente em feriado: toda a equipe de uma vez", () => {
       },
     };
   }
-  beforeEach(() => {
-    mocks.work.mockResolvedValue([]);
-  });
-
   it("liga todas as pessoas em uma gravação e confirma todos os feriados em outra", async () => {
     let current = team();
     mocks.get.mockResolvedValue(current);
@@ -169,7 +169,7 @@ describe("folga permanente em feriado: toda a equipe de uma vez", () => {
   it("não força um dia com trabalho lançado: conta e segue com os demais", async () => {
     const current = team();
     mocks.get.mockResolvedValue(current);
-    mocks.work.mockResolvedValue([{ employeeId: "q", date: "2026-12-25", removed: false }]);
+    work.mockResolvedValue([{ employeeId: "q", date: "2026-12-25", removed: false }]);
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
     const result = await setStandingHolidayRestAll(admin, "w", 4, true);
     expect(mocks.save.mock.calls[1][5].holidayRest).toHaveLength(3);

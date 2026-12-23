@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, type Transaction } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import type { EscalaActor } from "./access/access";
 
 /**
@@ -30,7 +31,7 @@ export function isAutosaveCandidate({
  * save transaction, before the new revision row is created. Returns whether a row was replaced.
  */
 export async function replaceGroupedAutosave(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   {
     actor,
     workspaceId,
@@ -46,19 +47,11 @@ export async function replaceGroupedAutosave(
   },
 ): Promise<boolean> {
   if (!actor.userId) return false;
-  const previous = await tx.escalaRevision.findUnique({
-    where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId, revision: previousRevision } },
-    select: {
-      id: true,
-      autosave: true,
-      status: true,
-      createdById: true,
-      moduleSessionId: true,
-      approvedPolicyVersionId: true,
-      createdAt: true,
-      _count: { select: { holidayWorkHours: true, policyOrigins: true } },
-    },
-  });
+  const orm = tx.orm.public;
+  const previous = await orm.EscalaRevision.select("id", "autosave", "status", "createdById", "moduleSessionId", "approvedPolicyVersionId", "createdAt")
+    .include("holidayWorkHours", rows => rows.count())
+    .include("policyOrigins", rows => rows.count())
+    .first({ tenantId: actor.tenantId, workspaceId, revision: previousRevision });
   if (
     !previous?.autosave ||
     previous.status !== "DRAFT" ||
@@ -67,29 +60,28 @@ export async function replaceGroupedAutosave(
     (previous.approvedPolicyVersionId ?? null) !== approvalId ||
     now.getTime() - previous.createdAt.getTime() > AUTOSAVE_GROUP_WINDOW_MS ||
     now < previous.createdAt ||
-    previous._count.holidayWorkHours ||
-    previous._count.policyOrigins
+    previous.holidayWorkHours ||
+    previous.policyOrigins
   )
     return false;
   // Same protections as the retention job: another planning may pin this exact revision as its calendar origin,
   // and an imported team may point at it. Replacing it would leave those references dangling.
-  const calendarOrigin = await tx.escalaRevision.findFirst({
-    where: {
-      tenantId: actor.tenantId,
-      workspaceId: { not: workspaceId },
-      AND: [
-        { input: { path: ["planningCalendarSource", "workspaceId"], equals: workspaceId } },
-        { input: { path: ["planningCalendarSource", "revision"], equals: previousRevision } },
-      ],
-    },
-    select: { id: true },
-  });
+  const calendarOrigin = await orm.EscalaRevision.where(row => and(row.tenantId.eq(actor.tenantId), row.workspaceId.neq(workspaceId)))
+    .where((row, { fns }) =>
+      and(
+        jsonPathEquals(fns, row.input, ["planningCalendarSource", "workspaceId"], workspaceId),
+        jsonPathEquals(fns, row.input, ["planningCalendarSource", "revision"], previousRevision),
+      ),
+    )
+    .select("id")
+    .first();
   if (calendarOrigin) return false;
-  const importedTeam = await tx.escalaImportedTeam.findFirst({
-    where: { tenantId: actor.tenantId, sourceWorkspaceId: workspaceId, sourceRevision: previousRevision },
-    select: { sourceRevision: true },
+  const importedTeam = await orm.EscalaImportedTeam.select("sourceRevision").first({
+    tenantId: actor.tenantId,
+    sourceWorkspaceId: workspaceId,
+    sourceRevision: previousRevision,
   });
   if (importedTeam) return false;
-  const removed = await tx.escalaRevision.deleteMany({ where: { id: previous.id, tenantId: actor.tenantId, autosave: true, status: "DRAFT" } });
-  return removed.count === 1;
+  const removed = await orm.EscalaRevision.where({ id: previous.id, tenantId: actor.tenantId, autosave: true, status: "DRAFT" }).deleteAndCount();
+  return removed === 1;
 }

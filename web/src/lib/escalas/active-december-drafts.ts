@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { and, db, or } from "@/lib/db";
 import { isDecember2026Cutover } from "./planning-calendar";
 
 const legacyDecember = { startDate: "2026-11-30", endDate: "2027-01-03" } as const;
@@ -23,28 +23,39 @@ export async function excludeSupersededDecemberDrafts<T extends ListedDraft>(ten
   );
   if (!legacy.length) return rows;
 
-  const policies = await prisma.escalaBranchPolicyVersion.findMany({
-    where: { tenantId, ...legacyDecember, branchCode: { in: [...new Set(legacy.map(row => row.branchCode))] } },
-    select: { branchCode: true, originWorkspaceId: true, revokedAt: true },
-  });
+  const policies = await db.orm.public.EscalaBranchPolicyVersion.where(policy =>
+    and(
+      policy.tenantId.eq(tenantId),
+      policy.startDate.eq(legacyDecember.startDate),
+      policy.endDate.eq(legacyDecember.endDate),
+      policy.branchCode.in([...new Set(legacy.map(row => row.branchCode))]),
+    ),
+  )
+    .select("branchCode", "originWorkspaceId", "revokedAt")
+    .all();
   const activeBranches = new Set(policies.filter(policy => policy.revokedAt === null).map(policy => policy.branchCode));
   const revokedOrigins = new Set(policies.filter(policy => policy.revokedAt !== null).map(policy => policy.originWorkspaceId));
   const candidates = legacy.filter(row => revokedOrigins.has(row.id) && !activeBranches.has(row.branchCode));
   if (!candidates.length) return rows;
 
   // A previously published or actively linked revision keeps the workspace visible.
-  const hidden = await prisma.escalaWorkspace.findMany({
-    where: {
-      tenantId,
-      id: { in: candidates.map(row => row.id) },
-      status: "DRAFT",
-      revisions: {
-        some: { policyOrigins: { some: { revokedAt: { not: null } } } },
-        none: { OR: [{ status: "PUBLISHED" }, { policyOrigins: { some: { revokedAt: null } } }, { approvedPolicyVersion: { is: { revokedAt: null } } }] },
-      },
-    },
-    select: { id: true },
-  });
+  const hidden = await db.orm.public.EscalaWorkspace.where(plan =>
+    and(
+      plan.tenantId.eq(tenantId),
+      plan.id.in(candidates.map(row => row.id)),
+      plan.status.eq("DRAFT"),
+      plan.revisions.some(version => version.policyOrigins.some(policy => policy.revokedAt.isNotNull())),
+      plan.revisions.none(version =>
+        or(
+          version.status.eq("PUBLISHED"),
+          version.policyOrigins.some(policy => policy.revokedAt.isNull()),
+          version.approvedPolicyVersion.some(policy => policy.revokedAt.isNull()),
+        ),
+      ),
+    ),
+  )
+    .select("id")
+    .all();
   const hiddenIds = new Set(hidden.map(row => row.id));
   return rows.filter(row => !hiddenIds.has(row.id));
 }

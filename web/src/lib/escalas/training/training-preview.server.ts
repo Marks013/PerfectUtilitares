@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { and, db, type ModelFields, or, type Transaction } from "@/lib/db";
+import { jsonPathArrayContains } from "@/lib/db-sql";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { addDays } from "../dates";
@@ -16,7 +16,7 @@ import { cancelTrainingDraftPlan } from "./training-draft-cancellation";
 import { editUnlinkedTrainingDrafts, listTrainingEditDays } from "./training-draft-edit";
 import { parseTrainingPreviewCommand, reviewTrainingPlacement, type TrainingPreviewCommand } from "./training-preview";
 
-const options = { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 } as const;
+const options = { isolationLevel: "ReadCommitted", timeout: 15000 } as const;
 const proofLifetime = 10 * 60_000;
 const stale = () =>
   new EscalaError(409, "ESCALA_TRAINING_STALE", "Um rascunho ou a Base Global mudou, ou a conferência expirou. Confira a realocação novamente.");
@@ -47,27 +47,31 @@ const frozenTraining = () =>
   );
 
 /** Resolve the full period from the current origin links, never from the visible fragment alone. */
-async function lookupTrainingPeriod(tx: Prisma.TransactionClient, actor: EscalaActor, command: TrainingPreviewCommand) {
+async function lookupTrainingPeriod(tx: Transaction, actor: EscalaActor, command: TrainingPreviewCommand) {
   await lockEscalaAccess(tx, actor.tenantId);
   await requireEscalaCapability(actor, "settings.manage", undefined, tx);
-  const rows = await tx.escalaWorkspace.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      branchCode: command.branchCode,
-      status: { in: ["DRAFT", "PUBLISHED"] },
-      startDate: { lte: addDays(command.endDate, 365) },
-      endDate: { gte: addDays(command.startDate, -365) },
-      revisions: { some: { tenantId: actor.tenantId, input: { path: ["trainingTransfers"], array_contains: [{ id: command.transferId }] } } },
-    },
-    select: { id: true, revision: true, branchCode: true, startDate: true, endDate: true, status: true },
-    orderBy: { id: "asc" },
-    take: 65,
-  });
+  const rows = await tx.orm.public.EscalaWorkspace.where((plan, { fns }) =>
+    and(
+      plan.tenantId.eq(actor.tenantId),
+      plan.branchCode.eq(command.branchCode),
+      plan.status.in(["DRAFT", "PUBLISHED"]),
+      plan.startDate.lte(addDays(command.endDate, 365)),
+      plan.endDate.gte(addDays(command.startDate, -365)),
+      plan.revisions.some(version =>
+        and(version.tenantId.eq(actor.tenantId), jsonPathArrayContains(fns, version.input, ["trainingTransfers"], [{ id: command.transferId }])),
+      ),
+    ),
+  )
+    .select("id", "revision", "branchCode", "startDate", "endDate", "status")
+    .orderBy(plan => plan.id.asc())
+    .limit(65)
+    .all();
   if (!rows.length || rows.length > 64) throw stale();
-  const versions = await tx.escalaRevision.findMany({
-    where: { tenantId: actor.tenantId, OR: rows.map(row => ({ workspaceId: row.id, revision: row.revision })) },
-    select: { workspaceId: true, revision: true, status: true, input: true },
-  });
+  const versions = await tx.orm.public.EscalaRevision.where(version =>
+    and(version.tenantId.eq(actor.tenantId), or(...rows.map(row => and(version.workspaceId.eq(row.id), version.revision.eq(row.revision))))),
+  )
+    .select("workspaceId", "revision", "status", "input")
+    .all();
   const indexed = new Map(rows.map(row => [row.id, row]));
   const segments = versions.flatMap(version => {
     const row = indexed.get(version.workspaceId);
@@ -92,67 +96,75 @@ async function lookupTrainingPeriod(tx: Prisma.TransactionClient, actor: EscalaA
   return { ...command, startDate, endDate };
 }
 
-async function readTrainingSituation(tx: Prisma.TransactionClient, actor: EscalaActor, command: TrainingPreviewCommand) {
+async function readTrainingSituation(tx: Transaction, actor: EscalaActor, command: TrainingPreviewCommand) {
   await lockEscalaAccess(tx, actor.tenantId);
   await requireEscalaCapability(actor, "settings.manage", undefined, tx);
   const source = await readWorkforceForDraft(tx, actor.tenantId, command.branchCode);
-  const rows = await tx.escalaWorkspace.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      OR: [
-        {
-          branchCode: { in: [command.branchCode, command.destinationBranchCode] },
-          status: { in: ["DRAFT", "PUBLISHED"] },
-          startDate: { lte: addDays(command.endDate, 21) },
-          endDate: { gte: addDays(command.startDate, -21) },
-        },
-        {
-          branchCode: { notIn: [command.branchCode, command.destinationBranchCode] },
-          status: "PUBLISHED",
-          startDate: { lte: command.endDate },
-          endDate: { gte: addDays(command.startDate, -1) },
-          revisions: {
-            some: { tenantId: actor.tenantId, status: "PUBLISHED", input: { path: ["employees"], array_contains: [{ registration: command.registration }] } },
-          },
-        },
-        {
-          branchCode: { notIn: [command.branchCode, command.destinationBranchCode] },
-          status: "DRAFT",
-          startDate: { lte: command.endDate },
-          endDate: { gte: command.startDate },
-          revisions: {
-            some: {
-              tenantId: actor.tenantId,
-              status: "DRAFT",
-              input: { path: ["trainingTransfers"], array_contains: [{ registration: command.registration }] },
-            },
-          },
-        },
-      ],
-    },
-    select: { id: true, revision: true, branchCode: true, startDate: true, endDate: true, status: true },
-    orderBy: { id: "asc" },
-    take: 65,
-  });
+  const branches = [command.branchCode, command.destinationBranchCode];
+  const rows = await tx.orm.public.EscalaWorkspace.where((plan, { fns }) =>
+    and(
+      plan.tenantId.eq(actor.tenantId),
+      or(
+        and(
+          plan.branchCode.in(branches),
+          plan.status.in(["DRAFT", "PUBLISHED"]),
+          plan.startDate.lte(addDays(command.endDate, 21)),
+          plan.endDate.gte(addDays(command.startDate, -21)),
+        ),
+        and(
+          plan.branchCode.notIn(branches),
+          plan.status.eq("PUBLISHED"),
+          plan.startDate.lte(command.endDate),
+          plan.endDate.gte(addDays(command.startDate, -1)),
+          plan.revisions.some(version =>
+            and(
+              version.tenantId.eq(actor.tenantId),
+              version.status.eq("PUBLISHED"),
+              jsonPathArrayContains(fns, version.input, ["employees"], [{ registration: command.registration }]),
+            ),
+          ),
+        ),
+        and(
+          plan.branchCode.notIn(branches),
+          plan.status.eq("DRAFT"),
+          plan.startDate.lte(command.endDate),
+          plan.endDate.gte(command.startDate),
+          plan.revisions.some(version =>
+            and(
+              version.tenantId.eq(actor.tenantId),
+              version.status.eq("DRAFT"),
+              jsonPathArrayContains(fns, version.input, ["trainingTransfers"], [{ registration: command.registration }]),
+            ),
+          ),
+        ),
+      ),
+    ),
+  )
+    .select("id", "revision", "branchCode", "startDate", "endDate", "status")
+    .orderBy(plan => plan.id.asc())
+    .limit(65)
+    .all();
   if (rows.length > 64)
     throw new EscalaError(422, "ESCALA_TRAINING_TOO_MANY_WORKSPACES", "Há muitos rascunhos no intervalo. Confira um período menor por vez.");
   const versions = rows.length
-    ? await tx.escalaRevision.findMany({
-        where: { tenantId: actor.tenantId, OR: rows.map(row => ({ workspaceId: row.id, revision: row.revision })) },
-        select: { workspaceId: true, revision: true, status: true, input: true, approvedPolicyVersionId: true },
-      })
+    ? await tx.orm.public.EscalaRevision.where(version =>
+        and(version.tenantId.eq(actor.tenantId), or(...rows.map(row => and(version.workspaceId.eq(row.id), version.revision.eq(row.revision))))),
+      )
+        .select("workspaceId", "revision", "status", "input", "approvedPolicyVersionId")
+        .all()
     : [];
   const activeIds = [...new Set(versions.flatMap(version => linkIds(version.input)))];
   const published = activeIds.length
-    ? await tx.escalaRevision.findMany({
-        where: {
-          tenantId: actor.tenantId,
-          workspaceId: { in: rows.map(row => row.id) },
-          status: "PUBLISHED",
-          OR: activeIds.map(id => ({ input: { path: ["trainingTransfers"], array_contains: [{ id }] } })),
-        },
-        select: { input: true },
-      })
+    ? await tx.orm.public.EscalaRevision.where((version, { fns }) =>
+        and(
+          version.tenantId.eq(actor.tenantId),
+          version.workspaceId.in(rows.map(row => row.id)),
+          version.status.eq("PUBLISHED"),
+          or(...activeIds.map(id => jsonPathArrayContains(fns, version.input, ["trainingTransfers"], [{ id }]))),
+        ),
+      )
+        .select("input")
+        .all()
     : [];
   const publishedIds = [...new Set(published.flatMap(version => linkIds(version.input)))].sort();
   return { source, rows, versions, publishedIds };
@@ -202,7 +214,7 @@ function reviewCurrent(
   return reviewTrainingPlacement(command, source.snapshot, workspaces, replacing);
 }
 
-async function requireLinkedTrainingApproval(tx: Prisma.TransactionClient, actor: EscalaActor, draft: TrainingDraft) {
+async function requireLinkedTrainingApproval(tx: Transaction, actor: EscalaActor, draft: TrainingDraft) {
   if (draft.approvedPolicyVersionId) await loadEscalaApproval(actor, draft.approvedPolicyVersionId, tx, draft.input);
 }
 
@@ -256,7 +268,7 @@ export async function previewEscalaTraining(actor: EscalaActor, raw: unknown) {
   const command = parseTrainingPreviewCommand(raw);
   if (command.action && command.confirmationToken) {
     const token = command.confirmationToken;
-    return prisma.$transaction(async tx => {
+    return db.transaction(async tx => {
       const situation = await readTrainingSituation(tx, actor, command);
       const { workspaces, fingerprint } = trainingSituation(actor, command, situation);
       let transferId: string, plan: TrainingDraft[];
@@ -290,44 +302,43 @@ export async function previewEscalaTraining(actor: EscalaActor, raw: unknown) {
         if (draft.revision >= 2_147_483_647) throw stale();
       }
       for (const draft of plan) {
-        const updated = await tx.escalaWorkspace.updateMany({
-          where: { id: draft.id, tenantId: actor.tenantId, branchCode: draft.input.branchCode, status: "DRAFT", revision: draft.revision },
-          data: { revision: draft.revision + 1 },
-        });
-        if (updated.count !== 1) throw stale();
-        await tx.escalaRevision.create({
-          data: {
-            tenantId: actor.tenantId,
-            workspaceId: draft.id,
-            revision: draft.revision + 1,
-            status: "DRAFT",
-            input: JSON.parse(JSON.stringify(draft.input)) as Prisma.InputJsonValue,
-            createdById: actor.userId,
-            approvedPolicyVersionId: draft.approvedPolicyVersionId,
-          },
+        const updated = await tx.orm.public.EscalaWorkspace.where({
+          id: draft.id,
+          tenantId: actor.tenantId,
+          branchCode: draft.input.branchCode,
+          status: "DRAFT",
+          revision: draft.revision,
+        }).updateAndCount({ revision: draft.revision + 1 });
+        if (updated !== 1) throw stale();
+        await tx.orm.public.EscalaRevision.create({
+          tenantId: actor.tenantId,
+          workspaceId: draft.id,
+          revision: draft.revision + 1,
+          status: "DRAFT",
+          input: JSON.parse(JSON.stringify(draft.input)) as ModelFields["EscalaRevision"]["input"],
+          createdById: actor.userId,
+          approvedPolicyVersionId: draft.approvedPolicyVersionId,
         });
       }
       const auditAction = command.action === "CANCEL" ? "CANCEL_TRAINING" : command.action === "UPDATE" ? "UPDATE_TRAINING" : "CONFIRM_TRAINING";
-      await tx.auditLog.create({
-        data: {
-          userId: actor.userId,
-          action: auditAction,
-          entity: "EscalaWorkspace",
-          entityId: transferId,
-          metadata: {
-            tenantId: actor.tenantId,
-            sourceBranchCode: command.branchCode,
-            destinationBranchCode: command.destinationBranchCode,
-            startDate: command.startDate,
-            endDate: command.endDate,
-            workspaces: plan.map(draft => [draft.id, draft.revision + 1]),
-          },
+      await tx.orm.public.AuditLog.create({
+        userId: actor.userId,
+        action: auditAction,
+        entity: "EscalaWorkspace",
+        entityId: transferId,
+        metadata: {
+          tenantId: actor.tenantId,
+          sourceBranchCode: command.branchCode,
+          destinationBranchCode: command.destinationBranchCode,
+          startDate: command.startDate,
+          endDate: command.endDate,
+          workspaces: plan.map(draft => [draft.id, draft.revision + 1]),
         },
       });
       return { transferId, updatedDrafts: plan.length };
     }, options);
   }
-  return prisma.$transaction(async tx => {
+  return db.transaction(async tx => {
     const resolved = command.action === "LOOKUP" ? await lookupTrainingPeriod(tx, actor, command) : command;
     const situation = await readTrainingSituation(tx, actor, resolved);
     const { workspaces, fingerprint } = trainingSituation(actor, resolved, situation);

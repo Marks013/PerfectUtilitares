@@ -1,4 +1,5 @@
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 import { EscalaError, type EscalaActor } from "../access/access";
 import { type admitCandidateReference, selectCandidateReference } from "../candidate-reference.server";
 import { admitDecemberOriginReference } from "./december-origin-reference";
@@ -21,15 +22,17 @@ type Calculation = Awaited<ReturnType<typeof solveEscala>>;
 async function loadDecemberOrigin(actor: EscalaActor, id: string, saved: EscalaInput, context: EscalaInput, currentDraftAuthorized: boolean) {
   const origin = saved.planningCalendarSource;
   if (!origin) return undefined;
-  const row = await prisma.escalaWorkspace.findFirst({
-    where: { id: origin.workspaceId, tenantId: actor.tenantId, branchCode: saved.branchCode },
-    select: { id: true, tenantId: true, branchCode: true },
+  const orm = db.orm.public;
+  const row = await orm.EscalaWorkspace.select("id", "tenantId", "branchCode").first({
+    id: origin.workspaceId,
+    tenantId: actor.tenantId,
+    branchCode: saved.branchCode,
   });
   if (row && row.id !== id && row.id === origin.workspaceId && row.tenantId === actor.tenantId && row.branchCode === saved.branchCode) {
-    const version = await prisma.escalaRevision.findUnique({
-      where: {
-        tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: row.id, revision: origin.revision },
-      },
+    const version = await orm.EscalaRevision.select("revision", "approvedPolicyVersionId", "input").first({
+      tenantId: actor.tenantId,
+      workspaceId: row.id,
+      revision: origin.revision,
     });
     // Generation authority on the current draft permits internal use of its pinned legacy origin.
     if (version?.revision === origin.revision && (actor.admin || version.approvedPolicyVersionId || currentDraftAuthorized)) {
@@ -38,11 +41,11 @@ async function loadDecemberOrigin(actor: EscalaActor, id: string, saved: EscalaI
     }
   }
   if (!row && origin.workspaceId !== id && (actor.admin || currentDraftAuthorized)) {
-    const deletion = await prisma.auditLog.findFirst({
-      where: { entity: "EscalaWorkspace", action: "DELETE", entityId: origin.workspaceId, metadata: { path: ["tenantId"], equals: actor.tenantId } },
-      orderBy: { createdAt: "desc" },
-      select: { metadata: true },
-    });
+    const deletion = await orm.AuditLog.where({ entity: "EscalaWorkspace", action: "DELETE", entityId: origin.workspaceId })
+      .where((log, { fns }) => jsonPathEquals(fns, log.metadata, ["tenantId"], actor.tenantId))
+      .orderBy(log => log.createdAt.desc())
+      .select("metadata")
+      .first();
     const revision = (deletion?.metadata as { revision?: unknown } | null | undefined)?.revision;
     // Use the current saved reference, keeping the original calendar provenance and boundary protections.
     if (typeof revision === "number" && Number.isSafeInteger(revision) && revision >= origin.revision) return undefined;

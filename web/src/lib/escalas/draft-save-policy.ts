@@ -1,5 +1,5 @@
 import { assignmentKey } from "./assignment-key";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
 import type { EscalaActor } from "./access/access";
 import { EscalaError } from "./errors";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesGenerationScenarioBasis } from "./hours-reference";
@@ -13,7 +13,7 @@ import type { EscalaInput, EscalaWorkspace } from "./types";
 export type AdminImportSaveIntent = {
   removedAbsenceKeys: readonly string[];
   invalidatesApproval: boolean;
-  verify: (tx: Prisma.TransactionClient, current: EscalaWorkspace & { approvedPolicyVersionId: string | null }, rawInput: EscalaInput) => Promise<void>;
+  verify: (tx: Transaction, current: EscalaWorkspace & { approvedPolicyVersionId: string | null }, rawInput: EscalaInput) => Promise<void>;
   audit: {
     purpose: "EMPLOYEES" | "ABSENCES";
     fileHash: string;
@@ -51,7 +51,7 @@ export async function assertManualCatalogSelections(
   actor: EscalaActor,
   input: EscalaInput,
   previous: EscalaInput | undefined,
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   workbook = false,
 ) {
   const oldPeople = new Map(previous?.employees.map(person => [person.id, person]));

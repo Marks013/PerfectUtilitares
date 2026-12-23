@@ -46,17 +46,16 @@ describe("Validator swap write boundary", () => {
     const input = newInput("01", "Filial", "2026-12", 42);
     const choice = { catalogCode: 1200, shiftId: "validator-1200", markings: marks, effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-19" };
     input.employees = [{ ...newEmployee(42), id: "person", manualShiftOverrides: [choice] }];
-    // draft-save-policy ainda declara o tipo de transação antigo.
-    const tx = db as never;
     const actor = { admin: true, tenantId: "synthetic" } as Parameters<typeof assertManualCatalogSelections>[0];
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
-    await expect(assertManualCatalogSelections(actor, input, undefined, tx)).rejects.toMatchObject({ code: "TURNO_VALIDATOR_SWAP_DISABLED" });
+    const check = () => db.transaction(tx => assertManualCatalogSelections(actor, input, undefined, tx));
+    await expect(check()).rejects.toMatchObject({ code: "TURNO_VALIDATOR_SWAP_DISABLED" });
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "0");
     state.get.mockResolvedValue({ code: 1200, markings: marks });
-    await expect(assertManualCatalogSelections(actor, input, undefined, tx)).resolves.toBeUndefined();
-    expect(state.get).toHaveBeenCalledWith(1200, tx);
+    await expect(check()).resolves.toBeUndefined();
+    expect(state.get).toHaveBeenCalledWith(1200, expect.objectContaining({ orm: dbFake.db.orm }));
     state.get.mockResolvedValueOnce(null);
-    await expect(assertManualCatalogSelections(actor, input, undefined, tx)).rejects.toMatchObject({ code: "TURNO_VALIDATOR_CHANGED" });
+    await expect(check()).rejects.toMatchObject({ code: "TURNO_VALIDATOR_CHANGED" });
   });
 
   it("locks before checking code and exact marks, failing closed for concurrent edits", async () => {

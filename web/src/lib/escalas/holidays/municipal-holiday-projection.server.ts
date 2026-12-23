@@ -1,23 +1,18 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { DatabaseExecutor } from "@/lib/db";
 import { applyLocalHolidayCalendar } from "../calendar";
 import { EscalaError } from "../errors";
 import { readMunicipalHolidaySettings } from "./municipal-holiday-settings.server";
 import type { EscalaInput } from "../types";
 
-export async function withMunicipalHolidays(tenantId: string, input: EscalaInput, db?: Prisma.TransactionClient): Promise<EscalaInput> {
-  const { revision, settings } = await readMunicipalHolidaySettings(tenantId, db);
+export async function withMunicipalHolidays(tenantId: string, input: EscalaInput, executor?: DatabaseExecutor): Promise<EscalaInput> {
+  const { revision, settings } = await readMunicipalHolidaySettings(tenantId, executor);
   // Pausing the registry editor must never suspend use of settings already saved.
   return revision === 0 ? input : applyLocalHolidayCalendar(input, settings);
 }
 
 /** Compare the applied period and city, not the registry revision of unrelated dates. */
-export async function requireCurrentMunicipalHolidays(
-  tenantId: string,
-  input: EscalaInput,
-  db?: Prisma.TransactionClient,
-  operationalScope?: readonly string[],
-) {
-  const current = await withMunicipalHolidays(tenantId, input, db);
+export async function requireCurrentMunicipalHolidays(tenantId: string, input: EscalaInput, executor?: DatabaseExecutor, operationalScope?: readonly string[]) {
+  const current = await withMunicipalHolidays(tenantId, input, executor);
   const scope = operationalScope && new Set(operationalScope);
   const dates = ({ policy }: EscalaInput) =>
     [policy.holidayDates, policy.closedDates, policy.paidHolidayDates ?? [], policy.authorizedHolidayDates].map(values =>

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { all, and, db } from "@/lib/db";
 import { allowedBranches, type EscalaActor } from "./access/access";
 import { excludeSupersededDecemberDrafts } from "./active-december-drafts";
 import { canonicalBranchCode } from "./branch-code";
@@ -11,12 +11,13 @@ export async function listEscalas(actor: EscalaActor) {
   const branches = await allowedBranches(actor);
   const pageSize = 200;
   const listPage = (after?: string) =>
-    prisma.escalaWorkspace.findMany({
-      take: pageSize,
-      select: { id: true, branchCode: true, branchName: true, startDate: true, endDate: true, status: true, revision: true, updatedAt: true },
-      where: { tenantId: actor.tenantId, ...(after ? { id: { gt: after } } : {}), ...(branches ? { branchCode: { in: branches } } : {}) },
-      orderBy: { id: "asc" },
-    });
+    db.orm.public.EscalaWorkspace.where(row =>
+      and(row.tenantId.eq(actor.tenantId), after ? row.id.gt(after) : all(), branches ? row.branchCode.in(branches) : all()),
+    )
+      .select("id", "branchCode", "branchName", "startDate", "endDate", "status", "revision", "updatedAt")
+      .orderBy(row => row.id.asc())
+      .limit(pageSize)
+      .all();
   let page = await listPage();
   const rows = [...page];
   while (page.length === pageSize) {
@@ -24,7 +25,7 @@ export async function listEscalas(actor: EscalaActor) {
     rows.push(...page);
   }
   const activeRows = await excludeSupersededDecemberDrafts(actor.tenantId, rows);
-  const payroll = await readPayrollCalendars(prisma, actor.tenantId, activeRows);
+  const payroll = await readPayrollCalendars(db, actor.tenantId, activeRows);
   return activeRows
     .sort((a, b) => compareBranches(a, b) || b.startDate.localeCompare(a.startDate) || a.id.localeCompare(b.id))
     .map(row => {

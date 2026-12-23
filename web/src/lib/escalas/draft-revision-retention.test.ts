@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { draftRevisionRetention } from "./draft-revision-retention";
+
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const old = new Date("2026-10-01T00:00:00Z"),
   now = new Date("2026-12-16T00:00:00Z");
@@ -9,23 +13,21 @@ const row = (revision: number, extra: Partial<{ status: string; autosave: boolea
   status: extra.status ?? "DRAFT",
   autosave: extra.autosave ?? true,
   createdAt: extra.createdAt ?? old,
-  _count: { holidayWorkHours: extra.holiday ?? 0, policyOrigins: extra.origin ?? 0 },
+  holidayWorkHours: extra.holiday ?? 0,
+  policyOrigins: extra.origin ?? 0,
 });
 
 function database(rows: ReturnType<typeof row>[], calendarOrigin: number | null = null) {
-  const deleteMany = vi.fn(async () => ({ count: 1 }));
-  const db = {
-    escalaImportedTeam: { findMany: vi.fn(async () => [{ tenantId: "t", sourceWorkspaceId: "w", sourceRevision: 3 }]) },
-    escalaWorkspace: { findMany: vi.fn(async ({ where }: { where: { id?: unknown } }) => (where.id ? [] : [{ id: "w", tenantId: "t", revision: 9 }])) },
-    escalaRevision: {
-      findMany: vi.fn(async () => rows),
-      findFirst: vi.fn(async ({ where }: { where: { AND: [unknown, { input: { equals: number } }] } }) =>
-        where.AND[1].input.equals === calendarOrigin ? { id: "derived" } : null,
-      ),
-      deleteMany,
-    },
-  };
-  return { db: db as unknown as Parameters<typeof draftRevisionRetention>[0], deleteMany };
+  dbFake.reset();
+  const { EscalaImportedTeam, EscalaWorkspace, EscalaRevision } = dbFake.models;
+  EscalaImportedTeam.all.mockResolvedValue([{ tenantId: "t", sourceWorkspaceId: "w", sourceRevision: 3 }]);
+  EscalaWorkspace.all.mockResolvedValue([{ id: "w", tenantId: "t", revision: 9 }]);
+  EscalaRevision.all.mockResolvedValue(rows);
+  // The calendar origin lookup carries the JSON path and the revision as raw SQL parameters.
+  const pinned = `"{planningCalendarSource,revision}","${calendarOrigin}"`;
+  EscalaRevision.first.mockImplementation(async ({ where }) => (JSON.stringify(where).includes(pinned) ? { id: "derived" } : null));
+  EscalaRevision.deleteAndCount.mockResolvedValue(1);
+  return { deleteMany: EscalaRevision.deleteAndCount };
 }
 
 describe("retenção das revisões intermediárias de rascunho", () => {
@@ -42,7 +44,7 @@ describe("retenção das revisões intermediárias de rascunho", () => {
   ];
 
   it("simula por padrão e lista só o que pode ser apagado", async () => {
-    const { db, deleteMany } = database(rows);
+    const { deleteMany } = database(rows);
     const result = await draftRevisionRetention(db, { olderThanDays: 30, now });
     expect(result).toMatchObject({ simulated: true, removed: 0 });
     expect(result.candidates.map(candidate => candidate.revision)).toEqual([2]);
@@ -50,12 +52,12 @@ describe("retenção das revisões intermediárias de rascunho", () => {
   });
 
   it("preserva a revisão usada como origem de calendário por outro planejamento", async () => {
-    const { db } = database(rows, 2);
+    database(rows, 2);
     expect((await draftRevisionRetention(db, { olderThanDays: 30, now })).candidates).toEqual([]);
   });
 
   it("apaga com --execute conferindo de novo as travas na exclusão", async () => {
-    const { db, deleteMany } = database(rows);
+    const { deleteMany } = database(rows);
     const result = await draftRevisionRetention(db, { olderThanDays: 30, now, execute: true });
     expect(result).toMatchObject({ simulated: false, removed: 1 });
     expect(deleteMany).toHaveBeenCalledExactlyOnceWith({
@@ -64,7 +66,7 @@ describe("retenção das revisões intermediárias de rascunho", () => {
   });
 
   it("exige um prazo explícito", async () => {
-    const { db } = database(rows);
+    database(rows);
     await expect(draftRevisionRetention(db, { olderThanDays: 0, now })).rejects.toThrow(/prazo/);
   });
 });

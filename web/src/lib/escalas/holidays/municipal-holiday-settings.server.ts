@@ -1,5 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { and, db, or, type DatabaseExecutor, type Transaction } from "@/lib/db";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "../access/access";
 import { isPlanningClosedHoliday } from "../calendar";
 import { EscalaError } from "../errors";
@@ -12,7 +11,6 @@ import {
   municipalHolidaySettingsSchema,
 } from "./municipal-holiday-settings";
 
-type HolidaySettingsDatabase = Pick<Prisma.TransactionClient, "escalaMunicipalHolidaySettings">;
 type SavedSettings = { revision: number; settings: MunicipalHolidaySettings };
 type SavedAdminSettings = SavedSettings & { holidayWorkDenials: HolidayWorkDenials };
 const stale = () => new EscalaError(409, "ESCALA_HOLIDAY_SETTINGS_STALE", "O calendário municipal mudou. Consulte a versão atual antes de salvar.");
@@ -39,11 +37,8 @@ function ordered(settings: MunicipalHolidaySettings): MunicipalHolidaySettings {
   return { UMUARAMA: sortDates(settings.UMUARAMA), ICARAIMA: sortDates(settings.ICARAIMA) };
 }
 
-export async function readMunicipalHolidaySettings(tenantId: string, db: HolidaySettingsDatabase = prisma): Promise<SavedSettings> {
-  const row = await db.escalaMunicipalHolidaySettings.findUnique({
-    where: { tenantId },
-    select: { revision: true, snapshot: true },
-  });
+export async function readMunicipalHolidaySettings(tenantId: string, executor: DatabaseExecutor = db): Promise<SavedSettings> {
+  const row = await executor.orm.public.EscalaMunicipalHolidaySettings.select("revision", "snapshot").first({ tenantId });
   if (!row) return { revision: 0, settings: emptyMunicipalHolidaySettings() };
   const parsed = municipalHolidaySettingsSchema.safeParse(row.snapshot);
   if (!parsed.success) throw new EscalaError(409, "ESCALA_HOLIDAY_SETTINGS_INVALID", "O calendário municipal salvo não pôde ser conferido.");
@@ -53,19 +48,18 @@ export async function readMunicipalHolidaySettings(tenantId: string, db: Holiday
 export async function readHolidayWorkDenials(
   tenantId: string,
   municipality: keyof MunicipalHolidaySettings,
-  db: Pick<Prisma.TransactionClient, "escalaHolidayWorkDenial"> = prisma,
+  executor: DatabaseExecutor = db,
 ): Promise<ReadonlySet<string>> {
-  const rows = await db.escalaHolidayWorkDenial.findMany({ where: { tenantId, municipality }, select: { date: true } });
+  const rows = await executor.orm.public.EscalaHolidayWorkDenial.where({ tenantId, municipality }).select("date").all();
   return new Set(rows.map(row => row.date));
 }
 
-async function readAdminCalendar(tenantId: string, db: Prisma.TransactionClient): Promise<SavedAdminSettings> {
-  const calendar = await readMunicipalHolidaySettings(tenantId, db);
-  const rows = await db.escalaHolidayWorkDenial.findMany({
-    where: { tenantId },
-    select: { municipality: true, date: true },
-    orderBy: { date: "asc" },
-  });
+async function readAdminCalendar(tenantId: string, tx: Transaction): Promise<SavedAdminSettings> {
+  const calendar = await readMunicipalHolidaySettings(tenantId, tx);
+  const rows = await tx.orm.public.EscalaHolidayWorkDenial.where({ tenantId })
+    .select("municipality", "date")
+    .orderBy(row => row.date.asc())
+    .all();
   return {
     ...calendar,
     holidayWorkDenials: {
@@ -76,7 +70,7 @@ async function readAdminCalendar(tenantId: string, db: Prisma.TransactionClient)
 }
 
 export function readMunicipalHolidayAdminSettings(tenantId: string) {
-  return prisma.$transaction(tx => readAdminCalendar(tenantId, tx), { isolationLevel: "RepeatableRead" });
+  return db.transaction(tx => readAdminCalendar(tenantId, tx), { isolationLevel: "RepeatableRead" });
 }
 
 export function assertHolidayWorkChanges(settings: MunicipalHolidaySettings, changes: HolidayWorkChanges) {
@@ -85,7 +79,7 @@ export function assertHolidayWorkChanges(settings: MunicipalHolidaySettings, cha
   }
 }
 
-export async function requireMunicipalHolidayAdministrator(actor: EscalaActor, tx?: Prisma.TransactionClient) {
+export async function requireMunicipalHolidayAdministrator(actor: EscalaActor, tx?: Transaction) {
   if (!actor.admin || !actor.userId) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem configurar os feriados municipais.");
   await requireEscalaCapability(actor, "settings.manage", undefined, tx);
 }
@@ -101,7 +95,7 @@ export async function saveMunicipalHolidaySettings(
   if (!parsed.success) throw new EscalaError(400, "ESCALA_HOLIDAY_SETTINGS_INVALID", "Confira as datas dos feriados e dos fechamentos.");
   const snapshot = ordered(parsed.data);
   assertHolidayWorkChanges(snapshot, holidayWorkChanges);
-  return prisma.$transaction(async tx => {
+  return db.transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireMunicipalHolidayAdministrator(actor, tx);
     const current = await readAdminCalendar(actor.tenantId, tx);
@@ -113,38 +107,35 @@ export async function saveMunicipalHolidaySettings(
     // A row with revision > 0 activates the municipal calendar projection.
     // A permission-only update must not create or modify that row.
     if (calendarChanged && current.revision === 0) {
-      const created = await tx.escalaMunicipalHolidaySettings.createMany({
-        data: { tenantId: actor.tenantId, revision, snapshot },
-        skipDuplicates: true,
+      const created = await tx.orm.public.EscalaMunicipalHolidaySettings.createAndCount([{ tenantId: actor.tenantId, revision, snapshot }], {
+        onConflict: "skip",
       });
-      if (created.count !== 1) throw stale();
+      if (created !== 1) throw stale();
     } else if (calendarChanged) {
-      const updated = await tx.escalaMunicipalHolidaySettings.updateMany({
-        where: { tenantId: actor.tenantId, revision: expectedRevision },
-        data: { revision, snapshot },
+      const updated = await tx.orm.public.EscalaMunicipalHolidaySettings.where({ tenantId: actor.tenantId, revision: expectedRevision }).updateAndCount({
+        revision,
+        snapshot,
       });
-      if (updated.count !== 1) throw stale();
+      if (updated !== 1) throw stale();
     }
     const allowed = holidayWorkChanges.filter(change => change.allowed);
     const denied = holidayWorkChanges.filter(change => !change.allowed);
     if (allowed.length)
-      await tx.escalaHolidayWorkDenial.deleteMany({
-        where: { tenantId: actor.tenantId, OR: allowed.map(({ municipality, date }) => ({ municipality, date })) },
-      });
+      await tx.orm.public.EscalaHolidayWorkDenial.where(row =>
+        and(row.tenantId.eq(actor.tenantId), or(...allowed.map(({ municipality, date }) => and(row.municipality.eq(municipality), row.date.eq(date))))),
+      ).deleteAndCount();
     if (denied.length)
-      await tx.escalaHolidayWorkDenial.createMany({ data: denied.map(({ municipality, date }) => ({ tenantId: actor.tenantId, municipality, date })) });
-    await tx.auditLog.create({
-      data: {
-        userId: actor.userId,
-        action: "UPDATE",
-        entity: "EscalaMunicipalHolidaySettings",
-        entityId: actor.tenantId,
-        metadata: {
-          previousRevision: current.revision,
-          revision,
-          changes: municipalHolidayEditedDates(current.settings, snapshot),
-          ...(holidayWorkChanges.length ? { holidayWorkChanges } : {}),
-        },
+      await tx.orm.public.EscalaHolidayWorkDenial.createAndCount(denied.map(({ municipality, date }) => ({ tenantId: actor.tenantId, municipality, date })));
+    await tx.orm.public.AuditLog.create({
+      userId: actor.userId,
+      action: "UPDATE",
+      entity: "EscalaMunicipalHolidaySettings",
+      entityId: actor.tenantId,
+      metadata: {
+        previousRevision: current.revision,
+        revision,
+        changes: municipalHolidayEditedDates(current.settings, snapshot),
+        ...(holidayWorkChanges.length ? { holidayWorkChanges } : {}),
       },
     });
     return {

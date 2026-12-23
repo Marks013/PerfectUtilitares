@@ -1,7 +1,7 @@
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { operationalClosedHolidayDates } from "../calendar";
 import { operationalDates } from "../dates";
-import { prisma } from "@/lib/prisma";
+import { and, db } from "@/lib/db";
 import { isEscalaPlanningParticipant } from "../eligibility";
 import { canApproveClosedHolidayRest, editClosedHolidayRest, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
 import { changeClosedHolidayRest } from "./holiday-rest-approval.server";
@@ -94,11 +94,12 @@ export async function setStandingHolidayRestAll(actor: EscalaActor, id: string, 
   const dates = operationalDates(workspace.input).filter(day => closed.has(day));
   const worked =
     enabled && dates.length
-      ? await prisma.escalaHolidayWorkHours.findMany({
-          where: { tenantId: actor.tenantId, workspaceId: id, revision: { lte: workspace.revision }, date: { in: dates } },
-          orderBy: { revision: "desc" },
-          select: { employeeId: true, date: true, removed: true },
-        })
+      ? await db.orm.public.EscalaHolidayWorkHours.where(row =>
+          and(row.tenantId.eq(actor.tenantId), row.workspaceId.eq(id), row.revision.lte(workspace.revision), row.date.in(dates)),
+        )
+          .orderBy(row => row.revision.desc())
+          .select("employeeId", "date", "removed")
+          .all()
       : [];
   const latest = new Map<string, boolean>();
   for (const row of worked) if (!latest.has(`${row.employeeId}\0${row.date}`)) latest.set(`${row.employeeId}\0${row.date}`, row.removed);

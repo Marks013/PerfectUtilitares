@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { inheritMonthlyCatalogClocks } from "./monthly-creation.server";
 import { escalaInputSchema } from "../schema";
@@ -10,9 +11,14 @@ import type { EscalaInput, EscalaManualShiftOverride } from "../types";
 
 const [catalog, lock] = vi.hoisted(() => [vi.fn(), vi.fn()]);
 vi.mock("../shift-catalog/catalog", () => ({ getActiveTurnoCatalogEntry: catalog, lockGlobalTurnoCatalog: lock }));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
-const audit = vi.fn(async (): Promise<{ metadata: unknown }[]> => []);
-const db = { auditLog: { findMany: audit } } as unknown as Prisma.TransactionClient;
+const audit = dbFake.models.AuditLog.all;
+/** The transaction handed to the catalog shares the fake's models. */
+const transaction = expect.objectContaining({ orm: dbFake.db.orm });
+const inherit = (...[actor, input, previous, approved, published]: Tail<Parameters<typeof inheritMonthlyCatalogClocks>>) =>
+  db.transaction(tx => inheritMonthlyCatalogClocks(tx, actor, input, previous, approved, published));
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 const admin = { tenantId: "company-one", userId: "u1", admin: true };
 const selection: EscalaManualShiftOverride = {
   catalogCode: 1600,
@@ -86,7 +92,7 @@ describe("monthly catalog clock continuity", () => {
       },
     ];
     catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
-    const result = await inheritMonthlyCatalogClocks(db, admin, january, materializeManualShiftOverrides(december), undefined, true);
+    const result = await inherit(admin, january, materializeManualShiftOverrides(december), undefined, true);
     expect(result.employees[0].manualShiftOverrides?.[0]).toMatchObject({ catalogCode: selection.catalogCode, effectiveFrom: "2027-01-01" });
   });
 
@@ -99,13 +105,13 @@ describe("monthly catalog clock continuity", () => {
     january.assignments.push({ employeeId: "new-local-id", date: "2027-01-04", kind: "ABSENCE", locked: true });
     const before = structuredClone(january);
     catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
-    const result = await inheritMonthlyCatalogClocks(db, admin, january, materializeManualShiftOverrides(december));
+    const result = await inherit(admin, january, materializeManualShiftOverrides(december));
     expect(result.employees[0].manualShiftOverrides).toEqual([{ ...selection, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31" }]);
     expect(result.employees[0].manualShiftByDate?.["2027-01-05"]).toBe(selection.shiftId);
     expect(result.assignments).toEqual(before.assignments);
     expect(january).toEqual(before);
-    expect(catalog).toHaveBeenLastCalledWith(admin, selection.catalogCode, db);
-    expect(lock).toHaveBeenCalledWith(db);
+    expect(catalog).toHaveBeenLastCalledWith(admin, selection.catalogCode, transaction);
+    expect(lock).toHaveBeenCalledWith(transaction);
     expect(escalaInputSchema.safeParse(result).success).toBe(true);
   });
 
@@ -115,22 +121,22 @@ describe("monthly catalog clock continuity", () => {
     december.employees[0] = withManualShiftOverride(december.employees[0], selection);
     audit.mockResolvedValueOnce([{ metadata: { previousCode: 1600, code: 1700, previousMarkings: selection.markings, markings: selection.markings } }]);
     catalog.mockResolvedValue({ code: 1700, markings: selection.markings });
-    const result = await inheritMonthlyCatalogClocks(db, admin, january, materializeManualShiftOverrides(december));
+    const result = await inherit(admin, january, materializeManualShiftOverrides(december));
     expect(result.employees[0].manualShiftOverrides).toMatchObject([{ catalogCode: 1700, shiftId: "catalog-1700", markings: selection.markings }]);
-    expect(catalog).toHaveBeenLastCalledWith(admin, 1700, db);
+    expect(catalog).toHaveBeenLastCalledWith(admin, 1700, transaction);
   });
 
   it("does not inherit a fixed interval, an archived code, a new admission or an unapproved operator choice", async () => {
     const december = fixture("2026-12"),
       january = fixture("2027-01");
     december.employees[0] = withManualShiftOverride(december.employees[0], { ...selection, continues: undefined });
-    expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
+    expect(await inherit(admin, january, december)).toEqual(january);
     december.employees[0] = withManualShiftOverride(december.employees[0], selection);
     catalog.mockRejectedValueOnce(new EscalaError(409, "TURNO_ARCHIVED", "Arquivado."));
-    expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
-    expect(await inheritMonthlyCatalogClocks(db, { ...admin, admin: false }, january, december)).toEqual(january);
+    expect(await inherit(admin, january, december)).toEqual(january);
+    expect(await inherit({ ...admin, admin: false }, january, december)).toEqual(january);
     january.employees[0].activeFrom = "2027-01-02";
-    expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
+    expect(await inherit(admin, january, december)).toEqual(january);
   });
 
   it("uses a published clock by default only with consistent observed work at the end of the month", async () => {
@@ -146,14 +152,14 @@ describe("monthly catalog clock continuity", () => {
     const published = materializeManualShiftOverrides(prior),
       before = structuredClone(published);
     catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
-    const inherited = await inheritMonthlyCatalogClocks(db, admin, january, published, undefined, true);
+    const inherited = await inherit(admin, january, published, undefined, true);
     expect(inherited.employees[0].manualShiftOverrides).toEqual([{ ...selection, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31" }]);
     expect(inherited.assignments).toEqual(january.assignments);
     expect(published).toEqual(before);
     const mixed = structuredClone(published);
     mixed.assignments[1].shiftId = "base";
-    expect(await inheritMonthlyCatalogClocks(db, admin, january, mixed, undefined, true)).toBe(january);
-    expect(await inheritMonthlyCatalogClocks(db, admin, january, published)).toBe(january);
+    expect(await inherit(admin, january, mixed, undefined, true)).toBe(january);
+    expect(await inherit(admin, january, published)).toBe(january);
   });
 
   it("carries a valid global code for an authorized next month even if the code was not in the policy seed", async () => {
@@ -175,7 +181,7 @@ describe("monthly catalog clock continuity", () => {
     expect(approval.value.snapshot.seed.shifts.map(shift => shift.id)).not.toContain(selection.shiftId);
     catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
     const nominal = { tenantId: admin.tenantId, userId: null, admin: false, moduleSessionId: "synthetic-operator" };
-    const next = await inheritMonthlyCatalogClocks(db, nominal, january, december, approval.value.snapshot);
+    const next = await inherit(nominal, january, december, approval.value.snapshot);
     expect(next.employees[0].manualShiftOverrides).toMatchObject([{ catalogCode: selection.catalogCode, markings: selection.markings }]);
     expect(next.assignments).toEqual(january.assignments);
   });

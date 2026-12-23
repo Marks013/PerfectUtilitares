@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { newEmployee } from "@/components/escalas/workspace/workspace-model";
 import { dayOfWeek, visibleDates } from "../dates";
 import { prepareGeneration } from "../generation/generation";
@@ -17,9 +18,14 @@ const mocks = vi.hoisted(() => ({ validator: vi.fn(), global: vi.fn(), globalLoc
 vi.mock("../shift-catalog/validator-registered-clocks", () => ({ getValidatorTurnoClock: mocks.validator }));
 vi.mock("../shift-catalog/catalog", () => ({ getActiveTurnoCatalogEntry: mocks.global, lockGlobalTurnoCatalog: mocks.globalLock }));
 
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
+
 const actor = { userId: "admin", tenantId: "tenant", admin: true };
-const tx = { $executeRaw: vi.fn(), auditLog: { findMany: vi.fn(async () => []) } };
-const db = tx as unknown as Prisma.TransactionClient;
+/** The transaction handed to the catalog shares the fake's models. */
+const transaction = expect.objectContaining({ orm: dbFake.db.orm });
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
+const inherit = (...[who, input, previous, approved, published, notInherited]: Tail<Parameters<typeof inheritMonthlyCatalogClocks>>) =>
+  db.transaction(tx => inheritMonthlyCatalogClocks(tx, who, input, previous, approved, published, notInherited));
 const baseClock = {
   id: "short-base",
   name: "6h da origem",
@@ -124,15 +130,15 @@ describe("herança mensal de um código do Validador", () => {
   beforeEach(() => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "0");
     vi.resetAllMocks();
+    dbFake.reset();
     mocks.validator.mockResolvedValue(alternate);
-    tx.$executeRaw.mockResolvedValue(0);
   });
   afterEach(() => vi.unstubAllEnvs());
 
   it.each(["0", "1"])("herda a escolha persistida com flag %s, sem copiar presença nem usar catálogo 1500+", async flag => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", flag);
     const input = draft("2027-01");
-    const result = await inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-12"));
+    const result = await inherit(actor, input, previousWithValidatorClock("2026-12"));
     expect(result.employees[0].manualShiftOverrides).toEqual([
       {
         catalogCode: 1160,
@@ -145,11 +151,11 @@ describe("herança mensal de um código do Validador", () => {
     ]);
     expect(result.assignments).toEqual([]);
     expect(escalaInputSchema.safeParse(result).success).toBe(true);
-    expect(mocks.validator).toHaveBeenCalledWith(1160, db);
-    expect(tx.$executeRaw).toHaveBeenCalledOnce();
-    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(mocks.validator.mock.invocationCallOrder[0]);
+    expect(mocks.validator).toHaveBeenCalledWith(1160, transaction);
+    expect(dbFake.execute).toHaveBeenCalledOnce();
+    expect(dbFake.execute.mock.invocationCallOrder[0]).toBeLessThan(mocks.validator.mock.invocationCallOrder[0]);
     expect(mocks.global).not.toHaveBeenCalled();
-    const february = await inheritMonthlyCatalogClocks(db, actor, draft("2027-02"), escalaInputSchema.parse(result));
+    const february = await inherit(actor, draft("2027-02"), escalaInputSchema.parse(result));
     expect(february.employees[0].manualShiftOverrides).toMatchObject([
       { catalogCode: 1160, effectiveFrom: "2027-02-01", effectiveUntil: "2027-02-28", continues: true },
     ]);
@@ -186,7 +192,7 @@ describe("herança mensal de um código do Validador", () => {
     if (scenario === "changed-marks") mocks.validator.mockResolvedValue({ ...alternate, markings: ["08:30", "11:30", "11:45", "14:45"] });
     if (scenario === "removed-code") mocks.validator.mockResolvedValue(null);
     const notInherited: EscalaNotInheritedClock[] = [];
-    await expect(inheritMonthlyCatalogClocks(db, actor, input, previous, undefined, false, notInherited)).resolves.toBe(input);
+    await expect(inherit(actor, input, previous, undefined, false, notInherited)).resolves.toBe(input);
     expect(notInherited).toEqual([{ registration: input.employees[0].registration, name: input.employees[0].name, reason }]);
     expect(input.employees[0].manualShiftOverrides).toBeUndefined();
   });
@@ -202,7 +208,7 @@ describe("herança mensal de um código do Validador", () => {
     if (!changed.sourceSchedule) throw new Error("fixture");
     changed.sourceSchedule = { ...changed.sourceSchedule, code: "99", weekday: "09:00-12:00 / 12:15-15:15" };
     const notInherited: EscalaNotInheritedClock[] = [];
-    const result = await inheritMonthlyCatalogClocks(db, actor, input, previous, undefined, false, notInherited);
+    const result = await inherit(actor, input, previous, undefined, false, notInherited);
     expect(notInherited).toEqual([{ registration: "0006", name: "Pessoa sintética", reason: "VALIDATOR_CONTINUITY" }]);
     expect(result.employees.find(person => person.id === "short")?.manualShiftOverrides).toBeUndefined();
     expect(result.employees.find(person => person.id === "short-2")?.manualShiftOverrides).toMatchObject([
@@ -215,9 +221,9 @@ describe("herança mensal de um código do Validador", () => {
     vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
     const input = draft("2027-01"),
       previous = previousWithValidatorClock("2026-12");
-    await expect(inheritMonthlyCatalogClocks(db, actor, input, { ...previous, branchCode: "07" })).resolves.toBe(input);
-    await expect(inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-11"))).resolves.toBe(input);
-    await expect(inheritMonthlyCatalogClocks(db, { ...actor, admin: false }, input, previous)).resolves.toBe(input);
+    await expect(inherit(actor, input, { ...previous, branchCode: "07" })).resolves.toBe(input);
+    await expect(inherit(actor, input, previousWithValidatorClock("2026-11"))).resolves.toBe(input);
+    await expect(inherit({ ...actor, admin: false }, input, previous)).resolves.toBe(input);
     expect(mocks.validator).not.toHaveBeenCalled();
   });
 
@@ -240,7 +246,7 @@ describe("herança mensal de um código do Validador", () => {
       ];
     }
     if (scenario === "updated-fpre136" && input.employees[0].sourceSchedule) input.employees[0].sourceSchedule.code = "17";
-    await expect(inheritMonthlyCatalogClocks(db, actor, input, previous)).resolves.toBe(input);
+    await expect(inherit(actor, input, previous)).resolves.toBe(input);
     expect(mocks.validator).not.toHaveBeenCalled();
   });
 });
@@ -257,7 +263,8 @@ describe("precedência da versão publicada ao abrir outra competência", () => 
   it("usa a publicação preservada para turnos e sugestões, mesmo quando o rascunho está mais atualizado", async () => {
     const published = completed("2026-12-17"),
       current = completed("2026-12-18");
-    const findMany = vi.fn().mockResolvedValue([
+    dbFake.reset();
+    dbFake.models.EscalaWorkspace.all.mockResolvedValue([
       {
         id: "month",
         revision: 4,
@@ -265,15 +272,14 @@ describe("precedência da versão publicada ao abrir outra competência", () => 
         revisions: [{ revision: 3, approvedPolicyVersionId: "published-policy", input: published, createdAt: new Date("2026-12-19") }],
       },
     ]);
-    const findUnique = vi.fn().mockResolvedValue({ input: current, approvedPolicyVersionId: "draft-policy" });
-    const db = { escalaWorkspace: { findMany }, escalaRevision: { findUnique } } as unknown as Prisma.TransactionClient;
+    dbFake.models.EscalaRevision.first.mockResolvedValue({ input: current, approvedPolicyVersionId: "draft-policy" });
     const inherited = await precedingSchedules(db, actor, january());
     expect(inherited).toMatchObject({
       configuration: { revision: 4 },
       clockSource: { revision: 3 },
       patternSource: { revision: 3, status: "PUBLISHED", input: { assignments: published.assignments } },
     });
-    expect(findMany).toHaveBeenCalledWith(
+    expect(dbFake.models.EscalaWorkspace.all).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ tenantId: actor.tenantId, branchCode: "06" }),
         select: expect.objectContaining({ revisions: expect.objectContaining({ where: { tenantId: actor.tenantId, status: "PUBLISHED" }, take: 1 }) }),
@@ -283,10 +289,9 @@ describe("precedência da versão publicada ao abrir outra competência", () => 
 
   it("ainda aceita o rascunho anterior quando nunca houve publicação", async () => {
     const previous = completed("2026-12-18");
-    const db = {
-      escalaWorkspace: { findMany: vi.fn().mockResolvedValue([{ id: "month", revision: 2, status: "DRAFT", revisions: [] }]) },
-      escalaRevision: { findUnique: vi.fn().mockResolvedValue({ input: previous, approvedPolicyVersionId: null }) },
-    } as unknown as Prisma.TransactionClient;
+    dbFake.reset();
+    dbFake.models.EscalaWorkspace.all.mockResolvedValue([{ id: "month", revision: 2, status: "DRAFT", revisions: [] }]);
+    dbFake.models.EscalaRevision.first.mockResolvedValue({ input: previous, approvedPolicyVersionId: null });
     expect(await precedingSchedules(db, actor, january())).toMatchObject({
       clockSource: { revision: 2 },
       patternSource: { revision: 2, status: "DRAFT", input: { assignments: previous.assignments } },

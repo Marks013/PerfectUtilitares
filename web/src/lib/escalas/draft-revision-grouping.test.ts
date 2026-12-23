@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
-import type { Prisma } from "@/generated/prisma/client";
+import { describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { dbFake } from "@/test/db-fake";
 import { AUTOSAVE_GROUP_WINDOW_MS, isAutosaveCandidate, replaceGroupedAutosave } from "./draft-revision-grouping";
+
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 type Row = {
   id: string;
@@ -19,29 +22,25 @@ type Row = {
 
 /** In-memory revision table with the unique key and the two columns the grouping reads. */
 function memoryRevisions(rows: Row[] = [], pinned = false) {
-  const find = (where: { tenantId_workspaceId_revision: { tenantId: string; workspaceId: string; revision: number } }) => {
-    const key = where.tenantId_workspaceId_revision;
-    return rows.find(row => row.tenantId === key.tenantId && row.workspaceId === key.workspaceId && row.revision === key.revision);
-  };
-  const tx = {
-    escalaImportedTeam: { findFirst: async () => null },
-    escalaRevision: {
-      findFirst: async () => (pinned ? { id: "origin" } : null),
-      findUnique: async ({ where }: { where: Parameters<typeof find>[0] }) => {
-        const row = find(where);
-        return row && { ...row, _count: { holidayWorkHours: row.holidayWorkHours, policyOrigins: row.policyOrigins } };
-      },
-      deleteMany: async ({ where }: { where: { id: string; tenantId: string; autosave: boolean; status: string } }) => {
-        const index = rows.findIndex(
-          row => row.id === where.id && row.tenantId === where.tenantId && row.autosave === where.autosave && row.status === where.status,
-        );
-        if (index >= 0) rows.splice(index, 1);
-        return { count: index >= 0 ? 1 : 0 };
-      },
-    },
-  } as unknown as Prisma.TransactionClient;
-  return { rows, tx };
+  dbFake.reset();
+  const matches = (row: Row, where: Record<string, unknown>) => Object.entries(where).every(([key, value]) => row[key as keyof Row] === value);
+  // The row lookup is the only read that counts references; the other one asks whether a planning pins the revision.
+  dbFake.models.EscalaRevision.first.mockImplementation(async ({ where, select }) =>
+    Object.hasOwn(select as object, "holidayWorkHours")
+      ? (rows.find(row => matches(row, where as Record<string, unknown>)) ?? null)
+      : pinned
+        ? { id: "origin" }
+        : null,
+  );
+  dbFake.models.EscalaRevision.deleteAndCount.mockImplementation(async ({ where }) => {
+    const index = rows.findIndex(row => matches(row, where as Record<string, unknown>));
+    if (index >= 0) rows.splice(index, 1);
+    return index >= 0 ? 1 : 0;
+  });
+  return { rows };
 }
+
+const replace = (input: Parameters<typeof replaceGroupedAutosave>[1]) => db.transaction(tx => replaceGroupedAutosave(tx, input));
 
 const actor = { tenantId: "tenant-a", userId: "user-a", admin: false };
 const base = {
@@ -57,7 +56,7 @@ const base = {
 
 /** Mirrors the save path: replace the previous autosave when allowed, then append the new revision. */
 async function save(memory: ReturnType<typeof memoryRevisions>, revision: number, now: Date, autosave = true, who = actor) {
-  if (autosave) await replaceGroupedAutosave(memory.tx, { actor: who, workspaceId: "w", previousRevision: revision - 1, approvalId: "policy-1", now });
+  if (autosave) await replace({ actor: who, workspaceId: "w", previousRevision: revision - 1, approvalId: "policy-1", now });
   memory.rows.push({ ...base, id: `r${revision}`, revision, autosave, createdById: who.userId, createdAt: now });
 }
 
@@ -97,7 +96,7 @@ describe("agrupamento do salvamento automático", () => {
       [{ ...previous, approvedPolicyVersionId: "policy-0" }, actor, new Date(start.getTime() + 1000)],
     ] as const) {
       const memory = memoryRevisions([{ ...row }]);
-      expect(await replaceGroupedAutosave(memory.tx, { actor: who, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now })).toBe(false);
+      expect(await replace({ actor: who, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now })).toBe(false);
       expect(memory.rows).toHaveLength(1);
     }
   });
@@ -105,9 +104,7 @@ describe("agrupamento do salvamento automático", () => {
   it("não substitui a revisão que outro planejamento usa como origem do calendário", async () => {
     const start = new Date("2026-12-16T10:00:00Z");
     const memory = memoryRevisions([{ ...base, id: "r2", revision: 2, autosave: true, createdAt: start }], true);
-    expect(
-      await replaceGroupedAutosave(memory.tx, { actor, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now: new Date(start.getTime() + 1000) }),
-    ).toBe(false);
+    expect(await replace({ actor, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now: new Date(start.getTime() + 1000) })).toBe(false);
     expect(memory.rows).toHaveLength(1);
   });
 });

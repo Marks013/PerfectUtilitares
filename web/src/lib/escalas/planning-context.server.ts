@@ -1,5 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { all, and, db, type DatabaseExecutor, type Transaction } from "@/lib/db";
+import { jsonPathArrayContains } from "@/lib/db-sql";
 import { type EscalaActor, EscalaError } from "./access/access";
 import { preserveCalendarSourceContext } from "./calendar-upgrade";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
@@ -14,7 +14,7 @@ import { trainingWeeklyIssues } from "./training/training-weekly-continuity";
 import { assertTrainingDraftUnchanged } from "./training/training-draft-guard";
 
 export async function assertTrainingWritable(
-  db: Prisma.TransactionClient,
+  executor: DatabaseExecutor,
   tenantId: string,
   id: string,
   previous: EscalaInput,
@@ -22,35 +22,42 @@ export async function assertTrainingWritable(
   publish: boolean,
 ) {
   assertTrainingDraftUnchanged(previous, next);
-  if (!publish) await assertTrainingBoundary(db, tenantId, id, next);
+  if (!publish) await assertTrainingBoundary(executor, tenantId, id, next);
 }
 
-export async function assertTrainingBoundary(db: Prisma.TransactionClient, tenantId: string, id: string, input: EscalaInput, peers?: readonly EscalaInput[]) {
-  const neighbors = peers ?? (await trainingContinuityPeers(db, tenantId, id, input));
+export async function assertTrainingBoundary(executor: DatabaseExecutor, tenantId: string, id: string, input: EscalaInput, peers?: readonly EscalaInput[]) {
+  const neighbors = peers ?? (await trainingContinuityPeers(executor, tenantId, id, input));
   const issue = trainingJourneyIssues(input, neighbors)[0] ?? trainingWeeklyIssues(input, neighbors)[0];
   if (issue) throw new EscalaError(422, issue.code, issue.message);
 }
 
 /** Outbound training days are commitments even while the adjacent competence is a draft. */
-async function trainingContinuityPeers(db: Prisma.TransactionClient, tenantId: string, id: string, input: EscalaInput): Promise<EscalaInput[]> {
+async function trainingContinuityPeers(executor: DatabaseExecutor, tenantId: string, id: string, input: EscalaInput): Promise<EscalaInput[]> {
   const currentRegistrations = new Set((input.trainingTransfers ?? []).filter(link => link.direction === "OUTBOUND").map(link => link.registration));
-  const rows = await db.escalaWorkspace.findMany({
-    where: {
-      tenantId,
-      branchCode: input.branchCode,
-      id: { not: id },
-      status: { in: ["DRAFT", "PUBLISHED"] },
-      startDate: { lte: addDays(input.endDate, 21) },
-      endDate: { gte: addDays(input.startDate, -21) },
-      ...(currentRegistrations.size
-        ? {}
-        : { revisions: { some: { tenantId, input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } } } }),
-    },
-    select: {
-      revision: true,
-      revisions: { where: { tenantId }, orderBy: { revision: "desc" }, take: 1, select: { revision: true, status: true, input: true } },
-    },
-  });
+  const rows = await executor.orm.public.EscalaWorkspace.where((plan, { fns }) =>
+    and(
+      plan.tenantId.eq(tenantId),
+      plan.branchCode.eq(input.branchCode),
+      plan.id.neq(id),
+      plan.status.in(["DRAFT", "PUBLISHED"]),
+      plan.startDate.lte(addDays(input.endDate, 21)),
+      plan.endDate.gte(addDays(input.startDate, -21)),
+      currentRegistrations.size
+        ? all()
+        : plan.revisions.some(version =>
+            and(version.tenantId.eq(tenantId), jsonPathArrayContains(fns, version.input, ["trainingTransfers"], [{ direction: "OUTBOUND" }])),
+          ),
+    ),
+  )
+    .select("revision")
+    .include("revisions", versions =>
+      versions
+        .where({ tenantId })
+        .orderBy(version => version.revision.desc())
+        .limit(1)
+        .select("revision", "status", "input"),
+    )
+    .all();
   return rows.flatMap(row => {
     const current = row.revisions?.[0];
     if (!current || (current.status !== "DRAFT" && current.status !== "PUBLISHED") || current.revision !== row.revision) return [];
@@ -95,27 +102,36 @@ function unreadablePublication(
   );
 }
 
+/** Publications of the neighbor periods, each with the revision that is official today. */
+function publishedPeers(executor: DatabaseExecutor, tenantId: string, id: string, branchCode: string, firstDate: string, lastDate: string) {
+  return executor.orm.public.EscalaWorkspace.where(plan =>
+    and(
+      plan.tenantId.eq(tenantId),
+      plan.branchCode.eq(branchCode),
+      plan.id.neq(id),
+      plan.status.eq("PUBLISHED"),
+      plan.startDate.lte(lastDate),
+      plan.endDate.gte(firstDate),
+    ),
+  )
+    .orderBy([plan => plan.startDate.asc(), plan => plan.id.asc()])
+    .select("startDate", "endDate")
+    .include("revisions", versions =>
+      versions
+        .where({ tenantId, status: "PUBLISHED" })
+        .orderBy(version => version.revision.desc())
+        .limit(1)
+        .select("input"),
+    )
+    .all();
+}
+
 /** Only plannings published now count: a reopened one is a draft again, so its older published revision no longer binds the neighbor. */
-export async function readPublishedPlanningPeers(actor: EscalaActor, id: string, input: EscalaInput, db: Prisma.TransactionClient = prisma) {
-  const rows = await db.escalaWorkspace.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      branchCode: input.branchCode,
-      id: { not: id },
-      status: "PUBLISHED",
-      startDate: { lte: addDays(input.endDate, 21) },
-      endDate: { gte: addDays(input.startDate, -21) },
-    },
-    orderBy: [{ startDate: "asc" }, { id: "asc" }],
-    select: {
-      startDate: true,
-      endDate: true,
-      revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } },
-    },
-  });
+export async function readPublishedPlanningPeers(actor: EscalaActor, id: string, input: EscalaInput, executor: DatabaseExecutor = db) {
+  const rows = await publishedPeers(executor, actor.tenantId, id, input.branchCode, addDays(input.startDate, -21), addDays(input.endDate, 21));
   const published: EscalaInput[] = [];
   for (const row of rows) {
-    const revision = row.revisions?.[0];
+    const revision = row.revisions[0];
     if (!revision) continue;
     const parsed = escalaInputSchema.safeParse(revision.input);
     if (!parsed.success) throw unreadablePublication(row, parsed.error, "ESCALA_PUBLISHED_CONTINUITY");
@@ -124,14 +140,14 @@ export async function readPublishedPlanningPeers(actor: EscalaActor, id: string,
   return published;
 }
 
-export async function planningContext(actor: EscalaActor, id: string, input: EscalaInput, db: Prisma.TransactionClient = prisma) {
-  const published = await readPublishedPlanningPeers(actor, id, input, db);
-  const training = await trainingContinuityPeers(db, actor.tenantId, id, input);
+export async function planningContext(actor: EscalaActor, id: string, input: EscalaInput, executor: DatabaseExecutor = db) {
+  const published = await readPublishedPlanningPeers(actor, id, input, executor);
+  const training = await trainingContinuityPeers(executor, actor.tenantId, id, input);
   const contextual = preserveCalendarSourceContext(
     input,
     preservePublishedDays(publishedPlanningContext(input, [...published, ...training], published), [...published, ...training], published),
   );
-  await assertTrainingBoundary(db, actor.tenantId, id, contextual, [...published, ...training]);
+  await assertTrainingBoundary(executor, actor.tenantId, id, contextual, [...published, ...training]);
   return contextual;
 }
 
@@ -194,28 +210,13 @@ function publishedBoundaryMessage(input: EscalaInput, added: ReturnType<typeof v
 }
 
 /** Validate the publication against the official adjacent snapshots while holding the branch lock. */
-export async function preservePublishedContinuity(tx: Prisma.TransactionClient, actor: EscalaActor, id: string, input: EscalaInput) {
-  // executeRaw discards SELECT result fields; pg_advisory_xact_lock's void value is never deserialized.
+export async function preservePublishedContinuity(tx: Transaction, actor: EscalaActor, id: string, input: EscalaInput) {
+  // affectedCount discards SELECT result fields; pg_advisory_xact_lock's void value is never deserialized.
   const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, input.branchCode])}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+  await tx.execute(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.affectedCount().build());
   const firstDate = addDays(input.startDate, -21);
   const lastDate = addDays(input.endDate, 21);
-  const peers = await tx.escalaWorkspace.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      branchCode: input.branchCode,
-      id: { not: id },
-      status: "PUBLISHED",
-      startDate: { lte: lastDate },
-      endDate: { gte: firstDate },
-    },
-    orderBy: [{ startDate: "asc" }, { id: "asc" }],
-    select: {
-      startDate: true,
-      endDate: true,
-      revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } },
-    },
-  });
+  const peers = await publishedPeers(tx, actor.tenantId, id, input.branchCode, firstDate, lastDate);
   const current = publishedDayIndex(input, firstDate, lastDate);
   const published: EscalaInput[] = [];
   for (const peer of peers) {

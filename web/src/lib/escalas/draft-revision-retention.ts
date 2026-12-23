@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { all, and, type DatabaseExecutor } from "@/lib/db";
+import { jsonPathEquals } from "@/lib/db-sql";
 
 /**
  * Retention of intermediate draft revisions. Only rows marked as autosave are candidates; a publication,
@@ -9,10 +10,8 @@ import type { Prisma } from "@/generated/prisma/client";
 type RetentionCandidate = { id: string; tenantId: string; workspaceId: string; revision: number; createdAt: string };
 export type RetentionResult = { simulated: boolean; candidates: RetentionCandidate[]; removed: number };
 
-type Db = Pick<Prisma.TransactionClient, "escalaWorkspace" | "escalaRevision" | "escalaImportedTeam">;
-
 export async function draftRevisionRetention(
-  db: Db,
+  executor: DatabaseExecutor,
   {
     olderThanDays,
     now = new Date(),
@@ -27,33 +26,25 @@ export async function draftRevisionRetention(
 ): Promise<RetentionResult> {
   if (!Number.isInteger(olderThanDays) || olderThanDays < 1) throw new Error("Informe o prazo de retenção em dias inteiros (1 ou mais).");
   const cutoff = new Date(now.getTime() - olderThanDays * 86_400_000);
-  const importedTeams = await db.escalaImportedTeam.findMany({
-    where: tenantId ? { tenantId } : {},
-    select: { tenantId: true, sourceWorkspaceId: true, sourceRevision: true },
-  });
+  const orm = executor.orm.public;
+  const teams = orm.EscalaImportedTeam.select("tenantId", "sourceWorkspaceId", "sourceRevision");
+  const importedTeams = await (tenantId ? teams.where({ tenantId }) : teams).all();
   const protectedImports = new Set(importedTeams.map(team => JSON.stringify([team.tenantId, team.sourceWorkspaceId, team.sourceRevision])));
   const candidates: RetentionCandidate[] = [];
   let after: string | undefined;
   for (;;) {
-    const workspaces = await db.escalaWorkspace.findMany({
-      where: { ...(tenantId ? { tenantId } : {}), ...(after ? { id: { gt: after } } : {}) },
-      orderBy: { id: "asc" },
-      take: 50,
-      select: { id: true, tenantId: true, revision: true },
-    });
+    const workspaces = await orm.EscalaWorkspace.where(row => and(tenantId ? row.tenantId.eq(tenantId) : all(), after ? row.id.gt(after) : all()))
+      .select("id", "tenantId", "revision")
+      .orderBy(row => row.id.asc())
+      .limit(50)
+      .all();
     for (const workspace of workspaces) {
-      const rows = await db.escalaRevision.findMany({
-        where: { tenantId: workspace.tenantId, workspaceId: workspace.id },
-        orderBy: { revision: "asc" },
-        select: {
-          id: true,
-          revision: true,
-          status: true,
-          autosave: true,
-          createdAt: true,
-          _count: { select: { holidayWorkHours: true, policyOrigins: true } },
-        },
-      });
+      const rows = await orm.EscalaRevision.where({ tenantId: workspace.tenantId, workspaceId: workspace.id })
+        .select("id", "revision", "status", "autosave", "createdAt")
+        .include("holidayWorkHours", related => related.count())
+        .include("policyOrigins", related => related.count())
+        .orderBy(row => row.revision.asc())
+        .all();
       const byRevision = new Map(rows.map(row => [row.revision, row]));
       for (const row of rows) {
         const next = byRevision.get(row.revision + 1);
@@ -62,23 +53,21 @@ export async function draftRevisionRetention(
           row.status !== "DRAFT" ||
           row.revision === workspace.revision ||
           row.createdAt >= cutoff ||
-          row._count.holidayWorkHours ||
-          row._count.policyOrigins ||
+          row.holidayWorkHours ||
+          row.policyOrigins ||
           (next && !next.autosave) ||
           protectedImports.has(JSON.stringify([workspace.tenantId, workspace.id, row.revision]))
         )
           continue;
-        const calendarOrigin = await db.escalaRevision.findFirst({
-          where: {
-            tenantId: workspace.tenantId,
-            workspaceId: { not: workspace.id },
-            AND: [
-              { input: { path: ["planningCalendarSource", "workspaceId"], equals: workspace.id } },
-              { input: { path: ["planningCalendarSource", "revision"], equals: row.revision } },
-            ],
-          },
-          select: { id: true },
-        });
+        const calendarOrigin = await orm.EscalaRevision.where(other => and(other.tenantId.eq(workspace.tenantId), other.workspaceId.neq(workspace.id)))
+          .where((other, { fns }) =>
+            and(
+              jsonPathEquals(fns, other.input, ["planningCalendarSource", "workspaceId"], workspace.id),
+              jsonPathEquals(fns, other.input, ["planningCalendarSource", "revision"], row.revision),
+            ),
+          )
+          .select("id")
+          .first();
         if (calendarOrigin) continue;
         candidates.push({
           id: row.id,
@@ -96,10 +85,16 @@ export async function draftRevisionRetention(
   let removed = 0;
   for (const candidate of candidates) {
     // Re-check the guard columns at deletion time; anything that changed since the listing stays.
-    const result = await db.escalaRevision.deleteMany({
-      where: { id: candidate.id, tenantId: candidate.tenantId, autosave: true, status: "DRAFT", holidayWorkHours: { none: {} }, policyOrigins: { none: {} } },
-    });
-    removed += result.count;
+    removed += await orm.EscalaRevision.where(row =>
+      and(
+        row.id.eq(candidate.id),
+        row.tenantId.eq(candidate.tenantId),
+        row.autosave.eq(true),
+        row.status.eq("DRAFT"),
+        row.holidayWorkHours.none(),
+        row.policyOrigins.none(),
+      ),
+    ).deleteAndCount();
   }
   return { simulated: false, candidates, removed };
 }

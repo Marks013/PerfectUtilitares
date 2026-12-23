@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, type Transaction } from "@/lib/db";
 import { requireEscalaCapability, type EscalaActor } from "../access/access";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { EscalaError } from "../errors";
@@ -41,7 +41,7 @@ export function assertHolidayRestSave(
 /** Inside the write lock: current permission, current holidays, and no registered holiday work on a confirmed day. */
 export async function assertHolidayRestTransaction(
   actor: EscalaActor,
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   context: { workspaceId: string; current: EscalaInput; expectedRevision: number; approvalId: string | null | undefined },
   commands: readonly ClosedHolidayRestCommand[],
 ) {
@@ -53,25 +53,33 @@ export async function assertHolidayRestTransaction(
   const blocked = "Retire o lançamento de trabalho deste feriado antes de confirmar a folga.";
   if (approved.length === 1) {
     const [{ employeeId, date }] = approved;
-    const work = await tx.escalaHolidayWorkHours.findFirst({
-      where: { tenantId: actor.tenantId, workspaceId: context.workspaceId, employeeId, date, revision: { lte: context.expectedRevision } },
-      orderBy: { revision: "desc" },
-      select: { removed: true },
-    });
+    const work = await tx.orm.public.EscalaHolidayWorkHours.where(row =>
+      and(
+        row.tenantId.eq(actor.tenantId),
+        row.workspaceId.eq(context.workspaceId),
+        row.employeeId.eq(employeeId),
+        row.date.eq(date),
+        row.revision.lte(context.expectedRevision),
+      ),
+    )
+      .orderBy(row => row.revision.desc())
+      .select("removed")
+      .first();
     if (work && !work.removed) throw new EscalaError(409, "ESCALA_HOLIDAY_REST_HAS_WORK", blocked);
     return;
   }
-  const rows = await tx.escalaHolidayWorkHours.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      workspaceId: context.workspaceId,
-      revision: { lte: context.expectedRevision },
-      employeeId: { in: [...new Set(approved.map(command => command.employeeId))] },
-      date: { in: [...new Set(approved.map(command => command.date))] },
-    },
-    orderBy: { revision: "desc" },
-    select: { employeeId: true, date: true, removed: true },
-  });
+  const rows = await tx.orm.public.EscalaHolidayWorkHours.where(row =>
+    and(
+      row.tenantId.eq(actor.tenantId),
+      row.workspaceId.eq(context.workspaceId),
+      row.revision.lte(context.expectedRevision),
+      row.employeeId.in([...new Set(approved.map(command => command.employeeId))]),
+      row.date.in([...new Set(approved.map(command => command.date))]),
+    ),
+  )
+    .orderBy(row => row.revision.desc())
+    .select("employeeId", "date", "removed")
+    .all();
   const latest = new Map<string, boolean>();
   for (const row of rows) if (!latest.has(`${row.employeeId}\0${row.date}`)) latest.set(`${row.employeeId}\0${row.date}`, row.removed);
   if (approved.some(command => latest.get(`${command.employeeId}\0${command.date}`) === false))

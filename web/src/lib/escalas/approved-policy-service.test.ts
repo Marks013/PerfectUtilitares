@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, type ModelFields } from "@/lib/db";
-import { prisma } from "@/lib/prisma";
 import { dbFake } from "@/test/db-fake";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { authorizeMonthlyConfiguration } from "./monthly/monthly-creation.server";
@@ -12,16 +11,9 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: async () => null }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: context.actor }) }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
-// monthly-creation still reads and writes approvals through the previous client; both clients share the spies.
-vi.mock("@/lib/prisma", async () => {
-  const { dbFake } = await import("@/test/db-fake");
-  const approvals = dbFake.models.EscalaBranchPolicyVersion;
-  return {
-    prisma: { escalaBranchPolicyVersion: { findFirst: (args: unknown) => approvals.first(args), create: (args: unknown) => approvals.create(args) } },
-  };
-});
-/** A transaction as both sides of the coexistence see it. */
-const transaction = { ...prisma, ...db } as never;
+const authorize = (...[who, target, source]: Tail<Parameters<typeof authorizeMonthlyConfiguration>>) =>
+  db.transaction(tx => authorizeMonthlyConfiguration(tx, who, target, source));
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 const models = dbFake.models;
 const mocks = {
   get actor() {
@@ -175,12 +167,12 @@ describe("approved policy persistence and HTTP", () => {
     mocks.sourceRevision.mockResolvedValue({ input: source.input, approvedPolicyVersionId: source.approvedPolicyVersionId });
     const target = scopedMonthDraft("02", "2027-01");
     vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
-    await expect(authorizeMonthlyConfiguration(transaction, mocks.actor, target, source)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
+    await expect(authorize(mocks.actor, target, source)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(mocks.rows).toHaveLength(1);
 
     vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
-    await expect(authorizeMonthlyConfiguration(transaction, mocks.actor, target, source)).resolves.toMatchObject({ id: "approval-2" });
+    await expect(authorize(mocks.actor, target, source)).resolves.toMatchObject({ id: "approval-2" });
     vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
     const derived = await loadEscalaApproval(mocks.actor, "approval-2", db, target);
     expect(derived.snapshot.seed.employees[0].allowTwoConsecutiveSundays).toBe(true);

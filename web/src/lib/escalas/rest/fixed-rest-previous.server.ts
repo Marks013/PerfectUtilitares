@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { and, db } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "../access/access";
 import { fixedRestChanges } from "./fixed-rest-summary";
 import { escalaInputSchema } from "../schema";
@@ -13,17 +13,24 @@ export async function readFixedRestChangesSincePrevious(actor: EscalaActor, id: 
   if (workspace.revision !== revision)
     throw new EscalaError(409, "ESCALA_STALE_REVISION", "A versão da proposta mudou. Recarregue a escala antes de comparar.");
   const { branchCode, startDate } = workspace.input;
-  const previous = await prisma.escalaWorkspace.findFirst({
-    where: { tenantId: actor.tenantId, branchCode, id: { not: id }, endDate: { lt: startDate }, revisions: { some: { status: "PUBLISHED" } } },
-    orderBy: { endDate: "desc" },
-    select: { id: true, startDate: true, endDate: true },
-  });
+  const orm = db.orm.public;
+  const previous = await orm.EscalaWorkspace.where(plan =>
+    and(
+      plan.tenantId.eq(actor.tenantId),
+      plan.branchCode.eq(branchCode),
+      plan.id.neq(id),
+      plan.endDate.lt(startDate),
+      plan.revisions.some(version => version.status.eq("PUBLISHED")),
+    ),
+  )
+    .orderBy(plan => plan.endDate.desc())
+    .select("id", "startDate", "endDate")
+    .first();
   if (!previous) return { previous: null };
-  const published = await prisma.escalaRevision.findFirst({
-    where: { tenantId: actor.tenantId, workspaceId: previous.id, status: "PUBLISHED" },
-    orderBy: { revision: "desc" },
-    select: { input: true },
-  });
+  const published = await orm.EscalaRevision.where({ tenantId: actor.tenantId, workspaceId: previous.id, status: "PUBLISHED" })
+    .orderBy(version => version.revision.desc())
+    .select("input")
+    .first();
   const parsed = escalaInputSchema.safeParse(published?.input);
   if (!parsed.success) return { previous: null };
   return { previous: { startDate: previous.startDate, endDate: previous.endDate }, changes: fixedRestChanges(parsed.data, workspace.input) };

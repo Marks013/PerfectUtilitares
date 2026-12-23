@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/lib/db";
 import { addDays, operationalDates } from "../dates";
 import { EscalaError } from "../errors";
 import { assertExtendedEscalaSnapshotWritable } from "../extended-snapshot-writes";
@@ -18,11 +18,8 @@ function hasTrainingTransfers(input: Pick<EscalaInput, "trainingTransfers">): bo
   return Boolean(input.trainingTransfers?.length);
 }
 
-export async function assertCanDeleteTrainingDraft(tx: Prisma.TransactionClient, tenantId: string, id: string, revision: number) {
-  const current = await tx.escalaRevision.findUnique({
-    where: { tenantId_workspaceId_revision: { tenantId, workspaceId: id, revision } },
-    select: { input: true },
-  });
+export async function assertCanDeleteTrainingDraft(tx: Transaction, tenantId: string, id: string, revision: number) {
+  const current = await tx.orm.public.EscalaRevision.select("input").first({ tenantId, workspaceId: id, revision });
   const snapshot = current?.input;
   if (
     snapshot &&
