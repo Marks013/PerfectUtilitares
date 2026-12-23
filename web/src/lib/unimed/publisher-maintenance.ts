@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { and, type Transaction } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
 import { createPayrollLoanMatcher, normalizedPayrollName } from "@/lib/unimed/payroll-loan-identity";
 import { UnimedPublishError } from "@/lib/unimed/publisher-support";
 
@@ -6,36 +7,24 @@ export const CORE_IMPORT_SOURCES = ["BENEFICIARIES", "INVOICES", "ADDRESSES"] as
 
 export type CoreImportSource = (typeof CORE_IMPORT_SOURCES)[number];
 
-export async function detachPayrollLoans(tx: Prisma.TransactionClient, competencyId: string) {
-  const loans = await tx.unimedPayrollLoan.findMany({
-    where: { competencyId },
-    select: {
-      id: true,
-      sourceCpfNormalized: true,
-      sourceIdentityRecorded: true,
-      registration: true,
-      employeeName: true,
-      companyCnpj: true,
-      beneficiary: {
-        select: { sourceKey: true, cpf: true, registration: true, fullName: true, companyCnpj: true },
-      },
-    },
-  });
+export async function detachPayrollLoans(tx: Transaction, competencyId: string) {
+  const loans = await tx.orm.public.UnimedPayrollLoan.where({ competencyId })
+    .select("id", "sourceCpfNormalized", "sourceIdentityRecorded", "registration", "employeeName", "companyCnpj")
+    .include("beneficiary", beneficiary => beneficiary.select("sourceKey", "cpf", "registration", "fullName", "companyCnpj"))
+    .all();
   if (loans.some(loan => loan.beneficiary)) {
-    await tx.unimedPayrollLoan.updateMany({
-      where: { competencyId, beneficiaryId: { not: null } },
-      data: { beneficiaryId: null },
+    await tx.orm.public.UnimedPayrollLoan.where(loan => and(loan.competencyId.eq(competencyId), loan.beneficiaryId.isNotNull())).updateAndCount({
+      beneficiaryId: null,
     });
   }
   return loans;
 }
 
-export async function relinkPayrollLoans(tx: Prisma.TransactionClient, competencyId: string, loans: Awaited<ReturnType<typeof detachPayrollLoans>>) {
+export async function relinkPayrollLoans(tx: Transaction, competencyId: string, loans: Awaited<ReturnType<typeof detachPayrollLoans>>) {
   if (!loans.length) return;
-  const beneficiaries = await tx.unimedBeneficiary.findMany({
-    where: { competencyId, category: "HOLDER" },
-    select: { id: true, sourceKey: true, cpf: true, registration: true, fullName: true, companyCnpj: true },
-  });
+  const beneficiaries = await tx.orm.public.UnimedBeneficiary.where({ competencyId, category: "HOLDER" })
+    .select("id", "sourceKey", "cpf", "registration", "fullName", "companyCnpj")
+    .all();
   const bySourceKey = new Map(beneficiaries.map(row => [row.sourceKey, row]));
   const match = createPayrollLoanMatcher(beneficiaries);
   for (const loan of loans) {
@@ -57,44 +46,34 @@ export async function relinkPayrollLoans(tx: Prisma.TransactionClient, competenc
           "A nova base altera um titular de consignado sem origem de CPF registrada. Confira o consignado desta competência antes de republicar.",
         );
       }
-      await tx.unimedPayrollLoan.update({
-        where: { id: loan.id },
-        data: { beneficiaryId: holder.id },
-      });
+      requireRecord(await tx.orm.public.UnimedPayrollLoan.where({ id: loan.id }).updateFirst({ beneficiaryId: holder.id }));
       continue;
     }
     const linked = match({ ...loan, cpfNormalized: loan.sourceCpfNormalized });
-    await tx.unimedPayrollLoan.update({
-      where: { id: loan.id },
-      data: {
+    requireRecord(
+      await tx.orm.public.UnimedPayrollLoan.where({ id: loan.id }).updateFirst({
         beneficiaryId: linked.beneficiary?.id ?? null,
         matchMethod: linked.matchMethod,
         cpfNormalized: linked.cpfNormalized,
-      },
-    });
+      }),
+    );
   }
 }
 
-export async function pruneImportBatches(tx: Prisma.TransactionClient, competencyId: string) {
-  const oldBatches = await tx.unimedImportBatch.findMany({
-    where: {
-      competencyId,
-      sourceResults: {
-        some: { source: { in: [...CORE_IMPORT_SOURCES] } },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    skip: 12,
-    select: { id: true },
-  });
+export async function pruneImportBatches(tx: Transaction, competencyId: string) {
+  const oldBatches = await tx.orm.public.UnimedImportBatch.where(batch =>
+    and(
+      batch.competencyId.eq(competencyId),
+      batch.sourceResults.some(result => result.source.in([...CORE_IMPORT_SOURCES])),
+    ),
+  )
+    .select("id")
+    .orderBy(batch => batch.createdAt.desc())
+    .offset(12)
+    .all();
 
   if (oldBatches.length > 0) {
-    await tx.unimedImportBatch.deleteMany({
-      where: {
-        id: {
-          in: oldBatches.map(({ id }) => id),
-        },
-      },
-    });
+    const oldIds = oldBatches.map(({ id }) => id);
+    await tx.orm.public.UnimedImportBatch.where(batch => batch.id.in(oldIds)).deleteAndCount();
   }
 }

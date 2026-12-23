@@ -4,14 +4,9 @@ import "@/test/unimed-route-rate-limit.mock";
 const mocks = vi.hoisted(() => ({
   requireUnimedAccess: vi.fn(),
   queueUnimedDocumentPdf: vi.fn(),
-  findReason: vi.fn(),
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    unimedExclusionReason: { findFirst: mocks.findReason },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
@@ -30,6 +25,9 @@ vi.mock("@/lib/unimed/document-pdf", async importOriginal => {
 import { GET, POST } from "@/app/api/unimed/documents/route";
 import { UnimedDocumentError } from "@/lib/unimed/documents";
 import { UnimedDocumentPdfError } from "@/lib/unimed/document-pdf";
+import { dbFake } from "@/test/db-fake";
+
+const { UnimedExclusionReason } = dbFake.models;
 
 let requestSequence = 1;
 
@@ -67,7 +65,8 @@ const validInput = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.findReason.mockResolvedValue({ documentKind: "RN561" });
+  dbFake.reset();
+  UnimedExclusionReason.first.mockResolvedValue({ documentKind: "RN561" });
   mocks.requireUnimedAccess.mockResolvedValue({
     ok: true,
     session: {
@@ -133,7 +132,7 @@ describe("Unimed documents API", () => {
 
   it("requires explicit confirmation and rejects unsupported reasons with 422", async () => {
     const missingConfirmation = await POST(documentRequest({ ...validInput, confirmed: false }));
-    mocks.findReason.mockResolvedValueOnce({ documentKind: "NONE" });
+    UnimedExclusionReason.first.mockResolvedValueOnce({ documentKind: "NONE" });
     const unsupportedReason = await POST(documentRequest({ ...validInput, reasonCode: 3 }));
 
     expect(missingConfirmation.status).toBe(400);
@@ -166,7 +165,7 @@ describe("Unimed documents API", () => {
     [8, "RN561", "INACTIVE_TERM"],
     [9, "INACTIVE_TERM", "INACTIVE_TERM"],
   ])("uses the official document of reason %i even if %s was configured", async (reasonCode, configured, documentKind) => {
-    mocks.findReason.mockResolvedValueOnce({ documentKind: configured });
+    UnimedExclusionReason.first.mockResolvedValueOnce({ documentKind: configured });
     const response = await POST(documentRequest({ ...validInput, reasonCode }));
 
     expect(response.status).toBe(202);

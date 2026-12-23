@@ -1,9 +1,14 @@
-import type { UnimedAccessLevel, UnimedBillingClosure, UnimedDocumentKind, UserRole } from "@/generated/prisma/client";
+import type { ModelFields } from "@/lib/db";
+
+export type UnimedAccessLevel = ModelFields["UnimedUserAccess"]["level"];
+export type UnimedDocumentKind = ModelFields["UnimedExclusionReason"]["documentKind"];
+export type UnimedExcelSnapshotScope = ModelFields["UnimedExcelDevice"]["snapshotScope"];
+type UnimedBillingClosure = ModelFields["UnimedBillingSetting"]["closure"];
 
 export type UnimedAction = "VIEW" | "CALCULATE" | "GENERATE_DOCUMENT" | "SEND_EMAIL" | "IMPORT" | "PUBLISH" | "MANAGE_CONFIG" | "MANAGE_ACCESS";
 
 export type UnimedActor = {
-  role: UserRole;
+  role: ModelFields["User"]["role"];
   accessLevel: UnimedAccessLevel | null;
 };
 

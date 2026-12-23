@@ -1,31 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  tenantFindUnique: vi.fn(),
-  sessionFindMany: vi.fn(),
-  sessionFindFirst: vi.fn(),
-  sessionDeleteMany: vi.fn(),
-  sessionCreate: vi.fn(),
-  sessionUpdateMany: vi.fn(),
-  auditCreate: vi.fn(),
-  transaction: vi.fn(),
-}));
-
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    tenant: { findUnique: mocks.tenantFindUnique },
-    unimedModuleSession: {
-      findMany: mocks.sessionFindMany,
-      findFirst: mocks.sessionFindFirst,
-      deleteMany: mocks.sessionDeleteMany,
-      create: mocks.sessionCreate,
-      updateMany: mocks.sessionUpdateMany,
-    },
-    auditLog: { create: mocks.auditCreate },
-    $transaction: mocks.transaction,
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import {
   createUnimedModuleSession,
@@ -34,26 +10,18 @@ import {
   revokeUnimedModuleSessionCookie,
   verifyUnimedModuleSessionCookie,
 } from "@/lib/unimed/module-session";
+import { dbFake } from "@/test/db-fake";
+
+const { AuditLog, Tenant, UnimedModuleSession } = dbFake.models;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   process.env.UNIMED_ACCESS_COOKIE_SECRET = "x".repeat(48);
   process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES = "60";
   process.env.DEFAULT_TENANT_SLUG = "principal";
-  mocks.tenantFindUnique.mockResolvedValue({ id: "tenant-1" });
-  mocks.sessionFindMany.mockResolvedValue([]);
-  mocks.sessionDeleteMany.mockReturnValue(Promise.resolve({ count: 0 }));
-  mocks.sessionCreate.mockReturnValue(Promise.resolve({ id: "session-1" }));
-  mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
-  mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
-    callback({
-      unimedModuleSession: {
-        deleteMany: mocks.sessionDeleteMany,
-        create: mocks.sessionCreate,
-      },
-      auditLog: { create: mocks.auditCreate },
-    }),
-  );
+  Tenant.first.mockResolvedValue({ id: "tenant-1" });
+  UnimedModuleSession.create.mockResolvedValue({ id: "session-1" });
 });
 
 describe("Unimed module session", () => {
@@ -67,12 +35,13 @@ describe("Unimed module session", () => {
   });
 
   it("stores only a token hash and performs bounded cleanup", async () => {
-    mocks.sessionFindMany.mockResolvedValue([{ id: "excess-1" }]);
+    UnimedModuleSession.all.mockResolvedValue([{ id: "excess-1" }]);
     const created = await createUnimedModuleSession("ADMIN", "Operador Teste");
 
     expect(created.role).toBe("ADMIN");
-    expect(mocks.sessionFindMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 19, take: 1_000 }));
-    expect(mocks.sessionCreate).toHaveBeenCalledWith({
+    expect(UnimedModuleSession.all).toHaveBeenCalledWith(expect.objectContaining({ skip: 19, take: 1_000 }));
+    expect(UnimedModuleSession.deleteAndCount).toHaveBeenCalledWith({ where: { id: { in: ["excess-1"] } } });
+    expect(UnimedModuleSession.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         tenantId: "tenant-1",
         level: "ADMIN",
@@ -81,11 +50,12 @@ describe("Unimed module session", () => {
       }),
       select: { id: true },
     });
-    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function));
+    expect(dbFake.transaction).toHaveBeenCalledWith(expect.any(Function));
+    expect(AuditLog.create).toHaveBeenCalledOnce();
   });
 
   it("accepts only an active non-revoked database session", async () => {
-    mocks.sessionFindFirst.mockResolvedValue({
+    UnimedModuleSession.first.mockResolvedValue({
       id: "session-1",
       tenantId: "tenant-1",
       level: "OPERATOR",
@@ -97,7 +67,7 @@ describe("Unimed module session", () => {
       role: "STANDARD",
       tenantId: "tenant-1",
     });
-    expect(mocks.sessionFindFirst).toHaveBeenCalledWith(
+    expect(UnimedModuleSession.first).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ revokedAt: null }),
       }),
@@ -107,7 +77,7 @@ describe("Unimed module session", () => {
   it("revokes the server-side session using its token hash", async () => {
     const value = encodeUnimedSessionCookie("c".repeat(43));
     await revokeUnimedModuleSessionCookie(value);
-    expect(mocks.sessionUpdateMany).toHaveBeenCalledWith({
+    expect(UnimedModuleSession.updateAndCount).toHaveBeenCalledWith({
       where: {
         tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         revokedAt: null,

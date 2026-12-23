@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import type { UnimedDocumentKind } from "@/generated/prisma/client";
 import { PDFDocument } from "pdf-lib";
+import { and, db } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
 import { createPdfDraftWithCapacity, reservePdfJobForQueue } from "@/lib/pdf/capacity";
 import { getPdfJobExpiry } from "@/lib/pdf/constants";
 import { createPdfQueuePublisher, PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import { removePdfJobFiles, readPdfStorageFile, writeOfficeUpload } from "@/lib/pdf/storage";
-import { prisma } from "@/lib/prisma";
 import { generateUnimedDocument } from "@/lib/unimed/documents";
+import type { UnimedDocumentKind } from "@/lib/unimed/types";
 
 const DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PDF_CONTENT_TYPE = "application/pdf";
@@ -64,13 +65,11 @@ function bytesToStream(bytes: Uint8Array) {
 async function removeJob(tenantId: string, moduleSessionId: string, jobId: string) {
   try {
     await removePdfJobFiles(jobId);
-    await prisma.pdfJob.deleteMany({
-      where: {
-        id: jobId,
-        principalKey: principalKey(tenantId, moduleSessionId),
-        tenantId,
-      },
-    });
+    await db.orm.public.PdfJob.where({
+      id: jobId,
+      principalKey: principalKey(tenantId, moduleSessionId),
+      tenantId,
+    }).deleteAndCount();
     return true;
   } catch {
     return false;
@@ -78,24 +77,19 @@ async function removeJob(tenantId: string, moduleSessionId: string, jobId: strin
 }
 
 async function markFailedAndRemove(tenantId: string, moduleSessionId: string, jobId: string) {
-  const failed = await prisma.pdfJob.updateMany({
-    where: {
-      id: jobId,
-      principalKey: principalKey(tenantId, moduleSessionId),
-      status: { in: ["DRAFT", "QUEUED"] },
-      tenantId,
-    },
-    data: {
-      completedAt: new Date(),
-      errorCode: "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
-      errorMessage: "A conversão do documento não pôde ser iniciada.",
-      status: "FAILED",
-    },
+  const principal = principalKey(tenantId, moduleSessionId);
+  const failed = await db.orm.public.PdfJob.where(job =>
+    and(job.id.eq(jobId), job.principalKey.eq(principal), job.status.in(["DRAFT", "QUEUED"]), job.tenantId.eq(tenantId)),
+  ).updateAndCount({
+    completedAt: new Date(),
+    errorCode: "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
+    errorMessage: "A conversão do documento não pôde ser iniciada.",
+    status: "FAILED",
   });
-  if (failed.count === 1) {
+  if (failed === 1) {
     await removeJob(tenantId, moduleSessionId, jobId);
   }
-  return failed.count === 1;
+  return failed === 1;
 }
 
 export async function queueUnimedDocumentPdf({
@@ -130,24 +124,19 @@ export async function queueUnimedDocumentPdf({
 
   try {
     const upload = await writeOfficeUpload(bytesToStream(document.bytes), job.id, DOCX_CONTENT_TYPE);
-    await prisma.$transaction([
-      prisma.pdfArtifact.create({
-        data: {
-          id: upload.artifactId,
-          jobId: job.id,
-          kind: "INPUT",
-          mimeType: DOCX_CONTENT_TYPE,
-          originalName: document.fileName,
-          sha256: upload.sha256,
-          sizeBytes: upload.sizeBytes,
-          storageKey: upload.storageKey,
-        },
-      }),
-      prisma.pdfJob.update({
-        where: { id: job.id },
-        data: { inputBytes: upload.sizeBytes },
-      }),
-    ]);
+    await db.transaction(async tx => {
+      await tx.orm.public.PdfArtifact.create({
+        id: upload.artifactId,
+        jobId: job.id,
+        kind: "INPUT",
+        mimeType: DOCX_CONTENT_TYPE,
+        originalName: document.fileName,
+        sha256: upload.sha256,
+        sizeBytes: upload.sizeBytes,
+        storageKey: upload.storageKey,
+      });
+      requireRecord(await tx.orm.public.PdfJob.where({ id: job.id }).updateFirst({ inputBytes: upload.sizeBytes }));
+    });
 
     const publish = await createPdfQueuePublisher(job.id, {
       key: principal,
@@ -181,31 +170,20 @@ export async function queueUnimedDocumentPdf({
 }
 
 export async function getUnimedDocumentPdf(tenantId: string, moduleSessionId: string, jobId: string): Promise<UnimedDocumentPdfResult> {
-  const job = await prisma.pdfJob.findFirst({
-    where: {
-      id: jobId,
-      operation: "WORD_TO_PDF",
-      principalKey: principalKey(tenantId, moduleSessionId),
-      tenantId,
-    },
-    select: {
-      artifacts: {
-        where: { kind: "OUTPUT" },
-        orderBy: { createdAt: "asc" },
-        select: {
-          mimeType: true,
-          originalName: true,
-          sha256: true,
-          sizeBytes: true,
-          storageKey: true,
-        },
-      },
-      expiresAt: true,
-      id: true,
-      progress: true,
-      status: true,
-    },
-  });
+  const job = await db.orm.public.PdfJob.where({
+    id: jobId,
+    operation: "WORD_TO_PDF",
+    principalKey: principalKey(tenantId, moduleSessionId),
+    tenantId,
+  })
+    .select("expiresAt", "id", "progress", "status")
+    .include("artifacts", artifacts =>
+      artifacts
+        .where({ kind: "OUTPUT" })
+        .orderBy(artifact => artifact.createdAt.asc())
+        .select("mimeType", "originalName", "sha256", "sizeBytes", "storageKey"),
+    )
+    .first();
 
   if (!job) return { state: "NOT_FOUND" };
   if (job.expiresAt <= new Date() && job.status !== "RUNNING") {

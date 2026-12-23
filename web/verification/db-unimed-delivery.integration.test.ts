@@ -300,7 +300,7 @@ describe("documento em PDF", () => {
 
     const pdf = await PDFDocument.create();
     pdf.addPage();
-    storage.bytes = await pdf.save();
+    storage.bytes = new Uint8Array(await pdf.save());
     await rows(`UPDATE "PdfJob" SET "status" = 'SUCCEEDED' WHERE "id" = $1`, [id]);
     await rows(
       `INSERT INTO "PdfArtifact" ("id", "jobId", "kind", "storageKey", "originalName", "mimeType", "sizeBytes", "sha256")

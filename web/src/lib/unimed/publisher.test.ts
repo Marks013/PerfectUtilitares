@@ -5,75 +5,9 @@ import type { PublishUnimedInput } from "@/lib/unimed/publisher";
 const mocks = vi.hoisted(() => ({
   canUse: vi.fn(),
   reconcile: vi.fn(),
-  transaction: vi.fn(),
 }));
 
-const database = vi.hoisted(() => ({
-  tx: {
-    $queryRaw: vi.fn(),
-    $executeRaw: vi.fn(),
-    auditLog: {
-      create: vi.fn(),
-    },
-    unimedAddress: {
-      createMany: vi.fn(),
-    },
-    unimedBeneficiary: {
-      createMany: vi.fn(),
-      deleteMany: vi.fn(),
-      findMany: vi.fn(),
-      updateMany: vi.fn(),
-    },
-    unimedBranch: {
-      create: vi.fn(),
-      findMany: vi.fn(),
-      update: vi.fn(),
-      updateMany: vi.fn(),
-    },
-    unimedCompetency: {
-      deleteMany: vi.fn(),
-      findFirst: vi.fn(),
-      findMany: vi.fn(),
-      update: vi.fn(),
-      updateMany: vi.fn(),
-      upsert: vi.fn(),
-    },
-    unimedImportBatch: {
-      create: vi.fn(),
-      deleteMany: vi.fn(),
-      findFirst: vi.fn(),
-      findMany: vi.fn(),
-      update: vi.fn(),
-    },
-    unimedImportSnapshot: {
-      findMany: vi.fn(),
-      upsert: vi.fn(),
-    },
-    unimedImportSourceResult: {
-      createMany: vi.fn(),
-    },
-    unimedInvoiceItem: {
-      createMany: vi.fn(),
-      deleteMany: vi.fn(),
-    },
-    unimedModuleSession: {
-      findFirst: vi.fn(),
-    },
-    unimedPayrollLoan: {
-      findMany: vi.fn(),
-      update: vi.fn(),
-    },
-    user: {
-      findFirst: vi.fn(),
-    },
-  },
-}));
-
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/unimed/access", () => ({
   canUseUnimed: mocks.canUse,
@@ -84,6 +18,20 @@ vi.mock("@/lib/unimed/reconcile", () => ({
 }));
 
 import { planUnimedCompetencyRetention, publishUnimedImport } from "@/lib/unimed/publisher";
+import { dbFake, writeConflict } from "@/test/db-fake";
+
+const {
+  AuditLog,
+  UnimedBeneficiary,
+  UnimedBranch,
+  UnimedCompetency,
+  UnimedImportBatch,
+  UnimedImportSnapshot,
+  UnimedImportSourceResult,
+  UnimedInvoiceItem,
+  UnimedModuleSession,
+  User,
+} = dbFake.models;
 
 function source<T>(checksum: string, rows: T[], overrides: Record<string, unknown> = {}): ParsedUnimedSource<T> {
   return {
@@ -130,57 +78,16 @@ function summary() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-
-  mocks.transaction.mockImplementation(async (callback: (client: typeof database.tx) => Promise<unknown>) => callback(database.tx));
+  dbFake.reset();
   mocks.canUse.mockReturnValue(true);
 
-  database.tx.$queryRaw.mockResolvedValue([]);
-  database.tx.$executeRaw.mockResolvedValue(2);
-  database.tx.auditLog.create.mockResolvedValue({});
-  database.tx.unimedAddress.createMany.mockResolvedValue({ count: 0 });
-
-  database.tx.unimedBeneficiary.createMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedBeneficiary.deleteMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedBeneficiary.findMany.mockResolvedValue([]);
-  database.tx.unimedBeneficiary.updateMany.mockResolvedValue({ count: 0 });
-
-  database.tx.unimedBranch.updateMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedBranch.findMany.mockResolvedValue([]);
-  database.tx.unimedBranch.create.mockResolvedValue({ id: "branch-1" });
-
-  database.tx.unimedCompetency.deleteMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedCompetency.findFirst.mockResolvedValue(null);
-  database.tx.unimedCompetency.findMany.mockResolvedValue([]);
-  database.tx.unimedCompetency.update.mockResolvedValue({});
-  database.tx.unimedCompetency.updateMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedCompetency.upsert.mockResolvedValue({
-    id: "competency-1",
-  });
-
-  database.tx.unimedImportBatch.create.mockResolvedValue({ id: "batch-1" });
-  database.tx.unimedImportBatch.deleteMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedImportBatch.findFirst.mockResolvedValue(null);
-  database.tx.unimedImportBatch.findMany.mockResolvedValue([]);
-  database.tx.unimedImportBatch.update.mockResolvedValue({});
-
-  database.tx.unimedImportSnapshot.findMany.mockResolvedValue([]);
-  database.tx.unimedImportSnapshot.upsert.mockResolvedValue({});
-  database.tx.unimedImportSourceResult.createMany.mockResolvedValue({
-    count: 0,
-  });
-
-  database.tx.unimedInvoiceItem.createMany.mockResolvedValue({ count: 0 });
-  database.tx.unimedInvoiceItem.deleteMany.mockResolvedValue({ count: 0 });
-
-  database.tx.unimedModuleSession.findFirst.mockResolvedValue({
-    id: "session-1",
-    level: "MANAGER",
-    operatorName: "OPERADOR",
-  });
-
-  database.tx.unimedPayrollLoan.findMany.mockResolvedValue([]);
-  database.tx.unimedPayrollLoan.update.mockResolvedValue({});
-  database.tx.user.findFirst.mockResolvedValue(null);
+  UnimedBranch.create.mockResolvedValue({ id: "branch-1" });
+  // A busca da competência anterior é a única ordenada.
+  UnimedCompetency.first.mockImplementation(async ({ orderBy }: { orderBy?: unknown }) => (orderBy ? null : { id: "competency-1" }));
+  UnimedCompetency.updateFirst.mockResolvedValue({ id: "competency-1" });
+  UnimedImportBatch.create.mockResolvedValue({ id: "batch-1" });
+  UnimedImportBatch.updateFirst.mockResolvedValue({ id: "batch-1" });
+  UnimedModuleSession.first.mockResolvedValue({ id: "session-1", level: "MANAGER", operatorName: "OPERADOR" });
 });
 
 describe("Unimed publisher", () => {
@@ -227,7 +134,7 @@ describe("Unimed publisher", () => {
       code: "IMPORT_REJECTED",
     });
 
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
 
   it("rejects a source containing rejected rows", async () => {
@@ -241,11 +148,11 @@ describe("Unimed publisher", () => {
       code: "IMPORT_REJECTED",
     });
 
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
 
   it("rejects an authenticated actor without publish permission", async () => {
-    database.tx.user.findFirst.mockResolvedValueOnce({
+    User.first.mockResolvedValueOnce({
       id: "user-1",
       name: "USUARIO",
       role: "USER",
@@ -267,18 +174,19 @@ describe("Unimed publisher", () => {
     });
 
     expect(mocks.canUse).toHaveBeenCalled();
-    expect(database.tx.unimedCompetency.upsert).not.toHaveBeenCalled();
+    expect(UnimedCompetency.first).not.toHaveBeenCalled();
+    expect(UnimedCompetency.create).not.toHaveBeenCalled();
   });
 
   it("returns the latest published batch when the provided source is unchanged", async () => {
     const storedSummary = summary();
 
-    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([
+    UnimedImportSnapshot.all.mockResolvedValueOnce([
       { source: "BENEFICIARIES", checksum: "beneficiaries-checksum" },
       { source: "INVOICES", checksum: "invoices-checksum" },
       { source: "ADDRESSES", checksum: "addresses-checksum" },
     ]);
-    database.tx.unimedImportBatch.findFirst.mockResolvedValueOnce({
+    UnimedImportBatch.first.mockResolvedValueOnce({
       id: "published-batch",
       validationSummary: storedSummary,
     });
@@ -293,21 +201,20 @@ describe("Unimed publisher", () => {
       batchId: "published-batch",
       summary: storedSummary,
     });
-    expect(database.tx.unimedImportBatch.create).not.toHaveBeenCalled();
-    expect(database.tx.unimedImportSnapshot.upsert).not.toHaveBeenCalled();
+    expect(UnimedImportBatch.create).not.toHaveBeenCalled();
+    expect(UnimedImportSnapshot.upsert).not.toHaveBeenCalled();
+    // A competência existente não é regravada.
+    expect(UnimedCompetency.create).not.toHaveBeenCalled();
   });
 
   it("retries a serializable write conflict and then returns idempotently", async () => {
-    const conflict = Object.assign(new Error("write conflict"), {
-      code: "P2034",
-    });
-    mocks.transaction.mockRejectedValueOnce(conflict);
-    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([
+    dbFake.transaction.mockRejectedValueOnce(writeConflict());
+    UnimedImportSnapshot.all.mockResolvedValueOnce([
       { source: "BENEFICIARIES", checksum: "beneficiaries-checksum" },
       { source: "INVOICES", checksum: "invoices-checksum" },
       { source: "ADDRESSES", checksum: "addresses-checksum" },
     ]);
-    database.tx.unimedImportBatch.findFirst.mockResolvedValueOnce({
+    UnimedImportBatch.first.mockResolvedValueOnce({
       id: "published-batch",
       validationSummary: summary(),
     });
@@ -315,14 +222,16 @@ describe("Unimed publisher", () => {
     const result = await publishUnimedImport(sessionInput());
 
     expect(result.idempotent).toBe(true);
-    expect(mocks.transaction).toHaveBeenCalledTimes(2);
-    expect(database.tx.unimedImportBatch.create).not.toHaveBeenCalled();
+    expect(dbFake.transaction).toHaveBeenCalledTimes(2);
+    expect(dbFake.transaction).toHaveBeenLastCalledWith(expect.any(Function), { isolationLevel: "Serializable", timeout: 60_000 });
+    expect(dbFake.query).toHaveBeenCalledWith({ sql: expect.stringContaining("pg_advisory_xact_lock"), values: ["unimed:tenant-1"] });
+    expect(UnimedImportBatch.create).not.toHaveBeenCalled();
   });
 
   it("publishes snapshots without activating the competency while sources are missing", async () => {
     const beneficiarySource = source<ParsedBeneficiary>("beneficiaries-checksum", [{} as unknown as ParsedBeneficiary]);
 
-    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+    UnimedImportSnapshot.all.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         source: "BENEFICIARIES",
         payload: beneficiarySource,
@@ -339,10 +248,10 @@ describe("Unimed publisher", () => {
       batchId: "batch-1",
     });
 
-    expect(database.tx.unimedImportSnapshot.upsert).toHaveBeenCalledOnce();
-    expect(database.tx.unimedImportSourceResult.createMany).toHaveBeenCalledOnce();
+    expect(UnimedImportSnapshot.upsert).toHaveBeenCalledOnce();
+    expect(UnimedImportSourceResult.createAndCount).toHaveBeenCalledOnce();
 
-    expect(database.tx.unimedImportBatch.update).toHaveBeenCalledWith({
+    expect(UnimedImportBatch.updateFirst).toHaveBeenCalledWith({
       where: { id: "batch-1" },
       data: expect.objectContaining({
         status: "PUBLISHED",
@@ -354,9 +263,9 @@ describe("Unimed publisher", () => {
     });
 
     expect(mocks.reconcile).not.toHaveBeenCalled();
-    expect(database.tx.unimedCompetency.update).not.toHaveBeenCalled();
+    expect(UnimedCompetency.updateFirst).not.toHaveBeenCalled();
 
-    expect(database.tx.auditLog.create).toHaveBeenCalledWith({
+    expect(AuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: "PUBLISH",
         entity: "UnimedImportSnapshot",
@@ -370,7 +279,7 @@ describe("Unimed publisher", () => {
     const invoiceSource = source<ParsedInvoiceItem>("invoices-checksum", [{} as unknown as ParsedInvoiceItem]);
     const addressSource = source<ParsedAddress>("addresses-checksum", [{} as unknown as ParsedAddress]);
 
-    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+    UnimedImportSnapshot.all.mockResolvedValueOnce([]).mockResolvedValueOnce([
       { source: "BENEFICIARIES", payload: beneficiarySource },
       { source: "INVOICES", payload: invoiceSource },
       { source: "ADDRESSES", payload: addressSource },
@@ -441,7 +350,7 @@ describe("Unimed publisher", () => {
       },
     });
 
-    database.tx.unimedBeneficiary.findMany
+    UnimedBeneficiary.all
       .mockResolvedValueOnce([
         {
           id: "beneficiary-db-1",
@@ -451,7 +360,7 @@ describe("Unimed publisher", () => {
         { id: "dependent-db-2", sourceKey: "dependent-2" },
       ])
       .mockResolvedValueOnce([]);
-    database.tx.unimedCompetency.findMany.mockResolvedValueOnce([
+    UnimedCompetency.all.mockResolvedValueOnce([
       {
         id: "competency-1",
         year: 2026,
@@ -495,19 +404,19 @@ describe("Unimed publisher", () => {
       },
     });
 
-    expect(database.tx.unimedBranch.create).toHaveBeenCalledOnce();
+    expect(UnimedBranch.create).toHaveBeenCalledOnce();
     // Um único comando vincula todos os dependentes, sem uma ida ao banco por titular.
-    expect(database.tx.$executeRaw).toHaveBeenCalledOnce();
-    expect(database.tx.$executeRaw.mock.calls[0]?.[0].values).toEqual([
-      ["dependent-db-1", "dependent-db-2"],
-      ["beneficiary-db-1", "beneficiary-db-1"],
-      "competency-1",
-    ]);
-    expect(database.tx.unimedBeneficiary.updateMany).not.toHaveBeenCalled();
-    expect(database.tx.unimedBeneficiary.createMany).toHaveBeenCalledOnce();
-    expect(database.tx.unimedInvoiceItem.createMany).toHaveBeenCalledOnce();
+    expect(dbFake.execute).toHaveBeenCalledOnce();
+    expect(dbFake.execute.mock.calls[0]?.[0].values).toEqual([["dependent-db-1", "dependent-db-2"], ["beneficiary-db-1", "beneficiary-db-1"], "competency-1"]);
+    expect(UnimedBeneficiary.updateAndCount).not.toHaveBeenCalled();
+    expect(UnimedBeneficiary.createAndCount).toHaveBeenCalledOnce();
+    expect(UnimedBeneficiary.createAndCount).toHaveBeenCalledWith({
+      data: expect.arrayContaining([expect.objectContaining({ sourceKey: "beneficiary-source", birthDate: "1990-01-01", inclusionDate: "2026-08-01" })]),
+    });
+    expect(UnimedInvoiceItem.createAndCount).toHaveBeenCalledOnce();
+    expect(String(UnimedInvoiceItem.createAndCount.mock.calls[0]?.[0].data[0].amount)).toBe("100");
 
-    expect(database.tx.unimedCompetency.updateMany).toHaveBeenCalledWith({
+    expect(UnimedCompetency.updateAndCount).toHaveBeenCalledWith({
       where: {
         tenantId: "tenant-1",
         status: "ACTIVE",
@@ -516,18 +425,18 @@ describe("Unimed publisher", () => {
       data: { status: "PREVIOUS" },
     });
 
-    expect(database.tx.unimedCompetency.update).toHaveBeenCalledWith({
+    expect(UnimedCompetency.updateFirst).toHaveBeenCalledWith({
       where: { id: "competency-1" },
       data: expect.objectContaining({
         status: "ACTIVE",
       }),
     });
 
-    expect(database.tx.unimedCompetency.deleteMany).toHaveBeenCalledWith({
+    expect(UnimedCompetency.deleteAndCount).toHaveBeenCalledWith({
       where: { id: { in: ["competency-expired"] } },
     });
 
-    expect(database.tx.auditLog.create).toHaveBeenCalledWith({
+    expect(AuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         entity: "UnimedCompetency",
         entityId: "competency-1",
@@ -540,7 +449,7 @@ describe("Unimed publisher", () => {
     const invoiceSource = source<ParsedInvoiceItem>("invoices-checksum", [{} as unknown as ParsedInvoiceItem]);
     const addressSource = source<ParsedAddress>("addresses-checksum", [{} as unknown as ParsedAddress]);
 
-    database.tx.unimedImportSnapshot.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+    UnimedImportSnapshot.all.mockResolvedValueOnce([]).mockResolvedValueOnce([
       { source: "BENEFICIARIES", payload: beneficiarySource },
       { source: "INVOICES", payload: invoiceSource },
       { source: "ADDRESSES", payload: addressSource },
@@ -583,7 +492,7 @@ describe("Unimed publisher", () => {
       code: "MISSING_BRANCH",
     });
 
-    expect(database.tx.unimedBeneficiary.createMany).not.toHaveBeenCalled();
-    expect(database.tx.unimedCompetency.update).not.toHaveBeenCalled();
+    expect(UnimedBeneficiary.createAndCount).not.toHaveBeenCalled();
+    expect(UnimedCompetency.updateFirst).not.toHaveBeenCalled();
   });
 });

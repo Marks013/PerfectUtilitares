@@ -1,4 +1,3 @@
-import { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
@@ -6,6 +5,7 @@ import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import { parsePayrollLoanRows, UnimedImportValidationError, UNIMED_IMPORT_LIMITS } from "@/lib/unimed/importer";
 import { publishPayrollLoanImport } from "@/lib/unimed/payroll-loan-publisher";
 import { UnimedPublishError } from "@/lib/unimed/publisher";
+import { databaseErrorCode } from "@/lib/unimed/publisher-support";
 import { unimedCompetencySchema, zodIssueDetails } from "@/lib/unimed/schema";
 import { readPayrollLoanWorkbook, UnimedWorkbookError } from "@/lib/unimed/workbook-processing";
 
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
     console.error("Unexpected Unimed payroll loan import failure", {
       correlationId,
       errorType: error instanceof Error ? error.name : "UnknownError",
-      databaseCode: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+      databaseCode: databaseErrorCode(error),
     });
     return jsonError(503, "UNIMED_PAYROLL_LOAN_IMPORT_FAILED", `Não foi possível importar o consignado. Código: ${correlationId}`);
   }

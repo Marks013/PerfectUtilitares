@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 
@@ -27,28 +27,23 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const now = new Date();
-  const result = await prisma.$transaction(async tx => {
-    const changed = await tx.unimedExcelDevice.updateMany({
-      where: { id, tenantId: access.tenantId, revokedAt: null },
-      data: { revokedAt: now },
-    });
-    if (changed.count > 0) {
-      await tx.auditLog.create({
-        data: {
-          action: "REVOKE",
-          entity: "UnimedExcelDevice",
-          entityId: id,
-          metadata: {
-            tenantId: access.tenantId,
-            moduleSessionId: access.moduleSessionId,
-          },
+  const revoked = await db.transaction(async tx => {
+    const changed = await tx.orm.public.UnimedExcelDevice.where({ id, tenantId: access.tenantId, revokedAt: null }).updateAndCount({ revokedAt: now });
+    if (changed > 0) {
+      await tx.orm.public.AuditLog.create({
+        action: "REVOKE",
+        entity: "UnimedExcelDevice",
+        entityId: id,
+        metadata: {
+          tenantId: access.tenantId,
+          moduleSessionId: access.moduleSessionId,
         },
       });
     }
     return changed;
   });
 
-  if (result.count === 0) {
+  if (revoked === 0) {
     return jsonError(404, "UNIMED_EXCEL_DEVICE_NOT_FOUND", "Esta autorização não existe ou já foi revogada.");
   }
 

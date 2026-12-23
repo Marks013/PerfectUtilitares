@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
-import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import Decimal from "decimal.js";
+import { and, db } from "@/lib/db";
+import { requireRecord } from "@/lib/db-errors";
+import { chunk, toDbDecimal, toNullableDateOnly } from "@/lib/db-values";
 import { canUseUnimed } from "@/lib/unimed/access";
 import type { ParsedPayrollLoan, ParsedPayrollLoanSource } from "@/lib/unimed/importer";
 import { createPayrollLoanMatcher } from "@/lib/unimed/payroll-loan-identity";
 import { UnimedPublishError } from "@/lib/unimed/publisher";
+import { findOrCreateCompetency } from "@/lib/unimed/publisher-support";
 import { retryUnimedWriteConflicts } from "@/lib/unimed/transaction-retry";
 
 export type PublishPayrollLoanInput = {
@@ -32,7 +35,11 @@ export type PublishPayrollLoanResult = {
 };
 
 function dateOnly(value: string | null) {
-  return value ? new Date(`${value}T00:00:00.000Z`) : null;
+  return toNullableDateOnly(value ? new Date(`${value}T00:00:00.000Z`) : null);
+}
+
+function optionalMoney(value: number | null) {
+  return value === null ? null : toDbDecimal(value);
 }
 
 type PayrollLoanBeneficiary = {
@@ -76,37 +83,33 @@ export async function publishPayrollLoanImport(input: PublishPayrollLoanInput): 
     .digest("hex");
 
   const runPublication = () =>
-    prisma.$transaction(
+    db.transaction(
       async tx => {
-        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unimed:${input.tenantId}`}, 0))::text AS "lock"`);
+        const orm = tx.orm.public;
+        await tx.query(
+          tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unimed:${input.tenantId}`}, 0))::text AS "lock"`
+            .returnsRow({ lock: "pg/text@1" })
+            .build(),
+        );
         const actor = input.userId
-          ? await tx.user.findFirst({
-              where: {
-                id: input.userId,
-                tenantId: input.tenantId,
-                status: "ACTIVE",
-              },
-              select: {
-                id: true,
-                name: true,
-                role: true,
-                unimedAccess: {
-                  select: { tenantId: true, level: true, active: true },
-                },
-              },
-            })
+          ? await orm.User.where({ id: input.userId, tenantId: input.tenantId, status: "ACTIVE" })
+              .select("id", "name", "role")
+              .include("unimedAccess", access => access.select("tenantId", "level", "active"))
+              .first()
           : null;
-        const moduleSession = input.moduleSessionId
-          ? await tx.unimedModuleSession.findFirst({
-              where: {
-                id: input.moduleSessionId,
-                tenantId: input.tenantId,
-                revokedAt: null,
-                expiresAt: { gt: new Date() },
-                level: { in: ["MANAGER", "ADMIN"] },
-              },
-              select: { id: true, level: true, operatorName: true },
-            })
+        const sessionId = input.moduleSessionId;
+        const moduleSession = sessionId
+          ? await orm.UnimedModuleSession.where(session =>
+              and(
+                session.id.eq(sessionId),
+                session.tenantId.eq(input.tenantId),
+                session.revokedAt.isNull(),
+                session.expiresAt.gt(new Date()),
+                session.level.in(["MANAGER", "ADMIN"]),
+              ),
+            )
+              .select("id", "level", "operatorName")
+              .first()
           : null;
         const validUserActor =
           actor &&
@@ -121,19 +124,9 @@ export async function publishPayrollLoanImport(input: PublishPayrollLoanInput): 
           throw new UnimedPublishError("INVALID_ACTOR", "O usuário não pode publicar consignados desta empresa.");
         }
 
-        const existingBatch = await tx.unimedImportBatch.findUnique({
-          where: {
-            tenantId_idempotencyKey: {
-              tenantId: input.tenantId,
-              idempotencyKey,
-            },
-          },
-          select: {
-            id: true,
-            competencyId: true,
-            status: true,
-            validationSummary: true,
-          },
+        const existingBatch = await orm.UnimedImportBatch.select("id", "competencyId", "status", "validationSummary").first({
+          tenantId: input.tenantId,
+          idempotencyKey,
         });
         if (existingBatch?.status === "PUBLISHED") {
           return {
@@ -147,139 +140,105 @@ export async function publishPayrollLoanImport(input: PublishPayrollLoanInput): 
           throw new UnimedPublishError("IMPORT_IN_PROGRESS", "Este consignado já está em processamento.");
         }
 
-        const competency = await tx.unimedCompetency.upsert({
-          where: {
-            tenantId_year_month: {
-              tenantId: input.tenantId,
-              year: input.year,
-              month: input.month,
-            },
-          },
-          create: {
-            tenantId: input.tenantId,
-            year: input.year,
-            month: input.month,
-            status: "DRAFT",
-          },
-          update: {},
-          select: { id: true },
-        });
-        const beneficiaries = await tx.unimedBeneficiary.findMany({
-          where: {
-            tenantId: input.tenantId,
-            competencyId: competency.id,
-            category: "HOLDER",
-          },
-          select: { id: true, cpf: true, registration: true, fullName: true, companyCnpj: true },
-        });
+        const competency = await findOrCreateCompetency(tx, input.tenantId, input.year, input.month);
+        const beneficiaries = await orm.UnimedBeneficiary.where({ tenantId: input.tenantId, competencyId: competency.id, category: "HOLDER" })
+          .select("id", "cpf", "registration", "fullName", "companyCnpj")
+          .all();
         const matched = matchPayrollLoanRows(input.loans.rows, beneficiaries);
-        const total = input.loans.rows.reduce((sum, loan) => sum.plus(loan.installmentAmount), new Prisma.Decimal(0));
+        const total = input.loans.rows.reduce((sum, loan) => sum.plus(loan.installmentAmount), new Decimal(0));
         const summary: PublishPayrollLoanResult["summary"] = {
           payrollLoans: input.loans.rows.length,
-          totalInstallmentAmount: total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber(),
+          totalInstallmentAmount: total.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
           matchedByCpf: matched.matchedByCpf,
           matchedByRegistration: matched.matchedByRegistration,
           unmatched: matched.unmatched,
           warnings: matched.unmatched + input.loans.diagnostics.filter(diagnostic => diagnostic.severity === "WARNING").length,
           sourceSheet: input.loans.sourceSheet,
         };
-        const batch = await tx.unimedImportBatch.create({
-          data: {
-            tenantId: input.tenantId,
-            competencyId: competency.id,
-            requestedById: actor?.id ?? null,
-            idempotencyKey,
-            status: "VALIDATING",
-            sourceCount: 1,
-            rowCount: input.loans.rows.length,
-            rejectedCount: 0,
-            warningCount: summary.warnings,
-            validationSummary: summary,
-          },
-          select: { id: true },
+        const batch = await orm.UnimedImportBatch.select("id").create({
+          tenantId: input.tenantId,
+          competencyId: competency.id,
+          requestedById: actor?.id ?? null,
+          idempotencyKey,
+          status: "VALIDATING",
+          sourceCount: 1,
+          rowCount: input.loans.rows.length,
+          rejectedCount: 0,
+          warningCount: summary.warnings,
+          validationSummary: summary,
         });
 
-        await tx.unimedPayrollLoan.deleteMany({
-          where: { tenantId: input.tenantId, competencyId: competency.id },
-        });
-        if (matched.rows.length > 0) {
-          await tx.unimedPayrollLoan.createMany({
-            data: matched.rows.map(({ loan, beneficiary, matchMethod, cpfNormalized }) => ({
-              tenantId: input.tenantId,
-              competencyId: competency.id,
-              importBatchId: batch.id,
-              beneficiaryId: beneficiary?.id ?? null,
-              sourceKey: loan.sourceKey,
-              sourceRow: loan.sourceRow,
-              competence: loan.competence,
-              cpfNormalized,
-              sourceCpfNormalized: loan.cpfNormalized,
-              sourceIdentityRecorded: true,
-              registration: loan.registration,
-              employeeName: loan.employeeName,
-              contractNumber: loan.contractNumber,
-              installmentAmount: loan.installmentAmount,
-              startCompetence: loan.startCompetence,
-              endCompetence: loan.endCompetence,
-              bankCode: loan.bankCode,
-              bankName: loan.bankName,
-              totalInstallments: loan.totalInstallments,
-              loanAmount: loan.loanAmount,
-              releasedAmount: loan.releasedAmount,
-              contractStartDate: dateOnly(loan.contractStartDate),
-              contractEndDate: dateOnly(loan.contractEndDate),
-              companyCnpj: loan.companyCnpj,
-              matchMethod,
-            })),
-          });
-        }
-        await tx.unimedImportSourceResult.create({
-          data: {
-            batchId: batch.id,
-            source: "PAYROLL_LOANS",
-            fileCount: 1,
-            rowCount: input.loans.rows.length,
-            rejectedCount: 0,
-            warningCount: summary.warnings,
-            checksum: input.loans.checksum,
-            summary: {
-              ...summary,
-              skipped: input.loans.skippedCount,
-            },
+        await orm.UnimedPayrollLoan.where({ tenantId: input.tenantId, competencyId: competency.id }).deleteAndCount();
+        const loanRows = matched.rows.map(({ loan, beneficiary, matchMethod, cpfNormalized }) => ({
+          tenantId: input.tenantId,
+          competencyId: competency.id,
+          importBatchId: batch.id,
+          beneficiaryId: beneficiary?.id ?? null,
+          sourceKey: loan.sourceKey,
+          sourceRow: loan.sourceRow,
+          competence: loan.competence,
+          cpfNormalized,
+          sourceCpfNormalized: loan.cpfNormalized,
+          sourceIdentityRecorded: true,
+          registration: loan.registration,
+          employeeName: loan.employeeName,
+          contractNumber: loan.contractNumber,
+          installmentAmount: toDbDecimal(loan.installmentAmount),
+          startCompetence: loan.startCompetence,
+          endCompetence: loan.endCompetence,
+          bankCode: loan.bankCode,
+          bankName: loan.bankName,
+          totalInstallments: loan.totalInstallments,
+          loanAmount: optionalMoney(loan.loanAmount),
+          releasedAmount: optionalMoney(loan.releasedAmount),
+          contractStartDate: dateOnly(loan.contractStartDate),
+          contractEndDate: dateOnly(loan.contractEndDate),
+          companyCnpj: loan.companyCnpj,
+          matchMethod,
+        }));
+        for (const rows of chunk(loanRows)) await orm.UnimedPayrollLoan.createAndCount(rows);
+        await orm.UnimedImportSourceResult.create({
+          batchId: batch.id,
+          source: "PAYROLL_LOANS",
+          fileCount: 1,
+          rowCount: input.loans.rows.length,
+          rejectedCount: 0,
+          warningCount: summary.warnings,
+          checksum: input.loans.checksum,
+          summary: {
+            ...summary,
+            skipped: input.loans.skippedCount,
           },
         });
-        await tx.unimedImportBatch.update({
-          where: { id: batch.id },
-          data: {
+        requireRecord(
+          await orm.UnimedImportBatch.where({ id: batch.id }).updateFirst({
             status: "PUBLISHED",
             publishedById: actor?.id ?? null,
             publishedAt: new Date(),
             finishedAt: new Date(),
             validationSummary: summary,
-          },
-        });
-        await tx.unimedImportBatch.deleteMany({
-          where: {
-            competencyId: competency.id,
-            id: { not: batch.id },
-            sourceResults: { some: { source: "PAYROLL_LOANS" } },
-          },
-        });
-        await tx.auditLog.create({
-          data: {
-            userId: actor?.id ?? null,
-            action: "PUBLISH",
-            entity: "UnimedPayrollLoan",
-            entityId: competency.id,
-            metadata: {
-              year: input.year,
-              month: input.month,
-              accessChannel: moduleSession ? "UNIMED_MODULE_PASSWORD" : "USER",
-              accessLevel: moduleSession?.level ?? null,
-              moduleSessionId: moduleSession?.id ?? null,
-              operatorName: moduleSession?.operatorName ?? actor?.name ?? null,
-              ...summary,
-            },
+          }),
+        );
+        await orm.UnimedImportBatch.where(row =>
+          and(
+            row.competencyId.eq(competency.id),
+            row.id.neq(batch.id),
+            row.sourceResults.some(result => result.source.eq("PAYROLL_LOANS")),
+          ),
+        ).deleteAndCount();
+        await orm.AuditLog.create({
+          userId: actor?.id ?? null,
+          action: "PUBLISH",
+          entity: "UnimedPayrollLoan",
+          entityId: competency.id,
+          metadata: {
+            year: input.year,
+            month: input.month,
+            accessChannel: moduleSession ? "UNIMED_MODULE_PASSWORD" : "USER",
+            accessLevel: moduleSession?.level ?? null,
+            moduleSessionId: moduleSession?.id ?? null,
+            operatorName: moduleSession?.operatorName ?? actor?.name ?? null,
+            ...summary,
           },
         });
         return {
@@ -289,11 +248,7 @@ export async function publishPayrollLoanImport(input: PublishPayrollLoanInput): 
           summary,
         };
       },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        maxWait: 10_000,
-        timeout: 60_000,
-      },
+      { isolationLevel: "Serializable", timeout: 60_000 },
     );
 
   return retryUnimedWriteConflicts(runPublication);

@@ -1,4 +1,4 @@
-import { Prisma } from "@/generated/prisma/client";
+import Decimal from "decimal.js";
 import { z } from "zod";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
 
@@ -22,7 +22,7 @@ const dependentMoneySchema = z.object({
   addonAmount: moneySchema,
 });
 
-const configuredMoneySchema = moneySchema.transform(value => new Prisma.Decimal(value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber());
+const configuredMoneySchema = moneySchema.transform(value => new Decimal(value).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber());
 
 export const unimedCompetencySchema = z.object({
   year: z.number().int().min(2020).max(2100),

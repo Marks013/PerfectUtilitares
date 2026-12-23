@@ -1,9 +1,8 @@
-import type { UnimedAccessLevel } from "@/generated/prisma/client";
 import type { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
 import { canUseUnimed } from "@/lib/unimed/access";
 import { getUnimedModuleSession } from "@/lib/unimed/module-session";
-import type { UnimedAction } from "@/lib/unimed/types";
+import type { UnimedAccessLevel, UnimedAction } from "@/lib/unimed/types";
 
 type UnimedAccessOk = {
   ok: true;

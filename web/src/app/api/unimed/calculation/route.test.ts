@@ -1,26 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/test/unimed-route-rate-limit.mock";
-import { Prisma } from "@/generated/prisma/client";
+import Decimal from "decimal.js";
+import { toDbDecimal } from "@/lib/db-values";
 
 const mocks = vi.hoisted(() => ({
   requireUnimedAccess: vi.fn(),
-  findReason: vi.fn(),
-  findBeneficiary: vi.fn(),
-  findPayrollCompetence: vi.fn(),
-  findPayrollLoans: vi.fn(),
   getUnimedCalculationConfiguration: vi.fn(),
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    unimedExclusionReason: { findFirst: mocks.findReason },
-    unimedBeneficiary: { findFirst: mocks.findBeneficiary },
-    unimedPayrollLoan: {
-      findFirst: mocks.findPayrollCompetence,
-      findMany: mocks.findPayrollLoans,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
@@ -35,6 +23,9 @@ vi.mock("@/auth", () => ({
 }));
 
 import { GET, POST } from "@/app/api/unimed/calculation/route";
+import { dbFake } from "@/test/db-fake";
+
+const { UnimedBeneficiary, UnimedExclusionReason, UnimedPayrollLoan } = dbFake.models;
 
 const validInput = {
   beneficiaryId: "beneficiary-12345678",
@@ -72,18 +63,19 @@ function calculationRequest(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.findReason.mockResolvedValue({ documentKind: "INACTIVE_TERM" });
-  mocks.findBeneficiary.mockResolvedValue({
+  dbFake.reset();
+  UnimedExclusionReason.first.mockResolvedValue({ documentKind: "INACTIVE_TERM" });
+  UnimedBeneficiary.first.mockResolvedValue({
     cpf: "52998224725",
-    birthDate: new Date("1990-01-01T00:00:00.000Z"),
-    inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+    birthDate: "1990-01-01",
+    inclusionDate: "2022-01-22",
     planCode: "HOLDER",
     hasAddon: true,
     dependents: [
       {
         id: "dependent-12345678",
-        birthDate: new Date("2015-01-01T00:00:00.000Z"),
-        inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+        birthDate: "2015-01-01",
+        inclusionDate: "2022-01-22",
         planCode: "DEPENDENT",
         hasAddon: false,
       },
@@ -95,24 +87,24 @@ beforeEach(() => {
       {
         planCode: "HOLDER",
         ageBracket: { code: "ALL" },
-        companyAmount: new Prisma.Decimal("200.00"),
-        employeeAmount: new Prisma.Decimal("170.00"),
+        companyAmount: new Decimal("200.00"),
+        employeeAmount: new Decimal("170.00"),
       },
       {
         planCode: "DEPENDENT",
         ageBracket: { code: "ALL" },
-        companyAmount: new Prisma.Decimal("82.97"),
-        employeeAmount: new Prisma.Decimal("82.97"),
+        companyAmount: new Decimal("82.97"),
+        employeeAmount: new Decimal("82.97"),
       },
     ],
-    addonPrices: [{ amount: new Prisma.Decimal("10.00") }],
+    addonPrices: [{ amount: new Decimal("10.00") }],
     billing: { closure: "AUTOMATIC_DAY_25" },
     rules: null,
     email: null,
     reasons: [],
   });
-  mocks.findPayrollCompetence.mockResolvedValue(null);
-  mocks.findPayrollLoans.mockResolvedValue([]);
+  UnimedPayrollLoan.first.mockResolvedValue(null);
+  UnimedPayrollLoan.all.mockResolvedValue([]);
   mocks.requireUnimedAccess.mockResolvedValue({
     ok: true,
     session: {
@@ -131,8 +123,8 @@ beforeEach(() => {
 
 describe("Unimed calculation API", () => {
   it("explains an exclusion before the holder enrollment inherited from the base", async () => {
-    mocks.findBeneficiary.mockResolvedValue({
-      inclusionDate: new Date("2026-10-01T00:00:00.000Z"),
+    UnimedBeneficiary.first.mockResolvedValue({
+      inclusionDate: "2026-10-01",
       dependents: [],
     });
     const response = await POST(
@@ -148,7 +140,7 @@ describe("Unimed calculation API", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "UNIMED_ENROLLMENT_DATE_INVALID" },
     });
-    expect(mocks.findPayrollLoans).not.toHaveBeenCalled();
+    expect(UnimedPayrollLoan.all).not.toHaveBeenCalled();
   });
 
   it("accepts only POST", async () => {
@@ -234,10 +226,10 @@ describe("Unimed calculation API", () => {
   });
 
   it("accepts a manual dependent without applying the official ownership check", async () => {
-    mocks.findBeneficiary.mockResolvedValue({
+    UnimedBeneficiary.first.mockResolvedValue({
       cpf: "52998224725",
-      birthDate: new Date("1990-01-01T00:00:00.000Z"),
-      inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+      birthDate: "1990-01-01",
+      inclusionDate: "2022-01-22",
       planCode: "HOLDER",
       hasAddon: true,
       dependents: [],
@@ -286,13 +278,13 @@ describe("Unimed calculation API", () => {
   });
 
   it.each(["OPEN", "AUTOMATIC_DAY_25"])("prices manual dependents using their dates without a dated beneficiary base (%s)", async billingClosure => {
-    mocks.findBeneficiary.mockImplementation(async ({ where }) =>
-      where.competency.OR
+    UnimedBeneficiary.first.mockImplementation(async ({ where }) =>
+      where.competency.some.OR
         ? null
         : {
             cpf: null,
             birthDate: null,
-            inclusionDate: new Date("2022-08-01T00:00:00.000Z"),
+            inclusionDate: "2022-08-01",
             planCode: "HOLDER",
             hasAddon: true,
             dependents: [],
@@ -304,8 +296,8 @@ describe("Unimed calculation API", () => {
         {
           planCode: "HOLDER",
           ageBracket: { code: "27" },
-          companyAmount: new Prisma.Decimal(referenceDate.getUTCMonth() === 8 ? "341" : "310"),
-          employeeAmount: new Prisma.Decimal("310"),
+          companyAmount: new Decimal(referenceDate.getUTCMonth() === 8 ? "341" : "310"),
+          employeeAmount: new Decimal("310"),
         },
       ],
       addonPrices: [],
@@ -334,13 +326,13 @@ describe("Unimed calculation API", () => {
       }),
     );
     expect(response.status).toBe(200);
-    expect(mocks.findBeneficiary).toHaveBeenCalledWith(
+    expect(UnimedBeneficiary.first).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           id: validInput.beneficiaryId,
           tenantId: "tenant-12345678",
           category: "HOLDER",
-          competency: { status: { in: ["ACTIVE", "PREVIOUS"] } },
+          competency: { some: { status: { in: ["ACTIVE", "PREVIOUS"] } } },
         },
       }),
     );
@@ -360,20 +352,20 @@ describe("Unimed calculation API", () => {
   });
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8])("uses the available holder base and the exclusion-month prices for reason %i", async reasonCode => {
-    mocks.findBeneficiary.mockImplementation(async ({ where }) =>
-      where.competency.OR
+    UnimedBeneficiary.first.mockImplementation(async ({ where }) =>
+      where.competency.some.OR
         ? null
         : {
             cpf: null,
-            birthDate: new Date("1990-01-01T00:00:00.000Z"),
-            inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+            birthDate: "1990-01-01",
+            inclusionDate: "2022-01-22",
             planCode: "HOLDER",
             hasAddon: false,
             dependents: [
               {
                 id: "dependent-12345678",
-                birthDate: new Date("2015-01-01T00:00:00.000Z"),
-                inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+                birthDate: "2015-01-01",
+                inclusionDate: "2022-01-22",
                 planCode: "DEPENDENT",
                 hasAddon: false,
               },
@@ -388,13 +380,13 @@ describe("Unimed calculation API", () => {
       }),
     );
     expect(response.status).toBe(200);
-    expect(mocks.findBeneficiary).toHaveBeenCalledWith(
+    expect(UnimedBeneficiary.first).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           id: validInput.beneficiaryId,
           tenantId: "tenant-12345678",
           category: "HOLDER",
-          competency: { status: { in: ["ACTIVE", "PREVIOUS"] } },
+          competency: { some: { status: { in: ["ACTIVE", "PREVIOUS"] } } },
         },
       }),
     );
@@ -406,13 +398,13 @@ describe("Unimed calculation API", () => {
   });
 
   it.each(["holder", "price"])("still validates the %s for manual dependents", async missing => {
-    mocks.findBeneficiary.mockResolvedValue(
+    UnimedBeneficiary.first.mockResolvedValue(
       missing === "holder"
         ? null
         : {
             cpf: null,
             birthDate: null,
-            inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+            inclusionDate: "2022-01-22",
             planCode: "UNCONFIGURED",
             hasAddon: false,
             dependents: [],
@@ -451,17 +443,17 @@ describe("Unimed calculation API", () => {
   });
 
   it("uses each official dependent inclusion date and falls back to the holder date", async () => {
-    mocks.findBeneficiary.mockResolvedValue({
+    UnimedBeneficiary.first.mockResolvedValue({
       cpf: "52998224725",
-      birthDate: new Date("1990-01-01T00:00:00.000Z"),
-      inclusionDate: new Date("2026-07-01T00:00:00.000Z"),
+      birthDate: "1990-01-01",
+      inclusionDate: "2026-07-01",
       planCode: "HOLDER",
       hasAddon: true,
       dependents: [
         {
           id: "dependent-12345678",
-          birthDate: new Date("2015-01-01T00:00:00.000Z"),
-          inclusionDate: new Date("2026-07-11T00:00:00.000Z"),
+          birthDate: "2015-01-01",
+          inclusionDate: "2026-07-11",
           planCode: "DEPENDENT",
           hasAddon: false,
         },
@@ -493,7 +485,7 @@ describe("Unimed calculation API", () => {
   });
 
   it("uses only selected dependents for dependent exclusion", async () => {
-    mocks.findReason.mockResolvedValue({ documentKind: "RN561" });
+    UnimedExclusionReason.first.mockResolvedValue({ documentKind: "RN561" });
 
     const response = await POST(calculationRequest({ ...validInput, reasonCode: 1 }));
 
@@ -549,16 +541,16 @@ describe("Unimed calculation API", () => {
   });
 
   it("uses the August table for 6 proportional days and the September table for the next 30 days", async () => {
-    mocks.findBeneficiary.mockResolvedValue({
+    UnimedBeneficiary.first.mockResolvedValue({
       cpf: "52998224725",
-      birthDate: new Date("1990-01-01T00:00:00.000Z"),
-      inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+      birthDate: "1990-01-01",
+      inclusionDate: "2022-01-22",
       planCode: "HOLDER",
       hasAddon: false,
       dependents: [
         {
           id: "dependent-12345678",
-          birthDate: new Date("2015-01-01T00:00:00.000Z"),
+          birthDate: "2015-01-01",
           planCode: "DEPENDENT",
           hasAddon: false,
         },
@@ -572,14 +564,14 @@ describe("Unimed calculation API", () => {
           {
             planCode: "HOLDER",
             ageBracket: { code: "ALL" },
-            companyAmount: new Prisma.Decimal(isSeptember ? "120.00" : "100.00"),
-            employeeAmount: new Prisma.Decimal(isSeptember ? "70.00" : "60.00"),
+            companyAmount: new Decimal(isSeptember ? "120.00" : "100.00"),
+            employeeAmount: new Decimal(isSeptember ? "70.00" : "60.00"),
           },
           {
             planCode: "DEPENDENT",
             ageBracket: { code: "ALL" },
-            companyAmount: new Prisma.Decimal(isSeptember ? "60.00" : "50.00"),
-            employeeAmount: new Prisma.Decimal(isSeptember ? "60.00" : "50.00"),
+            companyAmount: new Decimal(isSeptember ? "60.00" : "50.00"),
+            employeeAmount: new Decimal(isSeptember ? "60.00" : "50.00"),
           },
         ],
         addonPrices: [],
@@ -626,11 +618,11 @@ describe("Unimed calculation API", () => {
   });
 
   it("resolves payroll loans by tenant, beneficiary CPF and exclusion competence", async () => {
-    mocks.findPayrollCompetence.mockResolvedValue({ competence: "2026-08" });
-    mocks.findPayrollLoans.mockResolvedValue([
+    UnimedPayrollLoan.first.mockResolvedValue({ competence: "2026-08" });
+    UnimedPayrollLoan.all.mockResolvedValue([
       {
         contractNumber: "CONTRATO-1",
-        installmentAmount: new Prisma.Decimal("100.10"),
+        installmentAmount: toDbDecimal("100.10"),
         startCompetence: "2026-08",
         endCompetence: "2027-07",
         bankCode: "001",
@@ -638,7 +630,7 @@ describe("Unimed calculation API", () => {
       },
       {
         contractNumber: "CONTRATO-2",
-        installmentAmount: new Prisma.Decimal("20.05"),
+        installmentAmount: toDbDecimal("20.05"),
         startCompetence: "2026-08",
         endCompetence: "2026-12",
         bankCode: "341",
@@ -655,13 +647,11 @@ describe("Unimed calculation API", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.findBeneficiary).toHaveBeenCalledWith({
+    expect(UnimedBeneficiary.first).toHaveBeenCalledWith({
       where: {
         id: "beneficiary-12345678",
         tenantId: "tenant-12345678",
-        competency: {
-          status: { in: ["ACTIVE", "PREVIOUS"] },
-        },
+        competency: { some: { status: { in: ["ACTIVE", "PREVIOUS"] } } },
         category: "HOLDER",
       },
       select: {
@@ -683,7 +673,7 @@ describe("Unimed calculation API", () => {
         },
       },
     });
-    expect(mocks.findPayrollCompetence).toHaveBeenCalledWith({
+    expect(UnimedPayrollLoan.first).toHaveBeenCalledWith({
       where: {
         tenantId: "tenant-12345678",
         cpfNormalized: "52998224725",
@@ -692,7 +682,7 @@ describe("Unimed calculation API", () => {
       orderBy: { competence: "desc" },
       select: { competence: true },
     });
-    expect(mocks.findPayrollLoans).toHaveBeenCalledWith(
+    expect(UnimedPayrollLoan.all).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           tenantId: "tenant-12345678",
@@ -727,8 +717,8 @@ describe("Unimed calculation API", () => {
   });
 
   it("does not borrow another employee's newer payroll competence", async () => {
-    mocks.findPayrollCompetence.mockResolvedValue({ competence: "2026-07" });
-    mocks.findPayrollLoans.mockResolvedValue([]);
+    UnimedPayrollLoan.first.mockResolvedValue({ competence: "2026-07" });
+    UnimedPayrollLoan.all.mockResolvedValue([]);
 
     const response = await POST(
       calculationRequest({
@@ -738,7 +728,7 @@ describe("Unimed calculation API", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.findPayrollCompetence).toHaveBeenCalledWith({
+    expect(UnimedPayrollLoan.first).toHaveBeenCalledWith({
       where: {
         tenantId: "tenant-12345678",
         cpfNormalized: "52998224725",
@@ -747,7 +737,7 @@ describe("Unimed calculation API", () => {
       orderBy: { competence: "desc" },
       select: { competence: true },
     });
-    expect(mocks.findPayrollLoans).toHaveBeenCalledWith(
+    expect(UnimedPayrollLoan.all).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           cpfNormalized: "52998224725",
@@ -758,16 +748,16 @@ describe("Unimed calculation API", () => {
   });
 
   it("does not query loans when the selected beneficiary has no CPF", async () => {
-    mocks.findBeneficiary.mockResolvedValue({
+    UnimedBeneficiary.first.mockResolvedValue({
       cpf: null,
-      birthDate: new Date("1990-01-01T00:00:00.000Z"),
-      inclusionDate: new Date("2022-01-22T00:00:00.000Z"),
+      birthDate: "1990-01-01",
+      inclusionDate: "2022-01-22",
       planCode: "HOLDER",
       hasAddon: true,
       dependents: [
         {
           id: "dependent-12345678",
-          birthDate: new Date("2015-01-01T00:00:00.000Z"),
+          birthDate: "2015-01-01",
           planCode: "DEPENDENT",
           hasAddon: false,
         },
@@ -782,14 +772,14 @@ describe("Unimed calculation API", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.findPayrollLoans).not.toHaveBeenCalled();
+    expect(UnimedPayrollLoan.all).not.toHaveBeenCalled();
     await expect(response.json()).resolves.toMatchObject({
       payrollLoans: null,
     });
   });
 
   it("rejects a selected beneficiary that is not a current holder", async () => {
-    mocks.findBeneficiary.mockResolvedValue(null);
+    UnimedBeneficiary.first.mockResolvedValue(null);
 
     const response = await POST(
       calculationRequest({
@@ -802,6 +792,6 @@ describe("Unimed calculation API", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "UNIMED_BENEFICIARY_NOT_CURRENT" },
     });
-    expect(mocks.findPayrollLoans).not.toHaveBeenCalled();
+    expect(UnimedPayrollLoan.all).not.toHaveBeenCalled();
   });
 });

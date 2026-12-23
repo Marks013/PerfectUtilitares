@@ -8,7 +8,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { effectiveDocumentKind } from "@/lib/unimed/defaults";
 import { UnimedDocumentError } from "@/lib/unimed/documents";
 import { queueUnimedDocumentPdf, UnimedDocumentPdfError } from "@/lib/unimed/document-pdf";
@@ -68,13 +68,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const reason = await prisma.unimedExclusionReason.findFirst({
-      where: {
-        tenantId: access.tenantId,
-        code: parsed.data.reasonCode,
-        active: true,
-      },
-      select: { documentKind: true },
+    const reason = await db.orm.public.UnimedExclusionReason.select("documentKind").first({
+      tenantId: access.tenantId,
+      code: parsed.data.reasonCode,
+      active: true,
     });
     const documentKind = reason && effectiveDocumentKind(parsed.data.reasonCode, reason.documentKind);
     if (!documentKind || documentKind === "NONE") {

@@ -3,21 +3,14 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { strToU8, unzipSync, zipSync } from "fflate";
 
-const mocks = vi.hoisted(() => ({
-  findFirst: vi.fn(),
-}));
-
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    unimedBeneficiary: {
-      findFirst: mocks.findFirst,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { buildUnimedDocumentValues, generateUnimedDocument, renderUnimedDocumentTemplate, UnimedDocumentError } from "@/lib/unimed/documents";
 import { openZip, type ZipArchive } from "@/lib/zip-archive";
 import { tamperZip } from "@/lib/zip-test-support";
+import { dbFake } from "@/test/db-fake";
+
+const { UnimedBeneficiary } = dbFake.models;
 
 const rn561Fields = [
   "Razão_social",
@@ -121,6 +114,7 @@ function beneficiary(overrides: Partial<Parameters<typeof buildUnimedDocumentVal
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
 });
 
 describe("Unimed DOCX documents", () => {
@@ -314,17 +308,17 @@ describe("Unimed DOCX documents", () => {
   });
 
   it("queries beneficiary from the two retained competencies", async () => {
-    mocks.findFirst.mockResolvedValue(null);
+    UnimedBeneficiary.first.mockResolvedValue(null);
 
     await expect(generateUnimedDocument("tenant-test-123", "beneficiary-test-123", 8)).rejects.toEqual(
       new UnimedDocumentError("UNIMED_DOCUMENT_BENEFICIARY_NOT_FOUND", 404),
     );
-    expect(mocks.findFirst).toHaveBeenCalledWith(
+    expect(UnimedBeneficiary.first).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           id: "beneficiary-test-123",
           tenantId: "tenant-test-123",
-          competency: { status: { in: ["ACTIVE", "PREVIOUS"] } },
+          competency: { some: { status: { in: ["ACTIVE", "PREVIOUS"] } } },
         },
       }),
     );
@@ -341,7 +335,7 @@ describe("Unimed DOCX documents", () => {
       }
 
       process.env.UNIMED_TEMPLATE_DIR = path.resolve(realTemplateDir);
-      mocks.findFirst.mockResolvedValue(beneficiary());
+      UnimedBeneficiary.first.mockResolvedValue(beneficiary());
 
       try {
         const realCases = [

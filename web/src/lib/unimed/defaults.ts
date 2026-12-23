@@ -1,4 +1,4 @@
-import type { UnimedDocumentKind } from "@/generated/prisma/client";
+import type { UnimedDocumentKind } from "@/lib/unimed/types";
 
 export const DEFAULT_UNIMED_EMAIL_SUBJECT = "Solicitação de Coparticipação";
 

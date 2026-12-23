@@ -1,4 +1,4 @@
-import type { UnimedDocumentKind } from "@/generated/prisma/client";
+import type { UnimedDocumentKind } from "@/lib/unimed/types";
 
 export const DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 export const MAX_TEMPLATE_BYTES = 10 * 1024 * 1024;

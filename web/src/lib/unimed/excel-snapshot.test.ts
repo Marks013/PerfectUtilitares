@@ -1,27 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  competencies: vi.fn(),
-  branches: vi.fn(),
   configuration: vi.fn(),
   priceHistory: vi.fn(),
-  loans: vi.fn(),
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    unimedCompetency: { findMany: mocks.competencies },
-    unimedBranch: { findMany: mocks.branches },
-    unimedPayrollLoan: { findMany: mocks.loans },
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 vi.mock("@/lib/unimed/configuration", () => ({
   getUnimedSnapshotConfiguration: mocks.configuration,
   getUnimedPriceHistory: mocks.priceHistory,
 }));
 
+import { toDbDecimal } from "@/lib/db-values";
 import { createUnimedExcelSnapshot } from "@/lib/unimed/excel-snapshot";
+import { dbFake } from "@/test/db-fake";
+
+const { UnimedBranch, UnimedCompetency, UnimedPayrollLoan } = dbFake.models;
 
 function decimal(value: number) {
   return {
@@ -32,7 +27,8 @@ function decimal(value: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.branches.mockResolvedValue([
+  dbFake.reset();
+  UnimedBranch.all.mockResolvedValue([
     {
       code: "001",
       name: "Matriz",
@@ -64,8 +60,8 @@ beforeEach(() => {
           fullName: "JOAO DA SILVA",
           cpf: "52998224725",
           rg: "1234567",
-          birthDate: new Date("1990-01-02T00:00:00.000Z"),
-          inclusionDate: new Date("2020-03-04T00:00:00.000Z"),
+          birthDate: "1990-01-02",
+          inclusionDate: "2020-03-04",
           category: "HOLDER",
           relationship: "TITULAR",
           planCode: "P1",
@@ -95,7 +91,7 @@ beforeEach(() => {
           category: "HOLDER",
           itemCode: "CONSULTA",
           itemDescription: "Consulta",
-          amount: decimal(25.5),
+          amount: toDbDecimal(25.5),
           planCode: "P1",
           planName: "PLANO 1",
         },
@@ -111,15 +107,15 @@ beforeEach(() => {
           registration: "1001",
           employeeName: "JOAO DA SILVA",
           contractNumber: "C1",
-          installmentAmount: decimal(100),
+          installmentAmount: toDbDecimal(100),
           startCompetence: "2026-01",
           endCompetence: "2026-12",
           bankCode: "001",
           bankName: "Banco",
           totalInstallments: 12,
-          loanAmount: decimal(1200),
+          loanAmount: toDbDecimal(1200),
           releasedAmount: null,
-          contractStartDate: new Date("2026-01-01T00:00:00.000Z"),
+          contractStartDate: "2026-01-01",
           contractEndDate: null,
           companyCnpj: "76361807000111",
           matchMethod: "CPF",
@@ -127,8 +123,8 @@ beforeEach(() => {
       ],
     },
   ];
-  mocks.competencies.mockResolvedValue(competencies);
-  mocks.loans.mockResolvedValue(competencies[0].payrollLoans);
+  UnimedCompetency.all.mockResolvedValue(competencies);
+  UnimedPayrollLoan.all.mockResolvedValue(competencies[0].payrollLoans);
   mocks.priceHistory.mockResolvedValue([
     {
       status: "ACTIVE",
@@ -189,17 +185,13 @@ describe("Unimed Excel snapshot", () => {
       ],
       payrollLoans: [],
     });
-    expect(result.competencies[0].invoiceItems[0].amount).toBe("25.50");
-    expect(mocks.loans).not.toHaveBeenCalled();
-    expect(mocks.competencies).toHaveBeenCalledWith(
-      expect.objectContaining({
-        include: expect.objectContaining({
-          beneficiaries: expect.objectContaining({
-            select: expect.objectContaining({ cpf: false, rg: false, address: false }),
-          }),
-        }),
-      }),
-    );
+    expect(result.competencies[0]?.invoiceItems[0]?.amount).toBe("25.50");
+    expect(UnimedPayrollLoan.all).not.toHaveBeenCalled();
+    // CPF, RG e endereço nem chegam a sair do banco neste escopo.
+    const beneficiaries = UnimedCompetency.all.mock.calls[0]?.[0].include.beneficiaries;
+    expect(beneficiaries.select).not.toHaveProperty("cpf");
+    expect(beneficiaries.select).not.toHaveProperty("rg");
+    expect(beneficiaries.select.address).toEqual({ where: { id: { in: [] } } });
   });
 
   it("serializes tenant data deterministically without persistence metadata", async () => {
@@ -245,6 +237,8 @@ describe("Unimed Excel snapshot", () => {
       },
     });
     expect(JSON.stringify(first)).not.toContain("tenant-1");
-    expect(mocks.competencies).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-1", status: { not: "DRAFT" } }, take: 2 }));
+    expect(UnimedCompetency.all).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-1", status: { not: "DRAFT" } }, take: 2 }));
+    expect(UnimedCompetency.all.mock.calls.at(-1)?.[0].include.beneficiaries.select).toMatchObject({ cpf: true, rg: true, address: true });
+    expect(UnimedBranch.all).toHaveBeenCalledWith({ where: { tenantId: "tenant-1" }, orderBy: [{ active: "desc" }, { code: "asc" }] });
   });
 });

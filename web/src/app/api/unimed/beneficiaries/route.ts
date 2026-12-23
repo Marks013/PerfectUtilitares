@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
+import { and, db, or } from "@/lib/db";
+import { fromNullableDateOnly } from "@/lib/db-values";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import { isValidUnimedBeneficiaryQuery } from "@/lib/unimed/beneficiary-search-query";
 import { findWithPreviousCompetencyFallback } from "@/lib/unimed/competency-fallback";
@@ -42,6 +43,67 @@ function currentUtcDate() {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
+/** A competência mais recente com beneficiários; `excludedId` pede a anterior. */
+function findCompetency(tenantId: string, excludedId?: string) {
+  const published = db.orm.public.UnimedCompetency.where(competency =>
+    and(competency.tenantId.eq(tenantId), competency.status.in(["ACTIVE", "PREVIOUS"]), competency.beneficiaries.some()),
+  );
+  return (excludedId ? published.where(competency => competency.id.neq(excludedId)) : published)
+    .select("id", "year", "month")
+    .orderBy([competency => competency.year.desc(), competency => competency.month.desc()])
+    .first();
+}
+
+function withPersonDates<T extends { birthDate: string | null; inclusionDate: string | null }>(person: T) {
+  return { ...person, birthDate: fromNullableDateOnly(person.birthDate), inclusionDate: fromNullableDateOnly(person.inclusionDate) };
+}
+
+async function findBeneficiaries(tenantId: string, competencyId: string, search: ReturnType<typeof classifyBeneficiarySearch>) {
+  const holders = db.orm.public.UnimedBeneficiary.where({ tenantId, competencyId, category: "HOLDER" });
+  const pattern = `%${search.value}%`;
+  const matching = holders.where(beneficiary => {
+    if (search.mode === "CPF")
+      return or(
+        beneficiary.cpf.eq(search.value),
+        beneficiary.dependents.some(dependent => dependent.cpf.eq(search.value)),
+      );
+    // A matrícula corporativa é autoridade do cadastro de
+    // endereço. O vínculo existe somente após conciliação por CPF.
+    if (search.mode === "REGISTRATION") return and(beneficiary.registration.eq(search.value), beneficiary.address.some());
+    return or(
+      beneficiary.fullName.ilike(pattern),
+      beneficiary.dependents.some(dependent => dependent.fullName.ilike(pattern)),
+    );
+  });
+  const rows = await matching
+    .select(
+      "id",
+      "registration",
+      "fullName",
+      "cpf",
+      "birthDate",
+      "inclusionDate",
+      "category",
+      "relationship",
+      "planCode",
+      "planName",
+      "accommodation",
+      "hasAddon",
+    )
+    .include("branch", branch => branch.select("code", "name"))
+    .include("holder", holder => holder.select("id", "fullName"))
+    .include("dependents", dependents =>
+      dependents
+        .select("id", "fullName", "birthDate", "inclusionDate", "category", "relationship", "planCode", "planName", "hasAddon")
+        .orderBy(dependent => dependent.fullName.asc()),
+    )
+    .include("address", address => address.select("addressLine", "number", "complement", "district", "postalCode", "city", "state"))
+    .orderBy(beneficiary => beneficiary.fullName.asc())
+    .limit(20)
+    .all();
+  return rows.map(row => ({ ...withPersonDates(row), dependents: row.dependents.map(withPersonDates) }));
+}
+
 export async function GET(request: Request) {
   const access = await requireUnimedAccess("VIEW");
   if (!access.ok) return access.response;
@@ -64,111 +126,11 @@ export async function GET(request: Request) {
 
   const search = classifyBeneficiarySearch(parsed.data.q);
   const referenceDate = parsed.data.referenceDate ? new Date(`${parsed.data.referenceDate}T00:00:00.000Z`) : currentUtcDate();
-  const [initialCompetency, configuration] = await Promise.all([
-    prisma.unimedCompetency.findFirst({
-      where: {
-        tenantId: access.tenantId,
-        status: { in: ["ACTIVE", "PREVIOUS"] },
-        beneficiaries: { some: {} },
-      },
-      orderBy: [{ year: "desc" }, { month: "desc" }],
-      select: { id: true, year: true, month: true },
-    }),
-    getUnimedConfiguration(access.tenantId, referenceDate),
-  ]);
-  const findBeneficiaries = (competencyId: string) =>
-    prisma.unimedBeneficiary.findMany({
-      where: {
-        tenantId: access.tenantId,
-        competencyId,
-        category: "HOLDER",
-        ...(search.mode === "CPF"
-          ? {
-              OR: [{ cpf: search.value }, { dependents: { some: { cpf: search.value } } }],
-            }
-          : search.mode === "REGISTRATION"
-            ? {
-                registration: search.value,
-                // A matrícula corporativa é autoridade do cadastro de
-                // endereço. O vínculo existe somente após conciliação por CPF.
-                address: { isNot: null },
-              }
-            : {
-                OR: [
-                  {
-                    fullName: {
-                      contains: search.value,
-                      mode: "insensitive" as const,
-                    },
-                  },
-                  {
-                    dependents: {
-                      some: {
-                        fullName: {
-                          contains: search.value,
-                          mode: "insensitive" as const,
-                        },
-                      },
-                    },
-                  },
-                ],
-              }),
-      },
-      select: {
-        id: true,
-        registration: true,
-        fullName: true,
-        cpf: true,
-        birthDate: true,
-        inclusionDate: true,
-        category: true,
-        relationship: true,
-        planCode: true,
-        planName: true,
-        accommodation: true,
-        hasAddon: true,
-        branch: { select: { code: true, name: true } },
-        holder: { select: { id: true, fullName: true } },
-        dependents: {
-          select: {
-            id: true,
-            fullName: true,
-            birthDate: true,
-            inclusionDate: true,
-            category: true,
-            relationship: true,
-            planCode: true,
-            planName: true,
-            hasAddon: true,
-          },
-          orderBy: { fullName: "asc" },
-        },
-        address: {
-          select: {
-            addressLine: true,
-            number: true,
-            complement: true,
-            district: true,
-            postalCode: true,
-            city: true,
-            state: true,
-          },
-        },
-      },
-      orderBy: { fullName: "asc" },
-      take: 20,
-    });
-  const { competency, items: beneficiaries } = await findWithPreviousCompetencyFallback(initialCompetency, findBeneficiaries, currentCompetency =>
-    prisma.unimedCompetency.findFirst({
-      where: {
-        tenantId: access.tenantId,
-        status: { in: ["ACTIVE", "PREVIOUS"] },
-        beneficiaries: { some: {} },
-        id: { not: currentCompetency.id },
-      },
-      orderBy: [{ year: "desc" }, { month: "desc" }],
-      select: { id: true, year: true, month: true },
-    }),
+  const [initialCompetency, configuration] = await Promise.all([findCompetency(access.tenantId), getUnimedConfiguration(access.tenantId, referenceDate)]);
+  const { competency, items: beneficiaries } = await findWithPreviousCompetencyFallback(
+    initialCompetency,
+    competencyId => findBeneficiaries(access.tenantId, competencyId, search),
+    currentCompetency => findCompetency(access.tenantId, currentCompetency.id),
   );
   const ageBrackets = configuration.ageBrackets.map(bracket => ({
     code: bracket.code,

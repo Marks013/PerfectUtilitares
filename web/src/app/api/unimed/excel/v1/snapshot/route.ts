@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { enforcePersistentRateLimit, methodNotAllowed } from "@/lib/api/security";
-import { prisma } from "@/lib/prisma";
+import { db } from "@/lib/db";
 import { authenticateUnimedExcelDevice } from "@/lib/unimed/excel-device";
 import { createUnimedExcelSnapshot, getUnimedExcelSnapshotVersion } from "@/lib/unimed/excel-snapshot";
 
@@ -28,9 +28,9 @@ export async function GET(request: Request) {
   const { tenantId, snapshotScope: scope } = access;
   const ifNoneMatch = request.headers.get("if-none-match");
   const asOf = new Date();
-  const { snapshot, etag } = await prisma.$transaction(
-    async db => {
-      const version = await getUnimedExcelSnapshotVersion(db, tenantId, scope, asOf);
+  const { snapshot, etag } = await db.transaction(
+    async tx => {
+      const version = await getUnimedExcelSnapshotVersion(tx, tenantId, scope, asOf);
       const etag = `"${version}"`;
       const matches = ifNoneMatch?.split(",").some(tag => {
         const validator = tag.trim().replace(/^W\//, "");
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       });
       return {
         etag,
-        snapshot: matches ? null : await createUnimedExcelSnapshot(tenantId, { db, scope, asOf, version }),
+        snapshot: matches ? null : await createUnimedExcelSnapshot(tenantId, { executor: tx, scope, asOf, version }),
       };
     },
     { isolationLevel: "RepeatableRead", timeout: 30_000 },

@@ -1,4 +1,4 @@
-import { Prisma } from "@/generated/prisma/client";
+import Decimal from "decimal.js";
 import { documentKindForReason } from "@/lib/unimed/defaults";
 import { unimedCalculationInputSchema } from "@/lib/unimed/schema";
 import type { UnimedCalculationInput, UnimedCalculationResult } from "@/lib/unimed/types";
@@ -13,11 +13,11 @@ function completeMonthsBetween(start: Date, end: Date) {
   return Math.max(0, months - (end.getUTCDate() < start.getUTCDate() ? 1 : 0));
 }
 
-function money(value: number | Prisma.Decimal) {
-  return new Prisma.Decimal(value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+function money(value: number | Decimal) {
+  return new Decimal(value).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 }
 
-function serializeMoney(value: Prisma.Decimal) {
+function serializeMoney(value: Decimal) {
   return money(value).toFixed(2);
 }
 
@@ -42,10 +42,10 @@ function activeDaysInCompetency(enrollmentDate: Date, exclusionDate: Date) {
 function monthlyTotals(input: { holder: UnimedCalculationInput["holder"]; dependents: UnimedCalculationInput["dependents"]; includeHolder: boolean }) {
   const dependentsInvoice = input.dependents.reduce(
     (total, dependent) => total.plus(money(dependent.invoicePlanAmount)).plus(money(dependent.addonAmount)),
-    new Prisma.Decimal(0),
+    new Decimal(0),
   );
-  const holderInvoice = input.includeHolder ? money(input.holder.invoicePlanAmount).plus(money(input.holder.addonAmount)) : new Prisma.Decimal(0);
-  const holderPayroll = input.includeHolder ? money(input.holder.payrollPlanAmount).plus(money(input.holder.addonAmount)) : new Prisma.Decimal(0);
+  const holderInvoice = input.includeHolder ? money(input.holder.invoicePlanAmount).plus(money(input.holder.addonAmount)) : new Decimal(0);
+  const holderPayroll = input.includeHolder ? money(input.holder.payrollPlanAmount).plus(money(input.holder.addonAmount)) : new Decimal(0);
   const invoiceTotal = money(holderInvoice.plus(dependentsInvoice));
   const payrollCharge = money(holderPayroll.plus(dependentsInvoice));
   return { invoiceTotal, payrollCharge };
@@ -66,7 +66,7 @@ export function calculateUnimed(rawInput: UnimedCalculationInput): UnimedCalcula
     ...(input.nextCompetency ?? input),
     includeHolder,
   });
-  const zero = new Prisma.Decimal(0);
+  const zero = new Decimal(0);
   const closedAfterCutoff = input.billingClosure === "AUTOMATIC_DAY_25" && usedDays >= 25;
   const holderUsedDays = usedDays;
   const dependentUsage = input.dependents.map((dependent, index) => {

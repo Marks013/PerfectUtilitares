@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { UnimedExcelSnapshotScope } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
 import { jsonError } from "@/lib/api/security";
+import { and, db, or } from "@/lib/db";
+import type { UnimedExcelSnapshotScope } from "@/lib/unimed/types";
 
 const TOKEN_PREFIX = "pu_unimed_";
 const LAST_USED_WRITE_INTERVAL_MS = 15 * 60_000;
@@ -35,23 +35,17 @@ export async function authenticateUnimedExcelDevice(request: Request) {
   }
 
   const now = new Date();
-  const device = await prisma.unimedExcelDevice.findFirst({
-    where: {
-      OR: [
-        { snapshotScope: "FULL", tokenHash: hashToken(token, "FULL") },
-        { snapshotScope: "CALCULATION", tokenHash: hashToken(token, "CALCULATION") },
-      ],
-      revokedAt: null,
-      expiresAt: { gt: now },
-    },
-    select: {
-      id: true,
-      tenantId: true,
-      label: true,
-      snapshotScope: true,
-      lastUsedAt: true,
-    },
-  });
+  const fullHash = hashToken(token, "FULL");
+  const calculationHash = hashToken(token, "CALCULATION");
+  const device = await db.orm.public.UnimedExcelDevice.where(row =>
+    and(
+      or(and(row.snapshotScope.eq("FULL"), row.tokenHash.eq(fullHash)), and(row.snapshotScope.eq("CALCULATION"), row.tokenHash.eq(calculationHash))),
+      row.revokedAt.isNull(),
+      row.expiresAt.gt(now),
+    ),
+  )
+    .select("id", "tenantId", "label", "snapshotScope", "lastUsedAt")
+    .first();
 
   if (!device) {
     return {
@@ -61,10 +55,7 @@ export async function authenticateUnimedExcelDevice(request: Request) {
   }
 
   if (!device.lastUsedAt || now.getTime() - device.lastUsedAt.getTime() >= LAST_USED_WRITE_INTERVAL_MS) {
-    await prisma.unimedExcelDevice.updateMany({
-      where: { id: device.id, revokedAt: null },
-      data: { lastUsedAt: now },
-    });
+    await db.orm.public.UnimedExcelDevice.where({ id: device.id, revokedAt: null }).updateAndCount({ lastUsedAt: now });
   }
 
   return {

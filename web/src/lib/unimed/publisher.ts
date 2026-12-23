@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { Prisma } from "@/generated/prisma/client";
+import { and, db, or } from "@/lib/db";
+import { textArray } from "@/lib/db-sql";
+import { requireRecord } from "@/lib/db-errors";
+import { chunk, toDbDecimal } from "@/lib/db-values";
 import type { ParsedAddress, ParsedBeneficiary, ParsedInvoiceItem } from "@/lib/unimed/importer";
-import { prisma } from "@/lib/prisma";
 import { canUseUnimed } from "@/lib/unimed/access";
 import { publishUnimedBranches } from "@/lib/unimed/publisher-branches";
 import { normalizeHeader } from "@/lib/unimed/importer-shared";
@@ -10,6 +12,7 @@ import { reconcileUnimedSources, type PreviousUnimedDependentLink } from "@/lib/
 import {
   UnimedPublishError,
   dateOnly,
+  findOrCreateCompetency,
   hasAddressValue,
   incompleteSummary,
   providedSources,
@@ -58,38 +61,34 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
   }
 
   const runPublication = () =>
-    prisma.$transaction(
+    db.transaction(
       async tx => {
-        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unimed:${input.tenantId}`}, 0))::text AS "lock"`);
+        const orm = tx.orm.public;
+        await tx.query(
+          tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unimed:${input.tenantId}`}, 0))::text AS "lock"`
+            .returnsRow({ lock: "pg/text@1" })
+            .build(),
+        );
 
         const actor = input.userId
-          ? await tx.user.findFirst({
-              where: {
-                id: input.userId,
-                tenantId: input.tenantId,
-                status: "ACTIVE",
-              },
-              select: {
-                id: true,
-                name: true,
-                role: true,
-                unimedAccess: {
-                  select: { tenantId: true, level: true, active: true },
-                },
-              },
-            })
+          ? await orm.User.where({ id: input.userId, tenantId: input.tenantId, status: "ACTIVE" })
+              .select("id", "name", "role")
+              .include("unimedAccess", access => access.select("tenantId", "level", "active"))
+              .first()
           : null;
-        const moduleSession = input.moduleSessionId
-          ? await tx.unimedModuleSession.findFirst({
-              where: {
-                id: input.moduleSessionId,
-                tenantId: input.tenantId,
-                revokedAt: null,
-                expiresAt: { gt: new Date() },
-                level: { in: ["MANAGER", "ADMIN"] },
-              },
-              select: { id: true, level: true, operatorName: true },
-            })
+        const sessionId = input.moduleSessionId;
+        const moduleSession = sessionId
+          ? await orm.UnimedModuleSession.where(session =>
+              and(
+                session.id.eq(sessionId),
+                session.tenantId.eq(input.tenantId),
+                session.revokedAt.isNull(),
+                session.expiresAt.gt(new Date()),
+                session.level.in(["MANAGER", "ADMIN"]),
+              ),
+            )
+              .select("id", "level", "operatorName")
+              .first()
           : null;
         const validUserActor =
           actor &&
@@ -104,45 +103,21 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
           throw new UnimedPublishError("INVALID_ACTOR", "O usuário não pode publicar importações desta empresa.");
         }
 
-        const competency = await tx.unimedCompetency.upsert({
-          where: {
-            tenantId_year_month: {
-              tenantId: input.tenantId,
-              year: input.year,
-              month: input.month,
-            },
-          },
-          create: {
-            tenantId: input.tenantId,
-            year: input.year,
-            month: input.month,
-            status: "DRAFT",
-          },
-          update: {},
-          select: { id: true },
-        });
+        const competency = await findOrCreateCompetency(tx, input.tenantId, input.year, input.month);
         const [currentSnapshots, latestCoreBatch] = await Promise.all([
-          tx.unimedImportSnapshot.findMany({
-            where: {
-              competencyId: competency.id,
-              source: { in: [...CORE_IMPORT_SOURCES] },
-            },
-            select: { source: true, checksum: true },
-          }),
-          tx.unimedImportBatch.findFirst({
-            where: {
-              competencyId: competency.id,
-              status: "PUBLISHED",
-              sourceResults: {
-                some: { source: { in: [...CORE_IMPORT_SOURCES] } },
-              },
-            },
-            orderBy: { createdAt: "desc" },
-            select: {
-              id: true,
-              validationSummary: true,
-            },
-          }),
+          orm.UnimedImportSnapshot.where(snapshot => and(snapshot.competencyId.eq(competency.id), snapshot.source.in([...CORE_IMPORT_SOURCES])))
+            .select("source", "checksum")
+            .all(),
+          orm.UnimedImportBatch.where(batch =>
+            and(
+              batch.competencyId.eq(competency.id),
+              batch.status.eq("PUBLISHED"),
+              batch.sourceResults.some(result => result.source.in([...CORE_IMPORT_SOURCES])),
+            ),
+          )
+            .select("id", "validationSummary")
+            .orderBy(batch => batch.createdAt.desc())
+            .first(),
         ]);
         const currentChecksums = new Map(currentSnapshots.map(({ source, checksum }) => [source, checksum]));
         const currentMissingSources = CORE_IMPORT_SOURCES.filter(source => !currentChecksums.has(source));
@@ -176,43 +151,28 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
           )
           .digest("hex");
 
-        const batch = await tx.unimedImportBatch.create({
-          data: {
-            tenantId: input.tenantId,
-            competencyId: competency.id,
-            requestedById: actor?.id ?? null,
-            idempotencyKey,
-            status: "VALIDATING",
-            sourceCount: provided.length,
-            rowCount: provided.reduce((total, { data }) => total + data.rows.length, 0),
-            rejectedCount: 0,
-            warningCount: provided.reduce((total, { data }) => total + sourceWarningCount(data), 0),
-          },
-          select: { id: true },
+        const batch = await orm.UnimedImportBatch.select("id").create({
+          tenantId: input.tenantId,
+          competencyId: competency.id,
+          requestedById: actor?.id ?? null,
+          idempotencyKey,
+          status: "VALIDATING",
+          sourceCount: provided.length,
+          rowCount: provided.reduce((total, { data }) => total + data.rows.length, 0),
+          rejectedCount: 0,
+          warningCount: provided.reduce((total, { data }) => total + sourceWarningCount(data), 0),
         });
 
         for (const { source, data } of provided) {
-          await tx.unimedImportSnapshot.upsert({
-            where: {
-              competencyId_source: { competencyId: competency.id, source },
-            },
-            create: {
-              tenantId: input.tenantId,
-              competencyId: competency.id,
-              source,
-              checksum: data.checksum,
-              rowCount: data.rows.length,
-              payload: snapshotPayload(data),
-            },
-            update: {
-              checksum: data.checksum,
-              rowCount: data.rows.length,
-              payload: snapshotPayload(data),
-            },
+          const values = { checksum: data.checksum, rowCount: data.rows.length, payload: snapshotPayload(data) };
+          await orm.UnimedImportSnapshot.upsert({
+            create: { tenantId: input.tenantId, competencyId: competency.id, source, ...values },
+            update: values,
+            conflictOn: ["competencyId", "source"],
           });
         }
-        await tx.unimedImportSourceResult.createMany({
-          data: provided.map(({ source, data }) => ({
+        await orm.UnimedImportSourceResult.createAndCount(
+          provided.map(({ source, data }) => ({
             batchId: batch.id,
             source,
             fileCount: data.fileCount,
@@ -222,15 +182,13 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
             checksum: data.checksum,
             summary: sourceSummary(data),
           })),
-        });
+        );
 
-        const snapshots = await tx.unimedImportSnapshot.findMany({
-          where: {
-            competencyId: competency.id,
-            source: { in: [...CORE_IMPORT_SOURCES] },
-          },
-          select: { source: true, payload: true },
-        });
+        const snapshots = await orm.UnimedImportSnapshot.where(snapshot =>
+          and(snapshot.competencyId.eq(competency.id), snapshot.source.in([...CORE_IMPORT_SOURCES])),
+        )
+          .select("source", "payload")
+          .all();
         const snapshotsBySource = new Map(snapshots.map(snapshot => [snapshot.source, snapshot.payload]));
         const missingSources = CORE_IMPORT_SOURCES.filter(source => !snapshotsBySource.has(source));
         if (missingSources.length > 0) {
@@ -240,34 +198,31 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
             ready: false,
             missingSources,
           };
-          await tx.unimedImportBatch.update({
-            where: { id: batch.id },
-            data: {
+          requireRecord(
+            await orm.UnimedImportBatch.where({ id: batch.id }).updateFirst({
               status: "PUBLISHED",
               publishedById: actor?.id ?? null,
               publishedAt: new Date(),
               finishedAt: new Date(),
               validationSummary: storedSummary,
-            },
-          });
+            }),
+          );
           await pruneImportBatches(tx, competency.id);
-          await tx.auditLog.create({
-            data: {
-              userId: actor?.id ?? null,
-              action: "PUBLISH",
-              entity: "UnimedImportSnapshot",
-              entityId: competency.id,
-              metadata: {
-                year: input.year,
-                month: input.month,
-                ready: false,
-                missingSources,
-                sources: provided.map(({ source }) => source),
-                accessChannel: moduleSession ? "UNIMED_MODULE_PASSWORD" : "USER",
-                accessLevel: moduleSession?.level ?? null,
-                moduleSessionId: moduleSession?.id ?? null,
-                operatorName: moduleSession?.operatorName ?? actor?.name ?? null,
-              },
+          await orm.AuditLog.create({
+            userId: actor?.id ?? null,
+            action: "PUBLISH",
+            entity: "UnimedImportSnapshot",
+            entityId: competency.id,
+            metadata: {
+              year: input.year,
+              month: input.month,
+              ready: false,
+              missingSources: [...missingSources],
+              sources: provided.map(({ source }) => source),
+              accessChannel: moduleSession ? "UNIMED_MODULE_PASSWORD" : "USER",
+              accessLevel: moduleSession?.level ?? null,
+              moduleSessionId: moduleSession?.id ?? null,
+              operatorName: moduleSession?.operatorName ?? actor?.name ?? null,
             },
           });
           return {
@@ -283,38 +238,23 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
         const beneficiaries = readSnapshot<ParsedBeneficiary>(requireMapValue(snapshotsBySource, "BENEFICIARIES"));
         const invoiceItems = readSnapshot<ParsedInvoiceItem>(requireMapValue(snapshotsBySource, "INVOICES"));
         const addressesSource = readSnapshot<ParsedAddress>(requireMapValue(snapshotsBySource, "ADDRESSES"));
-        const previousCompetency = await tx.unimedCompetency.findFirst({
-          where: {
-            tenantId: input.tenantId,
-            id: { not: competency.id },
-            status: { in: ["ACTIVE", "PREVIOUS"] },
-            OR: [{ year: { lt: input.year } }, { year: input.year, month: { lt: input.month } }],
-          },
-          orderBy: [{ year: "desc" }, { month: "desc" }],
-          select: { id: true },
-        });
+        const previousCompetency = await orm.UnimedCompetency.where(row =>
+          and(
+            row.tenantId.eq(input.tenantId),
+            row.id.neq(competency.id),
+            row.status.in(["ACTIVE", "PREVIOUS"]),
+            or(row.year.lt(input.year), and(row.year.eq(input.year), row.month.lt(input.month))),
+          ),
+        )
+          .select("id")
+          .orderBy([row => row.year.desc(), row => row.month.desc()])
+          .first();
         const previousDependents = previousCompetency
-          ? await tx.unimedBeneficiary.findMany({
-              where: {
-                competencyId: previousCompetency.id,
-                category: "DEPENDENT",
-                holderId: { not: null },
-              },
-              select: {
-                registration: true,
-                cpf: true,
-                fullName: true,
-                branch: { select: { code: true } },
-                holder: {
-                  select: {
-                    registration: true,
-                    cpf: true,
-                    fullName: true,
-                    branch: { select: { code: true } },
-                  },
-                },
-              },
-            })
+          ? await orm.UnimedBeneficiary.where(row => and(row.competencyId.eq(previousCompetency.id), row.category.eq("DEPENDENT"), row.holderId.isNotNull()))
+              .select("registration", "cpf", "fullName")
+              .include("branch", branch => branch.select("code"))
+              .include("holder", holder => holder.select("registration", "cpf", "fullName").include("branch", branch => branch.select("code")))
+              .all()
           : [];
         const previousLinks: PreviousUnimedDependentLink[] = previousDependents.flatMap(dependent => {
           const holder = dependent.holder;
@@ -359,44 +299,36 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
         };
 
         const branchIds = await publishUnimedBranches(tx, input.tenantId, reconciliation.branches);
-        await tx.unimedInvoiceItem.deleteMany({
-          where: { competencyId: competency.id },
-        });
+        await orm.UnimedInvoiceItem.where({ competencyId: competency.id }).deleteAndCount();
         const payrollLoans = await detachPayrollLoans(tx, competency.id);
-        await tx.unimedBeneficiary.deleteMany({
-          where: { competencyId: competency.id },
-        });
+        await orm.UnimedBeneficiary.where({ competencyId: competency.id }).deleteAndCount();
 
         for (const beneficiary of reconciliation.beneficiaries) {
           if (!branchIds.has(normalizeHeader(beneficiary.branchCode))) {
             throw new UnimedPublishError("MISSING_BRANCH", `A filial ${beneficiary.branchCode} não possui CNPJ válido.`);
           }
         }
-        await tx.unimedBeneficiary.createMany({
-          data: reconciliation.beneficiaries.map(beneficiary => ({
-            tenantId: input.tenantId,
-            competencyId: competency.id,
-            branchId: requireMapValue(branchIds, normalizeHeader(beneficiary.branchCode)),
-            sourceKey: beneficiary.sourceKey,
-            registration: beneficiary.registration,
-            fullName: beneficiary.fullName,
-            cpf: beneficiary.cpf,
-            rg: beneficiary.rg ?? null,
-            birthDate: dateOnly(beneficiary.birthDate),
-            inclusionDate: dateOnly(beneficiary.inclusionDate),
-            category: beneficiary.category,
-            relationship: beneficiary.relationship,
-            planName: beneficiary.planName,
-            planCode: beneficiary.planCode,
-            accommodation: beneficiary.accommodation,
-            companyCnpj: beneficiary.companyCnpj,
-            hasAddon: beneficiary.hasAddon,
-          })),
-        });
-        const savedBeneficiaries = await tx.unimedBeneficiary.findMany({
-          where: { competencyId: competency.id },
-          select: { id: true, sourceKey: true },
-        });
+        const beneficiaryRows = reconciliation.beneficiaries.map(beneficiary => ({
+          tenantId: input.tenantId,
+          competencyId: competency.id,
+          branchId: requireMapValue(branchIds, normalizeHeader(beneficiary.branchCode)),
+          sourceKey: beneficiary.sourceKey,
+          registration: beneficiary.registration,
+          fullName: beneficiary.fullName,
+          cpf: beneficiary.cpf,
+          rg: beneficiary.rg ?? null,
+          birthDate: dateOnly(beneficiary.birthDate),
+          inclusionDate: dateOnly(beneficiary.inclusionDate),
+          category: beneficiary.category,
+          relationship: beneficiary.relationship,
+          planName: beneficiary.planName,
+          planCode: beneficiary.planCode,
+          accommodation: beneficiary.accommodation,
+          companyCnpj: beneficiary.companyCnpj,
+          hasAddon: beneficiary.hasAddon,
+        }));
+        for (const rows of chunk(beneficiaryRows)) await orm.UnimedBeneficiary.createAndCount(rows);
+        const savedBeneficiaries = await orm.UnimedBeneficiary.where({ competencyId: competency.id }).select("id", "sourceKey").all();
         const beneficiaryIds = new Map(savedBeneficiaries.map(beneficiary => [beneficiary.sourceKey, beneficiary.id]));
         const addresses = reconciliation.beneficiaries
           .filter(beneficiary => hasAddressValue(beneficiary.address))
@@ -404,9 +336,7 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
             beneficiaryId: requireMapValue(beneficiaryIds, beneficiary.sourceKey),
             ...beneficiary.address,
           }));
-        if (addresses.length > 0) {
-          await tx.unimedAddress.createMany({ data: addresses });
-        }
+        for (const rows of chunk(addresses)) await orm.UnimedAddress.createAndCount(rows);
         const linkedDependentIds: string[] = [];
         const linkedHolderIds: string[] = [];
         for (const beneficiary of reconciliation.beneficiaries) {
@@ -420,104 +350,86 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
         if (linkedDependentIds.length > 0) {
           // Um comando só: atualizar titular por titular fazia uma ida ao banco
           // para cada família e era a parte mais lenta da publicação.
-          await tx.$executeRaw(Prisma.sql`
-          UPDATE "UnimedBeneficiary" AS b SET "holderId" = link."holderId"
-          FROM unnest(${linkedDependentIds}::text[], ${linkedHolderIds}::text[]) AS link("id", "holderId")
-          WHERE b."id" = link."id" AND b."competencyId" = ${competency.id}`);
+          await tx.execute(
+            tx.raw.sql`UPDATE "UnimedBeneficiary" AS b SET "holderId" = link."holderId"
+          FROM unnest(${textArray(linkedDependentIds)}::text[], ${textArray(linkedHolderIds)}::text[]) AS link("id", "holderId")
+          WHERE b."id" = link."id" AND b."competencyId" = ${competency.id}`
+              .affectedCount()
+              .build(),
+          );
         }
-        if (reconciliation.invoiceItems.length > 0) {
-          await tx.unimedInvoiceItem.createMany({
-            data: reconciliation.invoiceItems.map(item => ({
-              tenantId: input.tenantId,
-              competencyId: competency.id,
-              branchId: branchIds.get(normalizeHeader(item.branchCode)) ?? null,
-              beneficiaryId: item.beneficiarySourceKey ? (beneficiaryIds.get(item.beneficiarySourceKey) ?? null) : null,
-              sourceKey: item.sourceKey,
-              beneficiaryName: item.beneficiaryName,
-              holderName: item.holderName,
-              category: item.category,
-              itemCode: item.itemCode,
-              itemDescription: item.itemDescription,
-              amount: item.amount,
-              planCode: item.planCode,
-            })),
-          });
-        }
+        const invoiceRows = reconciliation.invoiceItems.map(item => ({
+          tenantId: input.tenantId,
+          competencyId: competency.id,
+          branchId: branchIds.get(normalizeHeader(item.branchCode)) ?? null,
+          beneficiaryId: item.beneficiarySourceKey ? (beneficiaryIds.get(item.beneficiarySourceKey) ?? null) : null,
+          sourceKey: item.sourceKey,
+          beneficiaryName: item.beneficiaryName,
+          holderName: item.holderName,
+          category: item.category,
+          itemCode: item.itemCode,
+          itemDescription: item.itemDescription,
+          amount: toDbDecimal(item.amount),
+          planCode: item.planCode,
+        }));
+        for (const rows of chunk(invoiceRows)) await orm.UnimedInvoiceItem.createAndCount(rows);
         await relinkPayrollLoans(tx, competency.id, payrollLoans);
 
-        const chronologicalCompetencies = await tx.unimedCompetency.findMany({
-          where: {
-            tenantId: input.tenantId,
-            OR: [{ id: competency.id }, { status: { in: ["ACTIVE", "PREVIOUS"] } }],
-          },
-          orderBy: [{ year: "desc" }, { month: "desc" }],
-          select: { id: true, year: true, month: true, status: true },
-        });
+        const chronologicalCompetencies = await orm.UnimedCompetency.where(row =>
+          and(row.tenantId.eq(input.tenantId), or(row.id.eq(competency.id), row.status.in(["ACTIVE", "PREVIOUS"]))),
+        )
+          .select("id", "year", "month", "status")
+          .orderBy([row => row.year.desc(), row => row.month.desc()])
+          .all();
         const retention = planUnimedCompetencyRetention(chronologicalCompetencies, competency.id);
         const activeCompetency = retention.active;
         if (!activeCompetency || !retention.importedCompetencyRetained) {
           throw new UnimedPublishError("COMPETENCY_OUTSIDE_RETENTION_WINDOW", "A competência informada é anterior às duas bases mantidas pelo sistema.");
         }
 
-        await tx.unimedCompetency.updateMany({
-          where: {
-            tenantId: input.tenantId,
-            status: "ACTIVE",
-            id: { not: activeCompetency.id },
-          },
-          data: { status: "PREVIOUS" },
+        await orm.UnimedCompetency.where(row => and(row.tenantId.eq(input.tenantId), row.status.eq("ACTIVE"), row.id.neq(activeCompetency.id))).updateAndCount({
+          status: "PREVIOUS",
         });
         if (activeCompetency.status !== "ACTIVE") {
-          await tx.unimedCompetency.update({
-            where: { id: activeCompetency.id },
-            data: { status: "ACTIVE", activatedAt: new Date() },
-          });
+          requireRecord(await orm.UnimedCompetency.where({ id: activeCompetency.id }).updateFirst({ status: "ACTIVE", activatedAt: new Date() }));
         }
 
         const retainedPreviousCompetency = retention.previous;
         if (retainedPreviousCompetency && retainedPreviousCompetency.status !== "PREVIOUS") {
-          await tx.unimedCompetency.update({
-            where: { id: retainedPreviousCompetency.id },
-            data: { status: "PREVIOUS" },
-          });
+          requireRecord(await orm.UnimedCompetency.where({ id: retainedPreviousCompetency.id }).updateFirst({ status: "PREVIOUS" }));
         }
 
         const expiredCompetencyIds = retention.expiredIds;
         if (expiredCompetencyIds.length > 0) {
-          await tx.unimedCompetency.deleteMany({
-            where: { id: { in: expiredCompetencyIds } },
-          });
+          await orm.UnimedCompetency.where(row => row.id.in(expiredCompetencyIds)).deleteAndCount();
         }
 
         const storedSummary = { ...summary, ready: true, missingSources: [] };
-        await tx.unimedImportBatch.update({
-          where: { id: batch.id },
-          data: {
+        requireRecord(
+          await orm.UnimedImportBatch.where({ id: batch.id }).updateFirst({
             status: "PUBLISHED",
             publishedById: actor?.id ?? null,
             publishedAt: new Date(),
             finishedAt: new Date(),
             warningCount,
             validationSummary: storedSummary,
-          },
-        });
+          }),
+        );
         await pruneImportBatches(tx, competency.id);
-        await tx.auditLog.create({
-          data: {
-            userId: actor?.id ?? null,
-            action: "PUBLISH",
-            entity: "UnimedCompetency",
-            entityId: competency.id,
-            metadata: {
-              year: input.year,
-              month: input.month,
-              sources: provided.map(({ source }) => source),
-              accessChannel: moduleSession ? "UNIMED_MODULE_PASSWORD" : "USER",
-              accessLevel: moduleSession?.level ?? null,
-              moduleSessionId: moduleSession?.id ?? null,
-              operatorName: moduleSession?.operatorName ?? actor?.name ?? null,
-              ...summary,
-            },
+        await orm.AuditLog.create({
+          userId: actor?.id ?? null,
+          action: "PUBLISH",
+          entity: "UnimedCompetency",
+          entityId: competency.id,
+          metadata: {
+            year: input.year,
+            month: input.month,
+            sources: provided.map(({ source }) => source),
+            accessChannel: moduleSession ? "UNIMED_MODULE_PASSWORD" : "USER",
+            accessLevel: moduleSession?.level ?? null,
+            moduleSessionId: moduleSession?.id ?? null,
+            operatorName: moduleSession?.operatorName ?? actor?.name ?? null,
+            ...summary,
           },
         });
         return {
@@ -529,11 +441,7 @@ export async function publishUnimedImport(input: PublishUnimedInput): Promise<Pu
           summary,
         };
       },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        maxWait: 10_000,
-        timeout: 60_000,
-      },
+      { isolationLevel: "Serializable", timeout: 60_000 },
     );
 
   return retryUnimedWriteConflicts(runPublication);

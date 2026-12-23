@@ -1,8 +1,10 @@
-import { Prisma } from "@/generated/prisma/client";
 import nodemailer, { type Transporter } from "@perfectutilitares/smtp";
 import { applicationTimeZone, periodGreeting } from "@/lib/email/greeting";
 import { escapeHtml, formatCpf } from "@/lib/email/html";
-import { prisma } from "@/lib/prisma";
+import { and, createId, db, or } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
+import { timestampParam } from "@/lib/db-sql";
+import { fromDbList, toDateOnly } from "@/lib/db-values";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
 import { EMAIL_PENDING_TIMEOUT_MS, UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED, UNIMED_EMAIL_RECONCILED_NOT_DELIVERED } from "@/lib/unimed/email-reconciliation";
 import { smtpFailureCode, smtpRejectedForSure, type SmtpErrorLike } from "@/lib/unimed/email-smtp-errors";
@@ -33,18 +35,23 @@ function businessDay(now = new Date()) {
 
 async function nextDailySequence(tenantId: string, now = new Date()) {
   const day = businessDay(now);
-  const retentionBoundary = new Date(day.getTime() - EMAIL_SEQUENCE_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const retentionBoundary = toDateOnly(new Date(day.getTime() - EMAIL_SEQUENCE_RETENTION_DAYS * 24 * 60 * 60 * 1000));
 
-  await prisma.unimedEmailDailySequence.deleteMany({
-    where: { tenantId, day: { lt: retentionBoundary } },
-  });
+  await db.orm.public.UnimedEmailDailySequence.where(row => and(row.tenantId.eq(tenantId), row.day.lt(retentionBoundary))).deleteAndCount();
 
-  const sequence = await prisma.unimedEmailDailySequence.upsert({
-    where: { tenantId_day: { tenantId, day } },
-    create: { tenantId, day, count: 1 },
-    update: { count: { increment: 1 } },
-    select: { count: true },
-  });
+  const writtenAt = timestampParam(new Date());
+  // O `upsert` do ORM não soma ao valor existente; o ON CONFLICT mantém a sequência atômica.
+  const [sequence] = await db.query(
+    db.raw.sql`INSERT INTO "UnimedEmailDailySequence" ("id", "tenantId", "day", "count", "createdAt", "updatedAt")
+      VALUES (${createId()}, ${tenantId}, ${toDateOnly(day)}::date, 1, ${writtenAt}, ${writtenAt})
+      ON CONFLICT ("tenantId", "day") DO UPDATE SET
+        "count" = "UnimedEmailDailySequence"."count" + 1,
+        "updatedAt" = EXCLUDED."updatedAt"
+      RETURNING "count"`
+      .returnsRow({ count: "pg/int4@1" })
+      .build(),
+  );
+  if (!sequence) throw new Error("UNIMED_EMAIL_SEQUENCE_UNAVAILABLE");
 
   return sequence.count;
 }
@@ -182,43 +189,32 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
   try {
     return {
       state: "RESERVED" as const,
-      event: await prisma.unimedEmailEvent.create({
-        data: {
-          tenantId: input.tenantId,
-          moduleSessionId: input.moduleSessionId,
-          beneficiaryId: input.beneficiaryId,
-          idempotencyKey: input.idempotencyKey,
-          status: "PENDING",
-          operatorName: input.operatorName,
-        },
-        select: { id: true, subjectSequence: true, attempts: true },
+      event: await db.orm.public.UnimedEmailEvent.select("id", "subjectSequence", "attempts").create({
+        tenantId: input.tenantId,
+        moduleSessionId: input.moduleSessionId,
+        beneficiaryId: input.beneficiaryId,
+        idempotencyKey: input.idempotencyKey,
+        status: "PENDING",
+        operatorName: input.operatorName,
       }),
     };
   } catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
+    if (!isUniqueViolation(error)) {
       throw error;
     }
   }
 
-  const existing = await prisma.unimedEmailEvent.findUnique({
-    where: {
-      tenantId_idempotencyKey: {
-        tenantId: input.tenantId,
-        idempotencyKey: input.idempotencyKey,
-      },
-    },
-    select: {
-      id: true,
-      beneficiaryId: true,
-      recipientCount: true,
-      rejectedRecipientCount: true,
-      errorCode: true,
-      attempts: true,
-      status: true,
-      subjectSequence: true,
-      updatedAt: true,
-    },
-  });
+  const existing = await db.orm.public.UnimedEmailEvent.select(
+    "id",
+    "beneficiaryId",
+    "recipientCount",
+    "rejectedRecipientCount",
+    "errorCode",
+    "attempts",
+    "status",
+    "subjectSequence",
+    "updatedAt",
+  ).first({ tenantId: input.tenantId, idempotencyKey: input.idempotencyKey });
   if (!existing || existing.beneficiaryId !== input.beneficiaryId) {
     throw new Error("UNIMED_EMAIL_IDEMPOTENCY_CONFLICT");
   }
@@ -237,28 +233,27 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
   }
 
   const staleBefore = new Date(Date.now() - EMAIL_PENDING_TIMEOUT_MS);
-  const reclaimed = await prisma.unimedEmailEvent.updateMany({
-    where: {
-      id: existing.id,
-      attempts: existing.attempts,
-      OR: [
-        { status: "FAILED", OR: [{ errorCode: null }, { errorCode: { not: UNIMED_EMAIL_RECONCILED_NOT_DELIVERED } }] },
-        { status: "PENDING", updatedAt: { lt: staleBefore } },
-      ],
-    },
-    data: {
-      attempts: { increment: 1 },
-      completedAt: null,
-      errorCode: null,
-      recipientCount: null,
-      rejectedRecipientCount: null,
-      recipientOutcomes: Prisma.DbNull,
-      moduleSessionId: input.moduleSessionId,
-      operatorName: input.operatorName,
-      status: "PENDING",
-    },
-  });
-  if (reclaimed.count !== 1) throw new UnimedEmailInProgressError();
+  const reclaimed = await db.orm.public.UnimedEmailEvent.where(event =>
+    and(
+      event.id.eq(existing.id),
+      event.attempts.eq(existing.attempts),
+      or(
+        and(event.status.eq("FAILED"), or(event.errorCode.isNull(), event.errorCode.neq(UNIMED_EMAIL_RECONCILED_NOT_DELIVERED))),
+        and(event.status.eq("PENDING"), event.updatedAt.lt(staleBefore)),
+      ),
+    ),
+  ).updateAndCount((event, { fns }) => ({
+    attempts: fns.raw`${event.attempts} + 1`.returns("pg/int4@1"),
+    completedAt: null,
+    errorCode: null,
+    recipientCount: null,
+    rejectedRecipientCount: null,
+    recipientOutcomes: null,
+    moduleSessionId: input.moduleSessionId,
+    operatorName: input.operatorName,
+    status: "PENDING",
+  }));
+  if (reclaimed !== 1) throw new UnimedEmailInProgressError();
   return {
     state: "RESERVED" as const,
     event: {
@@ -286,17 +281,19 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
   let recipientOutcomes: { position: number; status: "ACCEPTED" | "NOT_ACCEPTED" }[] | undefined;
   try {
     const [setting, beneficiary] = await Promise.all([
-      prisma.unimedEmailSetting.findUnique({ where: { tenantId } }),
-      prisma.unimedBeneficiary.findFirst({
-        where: {
-          id: beneficiaryId,
-          tenantId,
-          competency: { status: { in: ["ACTIVE", "PREVIOUS"] } },
-        },
-        select: { fullName: true, cpf: true },
-      }),
+      db.orm.public.UnimedEmailSetting.first({ tenantId }),
+      db.orm.public.UnimedBeneficiary.where(row =>
+        and(
+          row.id.eq(beneficiaryId),
+          row.tenantId.eq(tenantId),
+          row.competency.some(competency => competency.status.in(["ACTIVE", "PREVIOUS"])),
+        ),
+      )
+        .select("fullName", "cpf")
+        .first(),
     ]);
-    if (!setting?.enabled || setting.recipients.length === 0) {
+    const configuredRecipients = fromDbList(setting?.recipients);
+    if (!setting?.enabled || configuredRecipients.length === 0) {
       throw new Error("UNIMED_EMAIL_DISABLED");
     }
     if (!beneficiary?.cpf) {
@@ -308,14 +305,14 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
     const sequence = subjectSequence ?? (await nextDailySequence(tenantId));
     const subject = buildUnimedEmailSubject(sequence);
     const html = buildUnimedEmailHtml(beneficiary.fullName, beneficiary.cpf);
-    const recipients = [...new Set(setting.recipients)];
+    const recipients = [...new Set(configuredRecipients)];
 
     // Establish exclusive ownership before SMTP. Never reclaim an ambiguous send.
-    const claimed = await prisma.unimedEmailEvent.updateMany({
-      where: { id, attempts, status: "PENDING" },
-      data: { status: "SENDING", subjectSequence: sequence },
+    const claimed = await db.orm.public.UnimedEmailEvent.where({ id, attempts, status: "PENDING" }).updateAndCount({
+      status: "SENDING",
+      subjectSequence: sequence,
     });
-    if (claimed.count !== 1) throw new UnimedEmailInProgressError();
+    if (claimed !== 1) throw new UnimedEmailInProgressError();
     status = "SENDING";
 
     let acceptedAddresses: Set<string>;
@@ -349,49 +346,42 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
     if (accepted === 0) throw new Error("SMTP_RECIPIENT_ERROR");
     const rejectedRecipients = recipientOutcomes.length - accepted;
     const outcome = rejectedRecipients > 0 ? "PARTIAL" : "SENT";
-    const persisted = await prisma.unimedEmailEvent
-      .updateMany({
-        // If human reconciliation won the race, never overwrite its recorded outcome.
-        where: { id, attempts, status: "SENDING" },
-        data: {
-          completedAt: new Date(),
-          recipientCount: accepted,
-          rejectedRecipientCount: rejectedRecipients,
-          recipientOutcomes,
-          status: outcome,
-        },
+    // If human reconciliation won the race, never overwrite its recorded outcome.
+    const persisted = await db.orm.public.UnimedEmailEvent.where({ id, attempts, status: "SENDING" })
+      .updateAndCount({
+        completedAt: new Date(),
+        recipientCount: accepted,
+        rejectedRecipientCount: rejectedRecipients,
+        recipientOutcomes,
+        status: outcome,
       })
       .catch(() => {
         console.error("UNIMED_EMAIL_OUTCOME_PERSIST_FAILED", { eventId: id });
         throw new UnimedEmailDeliveryUncertainError(id);
       });
-    if (persisted.count !== 1) {
+    if (persisted !== 1) {
       throw new Error(UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED);
     }
 
-    await prisma.auditLog
-      .create({
-        data: {
-          action: "SEND",
-          entity: "UnimedEmail",
-          entityId: id,
-          metadata: {
-            tenantId,
-            accessChannel: "UNIMED_MODULE_PASSWORD",
-            accessLevel: input.accessLevel,
-            moduleSessionId: input.moduleSessionId,
-            operatorName: input.operatorName,
-            provider: "SMTP",
-            recipientCount: accepted,
-            rejectedRecipientCount: rejectedRecipients,
-            status: outcome,
-            subjectSequence: sequence,
-          },
-        },
-      })
-      .catch(() => {
-        console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
-      });
+    await db.orm.public.AuditLog.create({
+      action: "SEND",
+      entity: "UnimedEmail",
+      entityId: id,
+      metadata: {
+        tenantId,
+        accessChannel: "UNIMED_MODULE_PASSWORD",
+        accessLevel: input.accessLevel,
+        moduleSessionId: input.moduleSessionId,
+        operatorName: input.operatorName,
+        provider: "SMTP",
+        recipientCount: accepted,
+        rejectedRecipientCount: rejectedRecipients,
+        status: outcome,
+        subjectSequence: sequence,
+      },
+    }).catch(() => {
+      console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
+    });
 
     return { idempotent: false, recipients: accepted, rejectedRecipients, subject };
   } catch (error) {
@@ -403,44 +393,37 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
       throw error;
     }
     const errorCode = publicFailureCode(error);
-    const failed = await prisma.unimedEmailEvent
-      .updateMany({
-        where: { id, attempts, status },
-        data: {
-          completedAt: new Date(),
-          errorCode,
-          status: "FAILED",
-          ...(recipientOutcomes
-            ? {
-                recipientCount: 0,
-                rejectedRecipientCount: recipientOutcomes.length,
-                recipientOutcomes,
-              }
-            : {}),
-        },
+    const failed = await db.orm.public.UnimedEmailEvent.where({ id, attempts, status })
+      .updateAndCount({
+        completedAt: new Date(),
+        errorCode,
+        status: "FAILED",
+        ...(recipientOutcomes
+          ? {
+              recipientCount: 0,
+              rejectedRecipientCount: recipientOutcomes.length,
+              recipientOutcomes,
+            }
+          : {}),
       })
       .catch(() => null);
-    if (failed?.count === 1) {
-      await prisma.auditLog
-        .create({
-          data: {
-            action: "SEND_FAILED",
-            entity: "UnimedEmail",
-            entityId: id,
-            metadata: {
-              tenantId,
-              accessChannel: "UNIMED_MODULE_PASSWORD",
-              accessLevel: input.accessLevel,
-              moduleSessionId: input.moduleSessionId,
-              operatorName: input.operatorName,
-              provider: "SMTP",
-              errorCode,
-            },
-          },
-        })
-        .catch(() => {
-          console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
-        });
+    if (failed === 1) {
+      await db.orm.public.AuditLog.create({
+        action: "SEND_FAILED",
+        entity: "UnimedEmail",
+        entityId: id,
+        metadata: {
+          tenantId,
+          accessChannel: "UNIMED_MODULE_PASSWORD",
+          accessLevel: input.accessLevel,
+          moduleSessionId: input.moduleSessionId,
+          operatorName: input.operatorName,
+          provider: "SMTP",
+          errorCode,
+        },
+      }).catch(() => {
+        console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
+      });
     }
     throw error;
   }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { and, db } from "@/lib/db";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -47,11 +47,10 @@ export async function GET() {
   const access = await requireUnimedAccess("MANAGE_CONFIG");
   if (!access.ok) return access.response;
 
-  const devices = await prisma.unimedExcelDevice.findMany({
-    where: { tenantId: access.tenantId },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  });
+  const devices = await db.orm.public.UnimedExcelDevice.where({ tenantId: access.tenantId })
+    .orderBy(device => device.createdAt.desc())
+    .limit(50)
+    .all();
   const response = NextResponse.json({
     devices: devices.map(serializeDevice),
     canIssueFullScope: access.accessLevel === "ADMIN",
@@ -90,43 +89,35 @@ export async function POST(request: Request) {
   }
 
   const now = new Date();
-  const activeCount = await prisma.unimedExcelDevice.count({
-    where: {
-      tenantId: access.tenantId,
-      revokedAt: null,
-      expiresAt: { gt: now },
-    },
-  });
+  const { activeCount } = await db.orm.public.UnimedExcelDevice.where(device =>
+    and(device.tenantId.eq(access.tenantId), device.revokedAt.isNull(), device.expiresAt.gt(now)),
+  ).aggregate(aggregate => ({ activeCount: aggregate.count() }));
   if (activeCount >= 10) {
     return jsonError(409, "UNIMED_EXCEL_DEVICE_LIMIT", "O limite de 10 planilhas autorizadas foi atingido. Revogue uma autorização antiga para continuar.");
   }
 
   const generated = createUnimedExcelToken(parsed.data.snapshotScope);
   const expiresAt = new Date(now.getTime() + parsed.data.expiresInDays * 24 * 60 * 60_000);
-  const device = await prisma.$transaction(async tx => {
-    const created = await tx.unimedExcelDevice.create({
-      data: {
-        tenantId: access.tenantId,
-        tokenHash: generated.tokenHash,
-        tokenPrefix: generated.tokenPrefix,
-        label: parsed.data.label,
-        createdBy: access.moduleSessionId,
-        snapshotScope: parsed.data.snapshotScope,
-        expiresAt,
-      },
+  const device = await db.transaction(async tx => {
+    const created = await tx.orm.public.UnimedExcelDevice.create({
+      tenantId: access.tenantId,
+      tokenHash: generated.tokenHash,
+      tokenPrefix: generated.tokenPrefix,
+      label: parsed.data.label,
+      createdBy: access.moduleSessionId,
+      snapshotScope: parsed.data.snapshotScope,
+      expiresAt,
     });
-    await tx.auditLog.create({
-      data: {
-        action: "CREATE",
-        entity: "UnimedExcelDevice",
-        entityId: created.id,
-        metadata: {
-          tenantId: access.tenantId,
-          moduleSessionId: access.moduleSessionId,
-          snapshotScope: created.snapshotScope,
-          label: created.label,
-          expiresAt: created.expiresAt.toISOString(),
-        },
+    await tx.orm.public.AuditLog.create({
+      action: "CREATE",
+      entity: "UnimedExcelDevice",
+      entityId: created.id,
+      metadata: {
+        tenantId: access.tenantId,
+        moduleSessionId: access.moduleSessionId,
+        snapshotScope: created.snapshotScope,
+        label: created.label,
+        expiresAt: created.expiresAt.toISOString(),
       },
     });
     return created;

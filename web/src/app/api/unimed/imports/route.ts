@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
 import { readAddressWorkbook, UnimedWorkbookError } from "@/lib/unimed/workbook-processing";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
@@ -13,6 +12,7 @@ import {
   type UnimedImportFile,
 } from "@/lib/unimed/importer";
 import { publishUnimedImport, UnimedPublishError } from "@/lib/unimed/publisher";
+import { databaseErrorCode } from "@/lib/unimed/publisher-support";
 import { unimedCompetencySchema, zodIssueDetails } from "@/lib/unimed/schema";
 
 export const runtime = "nodejs";
@@ -197,7 +197,7 @@ export async function POST(request: Request) {
     console.error("Unexpected Unimed import failure", {
       correlationId,
       errorType: error instanceof Error ? error.name : "UnknownError",
-      databaseCode: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+      databaseCode: databaseErrorCode(error),
     });
     return jsonError(503, "UNIMED_IMPORT_FAILED", `Não foi possível concluir a importação. Tente novamente. Código: ${correlationId}`);
   }

@@ -3,24 +3,18 @@ import "@/test/unimed-route-rate-limit.mock";
 
 const mocks = vi.hoisted(() => ({
   requireUnimedAccess: vi.fn(),
-  findMany: vi.fn(),
-  transaction: vi.fn(),
-  updateMany: vi.fn(),
-  auditCreate: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    unimedEmailEvent: { findMany: mocks.findMany },
-    $transaction: mocks.transaction,
-  },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { GET, POST } from "./route";
+import { dbFake } from "@/test/db-fake";
+
+const { AuditLog, UnimedEmailEvent } = dbFake.models;
 
 const now = new Date("2026-12-03T19:00:00.000Z");
 const cutoff = new Date("2026-12-03T18:55:00.000Z");
@@ -51,22 +45,16 @@ describe("Unimed e-mail reconciliation", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
     vi.clearAllMocks();
+    dbFake.reset();
     mocks.requireUnimedAccess.mockResolvedValue(access);
-    mocks.findMany.mockResolvedValue([
+    UnimedEmailEvent.all.mockResolvedValue([
       {
         id: validInput.eventId,
         updatedAt: cutoff,
         subjectSequence: 3,
       },
     ]);
-    mocks.updateMany.mockResolvedValue({ count: 1 });
-    mocks.auditCreate.mockResolvedValue({});
-    mocks.transaction.mockImplementation(perform =>
-      perform({
-        unimedEmailEvent: { updateMany: mocks.updateMany },
-        auditLog: { create: mocks.auditCreate },
-      }),
-    );
+    UnimedEmailEvent.updateAndCount.mockResolvedValue(1);
   });
 
   afterEach(() => vi.useRealTimers());
@@ -76,7 +64,7 @@ describe("Unimed e-mail reconciliation", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.requireUnimedAccess).toHaveBeenCalledWith("MANAGE_CONFIG");
-    expect(mocks.findMany).toHaveBeenCalledWith({
+    expect(UnimedEmailEvent.all).toHaveBeenCalledWith({
       where: { tenantId: access.tenantId, status: "SENDING", updatedAt: { lte: cutoff } },
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
       take: 30,
@@ -96,8 +84,8 @@ describe("Unimed e-mail reconciliation", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({ reconciled: true });
-    expect(mocks.transaction).toHaveBeenCalledTimes(1);
-    expect(mocks.updateMany).toHaveBeenCalledWith({
+    expect(dbFake.transaction).toHaveBeenCalledTimes(1);
+    expect(UnimedEmailEvent.updateAndCount).toHaveBeenCalledWith({
       where: { id: validInput.eventId, tenantId: access.tenantId, status: "SENDING", updatedAt: { lte: cutoff } },
       data: expect.objectContaining({
         status,
@@ -107,7 +95,7 @@ describe("Unimed e-mail reconciliation", () => {
         completedAt: now,
       }),
     });
-    expect(mocks.auditCreate).toHaveBeenCalledExactlyOnceWith({
+    expect(AuditLog.create).toHaveBeenCalledExactlyOnceWith({
       data: {
         action: "RECONCILE_DELIVERY",
         entity: "UnimedEmail",
@@ -129,8 +117,8 @@ describe("Unimed e-mail reconciliation", () => {
     mocks.requireUnimedAccess.mockResolvedValue({ ...access, accessLevel: "MANAGER" });
     expect((await GET(request("GET"))).status).toBe(403);
     expect((await POST(request("POST"))).status).toBe(403);
-    expect(mocks.findMany).not.toHaveBeenCalled();
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(UnimedEmailEvent.all).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
 
   it("rejects a missing session and a foreign origin", async () => {
@@ -138,8 +126,8 @@ describe("Unimed e-mail reconciliation", () => {
     expect((await GET(request("GET"))).status).toBe(401);
     expect((await POST(request("POST", validInput, "https://elsewhere.test"))).status).toBe(403);
     expect(mocks.requireUnimedAccess).toHaveBeenCalledTimes(1);
-    expect(mocks.findMany).not.toHaveBeenCalled();
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(UnimedEmailEvent.all).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -150,17 +138,17 @@ describe("Unimed e-mail reconciliation", () => {
     { deliveredRecipients: 10, rejectedRecipients: 1 },
   ])("rejects invalid confirmation or recipient counts", async fields => {
     expect((await POST(request("POST", { ...validInput, ...fields }))).status).toBe(400);
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(dbFake.transaction).not.toHaveBeenCalled();
   });
 
   it("does not distinguish a missing attempt from a request whose guarded update lost the race", async () => {
-    mocks.updateMany.mockResolvedValue({ count: 0 });
+    UnimedEmailEvent.updateAndCount.mockResolvedValue(0);
     const response = await POST(request("POST"));
     expect(response.status).toBe(409);
     expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "UNIMED_EMAIL_RECONCILIATION_UNAVAILABLE" },
     });
-    expect(mocks.auditCreate).not.toHaveBeenCalled();
+    expect(AuditLog.create).not.toHaveBeenCalled();
   });
 });

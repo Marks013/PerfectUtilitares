@@ -3,9 +3,6 @@ import "@/test/unimed-route-rate-limit.mock";
 
 const mocks = vi.hoisted(() => ({
   requireUnimedAccess: vi.fn(),
-  updateMany: vi.fn(),
-  auditCreate: vi.fn(),
-  transaction: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
@@ -14,28 +11,23 @@ vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: { $transaction: mocks.transaction },
-}));
+vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { DELETE } from "@/app/api/unimed/excel/devices/[id]/route";
+import { dbFake } from "@/test/db-fake";
+
+const { AuditLog, UnimedExcelDevice } = dbFake.models;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbFake.reset();
   mocks.requireUnimedAccess.mockResolvedValue({
     ok: true,
     tenantId: "tenant-1",
     moduleSessionId: "session-1",
     accessLevel: "MANAGER",
   });
-  mocks.updateMany.mockResolvedValue({ count: 1 });
-  mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
-  mocks.transaction.mockImplementation(async callback =>
-    callback({
-      unimedExcelDevice: { updateMany: mocks.updateMany },
-      auditLog: { create: mocks.auditCreate },
-    }),
-  );
+  UnimedExcelDevice.updateAndCount.mockResolvedValue(1);
 });
 
 describe("Unimed Excel device revoke API", () => {
@@ -50,10 +42,10 @@ describe("Unimed Excel device revoke API", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ revoked: true });
-    expect(mocks.updateMany).toHaveBeenCalledWith({
+    expect(UnimedExcelDevice.updateAndCount).toHaveBeenCalledWith({
       where: { id: "device-1", tenantId: "tenant-1", revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
-    expect(mocks.auditCreate).toHaveBeenCalledOnce();
+    expect(AuditLog.create).toHaveBeenCalledOnce();
   });
 });
