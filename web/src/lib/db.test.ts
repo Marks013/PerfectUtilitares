@@ -34,3 +34,19 @@ describe("configuração do banco", () => {
     expect(db.orm.public.User).toBeDefined();
   });
 });
+
+describe("cliente reaproveitado no desenvolvimento", () => {
+  // No `next dev` cada camada carrega a sua cópia do Prisma; um cliente de outra cópia recusa os `param()`.
+  it("reaproveita o cliente na mesma cópia do Prisma e cria outro para uma cópia diferente", async () => {
+    vi.resetModules();
+    expect((await import("@/lib/db")).db).toBe(db);
+
+    const other = { copia: "outra" };
+    vi.resetModules();
+    vi.doMock("@prisma/orm-postgres/runtime", () => ({ default: () => other }));
+    expect((await import("@/lib/db")).db).toBe(other);
+
+    vi.doUnmock("@prisma/orm-postgres/runtime");
+    vi.resetModules();
+  });
+});
