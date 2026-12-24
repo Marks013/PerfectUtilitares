@@ -5,6 +5,7 @@
     "src/workers/ferias-workbook-worker.ts",
     "src/workers/processing-worker.ts",
     "src/workers/unimed-workbook-worker.ts",
+    "src/observability/navegador/*.ts",
     "ops/audit-backup.mjs",
     "ops/configure-audit-ingress.mjs",
     "ops/pdf-office-sandbox/healthcheck.mjs",
