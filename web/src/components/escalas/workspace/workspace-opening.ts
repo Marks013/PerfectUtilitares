@@ -1,7 +1,7 @@
-import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
+import { missingClosedHolidayAssignments } from "@/lib/escalas/calendar/closed-holiday-assignments";
 import { isOperationallyReusable } from "@/lib/escalas/generation/roster-quality";
 import type { EscalaApprovedCreationMetadata } from "@/lib/escalas/access/access-contracts";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { parseSavedWorkspace } from "../plan/draft-persistence";
 import type { GenerationOperation } from "./generation-operation";

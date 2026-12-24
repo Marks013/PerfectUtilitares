@@ -1,14 +1,14 @@
-import { holidayLabel } from "../calendar";
+import { holidayLabel } from "../calendar/calendar";
 import type { HolidayWorkCategory } from "../holidays/holiday-work-hours";
-import { operationalEscalaInput } from "../eligibility";
+import { operationalEscalaInput } from "../roster/eligibility";
 import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "../types";
-import { sortHoursEmployees, type EscalaDisplayOrder } from "../order";
-import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDuration } from "../presentation";
+import { sortHoursEmployees, type EscalaDisplayOrder } from "../presentation/order";
+import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDuration } from "../presentation/presentation";
 import { hourEntries } from "./export-hour-rows";
 import { latestClockOf } from "../imports/latest-clock";
 import { operationalDates, weekStart } from "../dates";
 import { usesMixed42Week } from "../validation/labor-rules";
-import { ROSTER_COLOR_LEGEND } from "../roster-colors";
+import { ROSTER_COLOR_LEGEND } from "../presentation/roster-colors";
 
 export function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = true, additionalCodes: readonly string[] = []): string {
   if (!model.dates.length) return model.legend;

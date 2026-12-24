@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { addDays, dateRange, isDate } from "../dates";
 import { EscalaError } from "../errors";
 import { escalaEmployeeSchema, escalaInputSchema } from "../schema";

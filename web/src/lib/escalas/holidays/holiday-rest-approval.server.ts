@@ -1,6 +1,6 @@
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { editClosedHolidayRest, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
-import { getEscala, saveEscala } from "../service";
+import { getEscala, saveEscala } from "../workspace/service";
 
 export async function changeClosedHolidayRest(actor: EscalaActor, id: string, expectedRevision: number, command: ClosedHolidayRestCommand) {
   if (!actor.admin || actor.moduleSessionId)

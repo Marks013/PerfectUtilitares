@@ -1,7 +1,7 @@
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { buildCoveragePresence } from "../staffing/coverage-presence";
 import { dayOfWeek, visibleDates } from "../dates";
-import { compareSectors } from "../order";
+import { compareSectors } from "../presentation/order";
 import { applyBranchRestCalendar } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput } from "../types";
 

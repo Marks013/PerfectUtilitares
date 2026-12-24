@@ -1,11 +1,11 @@
 import { readSheet } from "read-excel-file/node";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { visibleDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { isLegacyWorkbookDate } from "../validation/labor-rules";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
 import type { WorkbookLinePeople } from "./schedule-workbook-people";
 import { clockValues, isZeroMarksReference, readWeeklyApplications } from "./schedule-workbook-clocks";

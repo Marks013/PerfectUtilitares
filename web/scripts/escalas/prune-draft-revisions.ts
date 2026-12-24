@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { db } from "../../src/lib/db";
-import { draftRevisionRetention } from "../../src/lib/escalas/draft-revision-retention";
+import { draftRevisionRetention } from "../../src/lib/escalas/revisions/draft-revision-retention";
 
 /**
  * Usage: npm run escalas:prune-revisions -- --days=<N> [--execute]

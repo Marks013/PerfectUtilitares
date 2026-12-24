@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbFake } from "@/test/db-fake";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
-import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
+import { buildEscalaApprovedPolicy } from "@/lib/escalas/policy/approved-policy";
 import { dateRange } from "@/lib/escalas/dates";
 import { materializeManualShiftOverrides } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaInput } from "@/lib/escalas/types";

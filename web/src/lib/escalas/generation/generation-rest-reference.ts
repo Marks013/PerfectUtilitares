@@ -7,7 +7,7 @@ import {
   type planningWeeklyHours,
   preparedShiftSignature,
 } from "./preparation";
-import { fitsStoreClosing } from "../store-hours";
+import { fitsStoreClosing } from "../hours/store-hours";
 import type { EscalaEmployee, EscalaShift } from "../types";
 import { exceedsShiftWorkBlock } from "../shift-catalog/domain";
 import { paidMinutes, restOnlyReferences } from "./generation-references";

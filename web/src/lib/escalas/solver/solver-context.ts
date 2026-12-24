@@ -2,7 +2,7 @@ import { EscalaSolverError } from "./solver-errors";
 import type { SolverOptions } from "./solver-transport";
 import { escalaInputSchema } from "../schema";
 import { workbookHistoryDates, workbookOptionalHistoryDates } from "../dates";
-import { isAdministrativeEscalaSector, operationalEscalaInput } from "../eligibility";
+import { isAdministrativeEscalaSector, operationalEscalaInput } from "../roster/eligibility";
 import type { EscalaInput } from "../types";
 import { inheritedOpenHolidayRestKeys, preservesInheritedOpenHolidayRests, usesSoftMonthlyCarry } from "../monthly/monthly-carry-guard";
 import {
@@ -19,12 +19,12 @@ import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "
 import { hasBlockingDecemberHolidayRest } from "../holidays/holiday-rest";
 import { matchesRestOnlyReferences } from "../generation/generation";
 import { preservesWorkbookHistory, savedReducedClocks } from "../generation/generation-references";
-import { hasPreparedReducedClock } from "../reduced-clock";
+import { hasPreparedReducedClock } from "../hours/reduced-clock";
 import { logSolverRejection } from "./solver-diagnostics";
 import { EscalaError } from "../errors";
 import { frozenCoverageService } from "../staffing/coverage-protection";
-import { stableEscalaJson } from "../operational-input-policy";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { stableEscalaJson } from "../policy/operational-input-policy";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import {
   competingRestConcentration,
   competingRestCoverageZeros,

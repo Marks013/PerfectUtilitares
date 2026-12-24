@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { isUniqueViolation, requireRecord } from "@/lib/db-errors";
 import { fromDbList } from "@/lib/db-values";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { parseEscalaOperatorAdminCommand } from "./operator-admin-input";
 import { EscalaError } from "../errors";
 

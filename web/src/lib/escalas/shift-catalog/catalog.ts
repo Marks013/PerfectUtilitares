@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { and, db, or, type DatabaseExecutor, type Transaction } from "@/lib/db";
 import { isWriteConflict, requireRecord } from "@/lib/db-errors";
 import { textArray } from "@/lib/db-sql";
-import { getEscala, parseEscalaInput } from "../service";
+import { getEscala, parseEscalaInput } from "../workspace/service";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
-import { isAdministrativeEscalaSector } from "../eligibility";
+import { isAdministrativeEscalaSector } from "../roster/eligibility";
 import { EscalaError } from "../errors";
-import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
+import { isPayrollPeriod, planningCompetence } from "../calendar/planning-calendar";
 import type { EscalaInput } from "../types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest, TurnoCatalogSyncSource, TurnoCatalogSyncResult } from "./contracts";
 import {

@@ -4,7 +4,7 @@ import { loginAsAdmin } from "./admin-session";
 import { ensureSyntheticFpre136Clock, removeOwnedWorkspace, responseWorkspace } from "./escalas-access-fixtures";
 import { discardOpeningPreview, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
-import { escalaCommandUrl } from "../src/lib/escalas/command-url";
+import { escalaCommandUrl } from "../src/lib/escalas/workspace/command-url";
 
 const workforce = "/api/escalas/workforce";
 

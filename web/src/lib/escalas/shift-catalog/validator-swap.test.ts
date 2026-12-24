@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { db } from "@/lib/db";
 import { dbFake, sqlError } from "@/test/db-fake";
-import { assertManualCatalogSelections } from "../draft-save-policy";
+import { assertManualCatalogSelections } from "../policy/draft-save-policy";
 import { assertValidatorShiftIntent, verifyValidatorShiftIntent } from "./validator-swap";
 
 const state = vi.hoisted(() => ({ get: vi.fn() }));

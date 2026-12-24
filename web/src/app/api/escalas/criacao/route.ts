@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/creation-policy-defaults";
+import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/policy/creation-policy-defaults";
 import { completeMonthlyDraft } from "@/lib/escalas/monthly/monthly-completion.server";
-import { createEscala, createEscalaApproved, createEscalaMonth, parseEscalaInput, upgradeEscalaCalendar } from "@/lib/escalas/service";
+import { createEscala, createEscalaApproved, createEscalaMonth, parseEscalaInput, upgradeEscalaCalendar } from "@/lib/escalas/workspace/service";
 import { escalaCommandRoute } from "../command-route";
 import { id, version } from "../fields";
 import { escalaJson } from "../http";

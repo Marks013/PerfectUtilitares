@@ -1,14 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { db, type ModelFields, type Transaction } from "@/lib/db";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
-import { loadEscalaApproval } from "../approved-policy-service";
+import { loadEscalaApproval } from "../policy/approved-policy-service";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
 import { planWorkforceDraftUpdate } from "./global-workforce-sync-impact";
 import { isolateWorkforceConflicts } from "./workforce-conflict";
-import { stableEscalaJson } from "../operational-input-policy";
-import { planningContext } from "../planning-context.server";
-import { getEscalaForRead, parseEscalaInput } from "../service";
+import { stableEscalaJson } from "../policy/operational-input-policy";
+import { planningContext } from "../workspace/planning-context.server";
+import { getEscalaForRead, parseEscalaInput } from "../workspace/service";
 import { assertTrainingDraftUnchanged } from "../training/training-draft-guard";
 
 const previewLifetime = 15 * 60_000;

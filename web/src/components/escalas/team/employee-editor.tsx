@@ -1,7 +1,7 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
+import { isAdministrativeEscalaSector } from "@/lib/escalas/roster/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
 import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/validation/labor-rules";
 import type { EscalaEmployee, EscalaInput, WeeklyHours } from "@/lib/escalas/types";

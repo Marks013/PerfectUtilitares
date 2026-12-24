@@ -1,11 +1,11 @@
-import { operationalEscalaInput } from "../eligibility";
+import { operationalEscalaInput } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { buildOperationalReport, operationalReportContext, type OperationalReportModel } from "./operational-report";
 import { reportSectorsInDates } from "./operational-report-context";
 import { type OperationalReportSection, reportDateRequired } from "./operational-report-contracts";
 import { renderOperationalReportPdf } from "./operational-report-pdf";
-import { compareSectors } from "../order";
+import { compareSectors } from "../presentation/order";
 import {
   assertNonOverlappingPeriodBindings,
   assertPeriodReportDates,

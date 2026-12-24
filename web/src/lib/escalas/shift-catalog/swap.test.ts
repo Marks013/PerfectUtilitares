@@ -3,9 +3,9 @@ import { readSheet } from "read-excel-file/node";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { applyTurnoSwap, previewTurnoSwap } from "./swap";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "../types";
-import { assertEscalaOperationalInput } from "../operational-input-policy";
+import { assertEscalaOperationalInput } from "../policy/operational-input-policy";
 import { escalaInputSchema } from "../schema";
-import { buildEscalaSchedule } from "../presentation";
+import { buildEscalaSchedule } from "../presentation/presentation";
 import { exportEscalaPdf, exportEscalaXlsx } from "../export/export";
 vi.mock("../access/access", async original => ({ ...(await original<typeof import("../access/access")>()), requireEscalaCapability: async () => undefined }));
 
@@ -19,8 +19,8 @@ const state = vi.hoisted(() => ({
   validate: vi.fn(),
   validator: vi.fn(),
 }));
-vi.mock("../service", () => ({ getEscala: state.get, parseEscalaInput: state.parse, saveEscala: state.save }));
-vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
+vi.mock("../workspace/service", () => ({ getEscala: state.get, parseEscalaInput: state.parse, saveEscala: state.save }));
+vi.mock("../policy/approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
 vi.mock("../validation/validation", () => ({ validateEscala: state.validate }));
 vi.mock("./catalog", () => ({ getActiveTurnoCatalogEntry: state.entry, findTurnoCatalogCode: state.oldCode }));
 vi.mock("./validator-registered-clocks", () => ({ getValidatorTurnoClock: state.validator }));

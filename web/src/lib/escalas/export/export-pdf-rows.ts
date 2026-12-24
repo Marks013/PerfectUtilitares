@@ -1,6 +1,6 @@
 import type { PdfRosterGroup } from "./export-pdf-layout";
-import { sortRestEntries, sortScheduleEntries } from "../order";
-import { type buildEscalaPresentation, escalaDuration } from "../presentation";
+import { sortRestEntries, sortScheduleEntries } from "../presentation/order";
+import { type buildEscalaPresentation, escalaDuration } from "../presentation/presentation";
 import { compareDisplayRank, type hourEntries, type ReportPerson } from "./export-hour-rows";
 import { type workbookTraining, workbookTrainingClocks, type TrainingDay, type WorkbookIdentity } from "./export-training";
 

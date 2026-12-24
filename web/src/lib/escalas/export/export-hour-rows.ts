@@ -1,10 +1,10 @@
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { addDays } from "../dates";
-import { isHoursReferenceOnly } from "../hours-reference";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
 import { lastChangeLine, latestVariants, withoutSaturdayClock } from "../imports/latest-clock";
 import { mixedWeeklyApplication } from "../reports/mixed-week-report";
-import { sortScheduleEntries } from "../order";
-import { type buildEscalaPresentation, escalaDuration } from "../presentation";
+import { sortScheduleEntries } from "../presentation/order";
+import { type buildEscalaPresentation, escalaDuration } from "../presentation/presentation";
 import type { EscalaInput } from "../types";
 
 export type ReportPerson = ReturnType<typeof buildEscalaPresentation>["people"][number];

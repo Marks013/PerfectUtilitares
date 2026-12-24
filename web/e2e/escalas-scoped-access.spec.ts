@@ -9,7 +9,7 @@ import type { TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/esc
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 import { downloadBytes, employeeCsv, ensureSyntheticFpre136Clock, nominalEntry, operationalCapabilities, ownedAccountScope, prepareBasicExport, readWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
 import { discardOpeningPreview, fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { escalaCommandUrl } from "../src/lib/escalas/command-url";
+import { escalaCommandUrl } from "../src/lib/escalas/workspace/command-url";
 
 type OwnedScope = Awaited<ReturnType<typeof ownedAccountScope>>;
 type NominalInfrastructure = { foreign: OwnedScope; second: BrowserContext; other: Page };

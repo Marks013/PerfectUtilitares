@@ -1,5 +1,5 @@
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
-import type { EscalaExportMode } from "@/lib/escalas/presentation";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
+import type { EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { ClosedHolidayRestCommand } from "@/lib/escalas/holidays/holiday-rest-approval";
 import type { EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";

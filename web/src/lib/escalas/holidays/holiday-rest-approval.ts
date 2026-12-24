@@ -1,6 +1,6 @@
-import { operationalClosedHolidayDates } from "../calendar";
+import { operationalClosedHolidayDates } from "../calendar/calendar";
 import { operationalDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import type { EscalaAssignment, EscalaInput } from "../types";
 

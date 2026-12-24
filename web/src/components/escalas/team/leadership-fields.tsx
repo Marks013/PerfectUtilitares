@@ -1,7 +1,7 @@
 "use client";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { currentLeadership } from "@/lib/escalas/leadership";
-import { compareSectors } from "@/lib/escalas/order";
+import { currentLeadership } from "@/lib/escalas/roster/leadership";
+import { compareSectors } from "@/lib/escalas/presentation/order";
 import { buttonClass, Check, controlClass, Field } from "../controls";
 
 export function LeadershipFields({

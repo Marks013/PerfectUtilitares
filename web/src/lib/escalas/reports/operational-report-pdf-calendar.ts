@@ -1,9 +1,9 @@
 import { rgb } from "pdf-lib";
 import { EscalaError } from "../errors";
 import { dayOfWeek } from "../dates";
-import { rosterPdfColor } from "../roster-colors";
-import { escalaDateLabel } from "../presentation";
-import { sortRestEntries } from "../order";
+import { rosterPdfColor } from "../presentation/roster-colors";
+import { escalaDateLabel } from "../presentation/presentation";
+import { sortRestEntries } from "../presentation/order";
 import type { OperationalReportModel } from "./operational-report";
 import type { PeriodPdfHeader, ReportCanvas } from "./operational-report-pdf-canvas";
 

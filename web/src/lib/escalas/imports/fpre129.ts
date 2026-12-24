@@ -1,5 +1,5 @@
 import { CsvError, parse } from "csv-parse/sync";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { EscalaError } from "../errors";
 
 type Sex = "M" | "F";

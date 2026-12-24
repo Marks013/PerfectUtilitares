@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee } from "../../../components/escalas/workspace/workspace-model";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { prepareGeneration } from "./generation";
 import { prepareRoster } from "./preparation";
-import { generationScenarioBasis } from "../hours-reference";
+import { generationScenarioBasis } from "../hours/hours-reference";
 import { validateEscala } from "../validation/validation";
-import { referenceNotices } from "../reference-notices";
+import { referenceNotices } from "../hours/reference-notices";
 import { validateJourney, workJourney } from "../validation/validation-time";
 import { escalaInputSchema } from "../schema";
 import type { EscalaInput, WeeklyHours } from "../types";

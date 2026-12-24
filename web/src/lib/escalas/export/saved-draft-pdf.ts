@@ -1,5 +1,5 @@
 import { operationalDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import type { EscalaWorkspace } from "../types";
 
 export function canExportSavedDraftPdf({ status, input, validation }: EscalaWorkspace): boolean {

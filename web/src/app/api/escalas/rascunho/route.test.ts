@@ -11,10 +11,10 @@ import {
   readOnlyOperator,
   resetCommandTest,
 } from "@/test/escalas-command.mock";
-import { parseEscalaInput, rebaseEscalaApproval, saveEscala, validateEscalaOperational } from "@/lib/escalas/service";
+import { parseEscalaInput, rebaseEscalaApproval, saveEscala, validateEscalaOperational } from "@/lib/escalas/workspace/service";
 import { POST } from "./route";
 
-vi.mock("@/lib/escalas/service", { spy: true });
+vi.mock("@/lib/escalas/workspace/service", { spy: true });
 
 const path = "/api/escalas/rascunho";
 const post = (body: unknown) => POST(commandRequest(path, body));

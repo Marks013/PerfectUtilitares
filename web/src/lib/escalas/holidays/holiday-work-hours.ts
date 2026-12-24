@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { holidayLabel } from "../calendar";
+import { holidayLabel } from "../calendar/calendar";
 import { isDate, operationalDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import type { EscalaWorkspace } from "../types";
 

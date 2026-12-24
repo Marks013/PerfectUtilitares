@@ -2,7 +2,7 @@ import type { EscalaInput } from "../types";
 import type { CoverageSectorAnalysis } from "../staffing/coverage-analysis";
 import type { CoverageReport } from "../reports/coverage-report-contracts";
 import { coverageObservation, coverageReportRows } from "../reports/operational-report";
-import { escalaDuration } from "../presentation";
+import { escalaDuration } from "../presentation/presentation";
 import { dateCell, decimalCell, spreadsheetText, type SpreadsheetCell } from "./export-xlsx-writer";
 
 const decimal = (value: number) => value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });

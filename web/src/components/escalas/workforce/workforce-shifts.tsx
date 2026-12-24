@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { effectiveScheduleMode } from "@/lib/escalas/imports/fpre136-schedule";
 import { workforceShiftLoadCheck } from "@/lib/escalas/workforce/global-workforce-shift-load";
 import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "@/lib/escalas/validation/labor-rules";

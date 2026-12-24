@@ -1,7 +1,7 @@
-import { clockSuggestionDisabled } from "../clock-suggestion";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { clockSuggestionDisabled } from "../hours/clock-suggestion";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { addDays, monthBounds, visibleDates } from "../dates";
-import { isDecember2026Cutover, isPayrollPeriod } from "../planning-calendar";
+import { isDecember2026Cutover, isPayrollPeriod } from "../calendar/planning-calendar";
 import type { EscalaInput } from "../types";
 import { legalWeeklyHours, TRANSITION_40_DATE } from "../validation/labor-rules";
 

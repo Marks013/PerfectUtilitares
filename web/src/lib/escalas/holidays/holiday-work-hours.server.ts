@@ -1,13 +1,13 @@
 import { and, db, type DatabaseExecutor } from "@/lib/db";
 import { fromDbList } from "@/lib/db-values";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
-import { loadEscalaApproval } from "../approved-policy-service";
-import { holidayCalendarFor } from "../calendar";
+import { loadEscalaApproval } from "../policy/approved-policy-service";
+import { holidayCalendarFor } from "../calendar/calendar";
 import { eligibleHolidayWork, holidayWorkDuration, holidayWorkKey, type HolidayWorkCommand, type HolidayWorkEntry } from "./holiday-work-hours";
 import { checkWorkforceReady, checkWorkforceWrite } from "../workforce/global-workforce-binding";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { readHolidayWorkDenials } from "./municipal-holiday-settings.server";
-import { getEscala } from "../service";
+import { getEscala } from "../workspace/service";
 import type { EscalaWorkspace } from "../types";
 
 const changed = () => new EscalaError(409, "ESCALA_HOLIDAY_WORK_STALE", "O planejamento ou o lançamento mudou. Atualize a grade antes de salvar novamente.");

@@ -5,7 +5,7 @@ import { POST as geracao } from "@/app/api/escalas/geracao/route";
 import { POST as publicacao } from "@/app/api/escalas/publicacao/route";
 import { POST as rascunho } from "@/app/api/escalas/rascunho/route";
 import { POST as sincronizacao } from "@/app/api/escalas/sincronizacao/route";
-import { escalaCommandUrl } from "@/lib/escalas/command-url";
+import { escalaCommandUrl } from "@/lib/escalas/workspace/command-url";
 
 const routes: Record<string, (request: Request) => Promise<Response>> = {
   "/api/escalas/criacao": criacao,

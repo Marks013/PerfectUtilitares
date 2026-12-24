@@ -1,6 +1,6 @@
 import { buildCoveragePresence } from "../staffing/coverage-presence";
 import { dayOfWeek } from "../dates";
-import { storeClosingMinutes } from "../store-hours";
+import { storeClosingMinutes } from "../hours/store-hours";
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaInput, EscalaShift } from "../types";
 

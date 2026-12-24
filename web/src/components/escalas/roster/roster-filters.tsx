@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject } from "react";
-import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
-import { compareSectors } from "@/lib/escalas/order";
-import type { EscalaExportMode } from "@/lib/escalas/presentation";
+import { isAdministrativeEscalaSector } from "@/lib/escalas/roster/eligibility";
+import { compareSectors } from "@/lib/escalas/presentation/order";
+import type { EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field } from "../controls";
 import styles from "../escalas.module.css";

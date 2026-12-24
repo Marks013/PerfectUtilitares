@@ -1,4 +1,4 @@
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import { addDays, isDate } from "@/lib/escalas/dates";
 import { z } from "zod";
 

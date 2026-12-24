@@ -1,12 +1,12 @@
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
-import { operationalClosedHolidayDates } from "../calendar";
+import { operationalClosedHolidayDates } from "../calendar/calendar";
 import { operationalDates } from "../dates";
 import { and, db } from "@/lib/db";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { canApproveClosedHolidayRest, editClosedHolidayRest, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
 import { changeClosedHolidayRest } from "./holiday-rest-approval.server";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
-import { getEscala, saveEscala } from "../service";
+import { getEscala, saveEscala } from "../workspace/service";
 import type { EscalaWorkspace } from "../types";
 
 export type StandingHolidayRestCommand = { employeeId: string; enabled: boolean };

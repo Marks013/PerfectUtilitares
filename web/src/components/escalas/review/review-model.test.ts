@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildEscalaDiagnostics } from "@/lib/escalas/diagnostics";
+import { buildEscalaDiagnostics } from "@/lib/escalas/presentation/diagnostics";
 import type { EscalaIssue } from "@/lib/escalas/types";
 import { copyToClipboard } from "./review-clipboard";
 import { buildReviewRows, datesText, listTable, listText, rowContext, rowText } from "./review-model";

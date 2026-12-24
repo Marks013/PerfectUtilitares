@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { EscalaError } from "../errors";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import type { EscalaInput } from "../types";
 
 export type EscalaProposalScope = {

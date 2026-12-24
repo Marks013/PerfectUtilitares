@@ -9,7 +9,7 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaError } from "@/lib/escalas/access/access";
 import { createEscalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/escalas/export/export-cache";
 import { ResourceCapacityError } from "@/lib/system/resource-capacity";
-import { generationScenarioBasis } from "@/lib/escalas/hours-reference";
+import { generationScenarioBasis } from "@/lib/escalas/hours/hours-reference";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import { validateEscala, validateSavedEscala } from "@/lib/escalas/validation/validation";
 import { exportedDurationMinutes } from "@/lib/escalas/export/export-test-utils";
@@ -29,7 +29,7 @@ vi.mock("next/headers", async original => ({
   ...(await original<typeof import("next/headers")>()),
   headers: async () => new Headers(),
 }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: hoisted.get }));
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: hoisted.get }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: hoisted.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({
   ...(await original<typeof import("@/lib/system/resource-capacity")>()),

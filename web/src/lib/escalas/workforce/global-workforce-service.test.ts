@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaActor } from "../access/access";
-import { buildEscalaApprovedPolicy } from "../approved-policy";
+import { buildEscalaApprovedPolicy } from "../policy/approved-policy";
 import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { type EscalaWorkforceSnapshot, projectEscalaWorkforceDraft } from "./global-workforce-domain";

@@ -1,9 +1,9 @@
 import { analyzeCoverage, type CoverageAnalysisSlice } from "./coverage-analysis";
 import { buildCoveragePresence } from "./coverage-presence";
 import { addDays } from "../dates";
-import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "../eligibility";
+import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "../roster/eligibility";
 import { analyzeOperational } from "./operational-analysis";
-import { compareSectors } from "../order";
+import { compareSectors } from "../presentation/order";
 import type { EscalaInput, EscalaShift } from "../types";
 
 type CoverageMapWindow = { start: number; end: number; present: number; first: number; later: number; meal: number; paidPause: number };

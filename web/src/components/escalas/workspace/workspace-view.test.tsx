@@ -18,7 +18,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { EscalaAccessProvider } from "../access-context";
 import { applyRosterChanges, canEditBranchRosterDay, rosterShiftOptions, swapRosterDays } from "../roster/roster-model";
 import { addDays } from "@/lib/escalas/dates";
-import { assertEscalaOperationalInput } from "@/lib/escalas/operational-input-policy";
+import { assertEscalaOperationalInput } from "@/lib/escalas/policy/operational-input-policy";
 
 vi.mock("../shared/lazy-details", () => import("../shared/lazy-details-test-support"));
 

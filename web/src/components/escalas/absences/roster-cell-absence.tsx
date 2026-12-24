@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
-import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import { manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { absencePeriods } from "./absence-import";

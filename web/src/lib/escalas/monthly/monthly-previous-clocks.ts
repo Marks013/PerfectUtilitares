@@ -2,8 +2,8 @@ import type { EscalaClockOrigin, EscalaNotInheritedClock } from "../access/acces
 import { visibleDates } from "../dates";
 import { EscalaError } from "../errors";
 import { importedShiftReference, planningWeeklyHours } from "../generation/preparation";
-import { planningWeeks } from "../planning-calendar";
-import { paidMinutes } from "../reduced-clock";
+import { planningWeeks } from "../calendar/planning-calendar";
+import { paidMinutes } from "../hours/reduced-clock";
 import { markingKey, markingsFromShift } from "../shift-catalog/domain";
 import {
   manualAssignmentIssues,

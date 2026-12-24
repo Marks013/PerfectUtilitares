@@ -1,8 +1,8 @@
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import type { EscalaInput } from "../types";
 import { buildCoveragePresence, coverageTimeline } from "../staffing/coverage-presence";
 import { dayOfWeek, weekStart } from "../dates";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import { decemberHolidayRestDates, holidayRestDates } from "../holidays/holiday-rest";
 import { trainingCoverageLookup } from "../training/training-coverage";

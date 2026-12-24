@@ -6,7 +6,7 @@ import { paidMinutes } from "./generation-references";
 import { prepareRoster } from "./preparation";
 import { escalaInputSchema } from "../schema";
 import { branchWorkforceClockId } from "../workforce/global-workforce-shift-rules";
-import { adaptCompatibleSchedules } from "../schedule-adaptation";
+import { adaptCompatibleSchedules } from "../roster/schedule-adaptation";
 import { manualCatalogShift, withManualShiftOverride } from "../shift-catalog/manual-override";
 import type { EscalaInput } from "../types";
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbFake } from "@/test/db-fake";
 import { listTurnoCatalogOptions } from "@/lib/escalas/shift-catalog/catalog-options";
-import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
+import { buildEscalaApprovedPolicy } from "@/lib/escalas/policy/approved-policy";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { GET, POST } from "./route";

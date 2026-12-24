@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
-import { escalaDuration } from "../presentation";
-import { ROSTER_STATE_COLORS, rosterStateIndex } from "../roster-colors";
+import { escalaDuration } from "../presentation/presentation";
+import { ROSTER_STATE_COLORS, rosterStateIndex } from "../presentation/roster-colors";
 
 export type SpreadsheetCell = string | number | { value: number; format: "duration" | "decimal" | "date" } | { value: "F"; format: "holiday-rest" };
 export type Worksheet = {

@@ -1,8 +1,8 @@
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { isDate, weekStart } from "../dates";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaPolicy, EscalaShift, WeeklyHours } from "../types";
-import { isDecember2026Cutover, planningWeekEnd, planningWeekStart, type PlanningCalendar } from "../planning-calendar";
+import { isDecember2026Cutover, planningWeekEnd, planningWeekStart, type PlanningCalendar } from "../calendar/planning-calendar";
 import reference from "../../../../ops/escalas/policy-reference.json" with { type: "json" };
 
 /** Operational invariant of this project's 5x2 planning model, not a general legal conclusion. */

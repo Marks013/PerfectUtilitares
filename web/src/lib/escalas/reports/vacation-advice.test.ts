@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dayOfWeek, operationalDates } from "../dates";
-import { scopedMonthDraft } from "../scoped-month-draft";
+import { scopedMonthDraft } from "../workspace/scoped-month-draft";
 import type { EscalaAssignment, EscalaEmployee } from "../types";
 import { buildTeamVacationAdvice, buildVacationAdvice } from "./vacation-advice";
 

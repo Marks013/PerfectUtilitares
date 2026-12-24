@@ -1,8 +1,8 @@
-import { recoveryScope } from "../recovery-scope.server";
+import { recoveryScope } from "./recovery-scope.server";
 import type { AppSession } from "@/auth";
 import { db } from "@/lib/db";
 import type { EscalaClientAccess } from "./access-view";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { decideEscalaPermission, ESCALA_CAPABILITIES, type EscalaPrincipal } from "./permissions";
 
 /** Display projection only. Endpoints must authorize each resource and operation independently. */

@@ -2,7 +2,7 @@ import type { DatabaseExecutor } from "@/lib/db";
 import { jsonPathEquals } from "@/lib/db-sql";
 import { EscalaError } from "../errors";
 import { canRetainPreparedWorkforceClock } from "./global-workforce-projection";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import { preparedShiftSignature } from "../generation/preparation";
 import { escalaInputSchema } from "../schema";
 import type { EscalaEmployee, EscalaInput } from "../types";

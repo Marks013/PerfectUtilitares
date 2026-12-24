@@ -1,7 +1,7 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import { isDate } from "@/lib/escalas/dates";
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";

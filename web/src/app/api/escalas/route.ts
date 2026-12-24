@@ -10,7 +10,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { allowedBranches } from "@/lib/escalas/access/access";
-import { deleteEscala, getEscalaForRead, listEscalas } from "@/lib/escalas/service";
+import { deleteEscala, getEscalaForRead, listEscalas } from "@/lib/escalas/workspace/service";
 import { escalaFailure, escalaJson } from "./http";
 import { id, version } from "./fields";
 

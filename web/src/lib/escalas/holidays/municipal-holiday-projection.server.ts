@@ -1,5 +1,5 @@
 import type { DatabaseExecutor } from "@/lib/db";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { EscalaError } from "../errors";
 import { readMunicipalHolidaySettings } from "./municipal-holiday-settings.server";
 import type { EscalaInput } from "../types";

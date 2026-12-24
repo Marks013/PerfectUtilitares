@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, panelClass } from "../controls";
 import styles from "../escalas.module.css";

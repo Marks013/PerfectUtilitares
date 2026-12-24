@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addEscalaEmployee, changeEscalaAbsence, removeEscalaEmployee } from "@/lib/escalas/service";
+import { addEscalaEmployee, changeEscalaAbsence, removeEscalaEmployee } from "@/lib/escalas/workspace/service";
 import { escalaCommandRoute } from "../command-route";
 import { civilDate, id, version } from "../fields";
 import { escalaJson } from "../http";

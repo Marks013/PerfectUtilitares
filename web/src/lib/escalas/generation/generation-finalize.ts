@@ -1,11 +1,11 @@
-import { assignmentKey } from "../assignment-key";
+import { assignmentKey } from "../roster/assignment-key";
 import { EscalaError } from "../errors";
-import { isHoursReferenceOnly } from "../hours-reference";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
 import { retainCoverageReference } from "./automatic-coverage";
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant, operationalEscalaInput } from "../eligibility";
+import { isAdministrativeEscalaSector, isEscalaPlanningParticipant, operationalEscalaInput } from "../roster/eligibility";
 import { maximumMealMinutes, usesMixed42 } from "../validation/labor-rules";
 import { automaticShiftAlternatives, isAutomaticPreparedShift, preparedShiftSignature, proposeCoverage, stableShiftReferences } from "./preparation";
-import { fitsStoreClosing } from "../store-hours";
+import { fitsStoreClosing } from "../hours/store-hours";
 import type { EscalaEmployee, EscalaGenerationPreparation, EscalaInput, EscalaShift } from "../types";
 import { selectMonthlyClockReferences } from "../monthly/monthly-clock-selection";
 

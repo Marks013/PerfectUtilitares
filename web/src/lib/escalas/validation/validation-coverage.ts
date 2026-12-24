@@ -1,6 +1,6 @@
 import { dateRange, visibleDates } from "../dates";
 import { buildCoveragePresence, coverageAt, coverageTimeline } from "../staffing/coverage-presence";
-import { operationalEscalaInput } from "../eligibility";
+import { operationalEscalaInput } from "../roster/eligibility";
 import type { EscalaInput, EscalaIssue } from "../types";
 
 export function isInformationalCoverageIssue(issue: EscalaIssue): boolean {

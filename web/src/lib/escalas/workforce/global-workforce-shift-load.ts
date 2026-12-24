@@ -1,7 +1,7 @@
 import { fpre136WeekdayMinutes } from "../imports/fpre136-schedule";
 import { dailyMinuteCeiling, legalWeeklyHours } from "../validation/labor-rules";
-import { paidMinutes } from "../reduced-clock";
-import { journeyDailyMinutes } from "../journey";
+import { paidMinutes } from "../hours/reduced-clock";
+import { journeyDailyMinutes } from "../hours/journey";
 import { escalaDuration } from "../dates";
 import type { EscalaEmployee, EscalaShift } from "../types";
 

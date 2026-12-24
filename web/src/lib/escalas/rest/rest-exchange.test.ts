@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee } from "../../../components/escalas/workspace/workspace-model";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { exchangeRestRepair } from "./rest-exchange";
 import { regularRestQuality } from "./rest-spacing";
 import { validateEscala } from "../validation/validation";

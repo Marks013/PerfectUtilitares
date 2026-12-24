@@ -1,5 +1,5 @@
 import { errorCode, isConnectionTimeout, isTransactionTimeout, isUniqueViolation, isWriteConflict } from "@/lib/db-errors";
-import { messageWithGuidance } from "@/lib/escalas/error-guidance";
+import { messageWithGuidance } from "@/lib/escalas/presentation/error-guidance";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
 import { EscalaError } from "@/lib/escalas/access/access";

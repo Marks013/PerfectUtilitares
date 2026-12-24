@@ -10,7 +10,7 @@ import { exportEscalaPdf, exportEscalaXlsx } from "./export";
 import { coverageBasis } from "../generation/automatic-coverage";
 import { analyzeCoverage } from "../staffing/coverage-analysis";
 import { exportedPdfRowPattern } from "./export-test-utils";
-import { escalaDuration } from "../presentation";
+import { escalaDuration } from "../presentation/presentation";
 import type { EscalaWorkspace } from "../types";
 
 function crowded(): EscalaWorkspace {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { coverageBasis, matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, retainCoverageReference } from "./automatic-coverage";
 import { dateRange } from "../dates";
 import { validateEscala } from "../validation/validation";

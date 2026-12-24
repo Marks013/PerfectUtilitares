@@ -15,8 +15,8 @@ vi.mock("@/lib/api/security", async original => ({
   ...(await original<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: mocks.limit,
 }));
-vi.mock("@/lib/escalas/service", async original => ({
-  ...(await original<typeof import("@/lib/escalas/service")>()),
+vi.mock("@/lib/escalas/workspace/service", async original => ({
+  ...(await original<typeof import("@/lib/escalas/workspace/service")>()),
   getEscala: mocks.getEscala,
 }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));

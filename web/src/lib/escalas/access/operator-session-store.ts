@@ -1,4 +1,4 @@
-import { recoveryScope } from "../recovery-scope.server";
+import { recoveryScope } from "./recovery-scope.server";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { fromDbList } from "@/lib/db-values";
@@ -11,7 +11,7 @@ import {
 } from "./module-session";
 import { resolveEscalaOperatorSession, type EscalaOperatorSessionResolution } from "./operator-session-policy";
 import { decideEscalaPermission, ESCALA_CAPABILITIES } from "./permissions";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import type { EscalaClientAccess } from "./access-view";
 
 export type EscalaScopedSessionContext = Extract<EscalaOperatorSessionResolution, { kind: "resolved" }>;

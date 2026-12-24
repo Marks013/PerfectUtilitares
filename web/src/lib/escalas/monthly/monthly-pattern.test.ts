@@ -1,7 +1,7 @@
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it } from "vitest";
 import { dayOfWeek, visibleDates } from "../dates";
-import { newLegacyInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput } from "../calendar/legacy-calendar-test-fixture";
 import { inheritMonthlyPattern } from "./monthly-pattern";
 import { monthlySolverHints } from "./monthly-solver-hints";
 import type { EscalaAssignment, EscalaInput, EscalaShift } from "../types";

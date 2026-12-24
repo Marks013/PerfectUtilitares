@@ -1,6 +1,6 @@
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "../dates";
-import { isPlanningClosedHoliday, operationalClosedHolidayDates } from "../calendar";
-import { operationalEscalaInput } from "../eligibility";
+import { isPlanningClosedHoliday, operationalClosedHolidayDates } from "../calendar/calendar";
+import { operationalEscalaInput } from "../roster/eligibility";
 import {
   allowsSingleRestDecemberTransition,
   effectiveSundayLimit,
@@ -9,9 +9,9 @@ import {
   TRANSITION_42_DATE,
   usesMixed42Week,
 } from "../validation/labor-rules";
-import { storeClosingMinutes } from "../store-hours";
+import { storeClosingMinutes } from "../hours/store-hours";
 import { validateEscalaProposal } from "../validation/validation";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import { trainingCoverageExclusions, trainingCoverageLookup } from "../training/training-coverage";

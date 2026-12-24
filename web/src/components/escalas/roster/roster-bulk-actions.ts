@@ -1,6 +1,6 @@
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { dateRange } from "@/lib/escalas/dates";
-import type { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import type { manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { canSelectRosterBulkDay, prepareRosterBulkWork, type RosterBulkMode } from "./roster-bulk-model";
 import type { RosterDay } from "./roster-model";

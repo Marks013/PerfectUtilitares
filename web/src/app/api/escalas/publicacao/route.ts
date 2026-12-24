@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
-import { getEscala, saveEscala } from "@/lib/escalas/service";
+import { reopenEscalaPublication } from "@/lib/escalas/workspace/reopen-publication";
+import { getEscala, saveEscala } from "@/lib/escalas/workspace/service";
 import { escalaCommandRoute } from "../command-route";
 import { version } from "../fields";
 import { escalaJson } from "../http";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./reference-choices";
-import { buildEscalaSchedule } from "../presentation";
+import { buildEscalaSchedule } from "../presentation/presentation";
 
 function fixture() {
   const input = newInput("01", "Synthetic", "2026-12", 42);

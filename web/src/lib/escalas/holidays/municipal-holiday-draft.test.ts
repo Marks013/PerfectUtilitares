@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newInput } from "@/components/escalas/workspace/workspace-model";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { compareMunicipalHolidayDraft, planMunicipalHolidayDraft as plan } from "./municipal-holiday-draft";
 import { emptyMunicipalHolidaySettings } from "./municipal-holiday-settings";
 import type { EscalaInput } from "../types";

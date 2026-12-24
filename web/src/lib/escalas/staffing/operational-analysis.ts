@@ -1,9 +1,9 @@
 import { buildCoveragePresence, coverageAt, type CoveragePresence } from "./coverage-presence";
 import { addDays, operationalDates } from "../dates";
-import { applyRestEligibility, operationalEscalaInput } from "../eligibility";
-import { isHoursReferenceOnly } from "../hours-reference";
-import { compareSectors } from "../order";
-import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
+import { applyRestEligibility, operationalEscalaInput } from "../roster/eligibility";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
+import { compareSectors } from "../presentation/order";
+import { isPayrollPeriod, planningCompetence } from "../calendar/planning-calendar";
 import type {
   OperationalAnalysis,
   OperationalAnalysisOptions,

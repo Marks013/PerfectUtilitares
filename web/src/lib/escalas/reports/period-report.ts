@@ -1,16 +1,16 @@
-import { holidayLabel } from "../calendar";
+import { holidayLabel } from "../calendar/calendar";
 import { addDays, dateRange, monthBounds, operationalDates, visibleDates } from "../dates";
-import { isEscalaPlanningParticipant, operationalEscalaInput } from "../eligibility";
+import { isEscalaPlanningParticipant, operationalEscalaInput } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { escalaExportSource, exportEscalaPdf, exportEscalaXlsx, type EscalaExportView, type HolidayWorkReportRow } from "../export/export";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { isHoursReferenceOnly } from "../hours-reference";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
 import type { HolidayWorkCategory } from "../holidays/holiday-work-hours";
 import { mixedWeeklyApplication } from "./mixed-week-report";
-import { compareSectors } from "../order";
-import { planningWeekLabel } from "../planning-calendar";
-import type { EscalaExportMode } from "../presentation";
-import { storeClosingLabel } from "../store-hours";
+import { compareSectors } from "../presentation/order";
+import { planningWeekLabel } from "../calendar/planning-calendar";
+import type { EscalaExportMode } from "../presentation/presentation";
+import { storeClosingLabel } from "../hours/store-hours";
 import type { EscalaEmployee, EscalaWorkspace } from "../types";
 
 export type PeriodReportSource = { workspace: EscalaWorkspace; month: string; dates: string[] };

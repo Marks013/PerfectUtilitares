@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { EscalaError } from "../errors";
 import type { EscalaImportPreview, ImportOptions } from "./import";
-import { sortEmployees } from "../order";
-import { applyRestEligibility } from "../eligibility";
+import { sortEmployees } from "../presentation/order";
+import { applyRestEligibility } from "../roster/eligibility";
 import type { EscalaEmployee, EscalaShift } from "../types";
-import { canonicalBranchCode as normalizeBranch } from "../branch-code";
+import { canonicalBranchCode as normalizeBranch } from "../branch/branch-code";
 import { classifyFpre136Schedule, withFpre136FortyHourWeek } from "./fpre136-schedule";
-import { inferLeadership } from "../leadership";
+import { inferLeadership } from "../roster/leadership";
 import type { ImportSyncMissingRegistration } from "./import-sync-contracts";
 
 const cell = (value: unknown) => String(value ?? "").trim();

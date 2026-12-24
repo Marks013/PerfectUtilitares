@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { generateEscala } from "@/lib/escalas/service";
+import { generateEscala } from "@/lib/escalas/workspace/service";
 import {
   cancelGenerationOperation,
   generationOperationStatus,

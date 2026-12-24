@@ -1,5 +1,5 @@
 import { lastChangeLine, latestClockOf, saturdayClockAfterChange } from "@/lib/escalas/imports/latest-clock";
-import type { buildEscalaPresentation } from "@/lib/escalas/presentation";
+import type { buildEscalaPresentation } from "@/lib/escalas/presentation/presentation";
 
 /** Horário no painel da pessoa na grade: quem mudou de horário vê só o atual e o dia da mudança. */
 export function RosterClockSummary({ person }: { person?: ReturnType<typeof buildEscalaPresentation>["people"][number] }) {

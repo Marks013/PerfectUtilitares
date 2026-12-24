@@ -11,7 +11,7 @@ import {
   resetCommandTest,
   type Bucket,
 } from "@/test/escalas-command.mock";
-import { generateEscala } from "@/lib/escalas/service";
+import { generateEscala } from "@/lib/escalas/workspace/service";
 import {
   cancelGenerationOperation,
   generationOperationStatus,
@@ -21,7 +21,7 @@ import {
 } from "@/lib/escalas/solver/solve-operations";
 import { POST } from "./route";
 
-vi.mock("@/lib/escalas/service", { spy: true });
+vi.mock("@/lib/escalas/workspace/service", { spy: true });
 vi.mock("@/lib/escalas/solver/solve-operations", { spy: true });
 
 const path = "/api/escalas/geracao";

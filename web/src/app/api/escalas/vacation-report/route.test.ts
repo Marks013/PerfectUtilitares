@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.access }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: mocks.get }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({
   ...(await original<typeof import("@/lib/system/resource-capacity")>()),

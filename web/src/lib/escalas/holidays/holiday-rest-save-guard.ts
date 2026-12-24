@@ -1,10 +1,10 @@
 import { and, type Transaction } from "@/lib/db";
 import { requireEscalaCapability, type EscalaActor } from "../access/access";
-import { loadEscalaApproval } from "../approved-policy-service";
+import { loadEscalaApproval } from "../policy/approved-policy-service";
 import { EscalaError } from "../errors";
 import { editClosedHolidayRest, type ClosedHolidayRestCommand } from "./holiday-rest-approval";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import type { EscalaInput } from "../types";
 
 /** One confirmation from the grid, or the confirmations the administrator releases for the whole team at once. */

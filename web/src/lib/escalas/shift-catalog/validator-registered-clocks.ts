@@ -1,6 +1,6 @@
 import { db, type DatabaseExecutor } from "@/lib/db";
 import { EscalaError } from "../errors";
-import { FORTY_HOUR_DAY_MINUTES } from "../reduced-clock";
+import { FORTY_HOUR_DAY_MINUTES } from "../hours/reduced-clock";
 import type { TurnoCatalogEntryDto, TurnoClockMarks } from "./contracts";
 import { isValidatorIntegrationCode, markingKey, readTurnoClockMarks, turnoClockWorkMinutes } from "./domain";
 import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";

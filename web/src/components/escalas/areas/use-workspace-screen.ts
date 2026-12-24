@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import { canDisplayEscalaAction } from "../access-context";
 import type { FilesTab } from "../reports/files-area";
 import { LAZY_PANEL_LOADING_ID } from "../shared/lazy-panels";

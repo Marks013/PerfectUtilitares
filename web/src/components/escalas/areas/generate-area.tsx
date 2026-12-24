@@ -3,8 +3,8 @@
 import type { RefObject } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import { isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import { isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/calendar/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, EscalaWorkspace, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";

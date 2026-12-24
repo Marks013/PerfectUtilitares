@@ -1,7 +1,7 @@
 import { and, type ModelFields, type Transaction } from "@/lib/db";
 import { jsonPathEquals } from "@/lib/db-sql";
 import { z } from "zod";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { isDate } from "../dates";
 import { EscalaError } from "../errors";
 import { preparedShiftSignature } from "../generation/preparation";

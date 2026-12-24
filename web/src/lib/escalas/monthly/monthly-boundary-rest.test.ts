@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
-import { publishedPlanningContext } from "../continuity";
+import { publishedPlanningContext } from "../calendar/continuity";
 import { addDays } from "../dates";
 import { requiredMonthlyBoundaryRests, withRequiredMonthlyBoundaryRest } from "./monthly-boundary-rest";
 import type { EscalaAssignment } from "../types";

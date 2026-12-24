@@ -4,7 +4,7 @@ import type { EscalaInput } from "../types";
 import { escalaInputSchema } from "../schema";
 import { matchesRestOnlyReferences, prepareGeneration } from "../generation/generation";
 import { prepareRoster } from "../generation/preparation";
-import { generationScenarioBasis } from "../hours-reference";
+import { generationScenarioBasis } from "../hours/hours-reference";
 import {
   manualAssignmentIssues,
   manualShiftIssues,

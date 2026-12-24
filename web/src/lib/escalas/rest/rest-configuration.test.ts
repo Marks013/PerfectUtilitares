@@ -13,7 +13,7 @@ import {
 } from "./rest-configuration";
 import { escalaInputSchema } from "../schema";
 import { prepareGeneration } from "../generation/generation";
-import { generationScenarioBasis } from "../hours-reference";
+import { generationScenarioBasis } from "../hours/hours-reference";
 import { validateEscala, validateEscalaProposal } from "../validation/validation";
 import type { EscalaInput } from "../types";
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { presenceDaysFor } from "@/lib/escalas/clock-control";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { sortEmployees } from "@/lib/escalas/order";
+import { presenceDaysFor } from "@/lib/escalas/hours/clock-control";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
+import { sortEmployees } from "@/lib/escalas/presentation/order";
 import styles from "../escalas.module.css";
 
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -24,7 +24,7 @@ import { type BaseTeam, WorkforceRecord } from "../workforce/workforce-record";
 import { NewPerson } from "./new-person";
 import { buttonClass, panelClass } from "../controls";
 import { newEmployee } from "../workspace/workspace-model";
-import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
+import { stableEscalaJson } from "@/lib/escalas/policy/operational-input-policy";
 
 export function Employees({
   input,

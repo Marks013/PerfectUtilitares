@@ -1,7 +1,7 @@
 import { Children, isValidElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar";
+import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar/calendar";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import { Rules } from "../rules/configuration";
 import { Check } from "../controls";

@@ -1,5 +1,5 @@
 import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
-import { escalaCommandUrl } from "@/lib/escalas/command-url";
+import { escalaCommandUrl } from "@/lib/escalas/workspace/command-url";
 import { restOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import { workforceConflictContext } from "@/lib/escalas/workforce/workforce-conflict";
 import type { EscalaWorkspace } from "@/lib/escalas/types";

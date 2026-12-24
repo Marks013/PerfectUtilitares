@@ -1,5 +1,5 @@
 import { operationalDates } from "../dates";
-import { planningCompetence } from "../planning-calendar";
+import { planningCompetence } from "../calendar/planning-calendar";
 import type { EscalaInput } from "../types";
 
 export function turnoExportCompetence(input: EscalaInput): string {

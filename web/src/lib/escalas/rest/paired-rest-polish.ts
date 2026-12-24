@@ -1,5 +1,5 @@
 import { absoluteMinute, addDays, dateRange, dayOfWeek, visibleDates, weekStart } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { regularRestQuality } from "./rest-spacing";
 import { preservesRestDistribution } from "./rest-quality";
 import { manualShiftAt } from "../shift-catalog/manual-override";

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { holidayCalendarFor } from "@/lib/escalas/calendar";
+import { holidayCalendarFor } from "@/lib/escalas/calendar/calendar";
 import { isDate } from "@/lib/escalas/dates";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field } from "../controls";

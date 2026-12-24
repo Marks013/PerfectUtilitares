@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { eligibleHolidayWork, holidayWorkKey, type HolidayWorkCategory, type HolidayWorkEntry } from "@/lib/escalas/holidays/holiday-work-hours";
-import { operationalClosedHolidayDates } from "@/lib/escalas/calendar";
+import { operationalClosedHolidayDates } from "@/lib/escalas/calendar/calendar";
 import type { EscalaAssignment, EscalaInput } from "@/lib/escalas/types";
 import { isEscalaAdministrator, type useEscalaClientAccess } from "../access-context";
 import type { RosterDay } from "./roster-model";

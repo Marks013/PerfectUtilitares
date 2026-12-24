@@ -1,5 +1,5 @@
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
-import { planningMonth } from "@/lib/escalas/planning-month";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
+import { planningMonth } from "@/lib/escalas/calendar/planning-month";
 import { planPeriod } from "./plan-selector";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 

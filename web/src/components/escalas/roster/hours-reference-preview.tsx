@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export/export-labels";
-import { sortEmployees } from "@/lib/escalas/order";
+import { sortEmployees } from "@/lib/escalas/presentation/order";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { panelClass } from "../controls";
 import { savedEmployeeClocks, SavedEmployeeClocks } from "../team/saved-employee-clocks";

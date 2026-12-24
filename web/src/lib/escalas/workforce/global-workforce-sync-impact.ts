@@ -1,10 +1,10 @@
-import { assignmentKey } from "../assignment-key";
+import { assignmentKey } from "../roster/assignment-key";
 import { refreshInformationalCoverage } from "../generation/automatic-coverage";
 import { operationalDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { generationScenarioBasis, isHoursReferenceOnly } from "../hours-reference";
-import { stableEscalaJson } from "../operational-input-policy";
+import { generationScenarioBasis, isHoursReferenceOnly } from "../hours/hours-reference";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import { isOperationallyReusable } from "../generation/roster-quality";
 import type { EscalaInput, EscalaIssue } from "../types";
 import { validateSavedEscala } from "../validation/validation";

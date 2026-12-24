@@ -1,9 +1,9 @@
 import { db } from "@/lib/db";
 import { jsonPathEquals } from "@/lib/db-sql";
 import { EscalaError, type EscalaActor } from "../access/access";
-import { type admitCandidateReference, selectCandidateReference } from "../candidate-reference.server";
+import { type admitCandidateReference, selectCandidateReference } from "../solver/candidate-reference.server";
 import { admitDecemberOriginReference } from "./december-origin-reference";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import {
   compareCompetingRestConcentration,
   compareCompetingRestPresence,

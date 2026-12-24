@@ -1,6 +1,6 @@
 import { type PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { EscalaError } from "../errors";
-import { escalaDuration } from "../presentation";
+import { escalaDuration } from "../presentation/presentation";
 import type { HolidayWorkReportRow } from "../export/export";
 import type { OperationalReportModel } from "./operational-report";
 

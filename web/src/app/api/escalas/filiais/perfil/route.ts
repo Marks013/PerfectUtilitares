@@ -9,8 +9,8 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
-import { branchProfileSchema } from "@/lib/escalas/branch-profile";
-import { readBranchProfile, saveBranchProfile } from "@/lib/escalas/branch-profile.server";
+import { branchProfileSchema } from "@/lib/escalas/branch/branch-profile";
+import { readBranchProfile, saveBranchProfile } from "@/lib/escalas/branch/branch-profile.server";
 import { requireMunicipalHolidayAdministrator } from "@/lib/escalas/holidays/municipal-holiday-settings.server";
 import { escalaFailure, escalaJson } from "../../http";
 

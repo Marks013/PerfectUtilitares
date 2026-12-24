@@ -1,5 +1,5 @@
 import { and, or, type Transaction } from "@/lib/db";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 
 /**
  * FPRE136 does not carry sex. Before asking for it person by person, reuse what the saved plannings already hold

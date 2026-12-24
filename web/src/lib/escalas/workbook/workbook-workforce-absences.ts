@@ -1,9 +1,9 @@
-import { assignmentKey } from "../assignment-key";
+import { assignmentKey } from "../roster/assignment-key";
 import { and, db, type DatabaseExecutor, type ModelFields, type Transaction } from "@/lib/db";
 import type { EscalaActor } from "../access/access";
-import { fixedBoundaryReservations } from "../boundary";
-import { canonicalBranchCode } from "../branch-code";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { fixedBoundaryReservations } from "../calendar/boundary";
+import { canonicalBranchCode } from "../branch/branch-code";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { addDays, isDate, operationalDates, visibleDates } from "../dates";
 import { EscalaError } from "../errors";
 import {
@@ -14,8 +14,8 @@ import {
   type WorkforceAbsenceReason,
 } from "../workforce/global-workforce-domain";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "../workforce/global-workforce-draft";
-import { editDraftAbsences } from "../manual-absence";
-import { stableEscalaJson } from "../operational-input-policy";
+import { editDraftAbsences } from "../roster/manual-absence";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import { escalaInputSchema } from "../schema";
 import { assertNoTrainingAbsenceOverlap } from "../training/training-absence-guard.server";
 import { type WorkbookAbsenceBlock, WorkbookAbsenceBlockedError } from "./workbook-absence-blocks";

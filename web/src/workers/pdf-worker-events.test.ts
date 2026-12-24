@@ -38,7 +38,7 @@ vi.mock("@/lib/pdf/retention", () => ({
   cleanupDeletedPdfFiles: vi.fn(),
   cleanupExpiredPdfJobs: mocks.cleanupPdf,
 }));
-vi.mock("@/lib/escalas/operational-retention", () => ({
+vi.mock("@/lib/escalas/revisions/operational-retention", () => ({
   cleanupExpiredEscalaOperations: vi.fn(),
 }));
 

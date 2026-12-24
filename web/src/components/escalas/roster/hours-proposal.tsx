@@ -1,17 +1,17 @@
 "use client";
 
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { useState } from "react";
 import styles from "../escalas.module.css";
 import { escalaCatalogActions } from "@/lib/escalas/access/access-contracts";
 import { useEscalaClientAccess } from "../access-context";
-import { sortEmployees } from "@/lib/escalas/order";
+import { sortEmployees } from "@/lib/escalas/presentation/order";
 import { requiresWorkBlockBalance } from "@/lib/escalas/generation/preparation";
-import { reducedClockMinutes } from "@/lib/escalas/reduced-clock";
+import { reducedClockMinutes } from "@/lib/escalas/hours/reduced-clock";
 import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesEntryOnlyClockProfile } from "@/lib/escalas/rest/rest-configuration";
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
-import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/schedule-adaptation";
+import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/roster/schedule-adaptation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { changeContinuousWorkLimit, clock, errorMessage } from "../workspace/workspace-model";

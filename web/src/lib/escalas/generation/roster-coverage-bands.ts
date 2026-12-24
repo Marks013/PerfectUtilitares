@@ -1,10 +1,10 @@
 import { buildCoveragePresence, coverageAt, sectorCoverageGaps, type SectorCoverageGap } from "../staffing/coverage-presence";
 import { coverageServiceScopes, type CoverageServiceScope } from "../staffing/coverage-protection";
 import { dateRange, dayOfWeek, operationalDates } from "../dates";
-import { operationalEscalaInput } from "../eligibility";
-import { storeClosingMinutes } from "../store-hours";
+import { operationalEscalaInput } from "../roster/eligibility";
+import { storeClosingMinutes } from "../hours/store-hours";
 import type { EscalaInput } from "../types";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import { comparableRoster } from "./roster-coverage-scenario";
 
 function missing(gap: SectorCoverageGap): number {

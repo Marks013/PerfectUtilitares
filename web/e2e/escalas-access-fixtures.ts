@@ -8,7 +8,7 @@ import type { ImportSyncApplyResult, ImportSyncPreview, ImportSyncPurpose } from
 import type { EscalaAdministrationView, EscalaApprovedPolicyView, EscalaOperatorAdminHttpCommand, EscalaOperatorView, EscalaPolicyCommand } from "../src/lib/escalas/access/access-contracts";
 import type { EscalaInput } from "../src/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "../src/lib/escalas/shift-catalog/contracts";
-import { escalaCommandUrl } from "../src/lib/escalas/command-url";
+import { escalaCommandUrl } from "../src/lib/escalas/workspace/command-url";
 
 export const operationalCapabilities = ["workspace.read", "workspace.save", "employee.manage", "schedule.generate", "schedule.apply", "shift.manage", "export.schedule.pdf", "export.schedule.xlsx"] as const;
 

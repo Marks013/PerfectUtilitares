@@ -1,5 +1,5 @@
 import type { EscalaInput } from "@/lib/escalas/types";
-import { adaptCompatibleSchedules } from "@/lib/escalas/schedule-adaptation";
+import { adaptCompatibleSchedules } from "@/lib/escalas/roster/schedule-adaptation";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderAsAdministrator } from "../access-test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";

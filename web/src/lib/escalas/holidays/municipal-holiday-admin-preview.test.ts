@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { holidayCalendarFor } from "../calendar";
+import { holidayCalendarFor } from "../calendar/calendar";
 import { municipalHolidayCalendarEntries, municipalHolidayChanges, municipalHolidayEditedDates } from "./municipal-holiday-admin-preview";
 import { emptyMunicipalHolidaySettings, municipalHolidaySettingsSchema } from "./municipal-holiday-settings";
 
-vi.mock("../calendar", async importOriginal => {
-  const calendar = await importOriginal<typeof import("../calendar")>();
+vi.mock("../calendar/calendar", async importOriginal => {
+  const calendar = await importOriginal<typeof import("../calendar/calendar")>();
   return { ...calendar, holidayCalendarFor: vi.fn(calendar.holidayCalendarFor) };
 });
 

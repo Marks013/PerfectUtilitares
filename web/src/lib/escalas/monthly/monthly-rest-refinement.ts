@@ -1,6 +1,6 @@
 import { addDays, dayOfWeek, visibleDates, weekStart, workbookHistoryDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
-import { currentLeadership } from "../leadership";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
+import { currentLeadership } from "../roster/leadership";
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "../types";
 import { type RestProtection, validateEscalaProposal } from "../validation/validation";

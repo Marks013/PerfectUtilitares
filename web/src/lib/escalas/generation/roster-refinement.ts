@@ -1,6 +1,6 @@
 import { absoluteMinute, addDays as importDate, dateRange, dayOfWeek, visibleDates, weekStart } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
-import { keepsPriorityLeader } from "../movement";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
+import { keepsPriorityLeader } from "../roster/movement";
 import { keepsSaturdayBalance } from "../rest/saturday-balance";
 import { introducesDecemberHolidayRest } from "../holidays/holiday-rest";
 import { polishEqualClockRestPairs } from "../rest/paired-rest-polish";

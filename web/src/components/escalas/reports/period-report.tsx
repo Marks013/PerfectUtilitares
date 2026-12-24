@@ -5,7 +5,7 @@ import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OPERATIONAL_REPORT_SECTION_LABELS, reportDateRequired, type OperationalReportSection } from "@/lib/escalas/reports/operational-report-contracts";
 import { isPeriodReportDaySection, PERIOD_REPORT_PATH } from "@/lib/escalas/reports/period-report-contract";
-import type { EscalaExportMode } from "@/lib/escalas/presentation";
+import type { EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { downloadBlob } from "../../download-blob";
 import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "../access-context";

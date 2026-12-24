@@ -37,7 +37,7 @@ vi.mock("@/lib/pdf/processor", async importOriginal => {
 });
 vi.mock("@/lib/auth/password-recovery-worker", () => ({ registerPasswordRecoveryWorker: vi.fn(async () => undefined) }));
 vi.mock("@/lib/auth/invitation-retention", () => ({ cleanupExpiredAccountInvitations: vi.fn() }));
-vi.mock("@/lib/escalas/operational-retention", () => ({ cleanupExpiredEscalaOperations: vi.fn() }));
+vi.mock("@/lib/escalas/revisions/operational-retention", () => ({ cleanupExpiredEscalaOperations: vi.fn() }));
 vi.mock("@/lib/seo/web-vitals-retention", () => ({ runWebVitalsRetention: vi.fn(async () => undefined) }));
 
 import { GET as getInput } from "@/app/api/pdf/jobs/[id]/inputs/[artifactId]/route";

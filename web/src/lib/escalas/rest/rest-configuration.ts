@@ -1,7 +1,7 @@
-import { canonicalBranchCode } from "../branch-code";
-import { branchProfileOf } from "../branch-profile";
+import { canonicalBranchCode } from "../branch/branch-code";
+import { branchProfileOf } from "../branch/branch-profile";
 import { addDays, dateRange, dayOfWeek, isDate, operationalDates, weekStart } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "../types";

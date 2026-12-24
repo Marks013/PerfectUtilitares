@@ -23,8 +23,8 @@ vi.mock("@/lib/escalas/access/access", async original => ({
   lockEscalaAccess: mocks.lock,
   requireEscalaCapability: mocks.guard,
 }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.load }));
-vi.mock("@/lib/escalas/approved-policy-service", () => ({ loadEscalaApproval: vi.fn() }));
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: mocks.load }));
+vi.mock("@/lib/escalas/policy/approved-policy-service", () => ({ loadEscalaApproval: vi.fn() }));
 vi.mock("@/lib/escalas/holidays/municipal-holiday-projection.server", () => ({ requireCurrentMunicipalHolidays: mocks.calendar }));
 vi.mock("@/lib/escalas/holidays/municipal-holiday-settings.server", () => ({ readHolidayWorkDenials: mocks.denials }));
 vi.mock("@/lib/escalas/workforce/global-workforce-binding", async original => ({

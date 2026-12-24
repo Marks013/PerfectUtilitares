@@ -1,10 +1,10 @@
 "use client";
 
-import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
+import { isAdministrativeEscalaSector } from "@/lib/escalas/roster/eligibility";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { EscalaInput } from "@/lib/escalas/types";
-import { compareSectors } from "@/lib/escalas/order";
+import { compareSectors } from "@/lib/escalas/presentation/order";
 import { ImportReplacement, type ImportReplacementProps } from "../imports/import-replacement";
 import { MovementPriorities } from "./movement-priorities";
 import {
@@ -13,7 +13,7 @@ import {
   refreshInformationalCoverage,
   summarizeAutomaticCoverage,
 } from "@/lib/escalas/generation/automatic-coverage";
-import { isDecember2026Cutover } from "@/lib/escalas/planning-calendar";
+import { isDecember2026Cutover } from "@/lib/escalas/calendar/planning-calendar";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { clock, datesBetween, displayDate, errorMessage, parseClock, WEEKDAYS } from "../workspace/workspace-model";
 

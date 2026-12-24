@@ -88,8 +88,8 @@ function routeWorkbookDb() {
   models.EscalaPayrollShiftReference.all.mockImplementation(mocks.payrollBatch);
   dbFake.execute.mockImplementation(async ({ sql, values }) => (sql.includes("pg_advisory") ? workbookDb.$executeRaw(sql, ...values) : 1));
 }
-vi.mock("@/lib/escalas/service", async original => ({
-  ...(await original<typeof import("@/lib/escalas/service")>()),
+vi.mock("@/lib/escalas/workspace/service", async original => ({
+  ...(await original<typeof import("@/lib/escalas/workspace/service")>()),
   getEscala: mocks.workspace,
   saveEscala: mocks.save,
 }));
@@ -261,7 +261,7 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
   });
   workbookDb.escalaWorkforce.findUnique.mockResolvedValue(null);
   mocks.workspace.mockResolvedValue(current);
-  const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+  const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
   mocks.save.mockImplementation(real.saveEscala);
 }
 
@@ -1721,7 +1721,7 @@ describe("multipart SCHEDULE_XLSX", () => {
   it("não permite retirar a aprovação por gravação comum sem a intenção interna da planilha", async () => {
     const { current, source } = holidayRestWorkbookFixture();
     await useRealWorkbookSave(current);
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     await expect(real.saveEscala({ tenantId: "t1", userId: "u1", admin: false }, current.id, current.revision, source.input)).rejects.toMatchObject({
       code: "ESCALA_HOLIDAY_REST_ADMIN_ONLY",
     });

@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { dayOfWeek, operationalDates } from "../dates";
-import { isEscalaPlanningParticipant, isRestPlanningExcludedRole, shortFpre136Minutes } from "../eligibility";
+import { isEscalaPlanningParticipant, isRestPlanningExcludedRole, shortFpre136Minutes } from "../roster/eligibility";
 import { fixedRestConfigurationError, fixedRestSlots, withFixedRestSlots } from "../rest/fixed-rest";
 import { effectiveScheduleMode, fpre136WeeklyMinutes } from "../imports/fpre136-schedule";
 import { paidMinutes } from "../generation/generation-references";
 import { effectiveWeeklyMinutes, isLegacyWorkbookDate, usesMixed42 } from "../validation/labor-rules";
 import { openingWeekWithOneOpenDay } from "./monthly-boundary-rest";
 import { precedesMonthlyPeriod } from "./monthly-creation";
-import { type PlanningWeek, planningWeeks, planningWeekStartsOn } from "../planning-calendar";
+import { type PlanningWeek, planningWeeks, planningWeekStartsOn } from "../calendar/planning-calendar";
 import {
   fixedWeekendClockReference,
   importedShiftReference,
@@ -25,7 +25,7 @@ import {
 } from "../rest/rest-configuration";
 import { exceedsShiftWorkBlock, markingKey, markingsFromShift } from "../shift-catalog/domain";
 import { localShiftMealIssue } from "../shift-catalog/local-integrity";
-import { fitsStoreClosing, storeClosingMinutes } from "../store-hours";
+import { fitsStoreClosing, storeClosingMinutes } from "../hours/store-hours";
 import { outboundTrainingDates } from "../training/training-coverage";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 import { validateJourney, workJourney } from "../validation/validation-time";

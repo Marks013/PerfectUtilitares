@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { CsvImportDiagnosticsError } from "../imports/csv-import-diagnostics";
 import { EscalaError } from "../errors";
 import { fphi105IgnoredRows, parseFphi105Report } from "../imports/fphi105";

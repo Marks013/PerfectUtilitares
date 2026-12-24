@@ -1,7 +1,7 @@
-import { publishedPlanningContext } from "../continuity";
+import { publishedPlanningContext } from "../calendar/continuity";
 import { addDays, escalaDuration } from "../dates";
 import { EscalaError } from "../errors";
-import { generationScenarioBasis, matchesGenerationScenarioBasis } from "../hours-reference";
+import { generationScenarioBasis, matchesGenerationScenarioBasis } from "../hours/hours-reference";
 import type { TurnoCatalogEntryDto } from "../shift-catalog/contracts";
 import { fitsTurnoWorkBlockLimit, planningMealContext, turnoClockMealIssue } from "../shift-catalog/domain";
 import {
@@ -12,8 +12,8 @@ import {
   withManualShiftOverride,
 } from "../shift-catalog/manual-override";
 import { canAssignCatalogShift } from "../shift-catalog/reference-choices";
-import { fitsStoreClosing, storeClosingMinutes } from "../store-hours";
-import { stableEscalaJson } from "../operational-input-policy";
+import { fitsStoreClosing, storeClosingMinutes } from "../hours/store-hours";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import { matchesTrainingManualShift } from "./training-assignment-plan";
 import type { cancelTrainingDraftPlan } from "./training-draft-cancellation";
 import type { TrainingDraft } from "./training-draft-plan";

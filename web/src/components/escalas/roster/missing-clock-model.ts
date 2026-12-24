@@ -1,7 +1,7 @@
 import { escalaDuration, operationalDates } from "@/lib/escalas/dates";
-import { payrollJourneyLabel } from "@/lib/escalas/journey";
+import { payrollJourneyLabel } from "@/lib/escalas/hours/journey";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
-import { canStartShiftOnClosedSunday } from "@/lib/escalas/manual-roster-edit";
+import { canStartShiftOnClosedSunday } from "@/lib/escalas/roster/manual-roster-edit";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import {
   clockMinutes,

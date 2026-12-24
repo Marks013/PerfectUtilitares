@@ -1,11 +1,11 @@
 "use client";
 
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
-import { compareSectors } from "@/lib/escalas/order";
+import { compareSectors } from "@/lib/escalas/presentation/order";
 import { buildCoveragePresence, coverageTimeline } from "@/lib/escalas/staffing/coverage-presence";
-import { buildEscalaSchedule, escalaDateLabel, escalaDuration } from "@/lib/escalas/presentation";
+import { buildEscalaSchedule, escalaDateLabel, escalaDuration } from "@/lib/escalas/presentation/presentation";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { controlClass, Field, panelClass } from "../controls";
 import styles from "../escalas.module.css";

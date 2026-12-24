@@ -3,7 +3,7 @@ import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newInput } from "../src/components/escalas/workspace/workspace-model";
 import { loginAsAdmin } from "./admin-session";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
-import { escalaCommandUrl } from "../src/lib/escalas/command-url";
+import { escalaCommandUrl } from "../src/lib/escalas/workspace/command-url";
 
 test("cancels a real generation, preserves the saved roster and allows a new calculation", async ({ page }) => {
   test.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated database");

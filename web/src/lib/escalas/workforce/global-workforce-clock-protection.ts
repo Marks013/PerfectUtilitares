@@ -1,8 +1,8 @@
-import { approvedShiftIdsForEmployee, type EscalaApprovedPolicySnapshot } from "../approved-policy";
+import { approvedShiftIdsForEmployee, type EscalaApprovedPolicySnapshot } from "../policy/approved-policy";
 import { EscalaError } from "../errors";
 import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { confirmedBranchWorkforceMarkings, validateBranchWorkforceShift } from "./global-workforce-shift-rules";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import { manualCatalogShift } from "../shift-catalog/manual-override";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 

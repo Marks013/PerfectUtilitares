@@ -5,11 +5,11 @@ import { retainMonthlyCarry } from "../monthly/monthly-carry-guard";
 import { restPairSummary } from "../rest/rest-quality";
 import { isOperationallyReusable, preservesAdmittedDecemberCoverage } from "../generation/roster-quality";
 import { decemberHolidayRestConflict } from "../holidays/holiday-rest";
-import { matchesHoursOnlyAssignments } from "../hours-reference";
+import { matchesHoursOnlyAssignments } from "../hours/hours-reference";
 import { matchesRestOnlyReferences } from "../generation/generation";
 import { preservesWorkbookHistory } from "../generation/generation-references";
 import { EscalaError } from "../errors";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 
 import { manualAssignmentIssues } from "../shift-catalog/manual-override";
 import { assignmentKey } from "./solver-assignments";

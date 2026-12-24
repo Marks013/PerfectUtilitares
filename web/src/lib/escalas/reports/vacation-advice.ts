@@ -1,6 +1,6 @@
-import { applyLocalHolidayCalendar } from "../calendar";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { addDays, dayOfWeek, isDate, operationalDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "../rest/rest-configuration";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
 

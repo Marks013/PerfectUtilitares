@@ -1,11 +1,11 @@
 "use client";
 
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { dayOfWeek } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { usesMixed42Week } from "@/lib/escalas/validation/labor-rules";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
-import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import { manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import styles from "../escalas.module.css";

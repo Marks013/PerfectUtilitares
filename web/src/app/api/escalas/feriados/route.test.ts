@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace/workspace-model";
-import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar";
+import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar/calendar";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { dbFake } from "@/test/db-fake";
 import { GET, POST, PUT } from "./route";

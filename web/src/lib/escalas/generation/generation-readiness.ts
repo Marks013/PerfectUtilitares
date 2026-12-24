@@ -1,11 +1,11 @@
-import { clockSuggestionDisabled, suggestsClocks } from "../clock-suggestion";
+import { clockSuggestionDisabled, suggestsClocks } from "../hours/clock-suggestion";
 import { dateRange, workbookOptionalHistoryDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { fpre136ClockPolicy } from "../imports/fpre136-clock-policy";
-import { isHoursReferenceOnly } from "../hours-reference";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
 import { scheduledMonth } from "../monthly/monthly-creation";
-import { isMonthlyPlanningPeriod } from "../planning-calendar";
+import { isMonthlyPlanningPeriod } from "../calendar/planning-calendar";
 import type { EscalaInput } from "../types";
 
 /** The 42-hour journey suggests rests only; the combined and clock-only modes are refused before any calculation. */

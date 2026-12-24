@@ -4,7 +4,7 @@ import { z } from "zod";
 import { EscalaSolverError } from "./solver-errors";
 import { logSolverRejection } from "./solver-diagnostics";
 import { workerRestPolicy } from "../rest/rest-configuration";
-import { storeClosingMinutes } from "../store-hours";
+import { storeClosingMinutes } from "../hours/store-hours";
 import type { CoverageServiceProtection } from "../staffing/coverage-protection";
 import type { CoverageComparisonBounds } from "../generation/roster-quality";
 import type { EscalaAssignment, EscalaInput } from "../types";

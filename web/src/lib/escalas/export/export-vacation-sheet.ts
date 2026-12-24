@@ -1,5 +1,5 @@
 import { addDays, dayOfWeek } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import type { EscalaInput } from "../types";
 import { vacationCalendar } from "../reports/vacation-advice";
 import { vacationStyles, type VacationStyles } from "./export-vacation-styles";

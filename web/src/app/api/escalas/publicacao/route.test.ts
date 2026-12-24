@@ -11,12 +11,12 @@ import {
   readOnlyOperator,
   resetCommandTest,
 } from "@/test/escalas-command.mock";
-import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
-import { getEscala, saveEscala } from "@/lib/escalas/service";
+import { reopenEscalaPublication } from "@/lib/escalas/workspace/reopen-publication";
+import { getEscala, saveEscala } from "@/lib/escalas/workspace/service";
 import { POST } from "./route";
 
-vi.mock("@/lib/escalas/service", { spy: true });
-vi.mock("@/lib/escalas/reopen-publication", { spy: true });
+vi.mock("@/lib/escalas/workspace/service", { spy: true });
+vi.mock("@/lib/escalas/workspace/reopen-publication", { spy: true });
 
 const path = "/api/escalas/publicacao";
 const post = (body: unknown) => POST(commandRequest(path, body));

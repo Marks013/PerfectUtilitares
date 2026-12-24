@@ -1,7 +1,7 @@
-import { assignmentKey } from "../assignment-key";
+import { assignmentKey } from "../roster/assignment-key";
 import { EscalaError } from "../errors";
-import { journeyDailyMinutes } from "../journey";
-import { applyRestEligibility, isAdministrativeEscalaSector, isRestPlanningExcludedRole, shortFpre136Minutes } from "../eligibility";
+import { journeyDailyMinutes } from "../hours/journey";
+import { applyRestEligibility, isAdministrativeEscalaSector, isRestPlanningExcludedRole, shortFpre136Minutes } from "../roster/eligibility";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { effectiveWeeklyHours, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "../validation/labor-rules";
 import {
@@ -15,14 +15,14 @@ import {
   refreshProposedWorkBlocks,
   stableShiftReferences,
 } from "./preparation";
-import { fitsStoreClosing, storeClosingLabel } from "../store-hours";
+import { fitsStoreClosing, storeClosingLabel } from "../hours/store-hours";
 import type { EscalaEmployee, EscalaShift } from "../types";
 
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import { exceedsShiftWorkBlock, turnoMealMinimum } from "../shift-catalog/domain";
 import { mealMinutes, paidMinutes } from "./generation-references";
 import { workforceClock } from "../workforce/workforce-clock";
-import { reducedClockMinutes } from "../reduced-clock";
+import { reducedClockMinutes } from "../hours/reduced-clock";
 import type { GenerationContext } from "./generation-context";
 import { importedClockConflict, officialFpre136Clock } from "./generation-imported-clock";
 import { selectExistingClockReference } from "./generation-rest-reference";

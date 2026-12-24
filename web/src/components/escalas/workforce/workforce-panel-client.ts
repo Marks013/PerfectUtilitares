@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
-import { escalaJourneys, type EscalaJourneyChoice } from "@/lib/escalas/journey";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
+import { escalaJourneys, type EscalaJourneyChoice } from "@/lib/escalas/hours/journey";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { escalaAbsenceReasons, type EscalaAbsenceReason } from "@/lib/escalas/types";
 

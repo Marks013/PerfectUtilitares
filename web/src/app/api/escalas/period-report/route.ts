@@ -3,11 +3,11 @@ import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOri
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "@/lib/escalas/access/access";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { effectiveScheduleMode } from "@/lib/escalas/imports/fpre136-schedule";
 import { checkWorkforceReady } from "@/lib/escalas/workforce/global-workforce-binding";
 import { readHolidayWorkReportHours } from "@/lib/escalas/holidays/holiday-work-hours.server";
-import { isHoursReferenceOnly, validateHoursReferences } from "@/lib/escalas/hours-reference";
+import { isHoursReferenceOnly, validateHoursReferences } from "@/lib/escalas/hours/hours-reference";
 import { operationalReportContext } from "@/lib/escalas/reports/operational-report-context";
 import { exportPeriodOperationalPdf, periodOperationalSectionGroups } from "@/lib/escalas/reports/period-operational-report";
 import {
@@ -19,7 +19,7 @@ import {
   type PeriodReportSource,
 } from "@/lib/escalas/reports/period-report";
 import { parsePeriodReportQuery, type PeriodReportOptions } from "@/lib/escalas/reports/period-report-contract";
-import { getEscala } from "@/lib/escalas/service";
+import { getEscala } from "@/lib/escalas/workspace/service";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
 import { logEscalaFailure } from "../failure-log";
 import { escalaFailure } from "../http";

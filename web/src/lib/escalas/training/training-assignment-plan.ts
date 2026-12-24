@@ -1,4 +1,4 @@
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { addDays } from "../dates";
 import { EscalaError } from "../errors";
 import { escalaInputSchema } from "../schema";

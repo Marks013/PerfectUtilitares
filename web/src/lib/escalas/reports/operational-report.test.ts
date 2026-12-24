@@ -3,7 +3,7 @@ import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-
 import { operationalReportOptionsSchema } from "./operational-report-contracts";
 import { buildOperationalReport, operationalReportContext, coverageObservation, coverageReportRows } from "./operational-report";
 import type { EscalaWorkspace } from "../types";
-import { planningMonthPeriod } from "../planning-calendar";
+import { planningMonthPeriod } from "../calendar/planning-calendar";
 
 function fixture(): EscalaWorkspace {
   const input = newInput("06", "Loja sintética", "2026-12", 42);

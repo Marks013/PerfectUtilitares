@@ -1,30 +1,30 @@
 import { restoreCheckedSaturdayClocks, revertSaturdayClocks } from "../rest/saturday-clock";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { db } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "../access/access";
 import { EscalaSolverError, solveEscala } from "./solver-client";
 import { protectedRestFrom, validateEscala, validateEscalaProposal } from "../validation/validation";
 import { logSolverRejection } from "./solver-diagnostics";
 import { findFixedHolidayRestConflicts, findGenerationConflicts } from "../generation/generation-conflicts";
-import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments } from "../hours-reference";
+import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments } from "../hours/hours-reference";
 import { dateRange, workbookHistoryDates } from "../dates";
 import { admitDecemberCandidate, calculateWithDecemberFallback, prepareDecemberCoverage, selectDecemberCandidate } from "../holidays/december-origin.server";
-import { assertTrainingBoundary, planningContext } from "../planning-context.server";
+import { assertTrainingBoundary, planningContext } from "../workspace/planning-context.server";
 import { checkWorkforceReady } from "../workforce/global-workforce-binding";
 import { matchesRestOnlyReferences, prepareGeneration } from "../generation/generation";
-import { admitCandidateReference, issueCandidateReceipt } from "../candidate-reference.server";
+import { admitCandidateReference, issueCandidateReceipt } from "./candidate-reference.server";
 import { decemberEstimatedCoverageNotice, isOperationallyReusable } from "../generation/roster-quality";
-import type { EscalaCandidateResponse } from "../candidate-reference";
+import type { EscalaCandidateResponse } from "./candidate-reference";
 import { dailyMinuteCeiling, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "../validation/labor-rules";
 import type { EscalaInput, EscalaSolveResult, EscalaWorkspace } from "../types";
-import { storeClosingLabel, workAfterStoreClosing } from "../store-hours";
+import { storeClosingLabel, workAfterStoreClosing } from "../hours/store-hours";
 import { manualAssignmentIssues } from "../shift-catalog/manual-override";
 import { requireEscalaCapability } from "../access/access";
-import { loadEscalaApproval } from "../approved-policy-service";
-import { assertEscalaProtectedAssignments } from "../operational-input-policy";
+import { loadEscalaApproval } from "../policy/approved-policy-service";
+import { assertEscalaProtectedAssignments } from "../policy/operational-input-policy";
 import { signEscalaProposal } from "./proposal-proof";
-import { preserveManualAbsences } from "../manual-absence";
-import { preserveLockedAssignments } from "../draft-save-policy";
+import { preserveManualAbsences } from "../roster/manual-absence";
+import { preserveLockedAssignments } from "../policy/draft-save-policy";
 import { inheritedOpenHolidayRestKeys, prepareWithMonthlyCarry, preservesInheritedOpenHolidayRests, retainMonthlyCarry } from "../monthly/monthly-carry-guard";
 import { decemberHolidayRestConflict, hasBlockingDecemberHolidayRest } from "../holidays/holiday-rest";
 import { precedingSchedules } from "../monthly/monthly-creation.server";
@@ -37,7 +37,7 @@ import { prepareWithWorkforceClockRecovery } from "../workforce/workforce-clock-
 import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "../holidays/municipal-holiday-projection.server";
 import { weeklyContinuityConflicts } from "../generation/weekly-continuity-feedback";
 
-type GenerationDependencies = Pick<typeof import("../service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
+type GenerationDependencies = Pick<typeof import("../workspace/service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
 };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertNoNewManualHolidayRest, decemberHolidayRestDates, hasBlockingDecemberHolidayRest, introducesDecemberHolidayRest } from "./holiday-rest";
-import { scopedMonthDraft } from "../scoped-month-draft";
+import { scopedMonthDraft } from "../workspace/scoped-month-draft";
 import type { EscalaAssignment, EscalaInput } from "../types";
 
 describe("manual holiday rest", () => {

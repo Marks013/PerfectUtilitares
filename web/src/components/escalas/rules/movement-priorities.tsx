@@ -1,9 +1,9 @@
 "use client";
-import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
+import { isAdministrativeEscalaSector } from "@/lib/escalas/roster/eligibility";
 import { useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { EscalaInput } from "@/lib/escalas/types";
-import { compareSectors } from "@/lib/escalas/order";
+import { compareSectors } from "@/lib/escalas/presentation/order";
 import { visibleDates } from "@/lib/escalas/dates";
 import { buttonClass, Check, controlClass, Field } from "../controls";
 import { addMovementSelection, movementRows } from "./movement-priorities-model";

@@ -1,7 +1,7 @@
 import { absoluteMinute, addDays, visibleDates } from "../dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
+import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../roster/eligibility";
 import { trainingCoverageLookup } from "../training/training-coverage";
 
 type PresenceInterval = { start: number; end: number; employee: EscalaEmployee };

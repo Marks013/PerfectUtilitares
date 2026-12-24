@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
-import { administerEscalaApproval, listEscalaApprovals } from "@/lib/escalas/approved-policy-service";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { administerEscalaApproval, listEscalaApprovals } from "@/lib/escalas/policy/approved-policy-service";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import { isDate } from "@/lib/escalas/dates";
 import {
   requireSameOrigin,

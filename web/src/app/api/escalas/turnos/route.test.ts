@@ -47,7 +47,7 @@ vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
   findTurnoCatalogCode: async () => null,
   lockGlobalTurnoCatalog: async () => undefined,
 }));
-vi.mock("@/lib/escalas/service", () => ({
+vi.mock("@/lib/escalas/workspace/service", () => ({
   getEscala: hoisted.current,
   parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input),
   saveEscala: hoisted.saveDraft,

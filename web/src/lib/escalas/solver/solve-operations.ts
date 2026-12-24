@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { and, db, type ModelFields } from "@/lib/db";
 import { isUniqueViolation, requireRecord } from "@/lib/db-errors";
 import { branchPermission, EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
-import { loadEscalaApproval } from "../approved-policy-service";
+import { loadEscalaApproval } from "../policy/approved-policy-service";
 import { checkWorkforceReady, checkWorkforceWrite } from "../workforce/global-workforce-binding";
 import { assertGenerationRosterReady } from "../generation/generation-readiness";
-import { getEscala, generateEscala, recheckEscalaGeneration } from "../service";
+import { getEscala, generateEscala, recheckEscalaGeneration } from "../workspace/service";
 import { EscalaSolverError } from "./solver-errors";
 import { cancelSolverOperation, solverCapability } from "./solver-transport";
 

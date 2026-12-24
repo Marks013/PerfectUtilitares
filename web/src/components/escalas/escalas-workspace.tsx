@@ -1,12 +1,12 @@
 "use client";
 
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { CalendarDays } from "lucide-react";
 import styles from "./escalas.module.css";
 import { useEffect, useRef } from "react";
-import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
-import { isCivilMonthPeriod } from "@/lib/escalas/planning-calendar";
+import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar/calendar-upgrade";
+import { isCivilMonthPeriod } from "@/lib/escalas/calendar/planning-calendar";
 import type { EscalaEmployee } from "@/lib/escalas/types";
 import { BranchWorkforce } from "./areas/branch-workforce";
 import { DraftNotices } from "./areas/draft-notices";

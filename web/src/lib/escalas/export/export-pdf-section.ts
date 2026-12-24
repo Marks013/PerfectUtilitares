@@ -3,13 +3,13 @@ import { decemberTransitionRestNotice, HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from
 import { orderPdfRosterGroups, pdfRosterGroupTitle, type PdfRosterGroup, safePdfText, samePdfRosterGroup, wrapText } from "./export-pdf-layout";
 import type { EscalaWorkspace } from "../types";
 import type { CoverageAnalysis } from "../staffing/coverage-analysis";
-import { escalaDateLabel, type EscalaExportMode } from "../presentation";
+import { escalaDateLabel, type EscalaExportMode } from "../presentation/presentation";
 import { proposedRows, appliedDates, reportPeriod } from "./export-hour-rows";
 import { latestClockLabel, withoutSaturdayClock } from "../imports/latest-clock";
-import { storeClosingLabel } from "../store-hours";
-import { isHoursReferenceOnly } from "../hours-reference";
-import { rosterPdfColor } from "../roster-colors";
-import { planningWeekLabel } from "../planning-calendar";
+import { storeClosingLabel } from "../hours/store-hours";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
+import { rosterPdfColor } from "../presentation/roster-colors";
+import { planningWeekLabel } from "../calendar/planning-calendar";
 import { spreadsheetText } from "./export-xlsx-writer";
 import { trainingDayCode, workbookTrainingClocks } from "./export-training";
 import { exportDay, HOLIDAY_WORK_CATEGORY_LABELS, holidayWorkDurationLabel, mixed42ExportNotice, reportLegend, type EscalaExportView } from "./export-view";

@@ -1,8 +1,8 @@
-import { applyLocalHolidayCalendar, operationalClosedHolidayDates, holidayCalendarFor } from "../calendar";
-import { missingClosedHolidayAssignments } from "../closed-holiday-assignments";
+import { applyLocalHolidayCalendar, operationalClosedHolidayDates, holidayCalendarFor } from "../calendar/calendar";
+import { missingClosedHolidayAssignments } from "../calendar/closed-holiday-assignments";
 import { addDays, dateRange, operationalDates } from "../dates";
-import { generationScenarioBasis, matchesGenerationScenarioBasis } from "../hours-reference";
-import { stableEscalaJson } from "../operational-input-policy";
+import { generationScenarioBasis, matchesGenerationScenarioBasis } from "../hours/hours-reference";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import type { EscalaAssignment, EscalaInput, EscalaIssue } from "../types";
 import { validateSavedEscala } from "../validation/validation";
 

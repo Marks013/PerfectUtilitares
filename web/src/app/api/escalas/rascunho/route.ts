@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { branchPermission, requireEscalaCapability, requireEscalaPermission } from "@/lib/escalas/access/access";
-import { parseEscalaInput, rebaseEscalaApproval, saveEscala, validateEscalaOperational } from "@/lib/escalas/service";
+import { parseEscalaInput, rebaseEscalaApproval, saveEscala, validateEscalaOperational } from "@/lib/escalas/workspace/service";
 import { validateEscala } from "@/lib/escalas/validation/validation";
 import { escalaCommandRoute } from "../command-route";
 import { id, version } from "../fields";

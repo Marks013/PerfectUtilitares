@@ -1,5 +1,5 @@
 import { addDays, operationalDates } from "../dates";
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
+import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../roster/eligibility";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 

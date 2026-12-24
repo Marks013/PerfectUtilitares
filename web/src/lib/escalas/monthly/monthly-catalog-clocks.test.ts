@@ -5,7 +5,7 @@ import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-
 import { inheritMonthlyCatalogClocks } from "./monthly-creation.server";
 import { escalaInputSchema } from "../schema";
 import { EscalaError } from "../errors";
-import { buildEscalaApprovedPolicy } from "../approved-policy";
+import { buildEscalaApprovedPolicy } from "../policy/approved-policy";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "../shift-catalog/manual-override";
 import type { EscalaInput, EscalaManualShiftOverride } from "../types";
 

@@ -26,7 +26,7 @@ afterAll(() => rmSync(secretDirectory, { recursive: true }));
 import { solveEscala } from "./solver-client";
 import { dateRange } from "../dates";
 import { validateEscala } from "../validation/validation";
-import { matchesHoursOnlyAssignments } from "../hours-reference";
+import { matchesHoursOnlyAssignments } from "../hours/hours-reference";
 import { matchesRestOnlyReferences, prepareGeneration } from "../generation/generation";
 import * as rosterRefinement from "../generation/roster-refinement";
 import * as rosterQuality from "../generation/roster-quality";

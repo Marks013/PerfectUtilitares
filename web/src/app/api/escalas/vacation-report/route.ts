@@ -6,7 +6,7 @@ import { requireEscalaCapability } from "@/lib/escalas/access/access";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { EscalaError } from "@/lib/escalas/errors";
 import { checkWorkforceReady } from "@/lib/escalas/workforce/global-workforce-binding";
-import { getEscala } from "@/lib/escalas/service";
+import { getEscala } from "@/lib/escalas/workspace/service";
 import { exportVacationReportPdf } from "@/lib/escalas/reports/vacation-report-pdf";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
 import { logEscalaFailure } from "../failure-log";

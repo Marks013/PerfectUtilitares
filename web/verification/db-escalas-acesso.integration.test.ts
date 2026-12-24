@@ -16,7 +16,7 @@ import { revokeEscalaModuleSessionCookie } from "@/lib/escalas/access/module-ses
 import { administerEscalaOperators, listEscalaOperators } from "@/lib/escalas/access/operator-admin-service";
 import { createEscalaScopedModuleSession, EscalaLoginRejectionLimitError } from "@/lib/escalas/access/operator-session-issuer";
 import { verifyEscalaScopedSessionCookie } from "@/lib/escalas/access/operator-session-store";
-import { administerEscalaApproval, inputFromEscalaApproval, listEscalaApprovals, loadEscalaApproval } from "@/lib/escalas/approved-policy-service";
+import { administerEscalaApproval, inputFromEscalaApproval, listEscalaApprovals, loadEscalaApproval } from "@/lib/escalas/policy/approved-policy-service";
 import { openSql } from "./db-test-support";
 import { advisoryLock, decemberInput, escalasTenant, expectToWaitForLock, insertWorkspace, seedTenant } from "./db-escalas-support";
 

@@ -1,7 +1,7 @@
 import { escapeHtml } from "@/lib/email/html";
-import type { EscalaDiagnosticNotice } from "@/lib/escalas/diagnostics";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { sortEmployees } from "@/lib/escalas/order";
+import type { EscalaDiagnosticNotice } from "@/lib/escalas/presentation/diagnostics";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
+import { sortEmployees } from "@/lib/escalas/presentation/order";
 import type { EscalaInput } from "@/lib/escalas/types";
 import type { EscalaRecoveryContext } from "../workspace/recovery-navigation";
 import { groupValidationIssues, type ReviewTarget, reviewNoticeText } from "./validation-guidance";

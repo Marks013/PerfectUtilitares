@@ -1,15 +1,15 @@
 import { coverageBasis, matchesCoverageBasis } from "../generation/automatic-coverage";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { buildCoveragePresence, coverageTimeline, type CoveragePresence } from "./coverage-presence";
 import { trainingCoverageLookup } from "../training/training-coverage";
 import { dateRange, visibleDates, weekStart } from "../dates";
-import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput, shortFpre136Minutes } from "../eligibility";
+import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput, shortFpre136Minutes } from "../roster/eligibility";
 import { fpre136WeeklyMinutes } from "../imports/fpre136-schedule";
-import { isHoursReferenceOnly } from "../hours-reference";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
 import { effectiveWeeklyMinutes } from "../validation/labor-rules";
-import { compareSectors } from "../order";
+import { compareSectors } from "../presentation/order";
 import { planningWeeklyHours } from "../generation/preparation";
-import { storeClosingMinutes } from "../store-hours";
+import { storeClosingMinutes } from "../hours/store-hours";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, WeeklyHours } from "../types";
 
 type CoverageAnalysisStatus = "READY" | "PARTIAL" | "UNAVAILABLE";

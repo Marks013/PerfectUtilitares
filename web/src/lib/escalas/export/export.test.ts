@@ -7,7 +7,7 @@ import { addDays, dateRange, weekStart } from "../dates";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export";
 import { VACATION_SHEET } from "./export-vacation-sheet";
 import type { EscalaWorkspace } from "../types";
-import { buildEscalaSchedule, escalaDuration } from "../presentation";
+import { buildEscalaSchedule, escalaDuration } from "../presentation/presentation";
 import { exportedPdfRowPattern, exportedDurationMinutes } from "./export-test-utils";
 import { coverageBasis } from "../generation/automatic-coverage";
 import { analyzeCoverage } from "../staffing/coverage-analysis";

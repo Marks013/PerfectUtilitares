@@ -5,7 +5,7 @@ import type { EscalaInput, EscalaWorkspace } from "../types";
 const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), change: vi.fn(), capability: vi.fn(), holidays: vi.fn() }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 vi.mock("./municipal-holiday-projection.server", () => ({ requireCurrentMunicipalHolidays: mocks.holidays }));
-vi.mock("../service", () => ({ getEscala: mocks.get, saveEscala: mocks.save }));
+vi.mock("../workspace/service", () => ({ getEscala: mocks.get, saveEscala: mocks.save }));
 vi.mock("./holiday-rest-approval.server", () => ({ changeClosedHolidayRest: mocks.change }));
 vi.mock("../access/access", async () => ({
   ...(await vi.importActual<typeof import("../access/access")>("../access/access")),

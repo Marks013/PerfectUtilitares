@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
-import type { buildEscalaSchedule, EscalaExportMode } from "@/lib/escalas/presentation";
+import type { buildEscalaSchedule, EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { EscalaAssignment, EscalaEmployee } from "@/lib/escalas/types";
 import { buttonClass } from "../controls";
 import styles from "../escalas.module.css";
