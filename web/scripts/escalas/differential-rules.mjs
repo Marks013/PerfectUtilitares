@@ -93,7 +93,8 @@ const overnightHistoryOverAbsence = input => {
  */
 const KNOWN_DIFFERENCES = {
   // O modelo exige folga vizinha em toda folga comum; o verificador só em semana completa com duas.
-  CONSECUTIVA_MAIS_ESTRITA: found => solverStricter(found, "CONSECUTIVA", "CONSECUTIVA_FRONTEIRA"),
+  // A fronteira entre períodos não entra: nela qualquer diferença deve falhar.
+  CONSECUTIVA_MAIS_ESTRITA: found => solverStricter(found, "CONSECUTIVA"),
   // Semana de 13 a 19/12 com seis dias de 8h24: o verificador aceita com aviso; o modelo nunca a monta.
   TRANSICAO_DEZEMBRO_COM_EXCEDENTE: found =>
     found.warnings.includes("DECEMBER_TRANSITION_EXTRA_HOURS") && solverStricter(found, "SEMANA_CARGA_EXATA", "SEMANA_CARGA_MAXIMA"),

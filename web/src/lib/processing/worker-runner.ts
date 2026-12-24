@@ -4,12 +4,7 @@ import { ProcessingWorkerError, reviveTaskFailure, type TaskReply } from "./task
 import type { ProcessingTaskInput, ProcessingTaskName, ProcessingTaskOutput } from "./tasks";
 
 export const PROCESSING_LIMITS = {
-  /**
-   * Uma thread por faixa: o Reajuste, que é o que mais usa memória, não segura a Jornada e a Unimed,
-   * e duas tarefas grandes dele não se somam dentro do limite do contêiner (2 GiB).
-   */
-  concurrencyPerLane: 1,
-  /** Pedidos que aguardam vaga em cada faixa; além disso a falha é imediata. */
+  /** Pedidos que aguardam vaga em cada fila; além disso a falha é imediata. */
   queue: 8,
   /** Prazo total, contando a espera por vaga. */
   timeoutMs: 180_000,
@@ -18,36 +13,42 @@ export const PROCESSING_LIMITS = {
 };
 
 type Limits = Partial<Pick<typeof PROCESSING_LIMITS, "timeoutMs" | "maxOldGenerationSizeMb">>;
-type Lane = { active: number; waiting: Array<() => void> };
+type Queue = Array<() => void>;
 
-const reajusteLane: Lane = { active: 0, waiting: [] };
-const generalLane: Lane = { active: 0, waiting: [] };
+/**
+ * Uma thread por vez no processo: duas com o teto de memória acima passariam do limite
+ * do contêiner (2 GiB). A fila da Jornada, aberta ao público, é separada e atendida
+ * depois, para não recusar nem atrasar quem tem login.
+ */
+let running = false;
+const signedInQueue: Queue = [];
+const publicQueue: Queue = [];
 
-function acquireSlot(lane: Lane, deadline: AbortSignal) {
-  if (lane.active < PROCESSING_LIMITS.concurrencyPerLane) {
-    lane.active += 1;
+function acquireSlot(queue: Queue, deadline: AbortSignal) {
+  if (!running) {
+    running = true;
     return Promise.resolve();
   }
-  if (lane.waiting.length >= PROCESSING_LIMITS.queue) return Promise.reject(new ProcessingWorkerError("busy"));
+  if (queue.length >= PROCESSING_LIMITS.queue) return Promise.reject(new ProcessingWorkerError("busy"));
   return new Promise<void>((resolve, reject) => {
     const grant = () => {
       deadline.removeEventListener("abort", expire);
       resolve();
     };
     const expire = () => {
-      lane.waiting.splice(lane.waiting.indexOf(grant), 1);
+      queue.splice(queue.indexOf(grant), 1);
       reject(new ProcessingWorkerError("timeout"));
     };
-    lane.waiting.push(grant);
+    queue.push(grant);
     deadline.addEventListener("abort", expire, { once: true });
   });
 }
 
-function releaseSlot(lane: Lane) {
+function releaseSlot() {
   // A vaga passa direto para o próximo da fila.
-  const next = lane.waiting.shift();
+  const next = signedInQueue.shift() ?? publicQueue.shift();
   if (next) next();
-  else lane.active -= 1;
+  else running = false;
 }
 
 /** A thread não recebe banco, tokens nem segredos: só o que o processamento consulta. */
@@ -106,14 +107,14 @@ export async function runInWorker<Name extends ProcessingTaskName>(
 ): Promise<ProcessingTaskOutput<Name>> {
   const { timeoutMs, maxOldGenerationSizeMb } = { ...PROCESSING_LIMITS, ...limits };
   const deadline = AbortSignal.timeout(timeoutMs);
-  const lane = task.startsWith("salary-") ? reajusteLane : generalLane;
+  const queue = task === "jornada-batch" ? publicQueue : signedInQueue;
   let reply: TaskReply;
   try {
-    await acquireSlot(lane, deadline);
+    await acquireSlot(queue, deadline);
     try {
       reply = await runThread(task, input, deadline, maxOldGenerationSizeMb);
     } finally {
-      releaseSlot(lane);
+      releaseSlot();
     }
   } catch (error) {
     // Só o motivo: a mensagem original poderia citar o conteúdo processado.

@@ -35,6 +35,11 @@ export async function GET(request: Request) {
   }
 }
 
+/** As alterações mudaram para as rotas vizinhas; uma aba aberta antes da atualização ainda publica aqui. */
+export function POST() {
+  return jsonError(410, "ESCALA_PAGE_OUTDATED", "O sistema foi atualizado. Recarregue a página para continuar.");
+}
+
 export function PATCH() {
   return methodNotAllowed(["GET", "DELETE"]);
 }

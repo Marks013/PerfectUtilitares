@@ -10,7 +10,7 @@ vi.mock("react", async original => ({
   useState: () => [ui.state, (next: unknown) => (ui.state = next)],
 }));
 
-type Importer = ReactElement<{ onImported(applied: AppliedWorkbook): void }>;
+type Importer = ReactElement<{ onImported(applied: AppliedWorkbook | undefined): void }>;
 
 function render(revision: number) {
   const tree = ScheduleWorkbookArea({ workspace: { id: "draft", revision }, disabled: false, onApplied: () => true });

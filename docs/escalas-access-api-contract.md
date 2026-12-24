@@ -42,7 +42,7 @@ As ações existentes são preservadas para o administrador. `GET` e `DELETE` co
 | `/api/escalas/publicacao` | PUBLISH, REOPEN_PUBLICATION |
 | `/api/escalas/sincronizacao` | PREVIEW_WORKFORCE_SYNC, KEEP_WORKFORCE_DRAFT, SYNC_WORKFORCE |
 
-`POST /api/escalas` deixou de existir (405): uma aba aberta antes da publicação precisa ser recarregada. As ações acrescentadas pelo acesso nominal são:
+`POST /api/escalas` não executa ação: responde 410 `ESCALA_PAGE_OUTDATED` pedindo para recarregar, para quem deixou a aba aberta antes da publicação. As ações acrescentadas pelo acesso nominal são:
 
 | Ação | Campos além de action | Resultado |
 | --- | --- | --- |

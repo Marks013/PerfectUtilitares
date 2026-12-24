@@ -40,7 +40,8 @@ export type ScheduleWorkbookImportProps = {
   disabled: boolean;
   onApplied: (saved: EscalaWorkspace) => boolean;
   active?: boolean;
-  onImported?: (applied: AppliedWorkbook) => void;
+  /** Recebe o que foi aplicado; `undefined` quando outra conferência começa. */
+  onImported?: (applied: AppliedWorkbook | undefined) => void;
 };
 
 export type AppliedWorkbook = { revision: number; leftOut: string[] };
@@ -169,6 +170,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       request.current = attempt;
       setError(undefined);
       setPending(action);
+      onImported?.(undefined);
       let timeout: ReturnType<typeof setTimeout> | undefined;
       if (action === "PREVIEW") {
         recentReviews.current = [...recentReviews.current.filter(time => Date.now() - time < REVIEW_WINDOW_MS), Date.now()];

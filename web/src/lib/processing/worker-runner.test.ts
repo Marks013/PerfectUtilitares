@@ -216,16 +216,21 @@ describe("processamento em worker (thread real)", () => {
     expect(csv).toMatchObject({ code: "UNIMED_INVOICE_FILES_INVALID", message: expect.stringContaining("colunas obrigatórias") });
   });
 
-  it("limita as threads simultâneas e a fila, sem o Reajuste segurar as demais", async () => {
+  it("roda uma thread por vez, para os limites de memória não se somarem no contêiner", async () => {
     worker.source = 'const { parentPort } = require("node:worker_threads"); setTimeout(() => parentPort.postMessage({ ok: true, value: 1 }), 30);';
-    const { concurrencyPerLane, queue } = PROCESSING_LIMITS;
-    const pending = Array.from({ length: concurrencyPerLane + queue + 1 }, () => runInWorker("jornada-batch", jornada("json")));
-    const salary = runInWorker("salary-revision-analysis", { name: "a.xlsx", bytes: Buffer.from("a"), fileHash: "a" });
+    const { queue } = PROCESSING_LIMITS;
+    const order: string[] = [];
+    const run = (label: string, task: Promise<unknown>) => task.then(() => order.push(label));
+    const pending = Array.from({ length: 1 + queue + 1 }, () => run("jornada", runInWorker("jornada-batch", jornada("json"))));
+    const salary = run("reajuste", runInWorker("salary-revision-analysis", { name: "a.xlsx", bytes: Buffer.from("a"), fileHash: "a" }));
     const settled = await Promise.allSettled(pending);
-    expect(settled.filter(item => item.status === "fulfilled")).toHaveLength(concurrencyPerLane + queue);
+    await salary;
+
+    expect(settled.filter(item => item.status === "fulfilled")).toHaveLength(1 + queue);
     expect(settled.at(-1)).toMatchObject({ status: "rejected", reason: { name: "ProcessingWorkerError", reason: "busy" } });
-    await expect(salary).resolves.toBe(1);
-    expect(worker.peak).toBe(2);
+    expect(worker.peak).toBe(1);
+    // A Jornada é aberta ao público: a fila dela cheia não recusa nem atrasa quem tem login.
+    expect(order.indexOf("reajuste")).toBe(1);
   });
 
   it.each([
@@ -237,7 +242,7 @@ describe("processamento em worker (thread real)", () => {
   ] as const)("encerra a thread e libera a vaga em caso de %s", async (reason, source, limits) => {
     console.error = vi.fn();
     worker.source = source;
-    for (let attempt = 0; attempt <= PROCESSING_LIMITS.concurrencyPerLane; attempt += 1) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       const error = await runInWorker("jornada-batch", jornada("json"), limits).catch((thrown: unknown) => thrown);
       expect(error).toBeInstanceOf(ProcessingWorkerError);
       expect(error).toMatchObject({ reason });

@@ -8,7 +8,7 @@ import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOve
 import { EscalaSolverError } from "@/lib/escalas/solver/solver-client";
 import { RestOnlyClockRequired } from "@/lib/escalas/rest/rest-only-clock-error";
 import { WorkforceDraftConflict } from "@/lib/escalas/workforce/workforce-conflict";
-import { DELETE, GET, PATCH } from "./route";
+import { DELETE, GET, PATCH, POST as outdatedPost } from "./route";
 import { postEscalaCommand as POST } from "@/test/escalas-command-post";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 
@@ -1314,6 +1314,15 @@ describe("/api/escalas", () => {
     expect(generation.headers.get("Retry-After")).toBe("73");
     expect(mocks.generate).not.toHaveBeenCalled();
     expect(PATCH().headers.get("allow")).toBe("GET, DELETE");
+  });
+
+  it("diz à aba aberta antes da atualização para recarregar, sem executar nada", async () => {
+    const response = await outdatedPost();
+    expect(response.status).toBe(410);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "ESCALA_PAGE_OUTDATED", message: "O sistema foi atualizado. Recarregue a página para continuar." },
+    });
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 });
 
