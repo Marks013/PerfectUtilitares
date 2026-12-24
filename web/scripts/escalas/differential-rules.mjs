@@ -27,7 +27,7 @@ export const RULE_CODES = {
   FOLGA_FIXA: ["FIXED_OFF"],
   FERIADO_DEZEMBRO: ["FERIADO_DEZEMBRO"],
   FERIADO_ABERTO_SEM_FOLGA: ["HOLIDAY_REST"],
-  BLOQUEIO: ["PRESERVACAO_LOCK_CHANGED", "HOURS_ONLY_CHANGED"],
+  BLOQUEIO: ["PRESERVACAO_LOCK_CHANGED", "HOURS_ONLY_CHANGED", "SELECAO_MANUAL", "REST_ONLY_CHANGED"],
   FDS_FIXO_DIAS: ["FIVE_BY_TWO", "WORK_STREAK"],
   FDS_FIXO_CARGA: ["WEEKLY_MINUTES"],
   TRANSICAO_UMA_FOLGA: WEEK_COUNT,
@@ -65,20 +65,40 @@ export const RULE_CODES = {
 /** Restrições auxiliares do modelo (variáveis de apoio à otimização), sem regra própria. */
 const AUXILIARY = new Set(["AUXILIAR", "ABSENCE_AUX", "FIM_DE_SEMANA_AUX", "GUARDA_OTIMIZACAO"]);
 
+const only = (values, ...allowed) => values.length > 0 && values.every(value => allowed.includes(value));
+/** O modelo recusa (só por estas regras) e o verificador aceita. */
+const solverStricter = ({ roster, codes }, ...rules) => !roster.accepted && !codes.length && only(roster.rules, ...rules);
+/** O modelo aceita e o verificador recusa (só por estes códigos). */
+const verifierStricter = ({ roster, codes }, ...allowed) => roster.accepted && only(codes, ...allowed);
+const fixedWeekend = input => input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
+const approvedHolidayRest = input =>
+  [...input.assignments, ...input.employees.flatMap(person => [...(person.planningHistory ?? []), ...(person.planningFuture ?? [])])].some(
+    day => day.holidayRestApproved,
+  );
+
 /**
- * Diferenças conhecidas, cada uma num único sentido. Qualquer outra faz o teste falhar.
- * Estão descritas em linguagem simples no relatório da auditoria (linha 83).
+ * Diferenças conhecidas, cada uma num único sentido e com condição estreita. Qualquer outra faz o
+ * teste falhar. Todas dependem de decisão do dono; estão em linguagem simples no relatório (linha 83).
  */
 export const KNOWN_DIFFERENCES = {
   // O modelo exige folga vizinha em toda folga comum; o verificador só em semana completa com duas.
-  CONSECUTIVA_MAIS_ESTRITA: ({ roster, codes }) =>
-    !roster.accepted && !codes.length && roster.rules.every(rule => rule === "CONSECUTIVA" || rule === "CONSECUTIVA_FRONTEIRA"),
+  CONSECUTIVA_MAIS_ESTRITA: found => solverStricter(found, "CONSECUTIVA", "CONSECUTIVA_FRONTEIRA"),
   // Semana de 13 a 19/12 com seis dias de 8h24: o verificador aceita com aviso; o modelo nunca a monta.
-  TRANSICAO_DEZEMBRO_COM_EXCEDENTE: ({ roster, codes, warnings }) =>
-    !roster.accepted &&
-    !codes.length &&
-    warnings.includes("DECEMBER_TRANSITION_EXTRA_HOURS") &&
-    roster.rules.every(rule => rule === "SEMANA_CARGA_EXATA" || rule === "SEMANA_CARGA_MAXIMA"),
+  TRANSICAO_DEZEMBRO_COM_EXCEDENTE: found =>
+    found.warnings.includes("DECEMBER_TRANSITION_EXTRA_HOURS") && solverStricter(found, "SEMANA_CARGA_EXATA", "SEMANA_CARGA_MAXIMA"),
+  // Folga aprovada no feriado em semana que cruza o período: o verificador aceita uma folga a mais.
+  FOLGA_A_MAIS_DE_FERIADO_APROVADO: found =>
+    approvedHolidayRest(found.record.input) &&
+    found.warnings.includes("HOLIDAY_WEEK") &&
+    solverStricter(found, "SEMANA_DIAS_TRABALHO", "SEMANA_FOLGAS", "SEMANA_CARGA_EXATA"),
+  // Três folgas na virada do mês: o período mensal corta a semana no dia 1 só para o verificador.
+  TRES_FOLGAS_NA_VIRADA_DO_MES: found =>
+    found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
+  // Contrato acima do limite semanal cadastrado: o modelo monta dentro do limite; o verificador recusa o cadastro.
+  CONTRATO_ACIMA_DO_LIMITE: found => verifierStricter(found, "CONTRACT_LIMIT"),
+  // Fim de semana fixo com folga aprovada em feriado: o verificador cobra a carga inteira em quatro dias.
+  FIM_DE_SEMANA_FIXO_COM_FERIADO_APROVADO: found =>
+    fixedWeekend(found.record.input) && approvedHolidayRest(found.record.input) && verifierStricter(found, "FIVE_BY_TWO", "WEEKLY_MINUTES"),
 };
 
 /**
@@ -97,8 +117,11 @@ export function createTally() {
 function add(tally, kind, record, roster, codes, detail) {
   const key = JSON.stringify([kind, detail ?? [roster.accepted, roster.rules, codes]]);
   const group = tally.groups.get(key);
-  if (group) group.count++;
-  else tally.groups.set(key, { kind, detail, solverOk: roster.accepted, rules: roster.rules, codes, count: 1, seed: record.seed, source: roster.source });
+  if (group) {
+    group.count++;
+    if (group.seeds.length < 20 && !group.seeds.includes(record.seed)) group.seeds.push(record.seed);
+  } else
+    tally.groups.set(key, { kind, detail, solverOk: roster.accepted, rules: roster.rules, codes, count: 1, seeds: [record.seed], source: roster.source });
 }
 
 export function compareRoster(tally, record, roster, codes, warnings) {

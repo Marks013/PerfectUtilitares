@@ -85,7 +85,8 @@ function verify(context, assignments) {
   } catch {
     codes.add(trace.reason === "RULES_INVALID" ? "SELECAO_MANUAL" : `PRESERVACAO_${trace.reason}`);
   }
-  const proposal = { ...context.parsed, assignments: result.assignments };
+  // Como o serviço monta a proposta antes da validação final.
+  const proposal = { ...context.parsed, needsRegeneration: false, assignments: result.assignments };
   const validation = validateEscalaProposal(proposal, context.restProtection);
   const warnings = new Set();
   for (const issue of validation.issues)

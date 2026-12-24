@@ -806,6 +806,11 @@ def instance(seed):
         for person in data["employees"]:
             person.update(offMode="FIXED", fixedOffDays=[5, 6],
                           fixedRestSlots=[{"enabled": True, "weekday": weekday} for weekday in (5, 6)])
+    if mode == "HOURS_ONLY" and (policy.get("planningProfile") or not any(
+            item["kind"] in ("WORK", "DUTY", "OFF") for item in data["assignments"])):
+        # Só entrada depende de horários que a preparação deriva (mesma saída e intervalo), e
+        # sem nenhum dia salvo o serviço só confere referências, sem chamar o processador.
+        data["generationMode"] = "DAYS_AND_HOURS"
     if data["branchCode"] == "02" and version >= 3:
         data["demands"] = [item for item in data["demands"]
                            if not (item.get("estimated") and item["date"] in policy["closedDates"])]
