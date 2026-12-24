@@ -4,7 +4,6 @@
  * com o Prisma 7 e devem continuar iguais depois de cada conversão.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import { disposableDatabaseUrl, jsonRequest, openSql } from "./db-test-support";
 
 const actor = vi.hoisted(() => ({ id: "characterization-admin" }));
@@ -19,6 +18,7 @@ import { readFeriasSnapshot } from "@/lib/ferias/repository";
 import { createReajusteModuleSession, encodeReajusteSessionCookie, verifyReajusteModuleSessionCookie } from "@/lib/reajuste-salarial/access-session";
 import { recordUserUsage } from "@/lib/usage/record";
 import { getUsageDate } from "@/lib/usage/period";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const TENANT = "char-tenant";
 const INVITE_EMAIL = "convite@characterization.invalid";
@@ -83,7 +83,7 @@ describe("identificadores e unicidade", () => {
     const created = await createCode(jsonRequest("/api/jornada/codigos", { horariosOriginal: HORARIOS, codigo: "0987" }));
     const body = (await created.json()) as { id: string };
     expect(created.status).toBe(201);
-    expect(z.cuid().safeParse(body.id).success).toBe(true);
+    expect(cuidV1().safeParse(body.id).success).toBe(true);
     const audit = await sql.rows(`SELECT "userId", "action", "metadata" FROM "AuditLog" WHERE "entity" = 'CodigoJornada' AND "entityId" = $1`, [body.id]);
     expect(audit).toEqual([{ userId: actor.id, action: "CREATE", metadata: expect.objectContaining({ horariosOriginal: HORARIOS }) }]);
 
@@ -151,7 +151,7 @@ describe("datas e somas", () => {
         createdUtc: true,
       },
     ]);
-    expect(z.cuid().safeParse(rows[0]!.id).success).toBe(true);
+    expect(cuidV1().safeParse(rows[0]!.id).success).toBe(true);
   });
 });
 

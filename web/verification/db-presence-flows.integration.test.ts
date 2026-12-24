@@ -3,7 +3,6 @@
  * com o Prisma 7 e devem continuar iguais depois da conversão.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import { DAY, call, params, json, presenceFixture } from "./db-presence-support";
 
 const actor = vi.hoisted(() => ({ id: "presence-flow-admin", tenantId: "presence-flow-tenant" }));
@@ -22,11 +21,11 @@ import { deliverPresenceInvitations, processDuePresenceReminders, retryDuePresen
 import { updatePresenceConfirmation } from "@/lib/presence/mutations";
 import { cleanupPresenceData } from "@/lib/presence/retention";
 import { recordPresenceResendEvent } from "@/lib/presence/webhook";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const fixture = presenceFixture(actor);
 const { one, total, createEvent, createGuest } = fixture;
 const sql = { rows: fixture.rows };
-const cuidV1 = z.cuid();
 
 beforeAll(() => fixture.setup());
 afterAll(() => fixture.teardown());
@@ -52,7 +51,7 @@ describe("entregas, lembretes e webhooks", () => {
     expect(racing.flatMap(result => (result.kind === "OK" ? result.results : [])).filter(result => result.guestId === ana.id)).toHaveLength(2);
     expect(await total("PresenceDelivery", `"eventId" = $1`, [event.id])).toBe(1);
     const delivery = await deliveryOf(ana.id);
-    expect(cuidV1.safeParse(delivery.id).success).toBe(true);
+    expect(cuidV1().safeParse(delivery.id).success).toBe(true);
     expect(delivery).toMatchObject({ status: "DELIVERED", attemptCount: 1, providerMessageId: "presence-message-1", providerStatus: "delivered", kind: "INVITATION" });
     expect(await one(`SELECT "deliveredAt"::text AS delivered FROM "PresenceDelivery" WHERE "id" = $1`, [delivery.id])).toEqual({ delivered: "2026-08-13 12:00:00" });
     expect(await one(`SELECT "accessVersion" FROM "PresenceGuest" WHERE "id" = $1`, [ana.id])).toEqual({ accessVersion: 2 });

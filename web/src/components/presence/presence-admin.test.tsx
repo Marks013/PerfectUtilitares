@@ -16,19 +16,19 @@ describe("presence admin loading", () => {
     let limit = 50;
     read.mockImplementation(async () => many(limit + 1));
     const queries = client();
-    const first = await queries.fetchQuery(eventListOptions(() => limit));
+    const first = await queries.query(eventListOptions(() => limit));
     expect(read).toHaveBeenLastCalledWith(`${endpoint}?limit=51`, expect.anything());
     expect(first).toMatchObject({ more: true });
     expect(first.events).toHaveLength(50);
     queries.clear();
     limit = 999;
-    expect(await queries.fetchQuery(eventListOptions(() => limit))).toMatchObject({ more: false });
+    expect(await queries.query(eventListOptions(() => limit))).toMatchObject({ more: false });
     expect(read).toHaveBeenLastCalledWith(`${endpoint}?limit=1000`, expect.anything());
   });
 
   it("refuses an answer that belongs to another event", async () => {
     read.mockResolvedValue(Response.json(summary("B")));
-    await expect(client().fetchQuery({ ...eventDetailOptions("A"), retry: false })).rejects.toThrow("Não foi possível carregar o evento selecionado.");
+    await expect(client().query({ ...eventDetailOptions("A"), retry: false })).rejects.toThrow("Não foi possível carregar o evento selecionado.");
   });
 
   it("cancels a slow background read when a change asks for fresh data", async () => {

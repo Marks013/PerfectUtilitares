@@ -1,10 +1,11 @@
 import nodemailer, { type Transporter } from "@perfectutilitares/smtp";
 import { applicationTimeZone, periodGreeting } from "@/lib/email/greeting";
-import { escapeHtml, formatCpf } from "@/lib/email/html";
+import { escapeHtml } from "@/lib/email/html";
 import { and, createId, db, or } from "@/lib/db";
 import { isUniqueViolation } from "@/lib/db-errors";
 import { timestampParam } from "@/lib/db-sql";
 import { fromDbList, toDateOnly } from "@/lib/db-values";
+import { formatCompleteCpf } from "@/lib/tax-id";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
 import { EMAIL_PENDING_TIMEOUT_MS, UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED, UNIMED_EMAIL_RECONCILED_NOT_DELIVERED } from "@/lib/unimed/email-reconciliation";
 import { smtpFailureCode, smtpRejectedForSure, type SmtpErrorLike } from "@/lib/unimed/email-smtp-errors";
@@ -65,7 +66,7 @@ export function buildUnimedEmailHtml(name: string, cpf: string, now = new Date()
       <p>Solicitamos a planilha de coparticipação do titular identificado abaixo para a rescisão.</p>
       <p>
         <strong>Titular:</strong> ${escapeHtml(name)}<br />
-        <strong>CPF:</strong> ${escapeHtml(formatCpf(cpf))}
+        <strong>CPF:</strong> ${escapeHtml(formatCompleteCpf(cpf) ?? cpf)}
       </p>
       <br /><br />
       <p><strong>Att.</strong><br />

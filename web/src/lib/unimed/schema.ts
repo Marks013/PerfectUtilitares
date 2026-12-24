@@ -57,7 +57,7 @@ export const unimedDocumentRequestSchema = z
       .array(z.string().trim().min(8).max(64))
       .max(6)
       .refine(ids => new Set(ids).size === ids.length, {
-        message: "Não repita dependentes no mesmo documento.",
+        error: "Não repita dependentes no mesmo documento.",
       }),
     manualDependents: z.array(manualDocumentDependentSchema).max(6).default([]),
     reasonCode: z.number().int().min(1).max(9_999),
@@ -106,11 +106,11 @@ export const unimedCalculationInputSchema = z
       .optional(),
   })
   .refine(input => !input.nextCompetency || input.nextCompetency.dependents.length === input.dependents.length, {
-    message: "A próxima competência deve conter os mesmos beneficiários selecionados.",
+    error: "A próxima competência deve conter os mesmos beneficiários selecionados.",
     path: ["nextCompetency", "dependents"],
   })
   .refine(input => input.planEnrollmentDate <= input.exclusionDate, {
-    message: "A inclusão no plano não pode ocorrer após a exclusão.",
+    error: "A inclusão no plano não pode ocorrer após a exclusão.",
     path: ["planEnrollmentDate"],
   })
   .superRefine((input, context) => {

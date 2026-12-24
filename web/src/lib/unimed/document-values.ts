@@ -1,10 +1,5 @@
+import { formatCompleteCpf } from "@/lib/tax-id";
 import { UnimedDocumentError, type BeneficiaryDocumentData, type GeneratedDocumentKind, type MergeValues } from "./document-core";
-
-function formatCpf(value: string | null) {
-  const digits = value?.replace(/\D/g, "") ?? "";
-  if (digits.length !== 11) return "";
-  return digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
-}
 
 function formatCnpj(value: string | null) {
   const digits = value?.replace(/\D/g, "") ?? "";
@@ -13,7 +8,7 @@ function formatCnpj(value: string | null) {
 }
 
 function requireCpf(value: string | null) {
-  const formatted = formatCpf(value);
+  const formatted = formatCompleteCpf(value);
   if (!formatted) {
     throw new UnimedDocumentError("UNIMED_DOCUMENT_CPF_REQUIRED", 422);
   }

@@ -54,6 +54,13 @@ describe("lista da conferência", () => {
     expect(table.html).toContain("Fora &lt;Escala&gt;");
   });
 
+  it("escapa aspas e apóstrofos como o restante do sistema", () => {
+    const [row] = sample([issue("WORK_STREAK", "a", "2026-12-14")]);
+    const table = listTable([{ ...row, problem: { ...row.problem, message: `"A" & 'B'` } }]);
+    expect(table.html).toContain("&quot;A&quot; &amp; &#039;B&#039;");
+    expect(table.text).toContain(`"A" & 'B'`);
+  });
+
   it("leva à grade da pessoa no primeiro dia afetado, ou no anterior ao afastamento", () => {
     const [streak] = sample([issue("WORK_STREAK", "a", "2026-12-15")]);
     expect(rowContext(streak)).toEqual({ employeeId: "a", date: "2026-12-15" });

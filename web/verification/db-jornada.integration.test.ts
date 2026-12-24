@@ -3,7 +3,6 @@
  * registradas com o Prisma 7 e devem continuar iguais com o Prisma 8.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import { disposableDatabaseUrl, jsonRequest, openSql } from "./db-test-support";
 
 const state = vi.hoisted(() => ({
@@ -39,6 +38,7 @@ import * as historyRoute from "@/app/api/jornada/historico/route";
 import * as ruleRoute from "@/app/api/jornada/regras/[id]/route";
 import * as rulesRoute from "@/app/api/jornada/regras/route";
 import { POST as validate } from "@/app/api/jornada/validar/route";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const TENANT = "j-tenant";
 const ADMIN = { id: "j-admin", role: "ADMIN", status: "ACTIVE", tenantId: TENANT };
@@ -152,7 +152,7 @@ describe("importação de códigos", () => {
       `SELECT "id", "createdAt"::text AS created, "updatedAt" > '2021-01-01' AS touched FROM "CodigoJornada" ORDER BY "codigo"`,
     );
     expect(rows[0]).toEqual({ id: "j-existing-code", created: "2020-01-01 10:00:00", touched: true });
-    expect(z.cuid().safeParse(rows[1]!.id).success).toBe(true);
+    expect(cuidV1().safeParse(rows[1]!.id).success).toBe(true);
     expect(await sql.rows(`SELECT "userId", "action", "entity", "entityId", "metadata" FROM "AuditLog" WHERE "action" = 'IMPORT'`)).toMatchInlineSnapshot(`
       [
         {
@@ -476,7 +476,7 @@ describe("validação e histórico", () => {
     );
     const single = await (await post({ horarios: "08:00 12:00" })).json();
     expect(single).toMatchObject({ valido: true, codigo: "0007", savedToHistory: true });
-    expect(z.cuid().safeParse(single.id).success).toBe(true);
+    expect(cuidV1().safeParse(single.id).success).toBe(true);
 
     const first = await (await post(pair)).json();
     expect(first.ids).toHaveLength(2);

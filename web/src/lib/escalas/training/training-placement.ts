@@ -27,10 +27,10 @@ export const trainingPlacementSchema = z
     toBranchCode: branchCode,
     ...periodFields,
   })
-  .refine(orderedPeriod, { path: ["endDate"], message: "O fim não pode ser anterior ao início." })
+  .refine(orderedPeriod, { path: ["endDate"], error: "O fim não pode ser anterior ao início." })
   .refine(item => item.fromBranchCode !== item.toBranchCode, {
     path: ["toBranchCode"],
-    message: "A filial de treinamento deve ser diferente da filial de origem.",
+    error: "A filial de treinamento deve ser diferente da filial de origem.",
   });
 
 export type TrainingPlacement = z.output<typeof trainingPlacementSchema>;

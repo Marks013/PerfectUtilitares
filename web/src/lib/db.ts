@@ -15,7 +15,7 @@ const CUID_GENERATOR_ID = "cuid1";
 
 /**
  * O Prisma 8 trata `cuid()` como cuid2, cujos IDs não começam com `c`: eles
- * reprovariam `z.cuid()` e quebrariam a volta para a versão anterior da
+ * reprovariam `cuidV1()` e quebrariam a volta para a versão anterior da
  * aplicação. O contrato é reescrito na carga para usar o gerador `cuid1`.
  */
 function withCuidV1<T>(contract: T): T {

@@ -138,6 +138,7 @@ export function useEscalasWorkspace() {
       if (unresolvedRecovery.current || !latestDirty.current || !latestWorkspace.current || !latestInput.current) return;
       saveRecovery(latestWorkspace.current, latestInput.current);
       event.preventDefault();
+      // Obsoleto, mas é o que faz Chrome e Edge anteriores ao 119 (ainda aceitos pelo Next) avisarem antes de sair.
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", preserve);

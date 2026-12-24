@@ -3,6 +3,12 @@ export function digits(value: unknown) {
   return String(value ?? "").replace(/\D/g, "");
 }
 
+/** "000.000.000-00" quando há exatamente 11 dígitos; nulo nos demais casos, que cada tela trata a seu modo. */
+export function formatCompleteCpf(value: string | null) {
+  const cpf = digits(value);
+  return cpf.length === 11 ? cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : null;
+}
+
 function hasOnlyRepeatedDigits(value: string) {
   return /^(\d)\1+$/.test(value);
 }

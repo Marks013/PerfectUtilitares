@@ -62,6 +62,7 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
     if (!edited) return;
     function warnBeforeLeaving(event: BeforeUnloadEvent) {
       event.preventDefault();
+      // Obsoleto, mas é o que faz Chrome e Edge anteriores ao 119 (ainda aceitos pelo Next) avisarem antes de sair.
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", warnBeforeLeaving);

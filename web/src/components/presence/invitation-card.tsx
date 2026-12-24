@@ -71,7 +71,7 @@ export function InvitationCard({
               alt={theme.coverPhotoId ? "" : cover.alt}
               unoptimized={Boolean(theme.coverPhotoId)}
               fill
-              priority
+              preload
               style={{ objectPosition: focus, transformOrigin: focus, transform: `scale(${(theme.zoom ?? 100) / 100})` }}
               sizes={preview ? "(max-width: 700px) 94vw, 560px" : "(max-width: 900px) 100vw, 900px"}
             />

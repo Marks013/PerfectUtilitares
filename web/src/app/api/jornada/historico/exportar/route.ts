@@ -13,6 +13,7 @@ import {
 import { and, db } from "@/lib/db";
 import { getJornadaHistoryRetentionCutoff } from "@/lib/jornada/history-retention";
 import { generateJornadaHistoryPdf } from "@/lib/jornada/pdf";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,7 @@ const requestSchema = z.object({
   entries: z
     .array(
       z.object({
-        ids: z.array(z.cuid()).min(1).max(4),
+        ids: z.array(cuidV1()).min(1).max(4),
         nome: z.string().trim().min(1).max(120),
         matricula: z.string().trim().max(60).optional().default(""),
         dataAlteracao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

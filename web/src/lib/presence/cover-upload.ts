@@ -1,7 +1,7 @@
 import sharp from "sharp";
-import { z } from "zod";
 import { boundedRequestBody, RequestBodyReadError } from "@/lib/api/bounded-body";
 import { jsonError, requireContentType, requireMaxContentLength } from "@/lib/api/security";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -10,7 +10,7 @@ const MAX_INPUT_EDGE = 12_000;
 const MAX_OUTPUT_EDGE = 1920;
 const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const COVER_ID = z.cuid().max(40);
+const COVER_ID = cuidV1().max(40);
 
 const privateHeaders = {
   "Cache-Control": "private, no-store",

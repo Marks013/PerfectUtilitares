@@ -27,6 +27,8 @@ describe("Unimed Excel device authentication", () => {
     expect(generated.tokenHash).not.toContain(generated.token);
     expect(generated.tokenPrefix).toMatch(/^pu_unimed_.+\.\.\.$/);
     expect(generated.tokenHash === legacyHash(generated.token)).toBe(scope === "FULL");
+    // Os tokens já gravados no banco dependem exatamente desta forma.
+    expect(generated.tokenHash).toBe(legacyHash(scope === "CALCULATION" ? `unimed-excel:calculation:v1\0${generated.token}` : generated.token));
   });
 
   it("rejects malformed bearer credentials without querying the database", async () => {

@@ -40,7 +40,7 @@ afterEach(() => fetchMock.mockReset());
 describe("beneficiary search", () => {
   it("asks for the trimmed text on the reference date and returns holders with their pricing", async () => {
     fetchMock.mockResolvedValue(Response.json({ beneficiaries: [beneficiary], pricingContext }));
-    const found = await new QueryClient().fetchQuery(beneficiarySearchOptions(" 5 ", pricingContext.referenceDate));
+    const found = await new QueryClient().query(beneficiarySearchOptions(" 5 ", pricingContext.referenceDate));
     expect(fetchMock).toHaveBeenCalledWith("/api/unimed/beneficiaries?q=5&referenceDate=2026-08-04", { cache: "no-store", signal: expect.any(AbortSignal) });
     expect(found).toEqual({ beneficiaries: [beneficiary], pricingContext });
   });
@@ -73,6 +73,6 @@ describe("beneficiary search", () => {
     [new Response("<html>"), "Não foi possível pesquisar beneficiários. Tente novamente."],
   ])("explains a refused or unreadable answer", async (response, message) => {
     fetchMock.mockResolvedValue(response);
-    await expect(new QueryClient().fetchQuery(beneficiarySearchOptions("Al"))).rejects.toThrow(message);
+    await expect(new QueryClient().query(beneficiarySearchOptions("Al"))).rejects.toThrow(message);
   });
 });

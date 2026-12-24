@@ -3,7 +3,6 @@
  * com o Prisma 7 e devem continuar iguais depois da conversão.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import { openSql } from "./db-test-support";
 import { DAY, ORIGIN, startsAt, deadline, stamp, call, params, json, presenceFixture } from "./db-presence-support";
 
@@ -40,11 +39,11 @@ import { releasePresenceGift, reservePresenceGift, updatePresenceConfirmation } 
 import { resolvePresenceSession } from "@/lib/presence/session";
 import { readPresenceState } from "@/lib/presence/state";
 import { getPresenceCookieName, hashPresenceSecret } from "@/lib/presence/tokens";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const fixture = presenceFixture(actor);
 const { one, total, createEvent, createGuest, createGift, revision } = fixture;
 const sql = { rows: fixture.rows };
-const cuidV1 = z.cuid();
 
 beforeAll(() => fixture.setup());
 afterAll(() => fixture.teardown());
@@ -71,7 +70,7 @@ describe("eventos", () => {
       confirmationDeadline: deadline.toISOString(),
       status: "PUBLISHED",
     });
-    expect(cuidV1.safeParse(created.body.id).success).toBe(true);
+    expect(cuidV1().safeParse(created.body.id).success).toBe(true);
     expect(
       await one(
         `SELECT "startsAt"::text AS starts, "retentionUntil"::text AS retention, "description", "venueName", "reminderAt", "coverPhotoId",
@@ -270,7 +269,7 @@ describe("modelos e capas", () => {
   it("limita capas sem uso mesmo com envios simultâneos e devolve os mesmos bytes", async () => {
     const first = await uploadCover();
     expect(first.status).toBe(201);
-    expect(cuidV1.safeParse(first.body.id).success).toBe(true);
+    expect(cuidV1().safeParse(first.body.id).success).toBe(true);
     await sql.rows(
       `INSERT INTO "PresenceCoverPhoto" ("id","tenantId","bytes") SELECT 'presence-cover-' || n, $1, '\\x00'::bytea FROM generate_series(1, 21) AS n`,
       [actor.tenantId],

@@ -29,7 +29,7 @@ const passwordSchema = z
   })
   .refine(value => value.newPassword === value.confirmPassword, {
     path: ["confirmPassword"],
-    message: "As senhas não conferem. Digite a mesma senha nos dois campos.",
+    error: "As senhas não conferem. Digite a mesma senha nos dois campos.",
   });
 
 type ProfileValues = z.infer<typeof profileSchema>;
@@ -93,7 +93,7 @@ export function AccountProfilePanel({ name, email, role }: { name: string; email
     onSuccess() {
       passwordForm.reset();
       // A troca de senha encerra a sessão no servidor; sem isto, a próxima ação falharia sem explicação.
-      void signOut({ callbackUrl: "/login" });
+      void signOut({ redirectTo: "/login" });
     },
   });
 
