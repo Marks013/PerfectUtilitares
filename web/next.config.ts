@@ -60,7 +60,6 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: [
     "@perfectutilitares/smtp",
-    "archiver",
     "pdfjs-dist",
     "pdfkit",
     "pg",

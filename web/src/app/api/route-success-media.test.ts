@@ -165,25 +165,6 @@ vi.mock("sharp", () => ({
     metadata: async () => ({ format: "jpeg", width: 1, height: 1 }),
   }),
 }));
-vi.mock("archiver", async () => {
-  const { EventEmitter } = await import("node:events");
-  class ZipArchive extends EventEmitter {
-    destination?: { end: (value: Buffer) => void };
-    append(source: import("node:stream").Readable) {
-      source.resume();
-      source.once("end", () => this.emit("entry"));
-    }
-    pipe(destination: { end: (value: Buffer) => void }) {
-      this.destination = destination;
-      return destination;
-    }
-    async finalize() {
-      this.destination?.end(Buffer.from("zip-data"));
-    }
-  }
-  return { default: () => new ZipArchive(), ZipArchive };
-});
-
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 import { POST as processPhotoBatch } from "@/app/api/fotos/lote/route";
