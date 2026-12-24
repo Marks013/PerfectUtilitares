@@ -76,6 +76,17 @@ const approvedHolidayRest = input =>
     day => day.holidayRestApproved,
   );
 
+/** Histórico com turno que vira o dia sobre um afastamento salvo: conflito dos dados de entrada. */
+const overnightHistoryOverAbsence = input => {
+  const overnight = new Set(input.shifts.filter(shift => shift.segments.at(-1).end > 1440).map(shift => shift.id));
+  const absent = new Set(input.assignments.filter(day => day.kind === "ABSENCE").map(day => `${day.employeeId}\0${day.date}`));
+  return input.employees.some(person =>
+    [...(person.planningHistory ?? []), ...person.history].some(
+      day => overnight.has(day.shiftId) && absent.has(`${person.id}\0${new Date(Date.parse(day.date) + 86_400_000).toISOString().slice(0, 10)}`),
+    ),
+  );
+};
+
 /**
  * Diferenças conhecidas, cada uma num único sentido e com condição estreita. Qualquer outra faz o
  * teste falhar. Todas dependem de decisão do dono; estão em linguagem simples no relatório (linha 83).
@@ -94,6 +105,11 @@ const KNOWN_DIFFERENCES = {
   // Três folgas na virada do mês: o período mensal corta a semana no dia 1 só para o verificador.
   TRES_FOLGAS_NA_VIRADA_DO_MES: found =>
     found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
+  // Fora de simulação (o aplicativo sempre envia simulação), o modelo descarta o turno que o verificador só avisa.
+  COMPENSACAO_FORA_DE_SIMULACAO: found =>
+    !found.record.input.simulation && found.warnings.includes("COMPENSATION_REQUIRED") && solverStricter(found, "TURNO_COMPENSACAO"),
+  // O modelo não revê o histórico; o verificador recusa o conflito entre o turno noturno e o afastamento.
+  HISTORICO_NOTURNO_SOBRE_AFASTAMENTO: found => overnightHistoryOverAbsence(found.record.input) && verifierStricter(found, "ABSENCE_OCCUPIED"),
   // Fim de semana fixo com folga aprovada em feriado: o verificador cobra a carga inteira em quatro dias.
   FIM_DE_SEMANA_FIXO_COM_FERIADO_APROVADO: found =>
     fixedWeekend(found.record.input) && approvedHolidayRest(found.record.input) && verifierStricter(found, "FIVE_BY_TWO", "WEEKLY_MINUTES"),
