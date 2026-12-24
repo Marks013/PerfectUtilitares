@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
@@ -8,20 +7,16 @@ import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContent
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { requireReajusteAccess } from "@/lib/reajuste-salarial/access.server";
 import { reajusteDisabledResponse } from "@/lib/reajuste-salarial/feature";
-import { buildIntegratedAdvanceSummary, parseOptionalAdvanceEventSettings } from "@/lib/reajuste-salarial/advance-events";
-import { buildEventAdjustmentReport } from "@/lib/reajuste-salarial/event-adjustments";
-import { parseSalaryEventWorkbook } from "@/lib/reajuste-salarial/event-parser";
-import type { ParsedSalaryEventFile } from "@/lib/reajuste-salarial/event-adjustment-types";
+import { processingStageOf } from "@/lib/processing/task-errors";
+import { runInWorker } from "@/lib/processing/worker-runner";
+import { parseOptionalAdvanceEventSettings } from "@/lib/reajuste-salarial/advance-events";
 import { parseCompetencyFileName, sortAndValidateCompetencies } from "@/lib/reajuste-salarial/competency";
-import { consolidateSalaryAdvanceFiles } from "@/lib/reajuste-salarial/consolidator";
 import { SalaryAdjustmentError } from "@/lib/reajuste-salarial/errors";
 import {
   MAX_FILE_BYTES,
   MAX_FILES,
   MAX_REQUEST_BYTES,
   MAX_TOTAL_FILE_BYTES,
-  MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,
-  MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES,
   MIN_FILES,
   RATE_LIMIT,
   RATE_WINDOW_MS,
@@ -29,11 +24,8 @@ import {
 import { parseSalaryAdvanceScopeSettings } from "@/lib/reajuste-salarial/payroll-scope";
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
 import { hasDeclaredReajusteContentLength } from "@/lib/reajuste-salarial/request-security";
-import { parseSalaryAdvanceWorkbook } from "@/lib/reajuste-salarial/parser";
-import { assertSamePayrollCompany } from "@/lib/reajuste-salarial/payroll-company";
-import { generateSalaryAdvancePdf } from "@/lib/reajuste-salarial/pdf";
 import type { SalaryAdvancePdfKind } from "@/lib/reajuste-salarial/types";
-import { prepareXlsxArchive, XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
+import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 import { recordUserUsage } from "@/lib/usage/record";
 
@@ -129,46 +121,21 @@ export async function POST(request: Request) {
       const orderedCompetencies = sortAndValidateCompetencies(withCompetency.map(item => item.competency));
       const fileByKey = new Map(withCompetency.map(item => [item.competency.key, item.file]));
 
-      stage = "parse";
-      const parsedFiles = [];
-      const eventFiles: ParsedSalaryEventFile[] = [];
-      for (const competency of orderedCompetencies) {
-        const file = fileByKey.get(competency.key);
-        if (!file) continue;
-        // Entre um arquivo e outro o servidor atende as demais requisições.
-        await yieldToEventLoop();
-        const uploadedBytes = Buffer.from(await file.arrayBuffer());
-        const bytes = prepareXlsxArchive(uploadedBytes, {
-          strict: true,
-          maxEntryUncompressedBytes: MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,
-          maxTotalUncompressedBytes: MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES,
-        });
-        parsedFiles.push(await parseSalaryAdvanceWorkbook(bytes, competency, file.name));
-        if (eventSettings) eventFiles.push(await parseSalaryEventWorkbook(bytes, competency, file.name));
-      }
-
-      stage = "consolidate";
-      assertSamePayrollCompany(parsedFiles);
-      const report = consolidateSalaryAdvanceFiles(
-        parsedFiles,
-        scopeSettings.percentageBasisPoints,
-        new Date(),
-        scopeSettings.packerPercentageTenThousandths,
-        scopeSettings,
+      const files = await Promise.all(
+        orderedCompetencies.flatMap(competency => {
+          const file = fileByKey.get(competency.key);
+          return file ? [file.arrayBuffer().then(bytes => ({ name: file.name, competency, bytes: Buffer.from(bytes) }))] : [];
+        }),
       );
-      const eventReport = eventSettings
-        ? buildEventAdjustmentReport(eventFiles, eventSettings, report.generatedAt, scopeSettings.salaryScope, scopeSettings.excludeAbsentLatest)
-        : undefined;
-      if (eventReport?.issueCount) {
+      const result = await runInWorker("salary-advance-pdf", { files, scopeSettings, eventSettings, reportType });
+      if (result.status === "events-pending") {
         return jsonError(
           409,
           "REAJUSTE_EVENTS_PENDING",
           "Há pendências nos eventos 565 ou 901. Confira os valores históricos, as referências e as rubricas antes de gerar o PDF.",
         );
       }
-      if (eventReport) buildIntegratedAdvanceSummary(report, eventReport);
-      stage = "render";
-      const pdf = await generateSalaryAdvancePdf(report, eventReport, reportType);
+      const { pdf } = result;
       await recordUserUsage({
         userId: authenticatedSession?.user.id,
         module: "PDF",
@@ -198,7 +165,7 @@ export async function POST(request: Request) {
       }
       const correlationId = randomUUID();
       Sentry.captureException(new Error("Falha inesperada ao gerar antecipação salarial."), {
-        tags: { component: "salary-advance", stage, correlationId },
+        tags: { component: "salary-advance", stage: processingStageOf(error) ?? stage, correlationId },
         extra: { fileCount, totalBytes, errorType: error instanceof Error ? error.name : typeof error },
       });
       return jsonError(503, "REAJUSTE_GENERATION_FAILED", `Não foi possível gerar o PDF. Código: ${correlationId}`);

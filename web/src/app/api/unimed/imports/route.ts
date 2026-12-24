@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { readAddressWorkbook, UnimedWorkbookError } from "@/lib/unimed/workbook-processing";
 import { readMultipartBody } from "@/lib/api/multipart";
+import { runInWorker } from "@/lib/processing/worker-runner";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import {
   parseAddressRows,
-  parseBeneficiaryCsvFiles,
-  parseInvoiceCsvFiles,
   UnimedImportValidationError,
   UNIMED_IMPORT_LIMITS,
   type UnimedImportFile,
@@ -156,8 +155,10 @@ export async function POST(request: Request) {
       addressFile ? addressFile.arrayBuffer().then(Buffer.from) : Promise.resolve(null),
     ]);
 
-    const beneficiaries = beneficiaryInputs.length ? parseBeneficiaryCsvFiles(beneficiaryInputs) : undefined;
-    const invoiceItems = invoiceInputs.length ? parseInvoiceCsvFiles(invoiceInputs) : undefined;
+    const { beneficiaries, invoiceItems } =
+      beneficiaryInputs.length || invoiceInputs.length
+        ? await runInWorker("unimed-csv", { beneficiaryFiles: beneficiaryInputs, invoiceFiles: invoiceInputs })
+        : { beneficiaries: undefined, invoiceItems: undefined };
     let addresses: ReturnType<typeof parseAddressRows> | undefined;
     if (addressFile && addressBytes) {
       const rows = await readAddressWorkbook(addressBytes, request.signal);

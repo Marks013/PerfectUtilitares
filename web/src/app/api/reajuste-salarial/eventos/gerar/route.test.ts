@@ -5,6 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { eventRequest, presenceEventRequest } from "@/lib/reajuste-salarial/event-adjustment-test-support";
 import { recordUserUsage } from "@/lib/usage/record";
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "./route";
 
 beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));

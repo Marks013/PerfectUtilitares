@@ -41,6 +41,7 @@ vi.mock("@/lib/system/resource-capacity", () => ({
   getRequestContentLength: vi.fn(() => 0),
 }));
 
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "@/app/api/jornada/validar-lote/route";
 import { DEFAULT_JORNADA_RULES } from "@/lib/jornada/default-rules";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";

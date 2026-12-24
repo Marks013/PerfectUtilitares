@@ -5,22 +5,15 @@ import { auth } from "@/auth";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
+import { processingStageOf } from "@/lib/processing/task-errors";
+import { runInWorker } from "@/lib/processing/worker-runner";
 import { requireReajusteAccess } from "@/lib/reajuste-salarial/access.server";
 import { reajusteDisabledResponse } from "@/lib/reajuste-salarial/feature";
 import { SalaryAdjustmentError } from "@/lib/reajuste-salarial/errors";
-import { parseFpre131Workbook } from "@/lib/reajuste-salarial/fpre131-parser";
-import {
-  MAX_FILE_BYTES,
-  MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,
-  MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES,
-  RATE_LIMIT,
-  RATE_WINDOW_MS,
-} from "@/lib/reajuste-salarial/limits";
+import { MAX_FILE_BYTES, RATE_LIMIT, RATE_WINDOW_MS } from "@/lib/reajuste-salarial/limits";
 import { parsePercentageBasisPoints } from "@/lib/reajuste-salarial/money";
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
 import { hasDeclaredReajusteContentLength } from "@/lib/reajuste-salarial/request-security";
-import { generateSalaryRevisionPdf } from "@/lib/reajuste-salarial/salary-revision-pdf";
-import { applySalaryRevisionRules } from "@/lib/reajuste-salarial/salary-revision-rules";
 import { salaryRevisionUsesGeneralPercentage } from "@/lib/reajuste-salarial/salary-revision-matching";
 import {
   MAX_RULES_JSON_BYTES,
@@ -28,7 +21,7 @@ import {
   parseSalaryRevisionRules,
   validateSalaryRevisionFile,
 } from "@/lib/reajuste-salarial/salary-revision-request";
-import { prepareXlsxArchive, XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
+import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 import { recordUserUsage } from "@/lib/usage/record";
 
@@ -94,18 +87,7 @@ export async function POST(request: Request) {
       const percentageBasisPoints = salaryRevisionUsesGeneralPercentage(adjustmentScope, rules)
         ? parsePercentageBasisPoints(String(formData.get("percentage") ?? ""))
         : 0n;
-      stage = "security";
-      const bytes = prepareXlsxArchive(uploadedBytes, {
-        strict: true,
-        maxEntryUncompressedBytes: MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,
-        maxTotalUncompressedBytes: MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES,
-      });
-      stage = "parse";
-      const parsed = await parseFpre131Workbook(bytes, file.name);
-      stage = "calculate";
-      const report = applySalaryRevisionRules(parsed, percentageBasisPoints, rules, new Date(), adjustmentScope);
-      stage = "render";
-      const pdf = await generateSalaryRevisionPdf(report);
+      const pdf = await runInWorker("salary-revision-pdf", { name: file.name, bytes: uploadedBytes, percentageBasisPoints, rules, adjustmentScope });
       await recordUserUsage({
         userId: authenticatedSession?.user.id,
         module: "PDF",
@@ -132,7 +114,7 @@ export async function POST(request: Request) {
       }
       const correlationId = randomUUID();
       Sentry.captureException(error, {
-        tags: { component: "salary-revision-pdf", stage },
+        tags: { component: "salary-revision-pdf", stage: processingStageOf(error) ?? stage },
         extra: { correlationId, inputBytes },
       });
       return jsonError(503, "REAJUSTE_GENERATION_FAILED", `Não foi possível gerar o PDF. Código: ${correlationId}`);

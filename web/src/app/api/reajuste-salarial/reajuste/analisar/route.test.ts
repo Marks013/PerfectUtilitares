@@ -42,6 +42,7 @@ vi.mock("@/lib/system/resource-capacity", () => ({
   getRequestContentLength: vi.fn(() => 100),
 }));
 
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "./route";
 
 beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));

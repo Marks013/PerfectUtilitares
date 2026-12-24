@@ -54,7 +54,9 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingIncludes: {
     "/api/admin/ferias/*": ["./dist/ferias-workbook-worker.cjs"],
-    "/api/unimed/imports": ["./dist/unimed-workbook-worker.cjs"],
+    "/api/unimed/imports": ["./dist/unimed-workbook-worker.cjs", "./dist/processing-worker.cjs"],
+    "/api/jornada/validar-lote": ["./dist/processing-worker.cjs"],
+    "/api/reajuste-salarial/**": ["./dist/processing-worker.cjs"],
   },
   serverExternalPackages: [
     "@perfectutilitares/smtp",
