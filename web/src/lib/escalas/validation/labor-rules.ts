@@ -126,6 +126,11 @@ export function dailyMinuteCeiling(day: string): number {
   return day < TRANSITION_42_DATE ? reference.dailyMinutes.before : day < TRANSITION_40_DATE ? reference.dailyMinutes.first : reference.dailyMinutes.second;
 }
 
+/** The regime's standard day (8h24 with 42h) needs no extra authorization; only what goes beyond it does. */
+export function ordinaryDailyMinutes(day: string): number {
+  return day < TRANSITION_42_DATE ? 480 : dailyMinuteCeiling(day);
+}
+
 export function collectiveExtensionAuthorized(policy: EscalaPolicy, day: string): boolean {
   if (!policy.compensationAuthorized) return false;
   if (day < TRANSITION_42_DATE) return true;

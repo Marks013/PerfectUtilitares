@@ -31,7 +31,7 @@ export function fpre136ClockPolicy(input: ClockPolicyInput, officialFpre136Emplo
       || (input.startDate && person.activeUntil && person.activeUntil < input.startDate)) continue;
     const mode = effectiveScheduleMode(person);
     const configured = workforceClock(person, shifts);
-    if (mode === "UNTIMED" || hasFpre136FortyHourWeek(person) || shortFpre136Minutes(person) !== undefined || (!person.sourceSchedule && hasPreparedReducedClock(person))
+    if (mode === "UNTIMED" || person.journey || hasFpre136FortyHourWeek(person) || shortFpre136Minutes(person) !== undefined || (!person.sourceSchedule && hasPreparedReducedClock(person))
       || (configured && reducedClockMinutes(person, shifts) !== undefined)) continue;
     considered++;
     if (mode === "MISSING" || !officialIds.has(person.id) || person.sourceSchedule?.report !== "FPRE136"

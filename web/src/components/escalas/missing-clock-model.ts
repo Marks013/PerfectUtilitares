@@ -1,4 +1,5 @@
 import { escalaDuration, operationalDates } from "@/lib/escalas/dates";
+import { payrollJourneyLabel } from "@/lib/escalas/journey";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { canStartShiftOnClosedSunday } from "@/lib/escalas/manual-roster-edit";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
@@ -9,6 +10,10 @@ import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 
 export type MissingClockPerson = {
   employeeId: string; registration: string; name: string; requiredMinutes: number[]; availableMinutes: number[];
+  /** Weekly load on the payroll report, when the person came from it. */
+  payrollLoad?: string;
+  /** The typed clock only applies from this day on. */
+  from?: string;
 };
 
 /** People that still need a clock of the required length, resolved against the draft that is open now. */
@@ -16,7 +21,7 @@ export function missingClockPeople(clock: RestOnlyClockContext, input: Pick<Esca
   const byId = new Map(input.employees.map(person => [person.id, person]));
   const byRegistration = new Map<string, EscalaEmployee[]>();
   for (const person of input.employees) byRegistration.set(person.registration, [...byRegistration.get(person.registration) ?? [], person]);
-  const listed = [{ employeeId: clock.employeeId, registration: clock.registration, requiredMinutes: clock.requiredMinutes, availableMinutes: clock.availableMinutes },
+  const listed = [{ employeeId: clock.employeeId, registration: clock.registration, requiredMinutes: clock.requiredMinutes, availableMinutes: clock.availableMinutes, from: clock.from },
     ...(clock.others ?? [])];
   const seen = new Set<string>();
   return listed.flatMap(item => {
@@ -25,7 +30,7 @@ export function missingClockPeople(clock: RestOnlyClockContext, input: Pick<Esca
     if (!person || seen.has(person.id)) return [];
     seen.add(person.id);
     return [{ employeeId: person.id, registration: person.registration, name: person.name,
-      requiredMinutes: item.requiredMinutes, availableMinutes: item.availableMinutes }];
+      requiredMinutes: item.requiredMinutes, availableMinutes: item.availableMinutes, payrollLoad: payrollJourneyLabel(person), from: item.from }];
   });
 }
 
@@ -56,10 +61,10 @@ export function checkTypedClock(values: readonly string[], requiredMinutes: read
 }
 
 /** Same first date the “Alterar horário” panel offers: not a holiday and not a closed day, unless a closed Sunday rest is already in the grid. */
-export function clockStartDate(input: EscalaInput, employee: Pick<EscalaEmployee, "id" | "activeFrom" | "activeUntil">): string | undefined {
+export function clockStartDate(input: EscalaInput, employee: Pick<EscalaEmployee, "id" | "activeFrom" | "activeUntil">, from = input.startDate): string | undefined {
   const holidays = holidayRestDates(input);
   const closed = new Set(input.policy.closedDates);
-  const active = operationalDates(input).filter(date => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil));
+  const active = operationalDates(input).filter(date => date >= from && (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil));
   const last = active.at(-1);
   return active.find(date => !holidays.has(date) && (!closed.has(date) || Boolean(last && date < last && canStartShiftOnClosedSunday(input, employee.id, date, holidays))));
 }

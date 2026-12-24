@@ -6,6 +6,7 @@ import { fixedRestConfigurationError } from "../rest/fixed-rest";
 import { applyLocalHolidayCalendar, assertHolidayLocks } from "../calendar";
 import { isHoursReferenceOnly } from "../hours-reference";
 import { retainCoverageReference } from "./automatic-coverage";
+import { journeyDailyMinutes } from "../journey";
 import { applyRestEligibility, isAdministrativeEscalaSector, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput, shortFpre136Minutes } from "../eligibility";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { fpre136ClockPolicy } from "../imports/fpre136-clock-policy";
@@ -270,18 +271,25 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
           adaptedOptions.set(person.id, equivalent);
         }
       }
+      // Jornada escolhida no cadastro sem horário da duração dela: pede o horário em vez de planejar sem relógio.
+      if (person.journey && !fixed && !person.manualShiftOverrides?.length) {
+        missingClocks.push({ employeeId: person.id, registration: person.registration, name: person.name,
+          requiredMinutes: [journeyDailyMinutes[person.journey]], fixedWeekend: entryOnly,
+          availableMinutes: [...new Set(person.shiftIds.flatMap(id => { const shift = shifts.get(id); return shift ? [paidMinutes(shift)] : []; }))].slice(0, 12) });
+        return person;
+      }
       if (input.generationMode !== "HOURS_ONLY") return reduced;
       const shiftIds = [...new Set([...reduced.shiftIds, ...person.shiftIds])];
       if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "A referência reduzida e os horários da grade excedem 12 alternativas.");
       return { ...reduced, shiftIds, ...(person.manualShiftOverrides?.length ? { manualShiftBaseIds: shiftIds } : {}) };
     }
     // A saved December prefix uses its recorded clocks and requires no selectable clock for those weeks.
-    const weekHours = weeks.filter(week => {
+    const activeWeeks = weeks.filter(week => {
       const end = week[week.length - 1];
       return (!restClockHistoryEnd || end > restClockHistoryEnd)
         && person.activeFrom <= end && (!person.activeUntil || person.activeUntil >= week[0]);
-    })
-      .map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
+    });
+    const weekHours = activeWeeks.map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
     const branchClock = fixedWeekendClockReference(input, person, configured);
     const imported = branchClock ?? configured ?? importedShiftReference(person);
     const compatibleImport = Boolean(imported && weekHours.length && weekHours.every(week => paidMinutes(imported) === week * 12));
@@ -335,14 +343,6 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
           && (accepted(shift) || sound(shift) && !baseUsable.some(other => targets.has(paidMinutes(other))))
           && !baseUsable.some(other => other.id === shift.id) && !baseUsable.some(other => paidMinutes(other) === paidMinutes(shift)));
       const usable = [...baseUsable, ...covering];
-      // Matriz e Atacado: quem não tem horário da duração exigida, e ainda não tem dia de trabalho neste planejamento,
-      // recebe o horário padrão da filial. Na jornada de 42h só existe a geração de folgas, sem outro caminho.
-      if (branchClock && !fixedForty && !usable.length && !person.manualShiftOverrides?.length && accepted(branchClock)
-        && targets.has(paidMinutes(branchClock)) && !allowed.some(shift => targets.has(paidMinutes(shift)))
-        && !input.assignments.some(day => day.employeeId === person.id && day.kind === "WORK")) {
-        shifts.set(branchClock.id, shifts.get(branchClock.id) ?? branchClock);
-        usable.push(shifts.get(branchClock.id) ?? branchClock);
-      }
       if (!usesBaseReference && !usable.length && allowed.length) {
         // All editable dates use the explicit clock. Keep the saved, registered base
         // for round-tripping the override, not as the ordinary clock of those dates.
@@ -366,9 +366,11 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       }
       if (missingTarget) {
         // Keep looking: the whole list of people with the gap is reported at once, not one per attempt.
-        missingClocks.push({ employeeId: person.id, registration: person.registration, name: person.name,
-          requiredMinutes: mixedWeeks ? [...targets, 540] : [...targets],
-          availableMinutes: [...new Set(allowed.map(paidMinutes))], fixedWeekend: entryOnly });
+        // Só as durações que faltam; se as primeiras semanas já têm horário, o novo vale a partir da semana que precisa dele.
+        const lacking = mixedWeeks ? [...targets, 540] : [...targets].filter(target => !usable.some(shift => paidMinutes(shift) === target));
+        const first = mixedWeeks ? 0 : weekHours.findIndex(week => lacking.includes(week * 12));
+        missingClocks.push({ employeeId: person.id, registration: person.registration, name: person.name, requiredMinutes: lacking,
+          availableMinutes: [...new Set(allowed.map(paidMinutes))], fixedWeekend: entryOnly, ...(first > 0 ? { from: activeWeeks[first][0] } : {}) });
         return person;
       }
       const saved = savedOrdinaryClocks.get(person.id);
@@ -502,7 +504,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   });
   if (missingClocks.length) {
     const [first, ...rest] = missingClocks;
-    throw new RestOnlyClockRequired({ ...first, ...(rest.length ? { others: rest.slice(0, 60).map(({ employeeId, registration, name, requiredMinutes, availableMinutes }) => ({ employeeId, registration, name, requiredMinutes, availableMinutes })) } : {}) });
+    throw new RestOnlyClockRequired({ ...first, ...(rest.length ? { others: rest.map(({ employeeId, registration, name, requiredMinutes, availableMinutes }) => ({ employeeId, registration, name, requiredMinutes, availableMinutes })) } : {}) });
   }
   const selected = selectMonthlyClockReferences(operationalEscalaInput({ ...input, employees: adjustedEmployees }), monthlyChoices).references;
   const choicesByEmployee = new Map(monthlyChoices.map(choice => [choice.employeeId, choice]));

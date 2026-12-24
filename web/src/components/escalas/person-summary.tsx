@@ -1,4 +1,4 @@
-import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule";
+import { weeklyLoadText } from "@/lib/escalas/journey";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass } from "./controls";
@@ -12,7 +12,7 @@ export function PersonSummary({ input, employee }: { input: EscalaInput; employe
   return <div className={styles.stackSmall}>
     <p className={styles.muted}>{employee.scheduleMode === "MISSING" ? "Sem horário fixo · folgas planejadas"
       : employee.scheduleMode === "UNTIMED" ? "ENC · sem horário fixo · folgas planejadas"
-      : `Carga semanal de referência: ${hasFpre136FortyHourWeek(employee) ? 40 : employee.weeklyHours}h`}
+      : `Carga semanal de referência: ${weeklyLoadText(employee)}`}
       {employee.maxConsecutiveSundays > 1 && employee.sundayRestRule !== "COMMERCE" && " · domingos: enquadramento pendente"}</p>
     {!isEscalaPlanningParticipant(employee) && <div className={styles.feedback}>
       <p><strong>Fora do planejamento.</strong> {exclusionNote(employee).reason}</p>

@@ -3,6 +3,7 @@ import { applyLocalHolidayCalendar } from "../calendar";
 import { addDays, monthBounds, visibleDates } from "../dates";
 import { isDecember2026Cutover, isPayrollPeriod } from "../planning-calendar";
 import type { EscalaInput } from "../types";
+import { legalWeeklyHours, TRANSITION_40_DATE } from "../validation/labor-rules";
 
 type MonthlyPeriod = Pick<EscalaInput, "startDate" | "endDate" | "visibleMonth" | "periodMode" | "planningWeekStartsOn">;
 
@@ -35,8 +36,10 @@ export function carryMonthlyConfiguration(target: EscalaInput, source: EscalaInp
   const { calendarProvenance: _previousCalendar, paidHolidayDates: _previousPaidDates,
     allowSingleRestDec2026Transition: _previousTransition, ...policy } = referencePolicy;
   const reviewCoversPeriod = policy.validFrom <= target.startDate && policy.validUntil >= target.endDate;
+  // Do mês que começa já nas 40h em diante, a jornada da filial acompanha a lei.
+  const defaultWeeklyHours = target.startDate >= TRANSITION_40_DATE ? legalWeeklyHours(target.startDate) : source.defaultWeeklyHours;
   return applyLocalHolidayCalendar({
-    ...target, branchName: source.branchName, defaultWeeklyHours: source.defaultWeeklyHours,
+    ...target, branchName: source.branchName, defaultWeeklyHours,
     timeZone: source.timeZone, restRulesVersion: source.restRulesVersion,
     // A 42h journey keeps its clocks: the new month suggests rests only and inherits the previous clocks.
     generationMode: clockSuggestionDisabled(source) ? "REST_ONLY" : source.generationMode, simulation: sameCalendar ? source.simulation : target.simulation,

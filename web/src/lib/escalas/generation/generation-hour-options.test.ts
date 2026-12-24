@@ -53,22 +53,41 @@ describe("stable endpoint selection in clock generation", () => {
     expect(adaptCompatibleSchedules(input, "BOTH").input.employees[0]).toEqual(input.employees[0]);
     expect(prepareRoster(input, 42).assignments).toEqual(input.assignments);
   });
-  it.each([["01", "Matriz"], ["10", "Atacado"]])("usa o horário de 8h24 da filial %s %s em mês novo para quem ainda tem 8h", (code, name) => {
+  it.each([["01", "Matriz"], ["10", "Atacado"]])("pede o 8h24 a quem ainda tem 8h na %s %s, sem trocar o horário sozinho", (code, name) => {
     const input = fixture();
     Object.assign(input, { branchCode: code, branchName: name, generationMode: "REST_ONLY" });
-    const prepared = prepareGeneration(input).input;
-    const [person] = prepared.employees;
-    const standard = prepared.shifts.find(shift => shift.id === person.fixedImportedShiftId);
-    expect(standard?.segments).toEqual(standardSegments);
-    expect(person.shiftIds).toEqual([standard?.id]);
-    expect(person.sourceSchedule).toEqual(input.employees[0].sourceSchedule);
-    const day = { employeeId: "person", date: "2026-11-03", kind: "WORK" as const, shiftId: standard?.id };
-    expect(matchesRestOnlyReferences(prepared, [day])).toBe(true);
-    expect(prepareGeneration(escalaInputSchema.parse(prepared)).input.employees[0].shiftIds).toEqual(person.shiftIds);
+    const original = structuredClone(input);
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED",
+      context: expect.objectContaining({ employeeId: "person", requiredMinutes: [504] }) }));
+    expect(input).toEqual(original);
+  });
 
-    // Dias de trabalho já salvos mantêm o horário: a troca continua sendo decisão de quem monta a escala.
-    input.assignments = [{ employeeId: "person", date: "2026-11-03", kind: "WORK", shiftId: "source", locked: false }];
-    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+  it.each([["35H", 350], ["24H", 240]] as const)("pede o horário da jornada %s escolhida no cadastro", (journey, minutes) => {
+    const input = fixture();
+    input.generationMode = "REST_ONLY";
+    input.employees[0].journey = journey;
+    expect(() => prepareGeneration(escalaInputSchema.parse(input))).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED",
+      context: expect.objectContaining({ requiredMinutes: [minutes] }) }));
+  });
+
+  it("pede o 8h só a partir da semana de 16/12/2027, mantendo o 8h24 nas semanas anteriores", () => {
+    const input = newInput("02", "Teste", "2027-12", 42);
+    input.generationMode = "REST_ONLY";
+    input.shifts = [{ id: "dia", name: "8h24", segments: standardSegments }];
+    input.employees = [{ ...fixture().employees[0], sourceSchedule: undefined, shiftIds: ["dia"], fixedImportedShiftId: "dia" }];
+    expect(() => prepareGeneration(escalaInputSchema.parse(input))).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED",
+      context: expect.objectContaining({ requiredMinutes: [480], from: "2027-12-12" }) }));
+  });
+
+  it("sugere os horários de 8h e 8h24 no mês da passagem para 40h", () => {
+    const input = fixture();
+    const transition = newInput("02", "Teste", "2027-12", 42);
+    transition.generationMode = "DAYS_AND_HOURS";
+    transition.shifts = input.shifts;
+    transition.employees = input.employees;
+    const prepared = prepareGeneration(escalaInputSchema.parse(transition)).input;
+    const durations = prepared.employees[0].shiftIds.flatMap(id => prepared.shifts.filter(shift => shift.id === id).map(paidMinutes));
+    expect(new Set(durations)).toEqual(new Set([480, 504]));
   });
 
   it.each([["01", "Matriz"], ["10", "Atacado"]])("gera folgas na %s %s com o horário de 8h24 escolhido à mão, fora do padrão da filial", (code, name) => {
@@ -84,6 +103,20 @@ describe("stable endpoint selection in clock generation", () => {
     expect(prepared.employees[0].manualShiftOverrides).toEqual([choice]);
     expect(prepared.shifts.some(shift => shift.segments[0].start === standardSegments[0].start)).toBe(false);
     expect(matchesRestOnlyReferences(prepared, [{ employeeId: "person", date: "2026-11-09", kind: "WORK", shiftId: "escolhido" }])).toBe(true);
+  });
+
+  // Mês novo sem aprovação administrativa: a compensação fica sem confirmação, e isso é aviso, não bloqueio.
+  it.each([["01", "Matriz"], ["10", "Atacado"], ["07", "Hiper"]])("gera folgas na %s %s com o 8h24 oficial da Base sem compensação confirmada", (code, name) => {
+    const input = newInput(code, name, "2027-01", 42);
+    input.generationMode = "REST_ONLY";
+    input.employees = [{ ...fixture().employees[0], shiftIds: [], sourceSchedule: { report: "FPRE136", code: "996", description: "Folga",
+      weekday: "07:36-11:30 / 13:30-18:00", saturday: "00:00-00:00 / 00:00-00:00" } }];
+    expect(input.policy.compensationAuthorized).toBe(false);
+
+    const prepared = prepareGeneration(input, { officialFpre136EmployeeIds: ["person"] }).input;
+
+    expect(prepared.shifts.find(shift => shift.id === prepared.employees[0].fixedImportedShiftId)?.segments).toEqual(standardSegments);
+    expect(prepared.policy.compensationAuthorized).toBe(false);
   });
 
   it("selects the nearest endpoint geometry without changing imported reference text or meal duration", () => {

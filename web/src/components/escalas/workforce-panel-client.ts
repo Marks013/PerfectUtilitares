@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { escalaJourneys, type EscalaJourneyChoice } from "@/lib/escalas/journey";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { escalaAbsenceReasons, type EscalaAbsenceReason } from "@/lib/escalas/types";
 
@@ -18,6 +19,7 @@ const personSchema = z.object({
     fixedImportedShiftId: z.string().min(1).optional(),
     weeklyHours: z.union([z.literal(40), z.literal(42), z.literal(44)]).optional(),
     planningEnabled: z.boolean().optional(),
+    journey: z.enum(escalaJourneys).optional(),
     scheduleMode: z.enum(["TIMED", "MISSING", "UNTIMED"]).optional(),
     sourceSchedule: z.object({ report: z.literal("FPRE136"), code: z.string(), description: z.string(), weekday: z.string(), saturday: z.string() }).optional(),
   }),
@@ -133,7 +135,7 @@ export type WorkforceImportPurpose = "EMPLOYEES" | "ABSENCES" | "DEMOGRAPHICS";
 export type WorkforceRegistrationCorrection = { line: number; registration: string };
 export type WorkforceEmployeeSex = z.infer<typeof employeeSex>;
 export type WorkforceEmployeeDetails = { branchCode: string; registration: string; sex?: WorkforceEmployeeSex; activeFrom?: string };
-type PersonFields = { name: string; sector: string; role: string; activeFrom: string; sex: WorkforceEmployeeSex };
+type PersonFields = { name: string; sector: string; role: string; activeFrom: string; sex: WorkforceEmployeeSex; journey?: EscalaJourneyChoice };
 export type WorkforceChange =
   | ({ action: "CREATE_PERSON"; registration: string } & PersonFields)
   | { action: "ADD_BRANCH_SHIFT"; catalogCode: number; expectedMarkings: TurnoClockMarks; confirm: true }

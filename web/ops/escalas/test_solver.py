@@ -824,6 +824,13 @@ class SolverTests(unittest.TestCase):
         data["policy"]["compensationAuthorized"] = False
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
+    def test_8h24_is_the_standard_day_from_the_42h_transition(self):
+        data = fixture(hours=42)
+        data["policy"]["compensationAuthorized"] = False
+        shift = data["shifts"][0]
+        self.assertFalse(admissible(shift, data["policy"], "2026-12-15"))
+        self.assertTrue(admissible(shift, data["policy"], "2026-12-16"))
+
     def test_sunday_monday_fixed_pair_reserves_next_monday(self):
         data = fixture(weeks=2)
         person = data["employees"][0]

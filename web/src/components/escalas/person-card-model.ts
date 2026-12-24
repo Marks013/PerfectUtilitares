@@ -1,3 +1,4 @@
+import { weeklyLoadText } from "@/lib/escalas/journey";
 import { addDays } from "@/lib/escalas/dates";
 import { latestClockLabel } from "@/lib/escalas/imports/latest-clock";
 import { escalaAbsenceReasonLabels, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
@@ -34,7 +35,7 @@ export function personCardSections(input: EscalaInput, person: EscalaEmployee): 
   return [
     { title: "Dados", lines: [
       `Matrícula ${person.registration} · ${person.sector || "setor em branco"} · ${person.role || "cargo em branco"}`,
-      `Sexo cadastral: ${person.sex ?? "não informado"} · Carga semanal: ${person.weeklyHours}h${person.weeklyHoursMode === "INDIVIDUAL" ? " (individual)" : ""}`,
+      `Sexo cadastral: ${person.sex ?? "não informado"} · Carga semanal: ${weeklyLoadText(person)}${!person.journey && person.weeklyHoursMode === "INDIVIDUAL" ? " (individual)" : ""}`,
       `Vínculo: ${person.activeFrom ? `desde ${displayDate(person.activeFrom)}` : "admissão não informada"}${person.activeUntil ? ` · até ${displayDate(person.activeUntil)}` : ""}`,
       person.planningEnabled === false ? `Fora do planejamento${person.planningExclusionReason ? `: ${person.planningExclusionReason}` : ""}` : "Participa do planejamento",
     ] },

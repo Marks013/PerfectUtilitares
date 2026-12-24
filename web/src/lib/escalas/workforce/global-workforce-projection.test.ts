@@ -80,6 +80,15 @@ function preparedJanuaryFixture() {
 }
 
 describe("projeção da base global no rascunho", () => {
+  it("leva a jornada escolhida no cadastro para o rascunho e a retira quando o cadastro volta ao padrão", () => {
+    const { workspace, snapshot } = fixture();
+    snapshot.people[0].employee.journey = "24H";
+    const chosen = materializeEscalaWorkforceDraft(workspace, snapshot).input;
+    expect(chosen.employees[0].journey).toBe("24H");
+    delete snapshot.people[0].employee.journey;
+    expect(materializeEscalaWorkforceDraft({ ...workspace, input: chosen }, snapshot).input.employees[0].journey).toBeUndefined();
+  });
+
   it("preserva matrícula, ID interno, folgas, horários, contexto e assinatura quando não há delta", () => {
     const { workspace, snapshot } = fixture([off(1), work(2)]);
     const projected = materializeEscalaWorkforceDraft(workspace, snapshot);
