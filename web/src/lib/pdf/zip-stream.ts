@@ -1,6 +1,6 @@
 import { pipeline, Readable } from "node:stream";
-import { createDeflateRaw } from "node:zlib";
-import { Zip, ZipPassThrough } from "fflate";
+import { crc32, createDeflateRaw } from "node:zlib";
+import { Zip, type ZipInputFile } from "fflate";
 
 export type ZipSource = {
   name: string;
@@ -12,19 +12,34 @@ export type ZipSource = {
 };
 
 /**
- * Entrada cujos bytes comprimidos vêm do zlib do Node, fora da thread principal:
- * o fflate só calcula o CRC e o tamanho do conteúdo e monta o ZIP.
+ * Entrada cujos bytes comprimidos e CRC vêm do zlib do Node: o fflate só monta o ZIP.
  */
-class NativeDeflateEntry extends ZipPassThrough {
+class NativeDeflateEntry implements ZipInputFile {
+  readonly filename: string;
+  readonly mtime: Date;
+  readonly attrs: number;
+  readonly os = 3; // Unix
+  readonly compression = 8;
+  /**
+   * O fflate grava `flag << 1` nas opções do cabeçalho: 4 liga o bit 3 (tamanhos no
+   * descritor) também no diretório central, que ele deixaria diferente do local.
+   */
+  readonly flag = 4;
+  crc = 0;
+  size = 0;
+  ondata?: ZipInputFile["ondata"];
+
   constructor({ name, mtime, mode }: ZipSource) {
-    super(name);
-    this.compression = 8;
+    this.filename = name;
     this.mtime = mtime;
-    this.os = 3; // Unix
     this.attrs = (mode << 16) >>> 0;
   }
 
-  protected process() {}
+  /** CRC e tamanho do conteúdo original, lidos pelo fflate no último pedaço. */
+  measure(chunk: Buffer) {
+    this.crc = crc32(chunk, this.crc);
+    this.size += chunk.length;
+  }
 }
 
 async function* zipChunks(sources: ZipSource[], onSource: (source: Readable) => void) {
@@ -43,7 +58,7 @@ async function* zipChunks(sources: ZipSource[], onSource: (source: Readable) => 
       input,
       async function* measure(chunks: AsyncIterable<Buffer>) {
         for await (const chunk of chunks) {
-          entry.push(chunk as Buffer<ArrayBuffer>);
+          entry.measure(chunk);
           yield chunk;
         }
       },
@@ -51,12 +66,10 @@ async function* zipChunks(sources: ZipSource[], onSource: (source: Readable) => 
       () => {}, // a falha chega pelo laço abaixo
     );
     for await (const chunk of compressed) {
-      entry.ondata(null, chunk as Buffer<ArrayBuffer>, false);
+      entry.ondata?.(null, chunk as Buffer<ArrayBuffer>, false);
       yield* ready.splice(0);
     }
-    // Fecha o CRC e o tamanho antes do descritor que o fflate escreve no último pedaço.
-    entry.push(new Uint8Array(0), true);
-    entry.ondata(null, new Uint8Array(0), true);
+    entry.ondata?.(null, new Uint8Array(0), true);
     yield* ready.splice(0);
   }
   zip.end();

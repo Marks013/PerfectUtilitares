@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
+import { crc32 } from "node:zlib";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createZipStream, type ZipSource } from "./zip-stream";
@@ -21,6 +22,10 @@ describe("ZIP em fluxo", () => {
     expect(Object.keys(files)).toEqual(["Relatório de férias – ação.pdf", "vazio.pdf"]);
     expect(Buffer.from(files["Relatório de férias – ação.pdf"])).toEqual(binary);
     expect(files["vazio.pdf"]).toHaveLength(0);
+    // CRC e tamanho do original no diretório central (o fflate não confere ao ler).
+    const first = zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    expect(zip.readUInt32LE(first + 16)).toBe(crc32(binary));
+    expect(zip.readUInt32LE(first + 24)).toBe(binary.length);
     // Sem o bit 11 o Explorador do Windows leria os acentos na página de código antiga.
     expect(zip.readUInt16LE(6) & 0x0800).toBe(0x0800);
     // Compactado (método 8), com os tamanhos no descritor, e permissões Unix no diretório central.
@@ -28,6 +33,8 @@ describe("ZIP em fluxo", () => {
     const central = zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     expect(zip[central + 5]).toBe(3);
     expect(zip.readUInt32LE(central + 38) >>> 16).toBe(0o100640);
+    // O 7-Zip acusa "Headers Error" se o diretório central e o cabeçalho local discordam nas opções.
+    expect(zip.readUInt16LE(central + 8)).toBe(zip.readUInt16LE(6));
   });
 
   it("só lê a origem na medida em que a saída é consumida", async () => {
