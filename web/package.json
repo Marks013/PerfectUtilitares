@@ -53,7 +53,7 @@
     "benchmark:escalas": "node --conditions=react-server --import tsx scripts/escalas/benchmark-synthetic.ts",
     "benchmark:escalas:real": "node --conditions=react-server --import tsx scripts/escalas/benchmark-real.ts",
     "test:escalas:python": "node scripts/escalas/run-python-regressions.mjs",
-    "test:escalas:model": "node --conditions=react-server --import tsx scripts/escalas/verify-model.mjs --docker web-escalas-solver",
+    "test:escalas:model": "node --conditions=react-server --import tsx scripts/escalas/verify-model.mjs --docker web-escalas-solver && node --conditions=react-server --import tsx scripts/escalas/verify-differential.mjs --docker web-escalas-solver",
     "test:escalas:properties": "node --conditions=react-server --import tsx scripts/escalas/verify-model.mjs --docker web-escalas-solver-development --properties",
     "quality:dead-code": "knip",
     "quality": "node scripts/release-quality.mjs",
