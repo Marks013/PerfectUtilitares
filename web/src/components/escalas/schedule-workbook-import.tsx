@@ -21,13 +21,18 @@ import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
 import { absenceConfirmation, absenceDefaults, absenceKey, focusWorkbookHeading, WorkbookAbsenceReview, type AbsenceDraft } from "./schedule-workbook-absence-review";
 import { WorkbookHiddenRowsNotice, WorkbookIgnoredRows, WorkbookPartialChoice } from "./schedule-workbook-partial";
+import { WorkbookApplied } from "./schedule-workbook-applied";
 
-type Props = {
+export type ScheduleWorkbookImportProps = {
   workspace: Pick<EscalaWorkspace, "id" | "revision">;
   disabled: boolean;
   onApplied: (saved: EscalaWorkspace) => boolean;
   active?: boolean;
+  /** Recebe o que foi aplicado; `undefined` quando outra conferência começa. */
+  onImported?: (applied: AppliedWorkbook | undefined) => void;
 };
+
+export type AppliedWorkbook = { revision: number; leftOut: string[] };
 
 type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
 type ImportError = { message: string; diagnostics?: ScheduleWorkbookDiagnostics; fileProblem?: boolean; focusAlert?: boolean; rateLimited?: boolean };
@@ -270,7 +275,7 @@ function WorkbookRosterNotices({ absences, missingPeople }: { absences?: Schedul
   </>;
 }
 
-export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true }: Props) {
+export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active = true, onImported }: ScheduleWorkbookImportProps) {
   const id = useId();
   const request = useRef<{ action: "PREVIEW" | "APPLY"; controller: AbortController } | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -357,6 +362,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
     };
     request.current = attempt;
     setError(undefined); setPending(action);
+    onImported?.(undefined);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     if (action === "PREVIEW") {
       recentReviews.current = [...recentReviews.current.filter(time => Date.now() - time < REVIEW_WINDOW_MS), Date.now()];
@@ -447,12 +453,16 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           missingPeopleWarnings: missingPeople.data, ignoredRows: ignored.data,
           manualClockChoices: [...new Map([...previouslySelected, ...clockChoices.data].map(item => [item.line, item])).values()] });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
-        setLeftOut((preview?.missingPeopleWarnings?.general ?? []).map(item => item.title));
+        const missing = (preview?.missingPeopleWarnings?.general ?? []).map(item => item.title);
+        setLeftOut(missing);
         discardPreview();
         setAbsenceReview(undefined); setAbsenceDrafts({});
         if (!onApplied(result.workspace)) {
           setError({ message: `A planilha foi salva na revisão ${result.workspace.revision}, mas esta tela mudou. Abra o rascunho salvo para conferir; não reaplique o arquivo.` });
-        } else setCompleted(true);
+        } else {
+          setCompleted(true);
+          onImported?.({ revision: result.workspace.revision, leftOut: missing });
+        }
       } else {
         discardPreview();
         setError({ message: workbookFailureMessage(action) });
@@ -469,7 +479,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setPending(undefined);
       }
     }
-  }, [absenceConfirmations, active, busy, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
+  }, [absenceConfirmations, active, busy, clockChangeFrom, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, onImported, preview,
     partial, removeSavedClocks, replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {
@@ -558,13 +568,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           problemLines={new Set(error.diagnostics.issues.map(issue => issue.line)).size} onCancel={cancelImport}
           onPartial={() => { setPartial(true); invalidatePreview(); }} /> : null}
       </WorkbookError>}
-      {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
-      {completed && leftOut.length > 0 && <div className={styles.stackSmall} role="status">
-        <p><strong>{leftOut.length === 1 ? "1 colaborador não veio na planilha." : `${leftOut.length} colaboradores não vieram na planilha.`}</strong>{" "}
-          As folgas e os horários dessas pessoas ficaram como estavam, inclusive folgas sugeridas pelo sistema. Confira cada uma na grade.</p>
-        <ul className={styles.workbookList}>{leftOut.slice(0, 30).map(title => <li key={title}>{title}</li>)}</ul>
-        {leftOut.length > 30 && <p className={styles.muted}>E mais {leftOut.length - 30}.</p>}
-      </div>}
+      {completed && <WorkbookApplied leftOut={leftOut} />}
       {absenceReview && <WorkbookAbsenceReview requests={absenceReview.requests} drafts={absenceDrafts}
         disabled={disabled || applying} reviewed={Boolean(preview) && !reviewPending} onChange={editAbsence} />}
       {!preview && absenceReview?.missingPeople && <WorkbookRosterNotices missingPeople={absenceReview.missingPeople} />}

@@ -76,7 +76,7 @@ describe("prévia automática antes de aplicar o XLSX", () => {
   const workspace = { id: "draft", revision: 5 };
   function render(
     onApplied: (saved: { id: string; revision: number }) => boolean,
-    context?: Pick<Parameters<typeof ScheduleWorkbookImport>[0], "active">,
+    context?: Pick<Parameters<typeof ScheduleWorkbookImport>[0], "active" | "onImported">,
   ) {
     ui.cursor = 0;
     ui.refCursor = 0;
@@ -125,6 +125,18 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     ui.effects.length = 0;
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("retira o aviso da planilha anterior assim que outra conferência começa", async () => {
+    const onImported = vi.fn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 500 })));
+    render(() => true, { onImported });
+    selectFile("outra.xlsx");
+    render(() => true, { onImported });
+    expect(onImported).not.toHaveBeenCalled();
+    click("Conferir mudanças");
+    expect(onImported).toHaveBeenCalledExactlyOnceWith(undefined);
+    await advancePreview();
   });
 
   it("orienta como trocar um arquivo incompatível e associa a mensagem ao campo", async () => {

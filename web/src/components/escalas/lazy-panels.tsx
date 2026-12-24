@@ -10,5 +10,5 @@ export const ApprovalAdministration = dynamic(() => import("./approval-administr
 export const OperationalReports = dynamic(() => import("./operational-reports").then(module => module.OperationalReports), { loading });
 export const PeriodReport = dynamic(() => import("./period-report").then(module => module.PeriodReport), { loading });
 export const RevisionHistory = dynamic(() => import("./revision-history").then(module => module.RevisionHistory), { loading });
-export const ScheduleWorkbookImport = dynamic(() => import("./schedule-workbook-import").then(module => module.ScheduleWorkbookImport), { loading });
+export const ScheduleWorkbookArea = dynamic(() => import("./schedule-workbook-area").then(module => module.ScheduleWorkbookArea), { loading });
 export const VacationReportDownload = dynamic(() => import("./vacation-report-download").then(module => module.VacationReportDownload), { loading });
