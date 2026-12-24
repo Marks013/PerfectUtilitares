@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approximateUnimedAge, resolveUnimedPlanPrice } from "@/lib/unimed/pricing";
+import { approximateAge, resolvePlanPrice } from "@/lib/health-plan/pricing";
 
 const ageBrackets = [
   { code: "00-18", minAge: 0, maxAge: 18 },
@@ -7,14 +7,14 @@ const ageBrackets = [
   { code: "24+", minAge: 24, maxAge: null },
 ];
 
-describe("Unimed configured pricing", () => {
+describe("configured plan pricing", () => {
   it("uses the workbook 365.25-day age rule", () => {
-    expect(approximateUnimedAge(new Date("2000-01-01T00:00:00.000Z"), new Date("2026-01-01T00:00:00.000Z"))).toBe(26);
+    expect(approximateAge(new Date("2000-01-01T00:00:00.000Z"), new Date("2026-01-01T00:00:00.000Z"))).toBe(26);
   });
 
   it("resolves official company and employee values by plan and age", () => {
     expect(
-      resolveUnimedPlanPrice({
+      resolvePlanPrice({
         birthDate: new Date("2004-01-01T00:00:00.000Z"),
         referenceDate: new Date("2026-07-01T00:00:00.000Z"),
         planCode: "1013",
@@ -38,7 +38,7 @@ describe("Unimed configured pricing", () => {
 
   it("returns an explicit gap instead of inventing a price", () => {
     expect(
-      resolveUnimedPlanPrice({
+      resolvePlanPrice({
         birthDate: new Date("2004-01-01T00:00:00.000Z"),
         referenceDate: new Date("2026-07-01T00:00:00.000Z"),
         planCode: null,
@@ -59,7 +59,7 @@ describe("Unimed configured pricing", () => {
     ];
     for (const planCode of ["10041", "1013"]) {
       expect(
-        resolveUnimedPlanPrice({
+        resolvePlanPrice({
           birthDate: new Date("2004-01-01T00:00:00.000Z"),
           referenceDate: new Date("2026-07-01T00:00:00.000Z"),
           planCode,
@@ -76,7 +76,7 @@ describe("Unimed configured pricing", () => {
 
   it("does not resolve a price without a birth date", () => {
     expect(
-      resolveUnimedPlanPrice({
+      resolvePlanPrice({
         birthDate: null,
         referenceDate: new Date("2026-07-01T00:00:00.000Z"),
         planCode: "1013",
@@ -94,7 +94,7 @@ describe("Unimed configured pricing", () => {
       employeeAmount: "87.50",
     };
     expect(
-      resolveUnimedPlanPrice({
+      resolvePlanPrice({
         birthDate: new Date("2004-01-01T00:00:00.000Z"),
         referenceDate: new Date("2026-07-01T00:00:00.000Z"),
         planCode: "1013",

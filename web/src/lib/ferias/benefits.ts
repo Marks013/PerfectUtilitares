@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { resolveUnimedPlanPrice } from "@/lib/unimed/pricing";
+import { resolvePlanPrice } from "@/lib/health-plan/pricing";
 import type { FeriasBeneficiary, FeriasInvoice, FeriasPrice } from "./contracts";
 import { appendIndex, normalizedName, type LoanGroup } from "./identity";
 import { buildFamilyIndex, reconcileFamilyInvoices } from "./invoice-family";
@@ -59,7 +59,7 @@ export function calculateUnimedBenefit(
     }
     billedPeople.add(key);
   }
-  const resolved = resolveUnimedPlanPrice({
+  const resolved = resolvePlanPrice({
     birthDate: holder.birthDate ? new Date(`${holder.birthDate}T00:00:00Z`) : null,
     referenceDate: new Date(`${competency}-01T00:00:00Z`),
     planCode: holder.planCode,

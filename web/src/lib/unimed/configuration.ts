@@ -4,8 +4,9 @@ import { and, type DatabaseExecutor, db, not, or, type Transaction } from "@/lib
 import { requireRecord } from "@/lib/db-errors";
 import { fromDateOnly, fromDbDecimal, fromDbList, fromNullableDateOnly, toDateOnly, toDbDecimal, toNullableDateOnly } from "@/lib/db-values";
 import { canUseUnimed } from "@/lib/unimed/access";
+import { parseAgeBracketSnapshot, pricesWithAgeBracketSnapshot } from "@/lib/health-plan/age-brackets";
 import { effectiveDocumentKind } from "@/lib/unimed/defaults";
-import { unimedAgeBracketSnapshotSchema, unimedConfigurationSchema } from "@/lib/unimed/schema";
+import { unimedConfigurationSchema } from "@/lib/unimed/schema";
 import type { UnimedDocumentKind } from "@/lib/unimed/types";
 import { getUsageDate } from "@/lib/usage/period";
 import type { z } from "zod";
@@ -326,24 +327,9 @@ function activeConfigurationAt(tenantId: string, referenceDate: Date) {
 
 type AgeBracket = UnimedConfigurationInput["ageBrackets"][number];
 
-function ageBracketSnapshot(value: unknown): AgeBracket[] | undefined {
-  if (value == null) return undefined;
-  return unimedAgeBracketSnapshotSchema.parse(value);
-}
-
-export function unimedPricesWithAgeBracketSnapshot<T extends { ageBracket: Pick<AgeBracket, "code"> }>(prices: T[], value: unknown) {
-  const snapshot = ageBracketSnapshot(value);
-  if (!snapshot) return prices;
-  const byCode = new Map(snapshot.map(bracket => [bracket.code, bracket]));
-  return prices.map(price => {
-    const bracket = byCode.get(price.ageBracket.code);
-    return bracket ? { ...price, ageBracket: { ...price.ageBracket, ...bracket } } : price;
-  });
-}
-
 async function readAgeBrackets(executor: DatabaseExecutor, tenantId: string, value: unknown) {
   return (
-    ageBracketSnapshot(value) ??
+    parseAgeBracketSnapshot(value) ??
     executor.orm.public.UnimedAgeBracket.where({ tenantId, active: true })
       .orderBy(bracket => bracket.sortOrder.asc())
       .all()
@@ -375,7 +361,7 @@ export async function getUnimedCalculationConfiguration(tenantId: string, refere
     const ageBrackets = await readAgeBrackets(tx, tenantId, billing?.ageBracketSnapshot);
     return {
       ageBrackets,
-      planPrices: unimedPricesWithAgeBracketSnapshot(planPrices, billing?.ageBracketSnapshot),
+      planPrices: pricesWithAgeBracketSnapshot(planPrices, billing?.ageBracketSnapshot),
       addonPrices: addonPriceRows.map(addonPriceFromDb),
       billing,
     };
@@ -463,7 +449,7 @@ async function readUnimedPriceHistory(tenantId: string, executor: DatabaseExecut
   const bracketsByDate = new Map(billingVersions.map(row => [fromDateOnly(row.validFrom).getTime(), row.ageBracketSnapshot]));
 
   return validFromDays.map(fromDateOnly).map((validFrom, index) => {
-    const periodPlanPrices = unimedPricesWithAgeBracketSnapshot(
+    const periodPlanPrices = pricesWithAgeBracketSnapshot(
       planPrices.filter(price => price.validFrom.getTime() === validFrom.getTime()),
       bracketsByDate.get(validFrom.getTime()),
     ).sort((left, right) => left.planCode.localeCompare(right.planCode) || left.ageBracket.sortOrder - right.ageBracket.sortOrder);

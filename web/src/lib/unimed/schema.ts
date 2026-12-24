@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { ageBracketSnapshotSchema } from "@/lib/health-plan/age-brackets";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
 
 const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -125,23 +126,13 @@ export const unimedCalculationInputSchema = z
     });
   });
 
-const unimedAgeBracketSchema = z.object({
-  code: z.string().trim().min(1).max(30),
-  label: z.string().trim().min(1).max(80),
-  minAge: z.number().int().min(0).max(150),
-  maxAge: z.number().int().min(0).max(150).nullable(),
-  sortOrder: z.number().int().min(0).max(100),
-});
-
-export const unimedAgeBracketSnapshotSchema = z.array(unimedAgeBracketSchema).min(1).max(30);
-
 export const unimedConfigurationSchema = z
   .object({
     validFrom: dateOnlySchema,
     billingClosure: z.enum(["OPEN", "AUTOMATIC_DAY_25"]),
     annualAdjustmentPercent: z.number().min(0).max(100),
     differencePercent: z.number().min(0).max(100),
-    ageBrackets: unimedAgeBracketSnapshotSchema,
+    ageBrackets: ageBracketSnapshotSchema,
     planPrices: z
       .array(
         z.object({

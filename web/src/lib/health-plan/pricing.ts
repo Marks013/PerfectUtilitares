@@ -1,17 +1,17 @@
-export type UnimedAgeBracketDefinition = {
+export type AgeBracketDefinition = {
   code: string;
   minAge: number;
   maxAge: number | null;
 };
 
-export type UnimedPlanPriceDefinition = {
+export type PlanPriceDefinition = {
   planCode: string;
   ageBracketCode: string;
   companyAmount: string;
   employeeAmount: string;
 };
 
-export type UnimedResolvedPlanPrice = {
+export type ResolvedPlanPrice = {
   status: "RESOLVED" | "MISSING_BIRTH_DATE" | "MISSING_PLAN_CODE" | "MISSING_AGE_BRACKET" | "MISSING_PRICE";
   age: number | null;
   ageBracketCode: string | null;
@@ -26,17 +26,17 @@ function normalizedCode(value: string) {
   return value.trim().toLocaleUpperCase("pt-BR");
 }
 
-export function approximateUnimedAge(birthDate: Date, referenceDate: Date) {
+export function approximateAge(birthDate: Date, referenceDate: Date) {
   return Math.max(0, Math.floor((referenceDate.getTime() - birthDate.getTime()) / YEAR_IN_MILLISECONDS));
 }
 
-export function resolveUnimedPlanPrice(input: {
+export function resolvePlanPrice(input: {
   birthDate: Date | null;
   referenceDate: Date;
   planCode: string | null;
-  ageBrackets: UnimedAgeBracketDefinition[];
-  prices: UnimedPlanPriceDefinition[];
-}): UnimedResolvedPlanPrice {
+  ageBrackets: AgeBracketDefinition[];
+  prices: PlanPriceDefinition[];
+}): ResolvedPlanPrice {
   if (!input.birthDate) {
     return {
       status: "MISSING_BIRTH_DATE",
@@ -48,7 +48,7 @@ export function resolveUnimedPlanPrice(input: {
     };
   }
 
-  const age = approximateUnimedAge(input.birthDate, input.referenceDate);
+  const age = approximateAge(input.birthDate, input.referenceDate);
   const bracket = input.ageBrackets.find(candidate => age >= candidate.minAge && (candidate.maxAge === null || age <= candidate.maxAge));
   const planCode = input.planCode?.trim() || null;
 

@@ -7,7 +7,7 @@ import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import { isValidUnimedBeneficiaryQuery } from "@/lib/unimed/beneficiary-search-query";
 import { findWithPreviousCompetencyFallback } from "@/lib/unimed/competency-fallback";
 import { getUnimedConfiguration } from "@/lib/unimed/configuration";
-import { resolveUnimedPlanPrice } from "@/lib/unimed/pricing";
+import { resolvePlanPrice } from "@/lib/health-plan/pricing";
 import { dateOnlySchema, zodIssueDetails } from "@/lib/unimed/schema";
 
 export const runtime = "nodejs";
@@ -144,7 +144,7 @@ export async function GET(request: Request) {
     employeeAmount: price.employeeAmount.toFixed(2),
   }));
   const pricingFor = (beneficiary: { birthDate: Date | null; planCode: string | null }) =>
-    resolveUnimedPlanPrice({
+    resolvePlanPrice({
       birthDate: beneficiary.birthDate,
       referenceDate,
       planCode: beneficiary.planCode,
