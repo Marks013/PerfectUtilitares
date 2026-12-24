@@ -8,7 +8,7 @@ export const calculationRequestSchema = z
       .array(z.string().trim().min(8).max(64))
       .max(6)
       .refine(ids => new Set(ids).size === ids.length, {
-        message: "Não repita dependentes no mesmo cálculo.",
+        error: "Não repita dependentes no mesmo cálculo.",
       }),
     manualDependents: z
       .array(
@@ -24,7 +24,7 @@ export const calculationRequestSchema = z
       )
       .max(6)
       .refine(dependents => new Set(dependents.map(dependent => dependent.clientId)).size === dependents.length, {
-        message: "Não repita dependentes manuais no mesmo cálculo.",
+        error: "Não repita dependentes manuais no mesmo cálculo.",
       })
       .default([]),
     reasonCode: z.number().int().min(1).max(9_999),

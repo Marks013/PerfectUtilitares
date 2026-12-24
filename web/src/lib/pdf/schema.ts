@@ -155,11 +155,11 @@ const pdfAreaAnnotationSchema = pdfAnnotationBaseSchema
     opacity: z.number().min(0.05).max(1),
   })
   .refine(annotation => annotation.x + annotation.width <= 1, {
-    message: "A marcação ultrapassa a largura da página.",
+    error: "A marcação ultrapassa a largura da página.",
     path: ["width"],
   })
   .refine(annotation => annotation.y + annotation.height <= 1, {
-    message: "A marcação ultrapassa a altura da página.",
+    error: "A marcação ultrapassa a altura da página.",
     path: ["height"],
   });
 

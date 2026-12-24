@@ -5,7 +5,6 @@
  */
 import Decimal from "decimal.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
 import { all, and, createDatabase, type DatabaseExecutor, db, not, or, type Transaction } from "@/lib/db";
 import {
   isConnectionTimeout,
@@ -21,10 +20,11 @@ import {
 import { jsonPathArrayContains, jsonPathEquals, textArray } from "@/lib/db-sql";
 import { chunk, fromDateOnly, fromDbDecimal, fromDbList, toDateOnly, toDbDecimal } from "@/lib/db-values";
 import { disposableDatabaseUrl } from "./db-test-support";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const orm = db.orm.public;
 const run = `layer${Date.now().toString(36)}`;
-const isCuid = (value: string) => z.cuid().safeParse(value).success;
+const isCuid = (value: string) => cuidV1().safeParse(value).success;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 let tenantId = "";
 let userId = "";

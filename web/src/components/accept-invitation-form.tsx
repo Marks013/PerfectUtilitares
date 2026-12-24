@@ -27,7 +27,7 @@ const acceptFormSchema = z
   })
   .refine(value => value.password === value.confirmPassword, {
     path: ["confirmPassword"],
-    message: "As senhas não conferem. Digite a mesma senha nos dois campos.",
+    error: "As senhas não conferem. Digite a mesma senha nos dois campos.",
   });
 
 type AcceptFormInput = z.input<typeof acceptFormSchema>;
@@ -60,7 +60,7 @@ export function AcceptInvitationForm({ token }: { token: string }) {
     },
     onSuccess() {
       form.reset();
-      void signOut({ callbackUrl: "/login" });
+      void signOut({ redirectTo: "/login" });
     },
   });
 

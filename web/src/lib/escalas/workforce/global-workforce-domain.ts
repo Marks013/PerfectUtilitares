@@ -51,7 +51,7 @@ const absenceSchema = z
   })
   .refine(item => item.endDate === null || item.endDate >= item.startDate, {
     path: ["endDate"],
-    message: "Término anterior ao início do afastamento",
+    error: "Término anterior ao início do afastamento",
   });
 
 type Absence = z.output<typeof absenceSchema>;

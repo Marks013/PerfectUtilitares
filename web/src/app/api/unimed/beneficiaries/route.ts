@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 
 const searchSchema = z.object({
   q: z.string().trim().max(100).refine(isValidUnimedBeneficiaryQuery, {
-    message: "Informe uma matrícula numérica ou ao menos dois caracteres do nome.",
+    error: "Informe uma matrícula numérica ou ao menos dois caracteres do nome.",
   }),
   referenceDate: dateOnlySchema.optional(),
 });

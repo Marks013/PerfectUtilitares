@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { presenceThemeSchema, type PresenceTheme } from "./schema";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const templateContent = z
   .object({
@@ -17,7 +18,7 @@ export const templateWrite = z
   })
   .strict();
 
-export const templateIdentity = z.object({ id: z.cuid(), updatedAt: z.iso.datetime() }).strict();
+export const templateIdentity = z.object({ id: cuidV1(), updatedAt: z.iso.datetime() }).strict();
 export const templateUpdate = templateWrite.extend(templateIdentity.shape);
 export type InvitationTemplate = z.infer<typeof templateUpdate>;
 

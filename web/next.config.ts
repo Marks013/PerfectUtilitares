@@ -115,7 +115,6 @@ const sentryConfig = withSentryConfig(nextConfig, {
   authToken: sentryAuthToken,
   silent: !sentryUploadEnabled,
   widenClientFileUpload: true,
-  tunnelRoute: "/monitoring",
 });
 
 if (sentryConfig.experimental?.clientTraceMetadata) {

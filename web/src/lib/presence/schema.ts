@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cuidV1 } from "@/lib/cuid-v1";
 
 const presenceSlugSchema = z
   .string()
@@ -46,7 +47,7 @@ export const presenceConfirmationSchema = z
   });
 
 export const presenceGiftRouteSchema = presencePublicRouteSchema.extend({
-  giftId: z.cuid(),
+  giftId: cuidV1(),
 });
 
 const optionalText = (max: number) =>
@@ -77,7 +78,7 @@ export const presenceThemeSchema = z
     dressCode: z.string().trim().max(90).optional(),
     directions: z.string().trim().max(300).optional(),
     signature: z.string().trim().max(100).optional(),
-    coverPhotoId: z.cuid().max(40).optional(),
+    coverPhotoId: cuidV1().max(40).optional(),
     focusX: z.number().int().min(0).max(100).optional(),
     focusY: z.number().int().min(0).max(100).optional(),
     zoom: z.number().int().min(100).max(250).optional(),
@@ -160,7 +161,7 @@ export const presenceEventUpdateSchema = z
     retentionUntil: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .refine(data => Object.values(data).some(value => value !== undefined), {
-    message: "Informe ao menos uma alteração.",
+    error: "Informe ao menos uma alteração.",
   });
 
 export const presenceGuestUpdateSchema = z
@@ -172,11 +173,11 @@ export const presenceGuestUpdateSchema = z
     accessExpiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .refine(data => Object.values(data).some(value => value !== undefined), {
-    message: "Informe ao menos uma alteração.",
+    error: "Informe ao menos uma alteração.",
   });
 
 export const presenceGiftCreateSchema = z.object({
-  categoryId: z.cuid().nullable().optional(),
+  categoryId: cuidV1().nullable().optional(),
   emoji: z.string().trim().min(1).max(16).default("🎁"),
   title: z.string().trim().min(2).max(160),
   description: optionalText(500),
@@ -184,12 +185,12 @@ export const presenceGiftCreateSchema = z.object({
   active: z.boolean().default(true),
   quantity: z.number().int().min(1).max(9_999).nullable().default(1),
   reservedManually: z.boolean().default(false),
-  reservedByGuestId: z.cuid().nullable().optional(),
+  reservedByGuestId: cuidV1().nullable().optional(),
 });
 
 export const presenceGiftUpdateSchema = z
   .object({
-    categoryId: z.cuid().nullable().optional(),
+    categoryId: cuidV1().nullable().optional(),
     emoji: z.string().trim().min(1).max(16).optional(),
     title: z.string().trim().min(2).max(160).optional(),
     description: optionalPatchText(500),
@@ -197,18 +198,18 @@ export const presenceGiftUpdateSchema = z
     active: z.boolean().optional(),
     quantity: z.number().int().min(1).max(9_999).nullable().optional(),
     reservedManually: z.boolean().optional(),
-    reservedByGuestId: z.cuid().nullable().optional(),
+    reservedByGuestId: cuidV1().nullable().optional(),
     clearReservation: z.boolean().optional(),
   })
   .refine(data => Object.values(data).some(value => value !== undefined), {
-    message: "Informe ao menos uma alteração.",
+    error: "Informe ao menos uma alteração.",
   });
 
 /** Gifts an event can hold: all of them are listed and reordered at once. */
 export const PRESENCE_GIFT_LIMIT = 1_000;
 
 export const presenceGiftOrderSchema = z.object({
-  orderedIds: z.array(z.cuid()).min(1).max(PRESENCE_GIFT_LIMIT),
+  orderedIds: z.array(cuidV1()).min(1).max(PRESENCE_GIFT_LIMIT),
 });
 
 export const presenceGiftCategoryCreateSchema = z.object({
@@ -222,16 +223,16 @@ export const presenceGiftCategoryUpdateSchema = z
     emoji: z.string().trim().min(1).max(16).optional(),
   })
   .refine(data => Object.values(data).some(value => value !== undefined), {
-    message: "Informe ao menos uma alteração.",
+    error: "Informe ao menos uma alteração.",
   });
 
 export const presenceGiftCategoryOrderSchema = z.object({
-  orderedIds: z.array(z.cuid()).min(1).max(100),
+  orderedIds: z.array(cuidV1()).min(1).max(100),
 });
 
 export const presenceInvitationDeliverySchema = z.object({
   requestId: z.uuid(),
-  guestIds: z.array(z.cuid()).min(1).max(50),
+  guestIds: z.array(cuidV1()).min(1).max(50),
 });
 
 export const presenceAdminExportQuerySchema = z.object({

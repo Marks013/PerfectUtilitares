@@ -13,6 +13,9 @@ export const sentryDataCollection = {
   stackFrameVariables: false,
 };
 
+/** Caminho próprio por onde o navegador envia os eventos ao Sentry, sem ser barrado por bloqueadores. */
+export const SENTRY_TUNNEL_PATH = "/monitoring";
+
 export function sentrySampleRate(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) {

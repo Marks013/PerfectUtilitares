@@ -44,7 +44,7 @@ export const userPatchSchema = z
     status: userStatusSchema.optional(),
   })
   .refine(value => Object.keys(value).length > 0, {
-    message: "Informe ao menos um campo para atualizar.",
+    error: "Informe ao menos um campo para atualizar.",
   });
 
 export const tenantCreateSchema = z.object({
