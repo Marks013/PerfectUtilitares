@@ -13,37 +13,42 @@ type Props = Pick<
   | "hasFiles"
   | "isBatch"
   | "isBusy"
-  | "processPhotoFile"
   | "processZip"
   | "resetAdjustments"
-  | "selectedEditor"
-  | "selectedFile"
   | "setSelectedEditorState"
-  | "singlePhotoMutation"
   | "singleResult"
   | "watchedAddBorder"
   | "watchedQuality"
-  | "zipMutation"
   | "zipResult"
->;
+> & {
+  brightness: number;
+  contrast: number;
+  downloadCurrentPhoto: () => void;
+  isProcessingPhoto: boolean;
+  isProcessingZip: boolean;
+  hasProcessingError: boolean;
+  processingError: Error | null;
+};
 
 export function PhotoOutputPanel({
   form,
   hasFiles,
   isBatch,
   isBusy,
-  processPhotoFile,
   processZip,
   resetAdjustments,
-  selectedEditor,
-  selectedFile,
   setSelectedEditorState,
-  singlePhotoMutation,
   singleResult,
   watchedAddBorder,
   watchedQuality,
-  zipMutation,
   zipResult,
+  brightness,
+  contrast,
+  downloadCurrentPhoto,
+  isProcessingPhoto,
+  isProcessingZip,
+  hasProcessingError,
+  processingError,
 }: Props) {
   const parsedBorder = photoSettingsSchema.shape.borderWidth.safeParse(form.watch("borderWidth"));
   const maxBorderWidth = maxPhotoBorderWidth(PHOTO_DEFAULTS.width, PHOTO_DEFAULTS.height);
@@ -51,7 +56,6 @@ export function PhotoOutputPanel({
   const borderError =
     outputBorder === null ? (parsedBorder.success ? photoBorderWidthError(maxBorderWidth) : parsedBorder.error.issues[0]?.message) : undefined;
   const outputSize = outputBorder === null ? "Confira a borda" : `${PHOTO_DEFAULTS.width} × ${PHOTO_DEFAULTS.height} px`;
-  const processingError = singlePhotoMutation.error ?? zipMutation.error;
   const processingErrorMessage =
     processingError instanceof PhotoWorkspaceError ? processingError.message : "Não foi possível preparar o download. Confira sua conexão e tente novamente.";
   return (
@@ -74,11 +78,11 @@ export function PhotoOutputPanel({
             min={0.1}
             max={3}
             step={0.05}
-            value={selectedEditor.brightness}
+            value={brightness}
             onChange={event => setSelectedEditorState({ brightness: Number(event.target.value) })}
             className="mt-2 w-full"
           />
-          <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}</span>
+          <span className="mt-1 block text-xs app-text-muted">{Number(brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}</span>
         </label>
 
         <label className="block text-sm font-medium app-text">
@@ -88,11 +92,11 @@ export function PhotoOutputPanel({
             min={0.1}
             max={3}
             step={0.05}
-            value={selectedEditor.contrast}
+            value={contrast}
             onChange={event => setSelectedEditorState({ contrast: Number(event.target.value) })}
             className="mt-2 w-full"
           />
-          <span className="mt-1 block text-xs app-text-muted">{Number(selectedEditor.contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}</span>
+          <span className="mt-1 block text-xs app-text-muted">{Number(contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}</span>
         </label>
 
         <label className="photo-border-control">
@@ -148,14 +152,14 @@ export function PhotoOutputPanel({
       ) : null}
 
       <div className="photo-actions">
-        <button type="button" onClick={() => processPhotoFile(selectedFile)} disabled={!hasFiles || isBusy} className="photo-primary-button">
-          {singlePhotoMutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Scissors className="size-4" aria-hidden="true" />}
-          {singlePhotoMutation.isPending ? "Processando..." : "Baixar foto atual"}
+        <button type="button" onClick={downloadCurrentPhoto} disabled={!hasFiles || isBusy} className="photo-primary-button">
+          {isProcessingPhoto ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Scissors className="size-4" aria-hidden="true" />}
+          {isProcessingPhoto ? "Processando..." : "Baixar foto atual"}
         </button>
 
         {isBatch ? (
           <button type="button" onClick={processZip} disabled={!hasFiles || isBusy} className="photo-secondary-button">
-            {zipMutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Archive className="size-4" aria-hidden="true" />}
+            {isProcessingZip ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Archive className="size-4" aria-hidden="true" />}
             Baixar ZIP
           </button>
         ) : null}
@@ -174,7 +178,7 @@ export function PhotoOutputPanel({
           </button>
         ) : null}
       </div>
-      {singlePhotoMutation.isError || zipMutation.isError ? (
+      {hasProcessingError ? (
         <p role="alert" className={`mt-3 ${dangerNotice}`}>
           {processingErrorMessage}
         </p>

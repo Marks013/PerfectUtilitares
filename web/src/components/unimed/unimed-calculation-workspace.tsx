@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useEffectEvent, type MouseEvent as ReactMouseEvent, type SubmitEvent } from "react";
+import { Calculator, ChevronDown, Loader2, RotateCcw } from "lucide-react";
+import { useEffect, useEffectEvent, useState, type MouseEvent as ReactMouseEvent, type SubmitEvent } from "react";
 import { DEFAULT_UNIMED_EXCLUSION_REASONS } from "@/lib/unimed/defaults";
 import type { UnimedBeneficiary, UnimedPricingContext } from "./unimed-beneficiary-search";
 import {
@@ -9,16 +10,25 @@ import {
   mergeOfficialCalculationInput,
   prefillFromBeneficiary,
 } from "./unimed-calculation-state-model";
+import { UnimedCalculationDocumentSection } from "./unimed-calculation-document-section";
+import { UnimedCalculationEmailDialog, UnimedCalculationEmailPanel } from "./unimed-calculation-email";
+import { UnimedCalculationFeedback } from "./unimed-calculation-feedback";
+import { UnimedCalculationIdentificationSection } from "./unimed-calculation-identification-section";
+import { UnimedCalculationMovementSection } from "./unimed-calculation-movement-section";
+import { buildUnimedPrintData } from "./unimed-calculation-print-data";
+import { UnimedCalculationResultPanel } from "./unimed-calculation-result-panel";
 import { validateForm } from "./unimed-calculation-utils";
+import { UnimedCalculationValuesSection } from "./unimed-calculation-values-section";
 import type { UnimedExclusionReasonOption } from "./unimed-calculation-workspace-model";
-import { UnimedCalculationWorkspaceView } from "./unimed-calculation-workspace-view";
 import { unimedDocumentFileName } from "./unimed-document-preview";
+import { UnimedPrintSummary } from "./unimed-print-summary";
 import { useUnimedCalculationRequest } from "./use-unimed-calculation-request";
 import { useUnimedCalculationState } from "./use-unimed-calculation-state";
 import { useUnimedDocument } from "./use-unimed-document";
 import { useUnimedEmail } from "./use-unimed-email";
+import styles from "./unimed.module.css";
 
-export function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIMED_EXCLUSION_REASONS }: { reasons?: readonly UnimedExclusionReasonOption[] }) {
+function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIMED_EXCLUSION_REASONS }: { reasons?: readonly UnimedExclusionReasonOption[] }) {
   const calculation = useUnimedCalculationRequest();
   const document = useUnimedDocument();
   const email = useUnimedEmail();
@@ -189,5 +199,155 @@ export function useUnimedCalculationWorkspaceController({ reasons = DEFAULT_UNIM
 }
 
 export function UnimedCalculationWorkspace(props: Parameters<typeof useUnimedCalculationWorkspaceController>[0]) {
-  return <UnimedCalculationWorkspaceView model={useUnimedCalculationWorkspaceController(props)} />;
+  const [focusRequest, setFocusRequest] = useState(0);
+  const {
+    apiError,
+    blurDependentMoney,
+    blurMoney,
+    calculate,
+    clearSelectedBeneficiary,
+    dataCompetency,
+    documentError,
+    documentNotice,
+    documentProgress,
+    documentReady,
+    documentRequired,
+    emailConfirmed,
+    emailDialogOpen,
+    emailError,
+    errors,
+    form,
+    formId,
+    generateDocument,
+    includePayrollLoans,
+    isCalculating,
+    isGeneratingDocument,
+    isSendingEmail,
+    openGeneratedDocument,
+    payrollLoans,
+    reasons,
+    resetWorkspace,
+    result,
+    selectBeneficiary,
+    selectedBeneficiary,
+    selectedReason,
+    sendEmail,
+    setEmailDialogOpen,
+    updateDependent,
+    updateExclusionDate,
+    updateForm,
+    updateHolder,
+    updatePayrollLoansPrintPreference,
+  } = useUnimedCalculationWorkspaceController(props);
+  return (
+    <div className={styles.calculation}>
+      <h1 className={styles.title}>Cálculo de exclusão</h1>
+
+      <form
+        id={formId}
+        onSubmit={async event => {
+          await calculate(event);
+          setFocusRequest(current => current + 1);
+        }}
+        noValidate
+        className={styles.calculationGrid}
+      >
+        <div className={styles.inputPanel}>
+          <UnimedCalculationIdentificationSection
+            form={form}
+            errors={errors}
+            selectedBeneficiary={selectedBeneficiary}
+            selectBeneficiary={selectBeneficiary}
+            clearSelectedBeneficiary={clearSelectedBeneficiary}
+            updateForm={updateForm}
+          />
+
+          <UnimedCalculationMovementSection form={form} errors={errors} reasons={reasons} updateForm={updateForm} updateExclusionDate={updateExclusionDate} />
+
+          <details className={styles.disclosure}>
+            <summary>
+              Valores e dependentes
+              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+            </summary>
+            <UnimedCalculationValuesSection
+              form={form}
+              errors={errors}
+              selectedBeneficiary={selectedBeneficiary}
+              isCalculating={isCalculating}
+              updateForm={updateForm}
+              updateHolder={updateHolder}
+              blurMoney={blurMoney}
+              updateDependent={updateDependent}
+              blurDependentMoney={blurDependentMoney}
+            />
+          </details>
+          <UnimedCalculationFeedback errors={errors} message={apiError ?? documentError} focusRequest={focusRequest} />
+          <div className={styles.formActions}>
+            <button type="submit" disabled={isCalculating || isGeneratingDocument} className={styles.primaryAction}>
+              {isCalculating ? (
+                <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <Calculator className="size-4" aria-hidden="true" />
+              )}
+              {isCalculating ? "Calculando…" : result ? "Recalcular exclusão" : "Calcular exclusão"}
+            </button>
+            <button type="button" onClick={resetWorkspace} disabled={isCalculating} className={styles.secondaryAction}>
+              <RotateCcw className="size-4" aria-hidden="true" />
+              Limpar formulário
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.outputPanel}>
+          <UnimedCalculationResultPanel result={result} isCalculating={isCalculating}>
+            <UnimedCalculationDocumentSection
+              available={Boolean(result)}
+              hasBeneficiary={Boolean(selectedBeneficiary)}
+              isCalculating={isCalculating}
+              includePayrollLoans={includePayrollLoans}
+              onIncludePayrollLoansChange={updatePayrollLoansPrintPreference}
+              required={documentRequired}
+              ready={documentReady}
+              isGenerating={isGeneratingDocument}
+              progress={documentProgress}
+              notice={documentNotice}
+              onOpen={openGeneratedDocument}
+              onGenerate={async () => {
+                await generateDocument();
+                setFocusRequest(current => current + 1);
+              }}
+            />
+          </UnimedCalculationResultPanel>
+
+          {result ? (
+            <UnimedCalculationEmailPanel
+              hasBeneficiary={Boolean(selectedBeneficiary)}
+              isSending={isSendingEmail}
+              confirmed={emailConfirmed}
+              dialogOpen={emailDialogOpen}
+              error={emailError}
+              onRequest={() => setEmailDialogOpen(true)}
+            />
+          ) : null}
+        </div>
+      </form>
+
+      <UnimedCalculationEmailDialog
+        open={emailDialogOpen}
+        onOpenChange={setEmailDialogOpen}
+        isSending={isSendingEmail}
+        error={emailError}
+        canSend={Boolean(selectedBeneficiary && result)}
+        onSend={sendEmail}
+        employeeName={form.employeeName}
+        cpf={form.cpf}
+        reason={selectedReason}
+        registration={selectedBeneficiary?.registration}
+      />
+
+      <UnimedPrintSummary
+        data={buildUnimedPrintData({ result, form, selectedBeneficiary, selectedReason, dataCompetency, includePayrollLoans, payrollLoans })}
+      />
+    </div>
+  );
 }

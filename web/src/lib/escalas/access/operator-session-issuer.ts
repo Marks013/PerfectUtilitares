@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { newSessionToken, sessionExpiry } from "@/lib/auth/module-session-cookie";
 import { and, db } from "@/lib/db";
 import { fromDbList } from "@/lib/db-values";
 import { encodeEscalaSessionCookie, escalaModuleTenantSlug, escalaSessionTtlMinutes, hashEscalaSessionToken } from "./module-session";
@@ -91,10 +91,9 @@ export async function createEscalaScopedModuleSession(username: unknown, rejecte
       );
       if (scope.kind !== "branches" || scope.branchCodes.length === 0) return reject();
 
-      const now = new Date(),
-        ttl = escalaSessionTtlMinutes(),
-        expiresAt = new Date(now.getTime() + ttl * 60_000);
-      const token = randomBytes(32).toString("base64url");
+      const now = new Date();
+      const { expiresAt, maxAgeSeconds } = sessionExpiry(now, escalaSessionTtlMinutes());
+      const token = newSessionToken();
       const value = encodeEscalaSessionCookie(token); // Configuration failure precedes every write.
       const activeSessions = orm.EscalaModuleSession.where(session =>
         and(session.tenantId.eq(tenant.id), session.operatorId.eq(operator.id), session.revokedAt.isNull(), session.expiresAt.gt(now)),
@@ -126,7 +125,7 @@ export async function createEscalaScopedModuleSession(username: unknown, rejecte
           accessPolicyVersion: policy.version,
         },
       });
-      return { id: session.id, value, expiresAt, maxAgeSeconds: ttl * 60 };
+      return { id: session.id, value, expiresAt, maxAgeSeconds };
     },
     { isolationLevel: "ReadCommitted", timeout: 5_000 },
   );

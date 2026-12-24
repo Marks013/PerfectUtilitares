@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, db, or } from "@/lib/db";
 import { requireRecord } from "@/lib/db-errors";
 import { fromDateOnly, fromNullableDateOnly, toDateOnly } from "@/lib/db-values";
-import { unimedPricesWithAgeBracketSnapshot } from "@/lib/unimed/configuration";
+import { pricesWithAgeBracketSnapshot } from "@/lib/health-plan/age-brackets";
 import type { FeriasSnapshot } from "./contracts";
 import { FeriasError } from "./errors";
 
@@ -141,9 +141,7 @@ export async function readFeriasSnapshot(tenantId: string, competency: string): 
             .orderBy(row => row.validFrom.desc())
             .first()
         : null;
-      // O JSON do Prisma 8 é o mesmo valor com listas somente leitura no tipo.
-      const bracketSnapshot = pricingPeriod?.ageBracketSnapshot as Parameters<typeof unimedPricesWithAgeBracketSnapshot>[1];
-      const prices = unimedPricesWithAgeBracketSnapshot(storedPrices, bracketSnapshot);
+      const prices = pricesWithAgeBracketSnapshot(storedPrices, pricingPeriod?.ageBracketSnapshot);
       if ([branches, beneficiaries, invoices, loans, prices].some(rows => rows.length > MAX_SOURCE_ROWS)) {
         throw new FeriasError("FERIAS_SOURCE_LIMIT", "A base excede o limite desta conferência. Solicite a revisão do limite ao administrador.", 413);
       }

@@ -10,8 +10,7 @@ type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
   Model,
   | "cropAreaBorderWidth"
-  | "isDetectingBatchFaces"
-  | "isDetectingFace"
+  | "isBusy"
   | "previewBorderColor"
   | "previewBorderWidth"
   | "previewFilter"
@@ -20,17 +19,14 @@ type Props = Pick<
   | "selectedKey"
   | "setCropGeometry"
   | "setSelectedEditorState"
-  | "singlePhotoMutation"
   | "watchedBorderColor"
   | "workPreview"
   | "workProgress"
-  | "zipMutation"
 >;
 
 export function PhotoPreviewStage({
   cropAreaBorderWidth,
-  isDetectingBatchFaces,
-  isDetectingFace,
+  isBusy,
   previewBorderColor,
   previewBorderWidth,
   previewFilter,
@@ -39,15 +35,13 @@ export function PhotoPreviewStage({
   selectedKey,
   setCropGeometry,
   setSelectedEditorState,
-  singlePhotoMutation,
   watchedBorderColor,
   workPreview,
   workProgress,
-  zipMutation,
 }: Props) {
   return (
     <div className="photo-preview-stage">
-      {workProgress && (isDetectingFace || isDetectingBatchFaces || singlePhotoMutation.isPending || zipMutation.isPending) ? (
+      {workProgress && isBusy ? (
         <div className="photo-preview-overlay" aria-hidden="true">
           <Loader2 className="size-8 animate-spin" />
           <span>{workProgress.label}</span>

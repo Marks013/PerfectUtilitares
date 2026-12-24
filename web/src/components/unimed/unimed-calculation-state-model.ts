@@ -1,5 +1,5 @@
 import type { UnimedCalculationInput } from "@/lib/unimed/types";
-import { approximateUnimedAge } from "@/lib/unimed/pricing";
+import { approximateAge } from "@/lib/health-plan/pricing";
 import type { UnimedBeneficiary, UnimedPricingContext } from "./unimed-beneficiary-search";
 import type { DependentValues, FieldErrors, FormValues, UnimedCalculationRequest } from "./unimed-calculation-types";
 import { dateInput, defaultMoney, formatCpf, MAX_DEPENDENTS, pricingIssue } from "./unimed-calculation-utils";
@@ -67,7 +67,7 @@ export function mergeOfficialCalculationInput(current: FormValues, officialInput
         ...dependent,
         age:
           dependent.source === "MANUAL" && dependent.birthDate
-            ? approximateUnimedAge(new Date(`${dependent.birthDate}T00:00:00.000Z`), new Date(`${officialInput.exclusionDate}T00:00:00.000Z`))
+            ? approximateAge(new Date(`${dependent.birthDate}T00:00:00.000Z`), new Date(`${officialInput.exclusionDate}T00:00:00.000Z`))
             : dependent.age,
         inclusionDate: official?.planEnrollmentDate ?? dependent.inclusionDate,
         invoicePlanAmount: defaultMoney(official?.invoicePlanAmount),

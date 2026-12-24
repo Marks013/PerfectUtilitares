@@ -1,5 +1,5 @@
 import type { getUnimedCalculationConfiguration } from "./configuration";
-import { resolveUnimedPlanPrice } from "./pricing";
+import { resolvePlanPrice } from "@/lib/health-plan/pricing";
 
 export function dateOnly(value: Date) {
   return value.toISOString().slice(0, 10);
@@ -33,7 +33,7 @@ function pricingResolver(configuration: Configuration, referenceDate: Date) {
     employeeAmount: price.employeeAmount.toFixed(2),
   }));
   return (person: PersonForPricing) =>
-    resolveUnimedPlanPrice({
+    resolvePlanPrice({
       birthDate: person.birthDate,
       referenceDate,
       planCode: person.planCode,

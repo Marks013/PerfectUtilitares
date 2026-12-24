@@ -10,7 +10,7 @@ import { db } from "@/lib/db";
 import { toDbDecimal } from "@/lib/db-values";
 import { getUnimedCalculationConfiguration, getUnimedPriceHistory, getUnimedSnapshotConfiguration, saveUnimedConfiguration } from "@/lib/unimed/configuration";
 import { dbFake } from "@/test/db-fake";
-import { resolveUnimedPlanPrice } from "./pricing";
+import { resolvePlanPrice } from "@/lib/health-plan/pricing";
 
 const {
   AuditLog,
@@ -326,7 +326,7 @@ describe("Unimed configuration history", () => {
     );
     const referenceDate = new Date("2026-12-01");
     const configuration = await getUnimedCalculationConfiguration("tenant-a", referenceDate);
-    const price = resolveUnimedPlanPrice({
+    const price = resolvePlanPrice({
       birthDate: new Date("1982-01-01"),
       referenceDate,
       planCode: "1013",

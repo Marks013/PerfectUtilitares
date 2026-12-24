@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { LockKeyhole } from "lucide-react";
 import { useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import {
@@ -13,7 +14,10 @@ import {
   uploadImport,
 } from "./unimed-import-request";
 import type { ConfirmationTarget, ImportState, PayrollLoanResult, PublishResult, RequestState } from "./unimed-import-workspace-model";
-import { UnimedImportWorkspaceView } from "./unimed-import-workspace-view";
+import { UnimedImportConfirmation } from "./unimed-import-workspace-confirmation";
+import { UnimedImportResult, UnimedImportStatus } from "./unimed-import-workspace-result";
+import { UnimedImportCompetency, UnimedImportPayrollLoan, UnimedImportSelectionSummary, UnimedImportSourceFiles } from "./unimed-import-workspace-sections";
+import styles from "./unimed.module.css";
 
 const emptyForm: ImportForm = { competency: "", beneficiaryFiles: [], invoiceFiles: [], addressFiles: [], payrollLoanFiles: [] };
 
@@ -62,7 +66,7 @@ function useImportRequest<Result>(url: string, data: () => FormData, messages: {
   };
 }
 
-export function useUnimedImportWorkspaceController() {
+function useUnimedImportWorkspaceController() {
   const form = useForm<ImportForm>({ defaultValues: emptyForm });
   const values = useWatch({ control: form.control }) as ImportForm;
   const [confirmationTarget, setConfirmationTarget] = useState<ConfirmationTarget | null>(null);
@@ -146,5 +150,92 @@ export function useUnimedImportWorkspaceController() {
 }
 
 export function UnimedImportWorkspace() {
-  return <UnimedImportWorkspaceView model={useUnimedImportWorkspaceController()} />;
+  const {
+    addressFiles,
+    baseBytes,
+    baseFiles,
+    beneficiaryFiles,
+    closeConfirmation,
+    competency,
+    competencyField,
+    confirmationTarget,
+    invoiceFiles,
+    isBusy,
+    isPayrollLoanBusy,
+    payrollLoanBytes,
+    payrollLoanFiles,
+    payrollLoanState,
+    publish,
+    requestConfirmation,
+    reset,
+    selectedBaseSources,
+    setFiles,
+    state,
+  } = useUnimedImportWorkspaceController();
+  const confirmingPayrollLoan = confirmationTarget === "payrollLoan";
+  return (
+    <div className="space-y-6">
+      <header className={styles.managementHeader}>
+        <div className={styles.managementActions}>
+          <div>
+            <h1 className={styles.title}>Importar dados por competência</h1>
+            <p className={styles.subtitle}>Cada fonte pode ser atualizada separadamente. A base só fica pronta para uso quando possuir os dados necessários.</p>
+          </div>
+          <div className="flex items-start gap-3 rounded-2xl border border-app-success-border bg-app-success-soft p-4 lg:max-w-sm">
+            <LockKeyhole className="mt-0.5 size-5 shrink-0 text-app-teal" aria-hidden="true" />
+            <p className="text-xs leading-5 text-app-fg">
+              Originais ficam somente nesta seleção e na requisição ativa. Após resposta, referências locais são liberadas.
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="space-y-6">
+          <UnimedImportCompetency competencyField={competencyField} disabled={isBusy} />
+          <UnimedImportSourceFiles
+            addressFiles={addressFiles}
+            beneficiaryFiles={beneficiaryFiles}
+            invoiceFiles={invoiceFiles}
+            isBusy={isBusy}
+            setFiles={setFiles}
+          />
+          <UnimedImportPayrollLoan
+            files={payrollLoanFiles}
+            isBusy={isBusy}
+            isImporting={isPayrollLoanBusy}
+            onImport={() => requestConfirmation("payrollLoan")}
+            setFiles={setFiles}
+            state={payrollLoanState}
+          />
+        </div>
+
+        <aside className="space-y-5 xl:sticky xl:top-32">
+          <UnimedImportSelectionSummary
+            addressCount={addressFiles.length}
+            beneficiaryCount={beneficiaryFiles.length}
+            competency={competency}
+            invoiceCount={invoiceFiles.length}
+            isBusy={isBusy}
+            onImport={() => requestConfirmation("base")}
+            onReset={reset}
+            totalBytes={baseBytes}
+          />
+          <UnimedImportStatus state={state} />
+        </aside>
+      </div>
+
+      {state.status === "success" ? <UnimedImportResult result={state.result} /> : null}
+
+      <UnimedImportConfirmation
+        competency={competency}
+        fileCount={confirmingPayrollLoan ? payrollLoanFiles.length : baseFiles.length}
+        onClose={closeConfirmation}
+        onConfirm={publish}
+        sources={selectedBaseSources}
+        target={confirmationTarget}
+        totalBytes={confirmingPayrollLoan ? payrollLoanBytes : baseBytes}
+      />
+    </div>
+  );
 }
