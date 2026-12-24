@@ -1,10 +1,14 @@
 import { cloneElement, isValidElement, useId, type AriaAttributes, type ReactNode } from "react";
-import styles from "./escalas.module.css";
+import buttonsStyles from "./styles/button.module.css";
+import formStyles from "./styles/form.module.css";
+import layoutStyles from "./styles/layout.module.css";
+import textStyles from "./styles/text.module.css";
 
-export const controlClass = styles.control;
-export const buttonClass = styles.button;
-export const primaryClass = `${styles.button} ${styles.primaryAction}`;
-export const panelClass = styles.panel;
+export const controlClass = formStyles.control;
+// Os nomes "ui-*" são ganchos estáveis: regras de outros módulos os usam para ajustar estas peças no contexto delas.
+export const buttonClass = `${buttonsStyles.button} ui-button`;
+export const primaryClass = `${buttonClass} ${buttonsStyles.primaryAction}`;
+export const panelClass = `${layoutStyles.panel} ui-panel`;
 
 export function Field({
   label,
@@ -29,18 +33,18 @@ export function Field({
         })
       : control;
   return (
-    <div className={styles.field}>
-      <label className={styles.fieldLabel} htmlFor={id}>
+    <div className={formStyles.field}>
+      <label className={formStyles.fieldLabel} htmlFor={id}>
         {label}
       </label>
       {described}
       {hint && (
-        <p id={`${id}-hint`} className={styles.fieldHint}>
+        <p id={`${id}-hint`} className={formStyles.fieldHint}>
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} role="alert" className={styles.errorText}>
+        <p id={`${id}-error`} role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
@@ -60,8 +64,8 @@ export function Check({
   disabled?: boolean;
 }) {
   return (
-    <label className={styles.check}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} className={styles.checkInput} />
+    <label className={formStyles.check}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} className={formStyles.checkInput} />
       <span>{label}</span>
     </label>
   );

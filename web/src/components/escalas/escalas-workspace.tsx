@@ -3,7 +3,10 @@
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { CalendarDays } from "lucide-react";
-import styles from "./escalas.module.css";
+import feedbackStyles from "./styles/feedback.module.css";
+import layoutStyles from "./styles/layout.module.css";
+import textStyles from "./styles/text.module.css";
+import headerStyles from "./workspace/workspace-header.module.css";
 import { useEffect, useRef } from "react";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { isCivilMonthPeriod } from "@/lib/escalas/planning-calendar";
@@ -301,16 +304,16 @@ export function EscalasWorkspace() {
     refreshCurrentDraft();
   }
   return (
-    <div className={styles.workspace}>
-      <header className={styles.moduleHeader}>
-        <div className={styles.brand}>
-          <CalendarDays className={styles.brandIcon} aria-hidden="true" />
+    <div className={`${layoutStyles.workspace} ui-workspace`}>
+      <header className={headerStyles.moduleHeader}>
+        <div className={headerStyles.brand}>
+          <CalendarDays className={headerStyles.brandIcon} aria-hidden="true" />
           <div>
-            <h1 className={styles.title}>Escalas 5×2</h1>
-            {!readable && <p className={styles.muted}>Selecione sua filial e o período para começar.</p>}
+            <h1 className={textStyles.title}>Escalas 5×2</h1>
+            {!readable && <p className={textStyles.muted}>Selecione sua filial e o período para começar.</p>}
           </div>
         </div>
-        {access?.roleLabel && access.channel !== "USERNAME" && <span className={styles.workflowTag}>{access.roleLabel}</span>}
+        {access?.roleLabel && access.channel !== "USERNAME" && <span className={headerStyles.workflowTag}>{access.roleLabel}</span>}
       </header>
       {trainingStatus && <TrainingStatusNotice status={trainingStatus} onClose={() => setTrainingStatus(undefined)} />}
 
@@ -351,7 +354,7 @@ export function EscalasWorkspace() {
       />
       {readable && <StepNavigation steps={steps} selectedArea={selectedArea} visited={visited} selectArea={selectArea} />}
       {readable && <DraftNotices model={model} canSaveDraft={canSaveDraft} needsWorkforceSync={needsWorkforceSync} />}
-      <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>
+      <div ref={errorRef} tabIndex={-1} className={feedbackStyles.feedbackFocus}>
         {(!workspace || readable) && (
           <EscalasStatus
             hasWorkspace={Boolean(workspace)}
@@ -391,7 +394,7 @@ export function EscalasWorkspace() {
       )}
 
       {input && workspace && can("workspace.read") && (
-        <div key={workspace.id} className={styles.stack}>
+        <div key={workspace.id} className={layoutStyles.stack}>
           {needsWorkforceSync && area !== "team" && <WorkforceSyncReminder canSaveDraft={canSaveDraft} onOpen={openWorkforceUpdate} />}
           {needsWorkforceSync && (
             <WorkforceSyncPanel

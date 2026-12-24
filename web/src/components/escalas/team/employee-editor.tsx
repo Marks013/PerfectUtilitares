@@ -12,7 +12,9 @@ import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } fro
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { validateEmployeeForm } from "./employee-form";
 import { HistoryEditor } from "./employee-history-editor";
-import styles from "../escalas.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { FixedRestFields, PreferredRestDays } from "../holidays/fixed-rest-fields";
 import { LeadershipFields } from "./leadership-fields";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
@@ -88,7 +90,7 @@ export function EmployeeEditor({
           <h3 id="escala-employee-editor-title" className="font-semibold">
             Consultar cadastro · {existing.name}
           </h3>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Matrícula {existing.registration} · {existing.sector} · {existing.role}. Os dados cadastrais são mantidos na área de equipe e afastamentos da
             filial.
           </p>
@@ -132,7 +134,7 @@ export function EmployeeEditor({
         <h3 id="escala-employee-editor-title" className="font-semibold">
           Editar colaborador
         </h3>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Matrícula {existing.registration} · {existing.sector} · {existing.role}
         </p>
         {!managedTeam && (
@@ -159,11 +161,11 @@ export function EmployeeEditor({
           />
         )}
         {error && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error}
           </p>
         )}
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           <button type="submit" className={primaryClass}>
             {managedTeam ? "Aplicar folgas semanais à proposta" : "Aplicar cadastro à proposta"}
           </button>
@@ -360,14 +362,14 @@ export function EmployeeEditor({
               )}
             </Field>
             {usesRegisteredSundayRule ? (
-              <p className={styles.fieldHint}>
+              <p className={formStyles.fieldHint}>
                 <strong>Regra padrão de descanso aos domingos.</strong> Com o sexo cadastral informado, o limite padrão é{" "}
                 {defaultSundayLimit === 2 ? "de dois domingos trabalhados seguidos" : "de um domingo trabalhado por vez"}.
               </p>
             ) : (
               <>
                 {draft.sex && input.endDate >= SUNDAY_RULE_START && (
-                  <p className={styles.fieldHint}>
+                  <p className={formStyles.fieldHint}>
                     As opções abaixo valem para o período anterior a 13/12/2026. A partir dessa data, o sexo cadastral define o limite padrão de{" "}
                     {defaultSundayLimit} {defaultSundayLimit === 1 ? "domingo trabalhado seguido" : "domingos trabalhados seguidos"}.
                   </p>
@@ -415,10 +417,10 @@ export function EmployeeEditor({
             )}
           </>
         )}
-        <div className={styles.field}>
-          <label className={styles.check}>
+        <div className={formStyles.field}>
+          <label className={formStyles.check}>
             <input
-              className={styles.checkInput}
+              className={formStyles.checkInput}
               type="checkbox"
               checked={draft.allowTwoConsecutiveSundays === true}
               aria-describedby={sundayExceptionHintId}
@@ -426,7 +428,7 @@ export function EmployeeEditor({
             />
             <span>Permitir até dois domingos trabalhados seguidos para este colaborador</span>
           </label>
-          <p id={sundayExceptionHintId} className={styles.fieldHint}>
+          <p id={sundayExceptionHintId} className={formStyles.fieldHint}>
             Ao desmarcar, volta a valer a regra padrão. O terceiro domingo seguido continua bloqueado. Esta opção não altera os dias já registrados nem comprova
             conformidade legal.
           </p>
@@ -482,7 +484,7 @@ export function EmployeeEditor({
         </p>
       )}
       {isAdministrativeEscalaSector(draft.sector) ? (
-        <p className={styles.muted}>Setor administrativo: o cadastro fica salvo, mas não entra na escala nem na cobertura.</p>
+        <p className={textStyles.muted}>Setor administrativo: o cadastro fica salvo, mas não entra na escala nem na cobertura.</p>
       ) : (
         <Check
           label="Incluir colaborador no planejamento desta proposta"

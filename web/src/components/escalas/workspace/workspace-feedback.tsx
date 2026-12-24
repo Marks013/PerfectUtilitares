@@ -7,7 +7,8 @@ import { workforceConflictAction } from "@/lib/escalas/workforce/workforce-confl
 import type { EscalaGenerationConflict } from "@/lib/escalas/types";
 import { recoveryActionLabel, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
 import type { EscalaRecoveryContext } from "./recovery-navigation";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
 
 /** Domingo a sábado, no formato 5×2: cinco dias de trabalho entre duas folgas. */
 const WEEK = [
@@ -29,18 +30,18 @@ export function ProcessingBar({ label }: { label: string }) {
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <div className={styles.loader}>
-      <div className={styles.loaderWeek} aria-hidden="true">
+    <div className={feedbackStyles.loader}>
+      <div className={feedbackStyles.loaderWeek} aria-hidden="true">
         {WEEK.map(([id, day, kind]) => (
           <span key={id} data-kind={kind}>
             {day}
           </span>
         ))}
       </div>
-      <div className={styles.progressTrack} role="progressbar" aria-label={label} aria-busy="true">
-        <span className={styles.progressFill} aria-hidden="true" />
+      <div className={feedbackStyles.progressTrack} role="progressbar" aria-label={label} aria-busy="true">
+        <span className={feedbackStyles.progressFill} aria-hidden="true" />
       </div>
-      <p className={styles.loaderTime} aria-hidden="true">
+      <p className={feedbackStyles.loaderTime} aria-hidden="true">
         {seconds < 3 ? "Aguarde um instante" : `Em andamento há ${seconds} s`}
       </p>
     </div>
@@ -74,8 +75,8 @@ export function WorkspaceFeedback({
 }) {
   if (busy)
     return (
-      <section className={styles.feedback} aria-busy="true" role="status" aria-live="polite" aria-atomic="true">
-        <p className={styles.feedbackHeader}>{busy}</p>
+      <section className={feedbackStyles.feedback} aria-busy="true" role="status" aria-live="polite" aria-atomic="true">
+        <p className={feedbackStyles.feedbackHeader}>{busy}</p>
         <ProcessingBar label={busy} />
       </section>
     );
@@ -88,11 +89,11 @@ export function WorkspaceFeedback({
   const conflicts = [...new Map(problem?.conflicts?.map(conflict => [conflictKey(conflict), conflict])).values()];
   const moreConflicts = conflicts.slice(2);
   const renderConflict = (conflict: EscalaGenerationConflict) => (
-    <li key={conflictKey(conflict)} className={styles.feedbackConflict}>
-      <p className={styles.feedbackText}>{conflict.message}</p>
+    <li key={conflictKey(conflict)} className={feedbackStyles.feedbackConflict}>
+      <p className={feedbackStyles.feedbackText}>{conflict.message}</p>
       {onAction &&
         (conflict.target === "rules" && !canManageRules ? (
-          <p className={styles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
+          <p className={feedbackStyles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
         ) : (
           <button
             type="button"
@@ -114,33 +115,35 @@ export function WorkspaceFeedback({
   );
   return (
     <section
-      className={[styles.feedback, failed ? styles.feedbackError : tone === "success" ? styles.feedbackSuccess : ""].filter(Boolean).join(" ")}
+      className={[feedbackStyles.feedback, failed ? feedbackStyles.feedbackError : tone === "success" ? feedbackStyles.feedbackSuccess : ""]
+        .filter(Boolean)
+        .join(" ")}
       data-tone={tone}
       role={failed ? "alert" : "status"}
       aria-live={failed ? "assertive" : "polite"}
       aria-atomic="true"
     >
-      <p className={styles.feedbackHeader}>{message}</p>
-      {problem?.explanation && <p className={styles.feedbackText}>{problem.explanation}</p>}
+      <p className={feedbackStyles.feedbackHeader}>{message}</p>
+      {problem?.explanation && <p className={feedbackStyles.feedbackText}>{problem.explanation}</p>}
       {conflicts.length > 0 && (
-        <ol className={styles.feedbackConflicts} aria-label="Condições que impedem a proposta">
+        <ol className={feedbackStyles.feedbackConflicts} aria-label="Condições que impedem a proposta">
           {conflicts.slice(0, 2).map(renderConflict)}
         </ol>
       )}
       {moreConflicts.length > 0 && (
         <details>
-          <summary className={styles.disclosureTrigger}>
+          <summary className={disclosureStyles.disclosureTrigger}>
             {moreConflicts.length === 1 ? "Ver mais 1 impedimento" : `Ver mais ${moreConflicts.length} impedimentos`}
           </summary>
-          <ol start={3} className={styles.feedbackConflicts} aria-label="Demais condições que impedem a proposta">
+          <ol start={3} className={feedbackStyles.feedbackConflicts} aria-label="Demais condições que impedem a proposta">
             {moreConflicts.map(renderConflict)}
           </ol>
         </details>
       )}
       {problem?.action && conflicts.length === 0 && onAction && (
-        <div className={styles.feedbackActions}>
+        <div className={feedbackStyles.feedbackActions}>
           {problem.action === "rules" && !canManageRules ? (
-            <p className={styles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
+            <p className={feedbackStyles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
           ) : (
             <button
               type="button"
@@ -155,8 +158,8 @@ export function WorkspaceFeedback({
         </div>
       )}
       {diagnostic && (
-        <details className={styles.diagnostic} open={diagnostic.workforce || clock ? true : undefined}>
-          <summary className={styles.disclosureTrigger}>Detalhes para administração</summary>
+        <details className={feedbackStyles.diagnostic} open={diagnostic.workforce || clock ? true : undefined}>
+          <summary className={disclosureStyles.disclosureTrigger}>Detalhes para administração</summary>
           <dl>
             <div>
               <dt>Operação</dt>

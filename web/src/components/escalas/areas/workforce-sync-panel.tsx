@@ -3,7 +3,8 @@
 import type { RefObject } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
 import { WorkforceEmploymentChanges } from "../workforce/workforce-employment-changes";
 import { WorkforceSkippedPeople } from "../workforce/workforce-skipped-people";
@@ -33,13 +34,13 @@ export function WorkforceSyncPanel({
       aria-labelledby="escala-workforce-sync-title"
       className={panelClass}
     >
-      <h2 id="escala-workforce-sync-title" className={styles.sectionTitle}>
+      <h2 id="escala-workforce-sync-title" className={textStyles.sectionTitle}>
         Atualização da equipe
       </h2>
       {canSaveDraft ? (
         <>
-          <p className={styles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>
-          <div className={styles.actions}>
+          <p className={textStyles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>
+          <div className={layoutStyles.actions}>
             <button
               ref={workforceUpdateButton}
               type="button"
@@ -61,11 +62,11 @@ export function WorkforceSyncPanel({
             </button>
           </div>
           {model.workforcePreview && model.workforcePreview.scope !== "ABSENCES" && (
-            <div className={styles.stackSmall}>
-              <h3 ref={workforceReviewHeading} tabIndex={-1} className={styles.sectionTitle}>
+            <div className={layoutStyles.stackSmall}>
+              <h3 ref={workforceReviewHeading} tabIndex={-1} className={textStyles.sectionTitle}>
                 Confira antes de aplicar
               </h3>
-              <p className={styles.muted}>
+              <p className={textStyles.muted}>
                 Um novo horário padrão pode atualizar os dias de trabalho editáveis. Dias protegidos, seleções manuais e datas fora do recorte da planilha
                 mantêm suas marcações. Dias antes da admissão ou depois do desligamento saem do rascunho, mesmo ajustados à mão.
               </p>
@@ -83,7 +84,7 @@ export function WorkforceSyncPanel({
               </ul>
               <WorkforceEmploymentChanges changes={model.workforcePreview.employmentChanges} people={input.employees} />
               <WorkforceSkippedPeople people={model.workforcePreview.skippedPeople} />
-              <div className={styles.actions}>
+              <div className={layoutStyles.actions}>
                 <button
                   type="button"
                   className={primaryClass}
@@ -107,7 +108,7 @@ export function WorkforceSyncPanel({
           )}
         </>
       ) : (
-        <p className={styles.muted}>{WORKFORCE_UPDATE_REQUIRES_ACCESS}</p>
+        <p className={textStyles.muted}>{WORKFORCE_UPDATE_REQUIRES_ACCESS}</p>
       )}
     </section>
   );

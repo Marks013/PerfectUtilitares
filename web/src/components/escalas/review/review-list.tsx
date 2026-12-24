@@ -7,7 +7,8 @@ import type { EscalaRecoveryContext } from "../workspace/recovery-navigation";
 import { copyToClipboard } from "./review-clipboard";
 import { datesText, groupReviewRows, listTable, listText, type ReviewGrouping, type ReviewRow, rowContext, rowText } from "./review-model";
 import type { ReviewTarget } from "./validation-guidance";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import local from "./review-list.module.css";
 
 export type ResolveReview = (target: ReviewTarget, context?: EscalaRecoveryContext) => void;
@@ -59,7 +60,7 @@ function GroupAction({ row, onResolve, onOpenRoster, canManageRules }: Actions &
   // Com pessoa, grade e cadastro já têm botão na própria linha.
   if (!target || (row.person && (target === "roster" || target === "team"))) return null;
   if ((target === "rules" || target === "intervals") && !canManageRules)
-    return <p className={styles.muted}>A administração da filial pode conferir esta configuração.</p>;
+    return <p className={textStyles.muted}>A administração da filial pode conferir esta configuração.</p>;
   const run = target === "roster" ? onOpenRoster : onResolve;
   if (!run) return null;
   const { employeeId: _, ...context } = rowContext(row);
@@ -110,7 +111,7 @@ function ReviewGroup({
             <>
               {sameMessage && <p>{first.problem.message}</p>}
               {first.problem.instruction && (
-                <p className={styles.muted}>
+                <p className={textStyles.muted}>
                   <strong>{severity === "ERROR" ? "Como corrigir:" : "Orientação:"}</strong> {first.problem.instruction}
                 </p>
               )}
@@ -123,7 +124,7 @@ function ReviewGroup({
                 <li key={row.problem.message + row.dates.join()}>
                   {!sameMessage && <p>{row.problem.message}</p>}
                   {row.dates.length > 0 && (
-                    <p className={styles.muted}>
+                    <p className={textStyles.muted}>
                       <strong>Período afetado:</strong> {datesText(row.dates)}
                     </p>
                   )}
@@ -225,7 +226,7 @@ export function ReviewList({
   const shownPeople = new Set(shown.flatMap(row => (row.person ? [row.person.id] : []))).size;
 
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       <div className={local.copyBar}>
         <button type="button" className={primaryClass} disabled={!shown.length} onClick={() => void copy(listText(shown, grouping), "Lista copiada.")}>
           Copiar lista
@@ -241,7 +242,7 @@ export function ReviewList({
         >
           Copiar para o Excel
         </button>
-        <span role="status" className={styles.muted}>
+        <span role="status" className={textStyles.muted}>
           {notice}
         </span>
       </div>
@@ -280,7 +281,7 @@ export function ReviewList({
           ))}
         </fieldset>
       </div>
-      <p role="status" className={styles.muted}>
+      <p role="status" className={textStyles.muted}>
         {shown.length
           ? `${shown.length} ${shown.length === 1 ? "ocorrência" : "ocorrências"}${shownPeople ? `, ${shownPeople} ${shownPeople === 1 ? "pessoa" : "pessoas"}` : ""}. Os botões de copiar levam só o que está na lista.`
           : rows.length

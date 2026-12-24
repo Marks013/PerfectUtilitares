@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { buttonClass, controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { useAdminPlans } from "./use-admin-plans";
@@ -17,9 +19,9 @@ export function BranchTeam() {
   const [training, setTraining] = useState<WorkforceTrainingStatus>();
   const branch = chosen ?? branches[0]?.[0] ?? "";
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       {training && (
-        <div className={styles.feedback} role={training.phase === "error" ? "alert" : "status"}>
+        <div className={feedbackStyles.feedback} role={training.phase === "error" ? "alert" : "status"}>
           <p>{training.message}</p>
           {training.phase !== "pending" && (
             <button type="button" className={buttonClass} onClick={() => setTraining(undefined)}>
@@ -31,10 +33,10 @@ export function BranchTeam() {
       {!plans && !error && <p role="status">Carregando filiais…</p>}
       {error && (
         <>
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error} Você ainda pode digitar o código da filial.
           </p>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={buttonClass} onClick={retry}>
               Carregar filiais novamente
             </button>

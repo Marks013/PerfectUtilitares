@@ -1,5 +1,7 @@
 import type { ScheduleWorkbookConflict, ScheduleWorkbookDiagnostics } from "@/lib/escalas/workbook/schedule-workbook-contracts";
-import styles from "../escalas.module.css";
+import workbookStyles from "./workbook-import.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import textStyles from "../styles/text.module.css";
 import { clock, parseClock } from "../workspace/workspace-model";
 import { markingLabel, periodLabel } from "./schedule-workbook-copy";
 import flow from "./import-flow.module.css";
@@ -15,11 +17,11 @@ const workbookDateLabel = (date: string) => date.split("-").reverse().join("/");
 
 function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: ScheduleWorkbookConflict[]; actionLabel?: string }) {
   return (
-    <ul className={styles.workbookChecks} aria-label="Motivos e orientações">
+    <ul className={workbookStyles.workbookChecks} aria-label="Motivos e orientações">
       {checks.map(check => (
         <li key={JSON.stringify(check)}>
           <strong>{check.title}</strong>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {sourceLabel[check.source]}
             {check.column ? ` · Coluna: ${check.column}` : ""}
             {check.dates?.length && check.dates.length <= 3 ? ` · ${check.dates.map(workbookDateLabel).join(", ")}` : ""}
@@ -32,7 +34,7 @@ function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: Sc
           )}
           {check.dates && check.dates.length > 3 && (
             <details>
-              <summary className={styles.disclosureTrigger}>Ver {check.dates.length} datas afetadas</summary>
+              <summary className={disclosureStyles.disclosureTrigger}>Ver {check.dates.length} datas afetadas</summary>
               <p>{check.dates.map(workbookDateLabel).join(", ")}</p>
             </details>
           )}
@@ -45,8 +47,8 @@ function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: Sc
 export function WorkbookIssueDetails({ issue, actionLabel, hideMessage }: { issue: WorkbookIssue; actionLabel?: string; hideMessage?: boolean }) {
   if (issue.checks?.length) return <WorkbookChecks checks={issue.checks} actionLabel={actionLabel} />;
   return (
-    <div className={styles.workbookIssueDetails}>
-      {issue.source && issue.source !== "FILE" && <p className={styles.muted}>{sourceLabel[issue.source]}</p>}
+    <div className={workbookStyles.workbookIssueDetails}>
+      {issue.source && issue.source !== "FILE" && <p className={textStyles.muted}>{sourceLabel[issue.source]}</p>}
       {issue.clock && (
         <p>
           Na coluna <strong>Horário proposto</strong>: <strong>{markingLabel(issue.clock)}</strong>
@@ -61,7 +63,7 @@ export function WorkbookIssueDetails({ issue, actionLabel, hideMessage }: { issu
       {!hideMessage && <p>{issue.message}</p>}
       {issue.periods?.length ? (
         <>
-          <ul className={styles.workbookList}>
+          <ul className={workbookStyles.workbookList}>
             {issue.periods.map(period => (
               <li key={period.period}>
                 <strong>{periodLabel[period.period]}</strong> ({period.start}–{period.end}): <strong>{clock(period.minutes)}</strong> de trabalho, limite de{" "}
@@ -147,8 +149,8 @@ function WorkbookIssueLocations({ byLine, people }: { byLine: IssueGroup["byLine
             </strong>
             {dates.length > 0 && ` · ${dates.map(workbookDateLabel).join(", ")}`}
             {named.length > 5 ? (
-              <details className={styles.disclosure}>
-                <summary className={styles.disclosureTrigger}>Ver {named.length} colaboradores</summary>
+              <details className={disclosureStyles.disclosure}>
+                <summary className={disclosureStyles.disclosureTrigger}>Ver {named.length} colaboradores</summary>
                 {list}
               </details>
             ) : (
@@ -173,7 +175,7 @@ export function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagn
     issuesByLine.set(issue.line, lineIssues);
   }
   const individual = (
-    <ul className={styles.workbookIssues} aria-label="Linhas para conferir">
+    <ul className={workbookStyles.workbookIssues} aria-label="Linhas para conferir">
       {[...issuesByLine]
         .sort(([left], [right]) => left - right)
         .map(([line, issues]) => (
@@ -193,7 +195,7 @@ export function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagn
     <>
       {diagnostics.general?.length ? <WorkbookChecks checks={diagnostics.general} actionLabel={actionLabel} /> : null}
       {repeated.size > 0 && (
-        <ul className={styles.workbookIssues} aria-label="Problemas que se repetem">
+        <ul className={workbookStyles.workbookIssues} aria-label="Problemas que se repetem">
           {[...repeated].map(([key, group]) => (
             <li key={key}>
               {group.check ? (
@@ -207,8 +209,8 @@ export function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagn
         </ul>
       )}
       {issuesByLine.size > 5 ? (
-        <details className={styles.disclosure}>
-          <summary className={styles.disclosureTrigger}>Ver {issuesByLine.size} linhas com ocorrências individuais</summary>
+        <details className={disclosureStyles.disclosure}>
+          <summary className={disclosureStyles.disclosureTrigger}>Ver {issuesByLine.size} linhas com ocorrências individuais</summary>
           {individual}
         </details>
       ) : (

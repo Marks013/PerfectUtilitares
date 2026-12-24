@@ -1,0 +1,4 @@
+/* Escalas: situação da base de pessoal. */
+@layer components {
+  .statusTag { display: inline-flex; max-inline-size: 100%; align-items: center; gap: .375rem; border-radius: .5rem; padding: .375rem .625rem; background: var(--app-input); color: var(--app-muted); font-size: .8125rem; font-weight: 650; line-height: 1.4; }
+}

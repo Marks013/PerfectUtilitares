@@ -10,7 +10,9 @@ import { useEscalaClientAccess } from "../access-context";
 import { useApprovedPolicies } from "./approved-forms";
 import { accessRequest } from "../workspace/operational-client";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 
 type ApprovalFields = { models: Record<string, string>; includeProtectedDays: boolean; reviewed: boolean; selected: string };
 
@@ -100,18 +102,18 @@ export function ApprovalAdministration({
   }
   return (
     <section className={panelClass} aria-labelledby="escala-approval-title">
-      <h2 id="escala-approval-title" className={styles.sectionTitle}>
+      <h2 id="escala-approval-title" className={textStyles.sectionTitle}>
         Aprovar configuração e modelos para a filial
       </h2>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Filial {input.branchCode} · {input.visibleMonth ?? input.startDate} · revisão {workspace.revision}. A filial poderá trabalhar com os parâmetros de
         jornada desta revisão. O sistema registra a conta administrativa que libera o uso. A conferência formal e o nome de quem a realizou são opcionais para
         esta liberação.
       </p>
-      <fieldset disabled={disabled || busy} className={styles.stackSmall}>
+      <fieldset disabled={disabled || busy} className={layoutStyles.stackSmall}>
         <p>Escolha os cadastros que servirão de modelo. Cada novo colaborador herda o regime do exemplar; não herda seu histórico pessoal.</p>
         {input.employees.map(person => (
-          <div key={person.id} className={styles.stackSmall}>
+          <div key={person.id} className={layoutStyles.stackSmall}>
             <Check
               label={`Liberar modelo a partir de ${person.name} · ${person.registration}`}
               checked={person.id in models}
@@ -168,11 +170,11 @@ export function ApprovalAdministration({
             </select>
           )}
         </Field>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Vincular cria uma nova revisão preservando o histórico. Não substitui a edição aberta pelo cadastro inicial da aprovação. Gere novamente após a
           vinculação.
         </p>
-        {workspace.status === "PUBLISHED" && <p className={styles.muted}>Reabra a publicação como rascunho para vincular outra versão.</p>}
+        {workspace.status === "PUBLISHED" && <p className={textStyles.muted}>Reabra a publicação como rascunho para vincular outra versão.</p>}
         <button
           type="button"
           className={buttonClass}
@@ -184,17 +186,17 @@ export function ApprovalAdministration({
           Vincular versão ao planejamento atual
         </button>
         <details>
-          <summary className={styles.disclosureTrigger}>Revogar uma versão aprovada</summary>
+          <summary className={disclosureStyles.disclosureTrigger}>Revogar uma versão aprovada</summary>
           <p>Revogar bloqueia novos usos operacionais desta versão, sem apagar o histórico. Selecione a versão acima e confira o número antes de continuar.</p>
           <button type="button" className={buttonClass} disabled={!selectedPolicy} onClick={() => run("revoke")}>
             Revogar versão {selectedPolicy?.version ?? "selecionada"}
           </button>
         </details>
       </fieldset>
-      {disabled && <p className={styles.muted}>Salve as alterações e resolva a proposta pendente antes de aprovar ou vincular uma versão.</p>}
+      {disabled && <p className={textStyles.muted}>Salve as alterações e resolva a proposta pendente antes de aprovar ou vincular uma versão.</p>}
       {policies.loading && <p role="status">Consultando versões aprovadas…</p>}
       {(error || policies.error) && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error || policies.error}
         </p>
       )}

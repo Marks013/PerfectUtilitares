@@ -3,7 +3,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import {
   cancelTrainingTransfer,
   lookupTrainingTransfer,
@@ -177,7 +179,7 @@ export function TrainingTransferManagement({
   }
 
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       {!details && (
         <button
           className={buttonClass}
@@ -193,14 +195,14 @@ export function TrainingTransferManagement({
       )}
       {(busy === "lookup" || busy === "preview") && <p role="status">{busy === "lookup" ? "Carregando a realocação…" : "Conferindo as alterações…"}</p>}
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
       {notice && !onStatus && <p role="status">{notice}</p>}
       {details && (
-        <section className={styles.stackSmall} aria-labelledby={panelId} aria-busy={Boolean(busy)}>
-          <h5 className={styles.fieldLabel} id={panelId} ref={heading} tabIndex={-1}>
+        <section className={layoutStyles.stackSmall} aria-labelledby={panelId} aria-busy={Boolean(busy)}>
+          <h5 className={formStyles.fieldLabel} id={panelId} ref={heading} tabIndex={-1}>
             Gerenciar realocação de {employeeName}
           </h5>
           <TrainingPreviewSummary preview={details} />
@@ -210,7 +212,7 @@ export function TrainingTransferManagement({
             </button>
           )}
           {!needsReload && !details.conflicts.length && !confirmCancel && canEdit && (
-            <form className={styles.stackSmall} onSubmit={handleSubmit(preview)}>
+            <form className={layoutStyles.stackSmall} onSubmit={handleSubmit(preview)}>
               <Field label="O que deseja ajustar?">
                 {id => (
                   <select
@@ -307,8 +309,8 @@ export function TrainingTransferManagement({
           )}
           {!needsReload && !details.conflicts.length && !canEdit && <p>Não há horários ou trocas de folga disponíveis nesta realocação.</p>}
           {reviewed && (
-            <section className={styles.stackSmall} aria-label="Conferência das alterações">
-              <h5 ref={reviewHeading} tabIndex={-1} className={styles.fieldLabel}>
+            <section className={layoutStyles.stackSmall} aria-label="Conferência das alterações">
+              <h5 ref={reviewHeading} tabIndex={-1} className={formStyles.fieldLabel}>
                 Conferência das alterações
               </h5>
               <ul className="list-disc pl-5">

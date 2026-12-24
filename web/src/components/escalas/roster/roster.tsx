@@ -6,7 +6,10 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRosterKeyboard } from "./roster-keyboard";
-import styles from "../escalas.module.css";
+import tableStyles from "./roster-table.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
 import { canApproveClosedHolidayRest } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
@@ -336,7 +339,7 @@ export const Roster = memo(function Roster({
       start && (
         <button
           type="button"
-          className={`${buttonClass} ${styles.rosterClockAction}`}
+          className={`${buttonClass} ${tableStyles.rosterClockAction}`}
           disabled={swapDisabled}
           aria-label={`Alterar horário de ${employee.name}`}
           onClick={() => openSchedule(employee, start)}
@@ -411,11 +414,11 @@ export const Roster = memo(function Roster({
   return (
     <section
       ref={rosterElement}
-      className={`${panelClass} ${styles.roster}`}
+      className={`${panelClass} ${tableStyles.roster}`}
       aria-label={mode === "hours" ? "Tabela de horários da filial" : "Grade mensal da filial"}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 ref={rosterHeading} id="escala-roster-title" tabIndex={-1} className={`${styles.areaTitle} ${styles.feedbackFocus}`}>
+        <h2 ref={rosterHeading} id="escala-roster-title" tabIndex={-1} className={`${layoutStyles.areaTitle} ${feedbackStyles.feedbackFocus}`}>
           {mode === "hours" ? "Horários" : mode === "rest" ? "Folgas" : hoursOnly ? "Escala de horários" : "Escala de folgas e horários"}
         </h2>
         {view !== "hours" && displayed.length > 0 && (
@@ -450,7 +453,7 @@ export const Roster = memo(function Roster({
           </button>
         )}
       </div>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Filial {input.branchCode} · {input.branchName}. {displayDate(dates[0])} a {displayDate(dates.at(-1) ?? dates[0])}.{" "}
         {fixedWeekend
           ? "As novas propostas seguem folgas fixas aos sábados e domingos."
@@ -460,12 +463,12 @@ export const Roster = memo(function Roster({
         {onSwap && canAssignShift && " Use Alterar horário para definir a partir de que dia ele vale."}
       </p>
       {missingHolidays.length > 0 && !bulk && (
-        <div className={styles.stackSmall}>
-          <p className={styles.muted}>
+        <div className={layoutStyles.stackSmall}>
+          <p className={textStyles.muted}>
             {missingHolidays.length === 1 ? "Há 1 célula vazia em feriado fechado." : `Há ${missingHolidays.length} células vazias em feriados fechados.`} As
             outras marcações não serão alteradas.
           </p>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button
               type="button"
               className={buttonClass}

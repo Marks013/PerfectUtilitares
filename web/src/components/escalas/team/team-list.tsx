@@ -5,7 +5,9 @@ import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { batchFixedRest, batchPlanning, type BatchRestChoice, type BatchResult, batchSummary, batchWeeklyHours } from "./team-batch";
 import { TeamTable } from "./team-table";
 import type { TeamRow } from "./team-table-model";
@@ -80,10 +82,10 @@ export function TeamList({
     <>
       {enabled && selectable.length > 0 && (
         <div className={table.batch}>
-          <label className={styles.check}>
+          <label className={formStyles.check}>
             <input
               type="checkbox"
-              className={styles.checkInput}
+              className={formStyles.checkInput}
               checked={selected.length === selectable.length}
               onChange={event =>
                 mark(
@@ -95,7 +97,7 @@ export function TeamList({
             <span>Selecionar os {selectable.length} listados</span>
           </label>
           {selected.length > 0 && (
-            <section className={styles.stackSmall} aria-label="Ações para as pessoas selecionadas">
+            <section className={layoutStyles.stackSmall} aria-label="Ações para as pessoas selecionadas">
               <p>
                 <strong>
                   {selected.length} {selected.length === 1 ? "pessoa selecionada" : "pessoas selecionadas"}
@@ -129,7 +131,7 @@ export function TeamList({
                 </button>
               </div>
               {panel === "rest" && canRest && (
-                <div className={styles.formGrid}>
+                <div className={layoutStyles.formGrid}>
                   {(["Primeira folga", "Segunda folga"] as const).map((label, index) => (
                     <Field key={label} label={label}>
                       {id => (
@@ -165,7 +167,7 @@ export function TeamList({
                 </div>
               )}
               {panel === "hours" && canAdmin && (
-                <div className={styles.formGrid}>
+                <div className={layoutStyles.formGrid}>
                   <Field label="Carga semanal">
                     {id => (
                       <select id={id} className={controlClass} value={hours} onChange={event => setHours(Number(event.target.value) as WeeklyHours)}>
@@ -189,7 +191,7 @@ export function TeamList({
         </div>
       )}
       {notice && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {notice}
         </p>
       )}

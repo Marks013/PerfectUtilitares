@@ -4,7 +4,7 @@ import { useState } from "react";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { SidePanel } from "@/components/admin/side-panel";
 import { buttonClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import permissionsStyles from "./permission-table.module.css";
 import { CatalogScope } from "../shift-catalog/use-catalog-task";
 import { EscalaCompanyImports } from "../workforce/workforce-panel";
 import { PayrollCodesImport } from "./payroll-codes-import";
@@ -23,8 +23,8 @@ export function CompanyImports() {
   const report = reports.find(item => item.id === open);
   return (
     <>
-      <div className={styles.permissionScroller}>
-        <table className={styles.permissionTable}>
+      <div className={permissionsStyles.permissionScroller}>
+        <table className={permissionsStyles.permissionTable}>
           <thead>
             <tr>
               <th scope="col">Arquivo</th>

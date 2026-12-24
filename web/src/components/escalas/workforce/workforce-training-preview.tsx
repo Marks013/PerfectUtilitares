@@ -6,7 +6,10 @@ import { isDate } from "@/lib/escalas/dates";
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import {
   cancelTrainingTransfer,
   confirmTrainingTransfer,
@@ -103,19 +106,19 @@ export function TrainingCancellationActions({ reviewing, onReview, onBack, onUnd
   }, [reviewing]);
   if (!reviewing)
     return (
-      <div className={styles.actions}>
+      <div className={layoutStyles.actions}>
         <button className={buttonClass} ref={opener} type="button" disabled={disabled} onClick={onReview}>
           Desfazer realocação
         </button>
       </div>
     );
   return (
-    <section className={styles.stackSmall} aria-labelledby={headingId}>
-      <h4 className={styles.fieldLabel} id={headingId} ref={heading} tabIndex={-1}>
+    <section className={layoutStyles.stackSmall} aria-labelledby={headingId}>
+      <h4 className={formStyles.fieldLabel} id={headingId} ref={heading} tabIndex={-1}>
         Conferir antes de desfazer
       </h4>
       <p>Os dias e horários registrados serão mantidos. Apenas o vínculo de treinamento será desfeito nos dois rascunhos. Nenhuma escala será publicada.</p>
-      <div className={styles.actions}>
+      <div className={layoutStyles.actions}>
         <button className={primaryClass} type="button" disabled={disabled} onClick={onUndo}>
           Confirmar que deseja desfazer
         </button>
@@ -159,8 +162,8 @@ export function TrainingPreviewSummary({
         <li>Marcações editáveis possivelmente afetadas: {preview.editableAssignments}</li>
       </ul>
       {conflicts.size ? (
-        <div className={styles.stackSmall}>
-          <p className={styles.errorText}>Bloqueios identificados</p>
+        <div className={layoutStyles.stackSmall}>
+          <p className={textStyles.errorText}>Bloqueios identificados</p>
           <ul className="list-disc pl-5">
             {[...conflicts].map(([key, conflict]) => (
               <li key={key}>
@@ -177,11 +180,11 @@ export function TrainingPreviewSummary({
         Se a realocação for aplicada, a jornada de treinamento entra no cálculo da carga horária e na verificação dos descansos. Não conta para a cobertura
         mínima do setor na filial de destino.
       </p>
-      <p className={styles.fieldHint}>A conferência não grava a realocação nem altera rascunhos ou publicações.</p>
+      <p className={formStyles.fieldHint}>A conferência não grava a realocação nem altera rascunhos ou publicações.</p>
       {onConfirm && preparedConfirmation(preview) && (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           <p>A confirmação atualiza os rascunhos envolvidos. Não publica a escala.</p>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button className={primaryClass} type="button" disabled={disabled} onClick={onConfirm}>
               Confirmar realocação
             </button>
@@ -297,10 +300,10 @@ export function WorkforceTrainingPreview({
   if (!allowed) return null;
   const blocked = disabled || Boolean(busy);
   return (
-    <details className={styles.disclosure}>
-      <summary className={styles.disclosureTrigger}>Realocação temporária para treinamento</summary>
-      <form className={styles.stackSmall} aria-busy={Boolean(busy)} onSubmit={handleSubmit(submit)}>
-        <p className={styles.muted}>
+    <details className={disclosureStyles.disclosure}>
+      <summary className={disclosureStyles.disclosureTrigger}>Realocação temporária para treinamento</summary>
+      <form className={layoutStyles.stackSmall} aria-busy={Boolean(busy)} onSubmit={handleSubmit(submit)}>
+        <p className={textStyles.muted}>
           Filial de origem {branchCode} · matrícula {registration}. Esta etapa apenas confere o impacto, sem registrar a realocação.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -356,21 +359,21 @@ export function WorkforceTrainingPreview({
             )}
           </Field>
         </div>
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           <button className={buttonClass} type="submit" disabled={blocked || sameBranch || reversedDates}>
             Conferir realocação
           </button>
         </div>
         {busy && (busy === "preview" || !onTrainingStatus) && <p role="status">{pendingMessages[busy]}</p>}
         {error && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error}
           </p>
         )}
         {notice && <p role="status">{notice}</p>}
         {preview && (
-          <div className={styles.stackSmall}>
-            <h4 tabIndex={-1} ref={resultHeading} className={styles.fieldLabel}>
+          <div className={layoutStyles.stackSmall}>
+            <h4 tabIndex={-1} ref={resultHeading} className={formStyles.fieldLabel}>
               Resultado da conferência
             </h4>
             <TrainingPreviewSummary

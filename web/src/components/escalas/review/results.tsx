@@ -8,7 +8,9 @@ import { LeadershipSummary } from "../team/leadership-summary";
 import { RestDistributionSummary, type RestDistributionSearch } from "../roster/rest-distribution-summary";
 import { buildReviewRows } from "./review-model";
 import { ReviewList, type ResolveReview } from "./review-list";
-import styles from "../escalas.module.css";
+import reviewStyles from "./review.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { sortEmployees } from "@/lib/escalas/order";
 import type { EscalaAssignment, EscalaInput, EscalaSolveResult, EscalaValidation } from "@/lib/escalas/types";
 import { buttonClass, panelClass, primaryClass } from "../controls";
@@ -139,8 +141,8 @@ function OptimizationSearchSummary({ optimization }: { optimization?: Optimizati
 
   return (
     <>
-      {skipped.size > 0 && <p className={styles.muted}>Etapas sem início ({[...skipped].join(", ")}).</p>}
-      {inconclusive.size > 0 && <p className={styles.muted}>Buscas iniciadas e sem conclusão ({[...inconclusive].join(", ")}).</p>}
+      {skipped.size > 0 && <p className={textStyles.muted}>Etapas sem início ({[...skipped].join(", ")}).</p>}
+      {inconclusive.size > 0 && <p className={textStyles.muted}>Buscas iniciadas e sem conclusão ({[...inconclusive].join(", ")}).</p>}
     </>
   );
 }
@@ -245,7 +247,7 @@ export const ValidationResults = memo(function ValidationResults({
   if (!validation)
     return (
       <section className={panelClass}>
-        <h2 className={styles.sectionTitle}>Revisão do cenário</h2>
+        <h2 className={textStyles.sectionTitle}>Revisão do cenário</h2>
         <p className="text-sm">A edição ainda não foi conferida. Aguarde o salvamento ou gere uma proposta para atualizar os resultados.</p>
       </section>
     );
@@ -256,11 +258,11 @@ export const ValidationResults = memo(function ValidationResults({
   ] as const;
   return (
     <section className={panelClass} aria-labelledby="escala-validation-title">
-      <div className={styles.header}>
-        <h2 id="escala-validation-title" className={styles.sectionTitle}>
+      <div className={layoutStyles.header}>
+        <h2 id="escala-validation-title" className={textStyles.sectionTitle}>
           Pendências e orientações
         </h2>
-        <span className={styles.muted}>
+        <span className={textStyles.muted}>
           {errors.length} erro(s) · {reviews.length} aviso(s)
         </span>
       </div>
@@ -271,7 +273,7 @@ export const ValidationResults = memo(function ValidationResults({
             ? "Confira os avisos desta revisão. A publicação fica em Aprovação interna, logo abaixo."
             : "Nenhum erro ou aviso encontrado nesta conferência."}
       </p>
-      <fieldset className={styles.reviewTabs}>
+      <fieldset className={reviewStyles.reviewTabs}>
         <legend className="sr-only">Tipo de revisão</legend>
         {menus.map(menu => (
           <button
@@ -289,7 +291,7 @@ export const ValidationResults = memo(function ValidationResults({
           </button>
         ))}
       </fieldset>
-      {expiry && <p className={styles.muted}>{expiry}</p>}
+      {expiry && <p className={textStyles.muted}>{expiry}</p>}
       <section id="escala-review-content" aria-label={`${menus.find(menu => menu.id === view)?.label ?? "Revisão"} da escala`}>
         <ReviewList
           key={view}

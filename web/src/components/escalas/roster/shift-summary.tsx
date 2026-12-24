@@ -5,7 +5,9 @@ import { operationalDates } from "@/lib/escalas/dates";
 import { escalaDuration, escalaShiftCodes } from "@/lib/escalas/presentation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
 import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import shiftsStyles from "./shift-summary.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import textStyles from "../styles/text.module.css";
 
 /** Stable shift IDs remain distinct, even when two imported references share a description. */
 export function ShiftSummary({
@@ -46,16 +48,16 @@ export function ShiftSummary({
   const shifts = input.shifts.filter(shift => !usedOnly || usedByShift.has(shift.id));
   if (!shifts.length)
     return (
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         {usedOnly
           ? "Nenhum turno com horário foi aplicado à grade. Gere e aplique uma proposta para conferir os horários utilizados."
           : "Nenhum turno disponível. Importe a equipe ou adicione um horário."}
       </p>
     );
   return (
-    <div className={styles.shiftSummary}>
-      <p className={styles.muted}>T01, T02 e demais códigos identificam horários distintos. Intervalos não contam como atendimento.</p>
-      <ul className={styles.shiftList} aria-label={usedOnly ? "Turnos utilizados na escala" : "Turnos disponíveis para a proposta"}>
+    <div className={shiftsStyles.shiftSummary}>
+      <p className={textStyles.muted}>T01, T02 e demais códigos identificam horários distintos. Intervalos não contam como atendimento.</p>
+      <ul className={shiftsStyles.shiftList} aria-label={usedOnly ? "Turnos utilizados na escala" : "Turnos disponíveis para a proposta"}>
         {shifts.map(shift => {
           const users = people.filter(person => usedByShift.get(shift.id)?.has(person.id));
           const allowed = people.filter(person => person.shiftIds.includes(shift.id));
@@ -68,12 +70,12 @@ export function ShiftSummary({
           const sources = new Map<string, { code: string; weekday: string; saturday: string; description: string }>();
           for (const person of references) if (person.sourceSchedule) sources.set(JSON.stringify(person.sourceSchedule), person.sourceSchedule);
           return (
-            <li key={shift.id} className={styles.shiftRow}>
-              <div className={styles.shiftIdentity}>
+            <li key={shift.id} className={shiftsStyles.shiftRow}>
+              <div className={shiftsStyles.shiftIdentity}>
                 <strong>{codes.get(shift.id)}</strong>
-                <span className={styles.muted}>{shift.name}</span>
+                <span className={textStyles.muted}>{shift.name}</span>
               </div>
-              <dl className={styles.shiftFacts}>
+              <dl className={shiftsStyles.shiftFacts}>
                 <div>
                   <dt>Horário proposto</dt>
                   <dd>{work.map(segment => `${escalaDuration(segment.start)}–${escalaDuration(segment.end)}`).join(" / ") || "Sem período de trabalho"}</dd>
@@ -90,13 +92,13 @@ export function ShiftSummary({
                   <dt>Trabalho efetivo</dt>
                   <dd>
                     {escalaDuration(minutes)}
-                    {paid > 0 && <span className={styles.muted}> + {escalaDuration(paid)} de pausa remunerada</span>}
+                    {paid > 0 && <span className={textStyles.muted}> + {escalaDuration(paid)} de pausa remunerada</span>}
                   </dd>
                 </div>
                 <div>
                   <dt>Colaboradores</dt>
                   <dd>
-                    {users.length} na grade{!usedOnly && <span className={styles.muted}> · {allowed.length} habilitado(s)</span>}
+                    {users.length} na grade{!usedOnly && <span className={textStyles.muted}> · {allowed.length} habilitado(s)</span>}
                   </dd>
                 </div>
                 <div>
@@ -105,11 +107,11 @@ export function ShiftSummary({
                 </div>
               </dl>
               {(sources.size > 0 || onEdit || onRemove) && (
-                <div className={styles.shiftSecondary}>
+                <div className={shiftsStyles.shiftSecondary}>
                   {sources.size > 0 && (
                     <details>
-                      <summary className={styles.disclosureTrigger}>Comparar com o horário original importado</summary>
-                      <ul className={styles.referenceList}>
+                      <summary className={disclosureStyles.disclosureTrigger}>Comparar com o horário original importado</summary>
+                      <ul className={shiftsStyles.referenceList}>
                         {[...sources.entries()].map(([key, source]) => (
                           <li key={key}>
                             <strong>

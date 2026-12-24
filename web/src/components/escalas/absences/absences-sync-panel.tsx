@@ -1,7 +1,8 @@
 "use client";
 
 import { buttonClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { BoundWorkforcePreview } from "../workspace/workspace-workforce-actions";
 import { WorkforceSkippedPeople } from "../workforce/workforce-skipped-people";
 
@@ -21,21 +22,21 @@ export function AbsencesSyncPanel({
 }) {
   const absences = preview?.scope === "ABSENCES" ? preview : null;
   return (
-    <section aria-labelledby="escala-absences-sync-title" className={styles.nextStep}>
-      <h3 id="escala-absences-sync-title" className={styles.sectionTitle}>
+    <section aria-labelledby="escala-absences-sync-title" className={layoutStyles.nextStep}>
+      <h3 id="escala-absences-sync-title" className={textStyles.sectionTitle}>
         Atualizar só os afastamentos
       </h3>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Traz da Base Global os afastamentos novos, alterados ou encerrados e retira do rascunho os que a Base Global não lista, inclusive os lançados à mão
         (dias travados ficam). Equipe, horários, folgas e a grade continuam como estão.
       </p>
-      <div className={styles.actions}>
+      <div className={layoutStyles.actions}>
         <button type="button" className={buttonClass} disabled={disabled || Boolean(preview)} onClick={onPreview}>
           Conferir afastamentos
         </button>
       </div>
       {absences && (
-        <section className={styles.stackSmall} aria-label="Prévia dos afastamentos">
+        <section className={layoutStyles.stackSmall} aria-label="Prévia dos afastamentos">
           <ul>
             <li>
               Dias de afastamento · {absences.addedAbsences} inclusões e {absences.removedAbsences} retiradas
@@ -45,7 +46,7 @@ export function AbsencesSyncPanel({
             </li>
           </ul>
           <WorkforceSkippedPeople people={absences.skippedPeople} />
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={primaryClass} disabled={disabled} onClick={onApply}>
               Aplicar afastamentos
             </button>

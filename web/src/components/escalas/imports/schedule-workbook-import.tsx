@@ -16,7 +16,11 @@ import {
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, controlClass } from "../controls";
-import styles from "../escalas.module.css";
+import workbookStyles from "./workbook-import.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import formStyles from "../styles/form.module.css";
+import textStyles from "../styles/text.module.css";
 import flow from "./import-flow.module.css";
 import importLayout from "./import-layout.module.css";
 import {
@@ -372,13 +376,13 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const step = completed || (preview && !reviewPending) ? 2 : file ? 1 : 0;
 
   return (
-    <details className={styles.workbookImport} aria-busy={busy} open>
-      <summary className={styles.workbookToggle}>
+    <details className={workbookStyles.workbookImport} aria-busy={busy} open>
+      <summary className={workbookStyles.workbookToggle}>
         <FileSpreadsheet size={20} aria-hidden="true" />
         <span>Importar escala do Excel</span>
-        <ChevronDown size={18} aria-hidden="true" className={styles.workbookChevron} />
+        <ChevronDown size={18} aria-hidden="true" className={workbookStyles.workbookChevron} />
       </summary>
-      <div className={styles.workbookBody}>
+      <div className={workbookStyles.workbookBody}>
         <ol className={flow.steps} aria-label="Etapas da importação">
           {["1. Escolher", "2. Conferir", "3. Aplicar"].map((label, index) => (
             <li key={label} aria-current={!completed && index === step ? "step" : undefined} data-done={completed || index < step || undefined}>
@@ -387,12 +391,12 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           ))}
         </ol>
         <div>
-          <p className={styles.muted} id={helpId}>
+          <p className={textStyles.muted} id={helpId}>
             Envie o XLSX de folgas baixado aqui. Nada muda antes de você aplicar.
           </p>
           <details>
-            <summary className={styles.disclosureTrigger}>Como preencher a planilha</summary>
-            <ul className={styles.workbookList}>
+            <summary className={disclosureStyles.disclosureTrigger}>Como preencher a planilha</summary>
+            <ul className={workbookStyles.workbookList}>
               <li>Mantenha a matrícula como texto, inclusive os zeros à esquerda.</li>
               <li>Preencha “Horário proposto” para indicar trabalho com horário.</li>
               <li>Os dias e horários informados substituem as escolhas anteriores nas datas editáveis da planilha.</li>
@@ -400,9 +404,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             </ul>
           </details>
         </div>
-        <div className={styles.workbookFileRow}>
-          <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor={fileId}>
+        <div className={workbookStyles.workbookFileRow}>
+          <div className={formStyles.field}>
+            <label className={formStyles.fieldLabel} htmlFor={fileId}>
               Planilha de folgas (.xlsx)
             </label>
             <input
@@ -461,14 +465,14 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             Selecionado: <bdi>{file.name}</bdi>
           </p>
         )}
-        {disabled && <p className={styles.muted}>Salve ou descarte as mudanças abertas antes de importar.</p>}
+        {disabled && <p className={textStyles.muted}>Salve ou descarte as mudanças abertas antes de importar.</p>}
         {(pending || (reviewPending && !disabled && !waitingForRetry && !incompleteAbsences && !error)) && (
-          <p className={styles.feedbackText} role="status">
+          <p className={feedbackStyles.feedbackText} role="status">
             {applying ? "Aplicando ao rascunho…" : pending ? "Conferindo a planilha…" : "Aguardando atualização da conferência."}
           </p>
         )}
         {waitingForRetry && !error && (
-          <p className={styles.feedbackText} role="status">
+          <p className={feedbackStyles.feedbackText} role="status">
             Aguardando a liberação da próxima conferência.
           </p>
         )}
@@ -500,8 +504,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         )}
         {!preview && absenceReview?.missingPeople && <WorkbookRosterNotices missingPeople={absenceReview.missingPeople} />}
         {!preview && absenceReview?.warnings && (
-          <details className={styles.disclosure}>
-            <summary className={styles.disclosureTrigger}>Consultar marcações preservadas</summary>
+          <details className={disclosureStyles.disclosure}>
+            <summary className={disclosureStyles.disclosureTrigger}>Consultar marcações preservadas</summary>
             <WorkbookRosterNotices absences={absenceReview.warnings} />
           </details>
         )}

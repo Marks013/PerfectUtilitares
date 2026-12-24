@@ -8,7 +8,11 @@ import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import styles from "../escalas.module.css";
+import editorStyles from "./roster-editor.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "../controls";
 import {
@@ -73,7 +77,7 @@ function Impact({
   }, []);
   const newErrors = preview.impact.newErrors.filter(issue => issue.code !== "COVERAGE_DEFICIT");
   return (
-    <section ref={section} tabIndex={-1} className={`${styles.editorImpact} ${styles.feedbackFocus}`} aria-label="Impacto da alteração">
+    <section ref={section} tabIndex={-1} className={`${editorStyles.editorImpact} ${feedbackStyles.feedbackFocus}`} aria-label="Impacto da alteração">
       <p className="font-semibold">{summary}</p>
       {newErrors.length > 0 && (
         <>
@@ -81,7 +85,7 @@ function Impact({
             {newErrors.length} {newErrors.length === 1 ? "novo conflito" : "novos conflitos"}. A alteração pode ficar no rascunho e precisa de revisão antes de
             publicar.
           </p>
-          <ul className={styles.editorIssues}>
+          <ul className={editorStyles.editorIssues}>
             {newErrors.map(issue => (
               <li key={`${issue.code}:${issue.employeeId}:${issue.date}:${issue.message}`}>
                 {issue.date ? `${displayDate(issue.date)} · ` : ""}
@@ -92,7 +96,7 @@ function Impact({
         </>
       )}
       {controls}
-      <div className={styles.actions}>
+      <div className={layoutStyles.actions}>
         <button type="button" className={primaryClass} onClick={confirm}>
           {newErrors.length ? "Aplicar com conflitos ao rascunho" : "Confirmar alteração"}
         </button>
@@ -274,7 +278,7 @@ export function CellEditor({
       id="escala-day-editor"
       tabIndex={-1}
       aria-labelledby="escala-day-editor-title"
-      className={`${styles.editor} ${styles.feedbackFocus}`}
+      className={`${editorStyles.editor} ${feedbackStyles.feedbackFocus}`}
       onSubmit={handleSubmit(values => {
         if (replacingRest) {
           if (replacement) previewDay("OFF", true, replacement.date);
@@ -284,39 +288,41 @@ export function CellEditor({
       <h3 id="escala-day-editor-title" className="font-semibold">
         {employee.registration} - {employee.name} · {displayDate(date)}
       </h3>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         <strong>Na escala:</strong> {dayLabel(assignment, input.shifts)}.
       </p>
-      {!canChange && dayEditReason && <p className={styles.muted}>{dayEditReason}</p>}
+      {!canChange && dayEditReason && <p className={textStyles.muted}>{dayEditReason}</p>}
       {fixedWeekend && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           A filial tem folgas fixas aos sábados e domingos. {!managedTeam && !dedicatedAbsences && "Para lançar afastamentos, use o cadastro do colaborador."}
         </p>
       )}
       {canEditSchedule && !untimed && !holiday && assignment?.kind !== "HOLIDAY" && (
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           <button type="button" className={buttonClass} disabled={editScheduleDisabled || Boolean(current)} onClick={onEditSchedule}>
             Alterar horário a partir deste dia
           </button>
-          {editScheduleDisabled && !dayEditReason && <p className={styles.muted}>Salve o rascunho e conclua a conferência em aberto para trocar o horário.</p>}
+          {editScheduleDisabled && !dayEditReason && (
+            <p className={textStyles.muted}>Salve o rascunho e conclua a conferência em aberto para trocar o horário.</p>
+          )}
         </div>
       )}
-      {employee.scheduleMode === "MISSING" && <p className={styles.muted}>A presença sem horário definido não entra na contagem por hora.</p>}
-      {wasLocked && canChange && <p className={styles.muted}>A próxima geração preservará este dia. Você ainda pode ajustar a marcação manualmente.</p>}
-      {holiday && <p className={styles.muted}>A marcação deste feriado ou fechamento fica protegida.</p>}
+      {employee.scheduleMode === "MISSING" && <p className={textStyles.muted}>A presença sem horário definido não entra na contagem por hora.</p>}
+      {wasLocked && canChange && <p className={textStyles.muted}>A próxima geração preservará este dia. Você ainda pode ajustar a marcação manualmente.</p>}
+      {holiday && <p className={textStyles.muted}>A marcação deste feriado ou fechamento fica protegida.</p>}
       {protectedDay && !managedAbsence && (!dedicatedAbsences || assignment?.kind === "HOLIDAY") && (
-        <p className={styles.muted}>Afastamentos e feriados registrados são preservados. Consulte o administrador para corrigir este dia.</p>
+        <p className={textStyles.muted}>Afastamentos e feriados registrados são preservados. Consulte o administrador para corrigir este dia.</p>
       )}
       {!dedicatedAbsences && managedTeam && (managedAbsence || (canChange && administrative)) && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {canManageTeam
             ? "Para lançar ou corrigir afastamentos, use a área de equipe e afastamentos da filial."
             : "Afastamento registrado na base da filial. Solicite a correção a quem gerencia a equipe."}
         </p>
       )}
       {canChange && (
-        <fieldset disabled={Boolean(current)} className={styles.stackSmall}>
-          <div className={styles.actions}>
+        <fieldset disabled={Boolean(current)} className={layoutStyles.stackSmall}>
+          <div className={layoutStyles.actions}>
             {(!fixedWeekend || weekend) && (
               <button
                 ref={offTrigger}
@@ -352,7 +358,7 @@ export function CellEditor({
             {(!fixedWeekend || !weekend) && (
               <button
                 type="button"
-                className={`${buttonClass} ${styles.areaTab}`}
+                className={`${buttonClass} ${editorStyles.areaTab}`}
                 aria-pressed={kind === workKind}
                 onClick={() => {
                   setChooseReplacement(false);
@@ -364,19 +370,19 @@ export function CellEditor({
               </button>
             )}
           </div>
-          {fixedRest?.message && <p className={styles.muted}>{fixedRest.message}</p>}
+          {fixedRest?.message && <p className={textStyles.muted}>{fixedRest.message}</p>}
           {fixedRest?.employee && !saturday && (
-            <p className={styles.muted}>Marcar folga ajusta só este dia. A folga fixa também orienta a próxima geração da escala.</p>
+            <p className={textStyles.muted}>Marcar folga ajusta só este dia. A folga fixa também orienta a próxima geração da escala.</p>
           )}
           {saturday && !fixedWeekend && !holiday && !protectedDay && (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Você pode registrar folga no sábado. A proposta automática mantém as folgas de sábado já fixas ou bloqueadas e distribui as novas folgas pelos
               outros dias da semana.
             </p>
           )}
           {replacingRest && (
-            <div id="escala-fixed-rest-replacement" className={styles.stackSmall}>
-              <p className={styles.muted}>
+            <div id="escala-fixed-rest-replacement" className={layoutStyles.stackSmall}>
+              <p className={textStyles.muted}>
                 Esta semana já tem duas folgas. Escolha qual folga móvel volta a ser dia de trabalho. Os dois ajustes serão confirmados juntos.
               </p>
               <Field label="Folga móvel que será substituída">
@@ -420,7 +426,7 @@ export function CellEditor({
             </Field>
           )}
           {kind === "WORK" && !canChooseDailyShift && (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               <strong>Horário neste dia:</strong>{" "}
               {clockOnDate ? employeeClockLabel(clockOnDate) : "Sem horário definido. Use Alterar horário para escolher a partir de que dia ele vale."}
             </p>
@@ -431,11 +437,11 @@ export function CellEditor({
             </button>
           )}
           {administrative && !wasLocked && !managedTeam && !dedicatedAbsences && (
-            <details className={styles.disclosure}>
-              <summary className={styles.disclosureTrigger}>Opções de edição</summary>
+            <details className={disclosureStyles.disclosure}>
+              <summary className={disclosureStyles.disclosureTrigger}>Opções de edição</summary>
               <button
                 type="button"
-                className={`${buttonClass} ${styles.areaTab}`}
+                className={`${buttonClass} ${editorStyles.areaTab}`}
                 aria-pressed={kind === "ABSENCE"}
                 onClick={() => {
                   setError("");
@@ -447,7 +453,7 @@ export function CellEditor({
             </details>
           )}
           {(wasLocked || kind !== "OFF") && (
-            <div className={styles.actions}>
+            <div className={layoutStyles.actions}>
               <button ref={trigger} type="submit" className={primaryClass} disabled={kind === "WORK" && !shiftId}>
                 Conferir alteração
               </button>
@@ -456,15 +462,15 @@ export function CellEditor({
         </fieldset>
       )}
       {employee.sourceSchedule && (
-        <details className={styles.disclosure}>
-          <summary className={styles.disclosureTrigger}>Horário importado</summary>
-          <p className={styles.muted}>
+        <details className={disclosureStyles.disclosure}>
+          <summary className={disclosureStyles.disclosureTrigger}>Horário importado</summary>
+          <p className={textStyles.muted}>
             {employee.sourceSchedule.weekday}. Referência {employee.sourceSchedule.code} · {employee.sourceSchedule.description}.
           </p>
         </details>
       )}
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
@@ -542,10 +548,10 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
   const choices = [...(targetsByEmployee.get(employeeId) ?? [])].sort((a, b) => a.date.localeCompare(b.date));
   const target = choices.find(day => day.date === (date || first.date));
   return (
-    <details className={styles.editorImpact}>
-      <summary className={styles.disclosureTrigger}>Trocar folga com outro dia</summary>
-      <p className={styles.muted}>Troque um dia de folga por um dia de trabalho. Cada colaborador mantém o próprio horário.</p>
-      {targetsByEmployee.size === 0 && <p className={styles.muted}>Nenhum outro dia compatível e editável neste período.</p>}
+    <details className={editorStyles.editorImpact}>
+      <summary className={disclosureStyles.disclosureTrigger}>Trocar folga com outro dia</summary>
+      <p className={textStyles.muted}>Troque um dia de folga por um dia de trabalho. Cada colaborador mantém o próprio horário.</p>
+      {targetsByEmployee.size === 0 && <p className={textStyles.muted}>Nenhum outro dia compatível e editável neste período.</p>}
       <form
         className="space-y-3"
         onSubmit={handleSubmit(() => {
@@ -567,7 +573,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
           }
         })}
       >
-        <fieldset disabled={Boolean(current) || !canApply || targetsByEmployee.size === 0} className={styles.formGrid}>
+        <fieldset disabled={Boolean(current) || !canApply || targetsByEmployee.size === 0} className={layoutStyles.formGrid}>
           <Field label="Colaborador para a troca">
             {id => (
               <select
@@ -619,7 +625,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
               </select>
             )}
           </Field>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button ref={trigger} type="submit" className={buttonClass} disabled={!target}>
               Conferir troca
             </button>
@@ -627,7 +633,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
         </fieldset>
       </form>
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}

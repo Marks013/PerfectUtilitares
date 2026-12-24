@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import styles from "../escalas.module.css";
+import textStyles from "../styles/text.module.css";
 import { PayrollReferencePanel } from "../shift-catalog/payroll-reference-panel";
 import { useCatalogTask } from "../shift-catalog/use-catalog-task";
 
@@ -15,7 +15,7 @@ export function PayrollCodesImport({ onBusyChange }: { onBusyChange: (busy: bool
   return (
     <>
       {task.error && (
-        <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>
+        <div ref={task.errorRef} role="alert" tabIndex={-1} className={textStyles.errorText}>
           {task.error}
         </div>
       )}

@@ -4,7 +4,9 @@ import type { buildEscalaSchedule } from "@/lib/escalas/presentation";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { VacationAdvisor } from "../absences/vacation-advisor";
 import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { RosterProps } from "./roster-types";
 
 /** Conteúdo abaixo da grade: legenda, consulta de férias, turnos utilizados e não incluídos. */
@@ -33,17 +35,17 @@ export function RosterAppendix({
   return (
     <>
       <details>
-        <summary className={styles.disclosureTrigger}>Legenda e calendário</summary>
-        <div className={styles.stackSmall}>
+        <summary className={disclosureStyles.disclosureTrigger}>Legenda e calendário</summary>
+        <div className={layoutStyles.stackSmall}>
           <p className="text-sm">{presentation.legend}</p>
-          <p className={styles.muted}>{ROSTER_COLOR_LEGEND}</p>
+          <p className={textStyles.muted}>{ROSTER_COLOR_LEGEND}</p>
           {hasHolidayWork && (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               FE indica feriado fechado. ENC mostra trabalho com horas registradas; T indica trabalho confirmado, sem lançar horário.
             </p>
           )}
-          <p className={styles.muted}>{presentation.calendarLabel}</p>
-          {presentation.holidayNotes.length > 0 && <p className={styles.muted}>Feriados: {presentation.holidayNotes.join("; ")}</p>}
+          <p className={textStyles.muted}>{presentation.calendarLabel}</p>
+          {presentation.holidayNotes.length > 0 && <p className={textStyles.muted}>Feriados: {presentation.holidayNotes.join("; ")}</p>}
         </div>
       </details>
       {vacationEmployee && (
@@ -58,13 +60,13 @@ export function RosterAppendix({
           }}
         />
       )}
-      <details className={styles.disclosure} onToggle={event => setShiftSummaryOpen(event.currentTarget.open)}>
-        <summary className={styles.disclosureTrigger}>Turnos utilizados na escala</summary>
+      <details className={disclosureStyles.disclosure} onToggle={event => setShiftSummaryOpen(event.currentTarget.open)}>
+        <summary className={disclosureStyles.disclosureTrigger}>Turnos utilizados na escala</summary>
         {shiftSummary}
       </details>
       {presentation.excluded.length > 0 && (
         <details className="border-t border-app-border pt-3">
-          <summary className={styles.disclosureTrigger}>{presentation.excluded.length} colaborador(es) não incluído(s) — relação separada</summary>
+          <summary className={disclosureStyles.disclosureTrigger}>{presentation.excluded.length} colaborador(es) não incluído(s) — relação separada</summary>
           <ul className="space-y-3 text-sm">
             {presentation.excluded.map(({ employee, code, reason, guidance }) => (
               <li key={employee.id}>

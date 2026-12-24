@@ -4,7 +4,10 @@ import { compareSectors } from "@/lib/escalas/order";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import tableStyles from "./roster-table.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import filtersStyles from "../plan/planning-controls.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import type { RosterDay } from "./roster-model";
@@ -105,7 +108,7 @@ export function RosterFilters({
       <fieldset
         id={focused ? "escala-roster-focus" : undefined}
         tabIndex={focused ? -1 : undefined}
-        className={`${filtersStyles.rosterFilters} ${styles.rosterFocusTarget}`}
+        className={`${filtersStyles.rosterFilters} ${tableStyles.rosterFocusTarget}`}
       >
         <legend className="sr-only">Filtros da grade</legend>
         <div className={filtersStyles.rosterFields}>
@@ -210,7 +213,7 @@ export function RosterFilters({
           )}
         </div>
         <div className={filtersStyles.rosterResults}>
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             {matchedCount > 0
               ? `${matchedCount} ${matchedCount === 1 ? "colaborador encontrado" : "colaboradores encontrados"}`
               : hasFilters
@@ -225,14 +228,14 @@ export function RosterFilters({
         </div>
       </fieldset>
       {view !== "hours" && !!restOmissions?.length && (
-        <p className={styles.muted}>Quem tem afastamento sem previsão de retorno não aparece na grade de folgas.</p>
+        <p className={textStyles.muted}>Quem tem afastamento sem previsão de retorno não aparece na grade de folgas.</p>
       )}
       {pages > 1 && (
-        <nav className={styles.actions} aria-label="Páginas da grade">
+        <nav className={layoutStyles.actions} aria-label="Páginas da grade">
           <button type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => changePage(currentPage - 1)}>
             Anterior
           </button>
-          <span ref={pageIndicator} tabIndex={-1} role="status" className={`text-sm ${styles.feedbackFocus}`}>
+          <span ref={pageIndicator} tabIndex={-1} role="status" className={`text-sm ${feedbackStyles.feedbackFocus}`}>
             Página {currentPage + 1} de {pages}
           </span>
           <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => changePage(currentPage + 1)}>

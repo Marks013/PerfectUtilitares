@@ -8,7 +8,10 @@ import { isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/plann
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, EscalaWorkspace, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import generateStyles from "./generate-area.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { GenerationModeOption } from "../rules/generation-mode-option";
 import { ContinuousWorkOption, HoursProposal } from "../roster/hours-proposal";
 import { Mixed42Option } from "../rules/mixed-42-option";
@@ -90,16 +93,16 @@ export function GenerateArea(props: {
       hidden={area !== "generate"}
       inert={area !== "generate"}
       id="escala-area-generate"
-      className={`${panelClass} ${styles.generationPanel}`}
+      className={`${panelClass} ${generateStyles.generationPanel}`}
       aria-labelledby="escala-generate-title"
     >
       <AreaContent active={area === "generate"}>
         <div>
-          <h2 id="escala-generate-title" ref={generateTitle} tabIndex={-1} className={styles.sectionTitle}>
+          <h2 id="escala-generate-title" ref={generateTitle} tabIndex={-1} className={textStyles.sectionTitle}>
             Monte uma proposta para conferir
           </h2>
         </div>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Semana de{" "}
           {planningWeekStartsOn(input) === "SUNDAY" ? "domingo a sábado. O domingo inicia uma nova semana." : "segunda a domingo (planejamento anterior)."}
           {isDecember2026Cutover(input) &&
@@ -114,9 +117,9 @@ export function GenerateArea(props: {
           onChange={model.update}
           onSelectImportedRest={onSelectImportedRest}
         />
-        <div className={styles.contextBar}>
+        <div className={generateStyles.contextBar}>
           {canConfigureGeneration && (
-            <fieldset disabled={!model.canEdit} className={styles.journeyField}>
+            <fieldset disabled={!model.canEdit} className={generateStyles.journeyField}>
               <Field label="Jornada semanal">
                 {id => (
                   <select
@@ -135,7 +138,7 @@ export function GenerateArea(props: {
               </Field>
             </fieldset>
           )}
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? (
               <>
                 Distribuição de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.
@@ -150,7 +153,7 @@ export function GenerateArea(props: {
             )}{" "}
             Afastamentos, bloqueios e exceções individuais são preservados.
           </p>
-          <div className={styles.mainActions}>
+          <div className={layoutStyles.mainActions}>
             {model.dirty && canSaveDraft && (
               <button type="button" className={buttonClass} disabled={!model.canEdit || model.saveState === "saving"} onClick={model.save}>
                 {["error", "conflict", "invalid"].includes(model.saveState) ? "Tentar salvar" : "Salvar agora"}
@@ -185,12 +188,12 @@ export function GenerateArea(props: {
           </div>
         </div>
         {model.dirty && !canSaveDraft && (
-          <div className={styles.stackSmall}>
-            <p role="status" className={styles.muted}>
+          <div className={layoutStyles.stackSmall}>
+            <p role="status" className={textStyles.muted}>
               A prévia está bloqueada porque há alterações locais e seu acesso não permite salvá-las. Você pode descartar essas alterações e conferir a última
               revisão salva.
             </p>
-            <div className={styles.actions}>
+            <div className={layoutStyles.actions}>
               <button
                 ref={discardButton}
                 type="button"
@@ -204,13 +207,13 @@ export function GenerateArea(props: {
               </button>
             </div>
             {discardTarget?.id === workspace.id && discardTarget.revision === workspace.revision && (
-              <fieldset id="escala-confirm-discard" className={`${styles.stackSmall} min-w-0 border-0 p-0`}>
+              <fieldset id="escala-confirm-discard" className={`${layoutStyles.stackSmall} min-w-0 border-0 p-0`}>
                 <legend className="sr-only">Confirmar descarte das alterações locais</legend>
                 <p>
                   Descartar as alterações locais deste planejamento e carregar a última revisão salva? O descarte não salva o rascunho nem altera a revisão no
                   servidor.
                 </p>
-                <div className={styles.actions}>
+                <div className={layoutStyles.actions}>
                   <button
                     type="button"
                     className={buttonClass}
@@ -230,7 +233,7 @@ export function GenerateArea(props: {
           </div>
         )}
         {!included && (
-          <div className={styles.nextStep}>
+          <div className={layoutStyles.nextStep}>
             <p>{emptyTeamHelp}</p>
             {canImportCompany ? (
               <a className={buttonClass} href="/admin/escalas">
@@ -244,9 +247,9 @@ export function GenerateArea(props: {
           </div>
         )}
         {canConfigureGeneration && (
-          <details className={styles.disclosure}>
-            <summary className={styles.disclosureTrigger}>Fechamento da loja e dias de 8h/9h</summary>
-            <div className={styles.stackSmall}>
+          <details className={disclosureStyles.disclosure}>
+            <summary className={disclosureStyles.disclosureTrigger}>Fechamento da loja e dias de 8h/9h</summary>
+            <div className={layoutStyles.stackSmall}>
               <StoreClosingOption input={input} disabled={!model.canEdit} onChange={model.update} />
               <Mixed42Option input={input} disabled={!model.canEdit} onChange={model.update} />
               {manageSettings && (
@@ -264,17 +267,17 @@ export function GenerateArea(props: {
           <HoursProposal input={input} officialFpre136EmployeeIds={officialFpre136EmployeeIds} disabled={!model.canEdit} onChange={model.update} />
         )}
         {!approvalRevoked && model.generationBlockedReason && (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             {model.generationBlockedReason}
           </p>
         )}
         {approvalRevoked && (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             A configuração deste rascunho foi revogada. Solicite ao administrador que vincule uma versão vigente para editar ou gerar.
           </p>
         )}
         {!readOnlyDraft && !approvalRevoked && !workspace.canEdit && !model.dirty && (
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {can("schedule.generate")
               ? "Você pode gerar uma proposta para conferir. Aplicar ou salvar alterações exige permissão de edição nesta filial."
               : "Acesso de consulta nesta filial."}

@@ -7,7 +7,10 @@ import { compareBranches } from "@/lib/escalas/order";
 import { planningCompetence, planningWeekLabel } from "@/lib/escalas/planning-calendar";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import periodStyles from "./planning-period.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import filtersStyles from "./planning-controls.module.css";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 
@@ -96,17 +99,17 @@ export function PlanSelector({
   const fixedName = fixedGrant?.label.trim();
   const fixedCodeLabel = fixedBranch && `Filial ${fixedBranch}`;
   const branchIdentity = fixedGrant && (
-    <div className={styles.field}>
-      <span className={styles.fieldLabel}>Filial</span>
-      <p className={styles.branchIdentity}>{fixedName && fixedName !== fixedCodeLabel ? `${fixedCodeLabel} · ${fixedName}` : fixedCodeLabel}</p>
+    <div className={formStyles.field}>
+      <span className={formStyles.fieldLabel}>Filial</span>
+      <p className={periodStyles.branchIdentity}>{fixedName && fixedName !== fixedCodeLabel ? `${fixedCodeLabel} · ${fixedName}` : fixedCodeLabel}</p>
     </div>
   );
 
   if (!allowedPlans.length)
     return (
-      <div className={styles.stackSmall}>
+      <div className={layoutStyles.stackSmall}>
         {branchIdentity}
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {disabled
             ? "Carregando planejamentos…"
             : !access
@@ -116,7 +119,7 @@ export function PlanSelector({
                 : "Nenhum planejamento disponível para este acesso."}
         </p>
         {!disabled && access && !unrestricted && (
-          <p className={styles.muted}>Se o período já existe, peça ao administrador para conferir a configuração vinculada ao planejamento.</p>
+          <p className={textStyles.muted}>Se o período já existe, peça ao administrador para conferir a configuração vinculada ao planejamento.</p>
         )}
       </div>
     );
@@ -229,13 +232,13 @@ export function PlanSelector({
         </fieldset>
       </form>
       {chosen && chosen.id !== selectedId && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           <strong>{periodKind(chosen)}</strong> · {displayDate(chosen.input.startDate)} a {displayDate(chosen.input.endDate)} ·{" "}
           {chosen.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {chosen.revision}
         </p>
       )}
       {showSummary && active && period && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           <strong>Planejamento aberto:</strong> Filial {period.branch} · {period.label} · {weekLabel(active)} ·{" "}
           {active.status === "PUBLISHED" ? "Publicada" : "Rascunho"}
         </p>

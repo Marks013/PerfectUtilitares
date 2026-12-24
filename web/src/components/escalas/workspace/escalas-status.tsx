@@ -2,7 +2,9 @@
 
 import { useRef, useState } from "react";
 import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { EscalaRecoveryContext } from "./recovery-navigation";
 import { WorkspaceFeedback } from "./workspace-feedback";
 import type { EscalaProblem, EscalaRecoveryAction } from "./workspace-feedback-model";
@@ -59,10 +61,10 @@ export function EscalasStatus({
   const floating = Boolean(busy) && !hidden;
   // Os mesmos elementos dentro e fora da janela: o andamento não recomeça ao ocultar e o aviso final é anunciado.
   return (
-    <div className={floating ? styles.floatingStatus : undefined}>
-      <div ref={content} tabIndex={-1} className={floating ? styles.floatingCard : styles.stackSmall}>
+    <div className={floating ? feedbackStyles.floatingStatus : undefined}>
+      <div ref={content} tabIndex={-1} className={floating ? feedbackStyles.floatingCard : layoutStyles.stackSmall}>
         {!(stage === "Falha" && (error || problem?.message)) && (
-          <p className={busy ? "sr-only" : styles.muted}>
+          <p className={busy ? "sr-only" : textStyles.muted}>
             <strong>{stage}.</strong>
             {!busy && !notice && !error && !problem && <span> Selecione a filial e o mês para planejar.</span>}
           </p>
@@ -79,7 +81,7 @@ export function EscalasStatus({
           noticeTone={stage === "Concluído com avisos" ? "warning" : stage === "Cancelado" ? "info" : "success"}
         />
         {busy && (cancellable || !hidden) && (
-          <div className={styles.actions}>
+          <div className={`${layoutStyles.actions} ui-actions`}>
             {!hidden && (
               <button
                 type="button"

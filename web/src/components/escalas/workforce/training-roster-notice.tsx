@@ -1,6 +1,11 @@
 import { escalaDuration } from "@/lib/escalas/dates";
 import type { EscalaInput, EscalaTrainingTransfer } from "@/lib/escalas/types";
-import styles from "../escalas.module.css";
+import { panelClass } from "../controls";
+import shiftsStyles from "../roster/shift-summary.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { TrainingTransferManagement } from "./training-transfer-management";
 import type { WorkforceTrainingStatus } from "./workforce-training-preview";
 
@@ -70,21 +75,21 @@ export function TrainingRosterNotice({
     );
 
   return (
-    <section aria-label="Realocações para treinamento" className={`${styles.panel} ${styles.stackSmall}`}>
-      <h3 className={styles.sectionTitle}>Realocações para treinamento</h3>
-      <p className={styles.muted}>
+    <section aria-label="Realocações para treinamento" className={`${panelClass} ${layoutStyles.stackSmall}`}>
+      <h3 className={textStyles.sectionTitle}>Realocações para treinamento</h3>
+      <p className={textStyles.muted}>
         {canManage
           ? "Use Gerenciar realocação para conferir alterações nos rascunhos das duas filiais."
           : "Marcações vinculadas, somente para consulta. A edição regular da grade não altera esses dias."}{" "}
         No destino, o treinamento conta para a jornada e os descansos, mas não para a cobertura mínima do setor.
       </p>
       {incoming.length > 0 && (
-        <div className={styles.stackSmall}>
-          <h4 className={styles.fieldLabel}>Em treinamento nesta filial</h4>
-          <ul className={styles.teamList} aria-label="Pessoas em treinamento nesta filial">
+        <div className={layoutStyles.stackSmall}>
+          <h4 className={formStyles.fieldLabel}>Em treinamento nesta filial</h4>
+          <ul className={shiftsStyles.teamList} aria-label="Pessoas em treinamento nesta filial">
             {incoming.map(link => (
-              <li key={`${link.id}:${link.peerWorkspaceId}`} className={styles.shiftRow}>
-                <div className={styles.teamIdentity}>
+              <li key={`${link.id}:${link.peerWorkspaceId}`} className={shiftsStyles.shiftRow}>
+                <div className={shiftsStyles.teamIdentity}>
                   <p>
                     <strong>{link.employeeName}</strong> · matrícula {link.registration}
                   </p>
@@ -93,7 +98,7 @@ export function TrainingRosterNotice({
                   </p>
                 </div>
                 <details>
-                  <summary className={styles.disclosureTrigger}>Dias e horários de treinamento de {link.employeeName}</summary>
+                  <summary className={disclosureStyles.disclosureTrigger}>Dias e horários de treinamento de {link.employeeName}</summary>
                   <TrainingDays days={link.days} />
                 </details>
                 {management(link)}
@@ -103,11 +108,11 @@ export function TrainingRosterNotice({
         </div>
       )}
       {outgoing.map(link => (
-        <details key={`${link.id}:${link.peerWorkspaceId}`} className={styles.disclosure}>
-          <summary className={styles.disclosureTrigger}>
+        <details key={`${link.id}:${link.peerWorkspaceId}`} className={disclosureStyles.disclosure}>
+          <summary className={disclosureStyles.disclosureTrigger}>
             Enviado para treinamento · {link.employeeName} · matrícula {link.registration}
           </summary>
-          <div className={styles.stackSmall}>
+          <div className={layoutStyles.stackSmall}>
             <p>
               Filial de origem: {input.branchCode}. Filial de destino: {link.peerBranchCode}.
             </p>

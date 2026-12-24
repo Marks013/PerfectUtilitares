@@ -6,7 +6,11 @@ import { buttonClass, panelClass, primaryClass } from "../controls";
 import { CreatePlan } from "./create-plan";
 import { PlanSelector, planPeriod } from "./plan-selector";
 import type { useEscalasWorkspace, WorkspaceSummary } from "../workspace/use-escalas-workspace";
-import styles from "../escalas.module.css";
+import periodStyles from "./planning-period.module.css";
+import buttonsStyles from "../styles/button.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 
 type PeriodAction = "open" | "create";
 type PickerModel = Pick<
@@ -86,7 +90,7 @@ export function WorkspacePlanPicker({
       tabIndex={-1}
       hidden={!show}
       inert={!show}
-      className={`${panelClass} ${styles.periodPanel} ${styles.feedbackFocus}`}
+      className={`${panelClass} ${periodStyles.periodPanel} ${feedbackStyles.feedbackFocus}`}
       aria-labelledby="escala-list-title"
       onKeyDown={event => {
         if (event.key !== "Escape" || !canClose) return;
@@ -96,11 +100,11 @@ export function WorkspacePlanPicker({
         } else onClose();
       }}
     >
-      <h2 id="escala-list-title" className={styles.sectionTitle}>
+      <h2 id="escala-list-title" className={textStyles.sectionTitle}>
         Selecionar planejamento
       </h2>
       {canCreate && (
-        <fieldset className={styles.planningChoices} disabled={Boolean(pendingId)}>
+        <fieldset className={buttonsStyles.planningChoices} disabled={Boolean(pendingId)}>
           <legend className="sr-only">Como selecionar o planejamento</legend>
           <button type="button" className={buttonClass} aria-pressed={action === "open"} onClick={() => onAction("open")}>
             Abrir existente
@@ -130,7 +134,7 @@ export function WorkspacePlanPicker({
             showSummary={!currentId}
           />
         ) : (
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {busy
               ? "Carregando planejamentos…"
               : model.error
@@ -145,8 +149,8 @@ export function WorkspacePlanPicker({
         </button>
       )}
       {pendingId && (
-        <section className={styles.feedback} data-tone="warning" aria-labelledby="escala-switch-title">
-          <h3 id="escala-switch-title" ref={switchTitle} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>
+        <section className={feedbackStyles.feedback} data-tone="warning" aria-labelledby="escala-switch-title">
+          <h3 id="escala-switch-title" ref={switchTitle} tabIndex={-1} className={`${textStyles.sectionTitle} ${feedbackStyles.feedbackFocus}`}>
             Confirme a troca de planejamento
           </h3>
           {destination ? (
@@ -159,7 +163,7 @@ export function WorkspacePlanPicker({
           )}
           {model.dirty && <p>Há alterações ainda não salvas.</p>}
           {model.generated && <p>A proposta ainda não foi aplicada. Ao trocar de planejamento, ela será descartada.</p>}
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={buttonClass} disabled={busy} onClick={cancelSwitch}>
               Permanecer neste planejamento
             </button>

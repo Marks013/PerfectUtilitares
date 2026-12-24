@@ -1,6 +1,8 @@
 import type { RefObject } from "react";
 import { controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { Fpre136MissingJourneys } from "../roster/fpre136-missing-journeys";
 import importLayout from "../imports/import-layout.module.css";
 import { ImportDiagnostics } from "../imports/import-diagnostics";
@@ -52,8 +54,8 @@ export function CompanyImportPreview({
   const demographicsWithoutMatch = review?.purpose === "DEMOGRAPHICS" && review.preview.matchedCount === 0;
   const missingDetails = matchedReview?.preview.missingEmployeeDetails ?? [];
   return (
-    <div ref={ref} tabIndex={-1} className={styles.feedback}>
-      <h3 className={styles.sectionTitle}>Prévia da importação</h3>
+    <div ref={ref} tabIndex={-1} className={feedbackStyles.feedback}>
+      <h3 className={textStyles.sectionTitle}>Prévia da importação</h3>
       <p>
         Revisão {review.preview.revision} · {review.preview.rowCount} {review.preview.rowCount === 1 ? "registro" : "registros"}
         {review.preview.openRowCount !== undefined ? ` · ${review.preview.openRowCount} sem retorno` : ""}.
@@ -127,7 +129,7 @@ export function CompanyImportPreview({
         </p>
       )}
       {review.preview.recordsByBranch?.length ? (
-        <ul aria-label="Registros de afastamento por filial" className={styles.stackSmall}>
+        <ul aria-label="Registros de afastamento por filial" className={layoutStyles.stackSmall}>
           {review.preview.recordsByBranch.map(impact => (
             <li key={impact.branchCode}>
               <strong>Filial {impact.branchCode}</strong>: {impact.rowCount} {impact.rowCount === 1 ? "registro" : "registros"}, {impact.openRowCount} sem
@@ -137,7 +139,7 @@ export function CompanyImportPreview({
         </ul>
       ) : null}
       {review.preview.impactByBranch?.length ? (
-        <ul aria-label="Impacto por filial" className={styles.stackSmall}>
+        <ul aria-label="Impacto por filial" className={layoutStyles.stackSmall}>
           {review.preview.impactByBranch.map(impact => (
             <li key={impact.branchCode}>
               <strong>Filial {impact.branchCode}</strong>: {impact.added} inclusões, {impact.removed} saídas da lista, {impact.transferredIn} transferências
@@ -147,7 +149,7 @@ export function CompanyImportPreview({
         </ul>
       ) : null}
       {review.preview.missingRegistrations?.length ? (
-        <div className={styles.formGrid}>
+        <div className={layoutStyles.formGrid}>
           {review.preview.missingRegistrations.map(row => (
             <Field
               key={row.line}
@@ -173,9 +175,9 @@ export function CompanyImportPreview({
         </div>
       ) : null}
       {detailsForReview.length > 0 && (
-        <div className={styles.stackSmall}>
-          <h4 className={styles.sectionTitle}>{canApply ? "Dados cadastrais conferidos" : "Dados cadastrais pendentes"}</h4>
-          <p className={styles.muted}>
+        <div className={layoutStyles.stackSmall}>
+          <h4 className={textStyles.sectionTitle}>{canApply ? "Dados cadastrais conferidos" : "Dados cadastrais pendentes"}</h4>
+          <p className={textStyles.muted}>
             {canApply
               ? "Se alterar um campo, confira os dados novamente antes de importar."
               : "Preencha apenas os campos solicitados e confira os dados antes de confirmar a importação."}
@@ -184,7 +186,7 @@ export function CompanyImportPreview({
             const key = employeeDetailsKey(row);
             const detail = employeeDetails[key];
             return (
-              <fieldset key={key} className={`${styles.formGrid} ${importLayout.employeeFields}`} disabled={disabled}>
+              <fieldset key={key} className={`${layoutStyles.formGrid} ${importLayout.employeeFields}`} disabled={disabled}>
                 <legend>
                   {row.name} · Filial {row.branchCode} · Matrícula {row.registration}
                 </legend>

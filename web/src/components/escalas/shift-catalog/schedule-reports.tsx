@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ScheduleReportKind } from "@/lib/escalas/shift-catalog/schedule-report-pdf";
 import { downloadBlob } from "../../download-blob";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { planPeriod } from "../plan/plan-selector";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { responseMessage } from "../workspace/workspace-model";
@@ -87,16 +88,16 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
   }
 
   return (
-    <section className={`${panelClass} ${styles.stackSmall}`} aria-labelledby="escala-schedule-reports">
-      <h1 id="escala-schedule-reports" className={styles.title}>
+    <section className={`${panelClass} ${layoutStyles.stackSmall}`} aria-labelledby="escala-schedule-reports">
+      <h1 id="escala-schedule-reports" className={textStyles.title}>
         Relatórios de horários
       </h1>
-      <p className={styles.muted}>Compara a grade salva com o horário que a folha informou (FPRE136) e mostra o que mudou e a partir de qual dia.</p>
+      <p className={textStyles.muted}>Compara a grade salva com o horário que a folha informou (FPRE136) e mostra o que mudou e a partir de qual dia.</p>
       {!months.length ? (
         <p>Nenhum planejamento disponível.</p>
       ) : (
         <>
-          <div className={styles.formGrid}>
+          <div className={layoutStyles.formGrid}>
             <Field label="Mês dos planejamentos">
               {id => (
                 <select
@@ -140,7 +141,7 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
               </Field>
             ))}
           </div>
-          <div className={styles.inlineActions}>
+          <div className={layoutStyles.inlineActions}>
             {reports.map((report, index) => (
               <button
                 key={report.kind}
@@ -156,7 +157,7 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
         </>
       )}
       {feedback && (
-        <p role={feedback.error ? "alert" : "status"} className={feedback.error ? styles.errorText : styles.muted}>
+        <p role={feedback.error ? "alert" : "status"} className={feedback.error ? textStyles.errorText : textStyles.muted}>
           {feedback.text}
         </p>
       )}

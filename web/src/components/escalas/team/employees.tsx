@@ -3,7 +3,9 @@
 import { presenceDaysFor } from "@/lib/escalas/clock-control";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { sortEmployees } from "@/lib/escalas/order";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { revealRecoveryTarget, type EscalaRecoveryRequest } from "../workspace/recovery-navigation";
@@ -372,13 +374,13 @@ export function Employees({
             Adicionar colaborador
           </button>
         )}
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           {headerAction}
           {base && canChangeTeam && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record", null)} />}
         </div>
       </div>
       {managedTeam ? (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Cadastro, afastamentos e demissão valem para todos os meses.{" "}
           {usesFixedWeekendProfile(input) || input.generationMode === "HOURS_ONLY"
             ? "Alterações de horário por vigência são feitas nesta proposta."
@@ -392,7 +394,7 @@ export function Employees({
           <BulkControls input={input} disabled={!canManage} onChange={onChange} />
         </>
       ) : (
-        <p className={styles.muted}>Para adicionar um colaborador, use um modelo de jornada aprovado pelo administrador.</p>
+        <p className={textStyles.muted}>Para adicionar um colaborador, use um modelo de jornada aprovado pelo administrador.</p>
       )}
       <TeamFilters
         search={search}
@@ -406,7 +408,7 @@ export function Employees({
         filter={filter}
         onFilter={setFilter}
       />
-      <p role="status" className={styles.muted}>
+      <p role="status" className={textStyles.muted}>
         {!teamSize && !shown.length
           ? administrative
             ? "Nenhum colaborador cadastrado. Adicione a equipe ou importe o modelo abaixo."
@@ -427,8 +429,8 @@ export function Employees({
         holiday={onStandingHolidayRestAll && administrative ? { disabled: standingHolidayRestDisabled, apply: onStandingHolidayRestAll } : undefined}
       />
       {removingEmployee && (
-        <section className={styles.feedback} aria-labelledby={removalTitle}>
-          <h3 ref={removalHeading} id={removalTitle} tabIndex={-1} className={styles.sectionTitle}>
+        <section className={feedbackStyles.feedback} aria-labelledby={removalTitle}>
+          <h3 ref={removalHeading} id={removalTitle} tabIndex={-1} className={textStyles.sectionTitle}>
             Remover {removingEmployee.name} da proposta?
           </h3>
           <p>
@@ -436,23 +438,23 @@ export function Employees({
             incluir o colaborador novamente.
           </p>
           {protectedRemoval && (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               {onRemoveEmployee
                 ? "A remoção está indisponível porque há bloqueios, afastamentos, feriados ou dias sem indicação explícita de edição."
                 : "A remoção está indisponível porque há dias bloqueados."}
             </p>
           )}
           {removalStatus === "failed" && (
-            <p role="alert" className={styles.errorText}>
+            <p role="alert" className={textStyles.errorText}>
               A remoção não foi confirmada. Confira a orientação do planejamento antes de tentar novamente.
             </p>
           )}
           {removalPending && (
-            <p role="status" className={styles.muted}>
+            <p role="status" className={textStyles.muted}>
               Confirmando a remoção…
             </p>
           )}
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={buttonClass} disabled={!canManage || protectedRemoval || removalPending} onClick={() => void confirmRemoval()}>
               Confirmar remoção da proposta
             </button>

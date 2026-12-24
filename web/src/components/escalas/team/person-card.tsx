@@ -1,7 +1,7 @@
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { LazyDetails } from "../shared/lazy-details";
 import { personCardSections } from "./person-card-model";
-import styles from "../escalas.module.css";
+import textStyles from "../styles/text.module.css";
 
 /** Single record of a person, read-only; each change still goes through the controls next to it. */
 export function PersonCard({ input, person }: { input: EscalaInput; person: EscalaEmployee }) {
@@ -21,7 +21,7 @@ export function PersonCard({ input, person }: { input: EscalaInput; person: Esca
           {personCardSections(input, person).map(section => (
             <section key={section.title} aria-label={section.title}>
               <h4 className="font-semibold">{section.title}</h4>
-              <ul className={styles.muted}>
+              <ul className={textStyles.muted}>
                 {section.lines.map(line => (
                   <li key={line} className="break-words">
                     {line}

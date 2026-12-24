@@ -9,7 +9,10 @@ import {
   type PayrollReferencePreview,
 } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
 import { buttonClass, Check, controlClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { catalogPost } from "./client";
 import type { useCatalogTask } from "./use-catalog-task";
 
@@ -131,9 +134,9 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
   const blocked = Boolean(task.busy);
   const links = review?.result.additions.filter(row => row.linkOnly).length ?? 0;
   return (
-    <div className={styles.stackSmall}>
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor={`${id}-fpre113`}>
+    <div className={layoutStyles.stackSmall}>
+      <div className={formStyles.field}>
+        <label className={formStyles.fieldLabel} htmlFor={`${id}-fpre113`}>
           Arquivo FPRE113
         </label>
         <input
@@ -152,7 +155,7 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
           }}
         />
       </div>
-      <p className={styles.muted} id={`${id}-fpre113-hint`}>
+      <p className={textStyles.muted} id={`${id}-fpre113-hint`}>
         Selecione o cadastro completo em CSV ou TXT com as colunas Código e Horários ou com as marcações em Entrada e Saída.
       </p>
       <Check
@@ -165,8 +168,8 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
           setNotice("");
         }}
       />
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor={id}>
+      <div className={formStyles.field}>
+        <label className={formStyles.fieldLabel} htmlFor={id}>
           Códigos oficiais adicionais (opcional)
         </label>
         <textarea
@@ -186,7 +189,7 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
           }}
         />
       </div>
-      <p className={styles.muted} id={`${id}-hint`}>
+      <p className={textStyles.muted} id={`${id}-hint`}>
         Use uma linha por código da folha: código; entrada saída. Se houver intervalo, informe as quatro marcações.
       </p>
       {issue && (
@@ -211,7 +214,7 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
             </p>
           )}
           {review.result.additions.length > 0 && (
-            <details className={styles.disclosure}>
+            <details className={disclosureStyles.disclosure}>
               <summary>Ver códigos que serão copiados</summary>
               <ul>
                 {review.result.additions.slice(0, limits.additions).map(row => (
@@ -229,7 +232,7 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
             </details>
           )}
           {review.result.rejected.length > 0 && (
-            <details className={styles.disclosure} open>
+            <details className={disclosureStyles.disclosure} open>
               <summary>Ver códigos que não serão copiados</summary>
               <ul>
                 {review.result.rejected.slice(0, limits.rejected).map(row => (

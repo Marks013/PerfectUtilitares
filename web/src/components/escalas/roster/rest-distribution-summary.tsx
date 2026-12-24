@@ -5,7 +5,8 @@ import { restPairSummary } from "@/lib/escalas/rest/rest-quality";
 import { sundaySectorObservations } from "@/lib/escalas/rest/sunday-sector-observations";
 import { sortEmployees } from "@/lib/escalas/order";
 import type { EscalaInput } from "@/lib/escalas/types";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import textStyles from "../styles/text.module.css";
 
 export type RestDistributionSearch = { attempted: boolean; retainedReference: boolean };
 
@@ -43,25 +44,25 @@ export function RestDistributionSummary({
     <section aria-label="Distribuição das folgas" className="min-w-0 space-y-3 rounded-lg border border-app-border bg-app-surface p-3 text-sm">
       <div className="space-y-1">
         <h3 className="font-semibold">Distribuição das folgas</h3>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Preferência: até {summary.targetMonthlyPairs} pares por pessoa no mês. Dois dias seguidos contam como um par; não é uma quantidade a preencher.
         </p>
       </div>
       <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
         <div>
-          <dt className={styles.muted}>Pares no período exibido</dt>
+          <dt className={textStyles.muted}>Pares no período exibido</dt>
           <dd className="font-semibold tabular-nums">{previous ? `${previous.totalPairs} antes · ${summary.totalPairs} agora` : summary.totalPairs}</dd>
         </div>
         <div>
-          <dt className={styles.muted}>Pessoas com excesso para revisar</dt>
+          <dt className={textStyles.muted}>Pessoas com excesso para revisar</dt>
           <dd className="font-semibold tabular-nums">{aboveTarget.length}</dd>
         </div>
         <div>
-          <dt className={styles.muted}>Pares com dias editáveis</dt>
+          <dt className={textStyles.muted}>Pares com dias editáveis</dt>
           <dd className="tabular-nums">{summary.adjustablePairs}</dd>
         </div>
         <div>
-          <dt className={styles.muted}>Pares preservados por bloqueios ou escolhas</dt>
+          <dt className={textStyles.muted}>Pares preservados por bloqueios ou escolhas</dt>
           <dd className="tabular-nums">{summary.imposedPairs}</dd>
         </div>
       </dl>
@@ -72,12 +73,12 @@ export function RestDistributionSummary({
       ) : search?.attempted && aboveTarget.length > 0 ? (
         <p>Não foi encontrada uma troca segura para todo o excesso no prazo disponível. Isso não comprova que todos os pares sejam inevitáveis.</p>
       ) : !search ? (
-        <p className={styles.muted}>Contagem da grade exibida, sem alterar as folgas salvas.</p>
+        <p className={textStyles.muted}>Contagem da grade exibida, sem alterar as folgas salvas.</p>
       ) : null}
       {sundays.length > 0 && (
         <details>
-          <summary className={styles.disclosureTrigger}>Conferir domingos por setor</summary>
-          <p className={styles.muted}>
+          <summary className={disclosureStyles.disclosureTrigger}>Conferir domingos por setor</summary>
+          <p className={textStyles.muted}>
             Contagem da grade atual em domingos não fechados. Folga, afastamento e presença horária são diferentes; os números não definem mínimo obrigatório
             nem autorizam mudanças de folga.
           </p>
@@ -102,7 +103,7 @@ export function RestDistributionSummary({
       )}
       {aboveTarget.length > 0 && (
         <details>
-          <summary className={styles.disclosureTrigger}>Conferir quem passou da meta</summary>
+          <summary className={disclosureStyles.disclosureTrigger}>Conferir quem passou da meta</summary>
           <ul className="mt-2 space-y-2">
             {aboveTarget.map(({ person, counts }) => (
               <li key={person.id} className="min-w-0 break-words">

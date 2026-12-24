@@ -4,7 +4,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import panelStyles from "./workforce-panel.module.css";
 import { NewPerson } from "../team/new-person";
 import { PersonDrawer, type PersonTab } from "../team/person-drawer";
 import { matchesTeamText, TeamFilters, teamSectors } from "../team/team-filters";
@@ -112,30 +114,30 @@ function BranchWorkforcePanel({
   });
 
   return (
-    <section className={styles.stackSmall} aria-busy={busy || loading} aria-labelledby={titleId}>
-      <h3 id={titleId} className={styles.sectionTitle}>
+    <section className={layoutStyles.stackSmall} aria-busy={busy || loading} aria-labelledby={titleId}>
+      <h3 id={titleId} className={textStyles.sectionTitle}>
         Base de pessoal · filial {branchCode}
       </h3>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Colaboradores e afastamentos da filial são usados nos rascunhos em todos os meses. Alterações não modificam publicações anteriores.
       </p>
       {snapshot && (
-        <p className={styles.statusTag}>
+        <p className={panelStyles.statusTag}>
           {snapshot.revision ? `Revisão ${snapshot.revision} · ${snapshot.people.length} colaborador(es)` : "Base ainda não inicializada"}
         </p>
       )}
       {(busy || loading) && <p role="status">{busy ? "Processando alteração na base de pessoal…" : "Carregando a base de pessoal…"}</p>}
       {error && (
-        <p ref={errorRef} tabIndex={-1} role="alert" className={styles.errorText}>
+        <p ref={errorRef} tabIndex={-1} role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
       {notice && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {notice}
         </p>
       )}
-      <div className={styles.actions}>
+      <div className={layoutStyles.actions}>
         {canEditPeople && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record")} />}
         <button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>
           Atualizar base da filial
@@ -161,7 +163,7 @@ function BranchWorkforcePanel({
           {shown.length ? (
             <TeamTable rows={shown} actions={actions} />
           ) : (
-            <p role="status" className={styles.muted}>
+            <p role="status" className={textStyles.muted}>
               {rows.length ? "Nenhum colaborador corresponde à busca. Tente parte do nome ou a matrícula." : "Nenhum colaborador cadastrado."}
             </p>
           )}

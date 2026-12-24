@@ -3,7 +3,9 @@
 import { type ReactNode, useState } from "react";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import buttonsStyles from "../styles/button.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { MunicipalHolidaySettingsPanel } from "../holidays/municipal-holiday-settings";
 import { OperatorAdministration } from "../workforce/operator-administration";
 import { CatalogManagement } from "../shift-catalog/catalog-management";
@@ -18,14 +20,14 @@ export type EscalasAdminSection = "equipe" | "turnos" | "feriados" | "operadores
 function TeamAndImports() {
   const [view, setView] = useState<"imports" | "team">("imports");
   return (
-    <section className={styles.stackSmall} aria-labelledby="escala-admin-team-title">
+    <section className={layoutStyles.stackSmall} aria-labelledby="escala-admin-team-title">
       <header>
-        <h1 id="escala-admin-team-title" className={styles.title}>
+        <h1 id="escala-admin-team-title" className={textStyles.title}>
           Equipe e importações
         </h1>
-        <p className={styles.muted}>Arquivos da folha que valem para a empresa toda. Escalas publicadas não mudam.</p>
+        <p className={textStyles.muted}>Arquivos da folha que valem para a empresa toda. Escalas publicadas não mudam.</p>
       </header>
-      <fieldset className={styles.planningChoices}>
+      <fieldset className={buttonsStyles.planningChoices}>
         <legend className="sr-only">O que fazer</legend>
         <button type="button" className={buttonClass} aria-pressed={view === "imports"} onClick={() => setView("imports")}>
           Importar arquivos
@@ -42,12 +44,12 @@ function TeamAndImports() {
 function ShiftCodes() {
   const access = useEscalaClientAccess();
   return (
-    <section className={styles.stackSmall} aria-labelledby="escala-admin-codes-title">
+    <section className={layoutStyles.stackSmall} aria-labelledby="escala-admin-codes-title">
       <header>
-        <h1 id="escala-admin-codes-title" className={styles.title}>
+        <h1 id="escala-admin-codes-title" className={textStyles.title}>
           Turnos e códigos
         </h1>
-        <p className={styles.muted}>Códigos reutilizáveis. Para dar um horário a uma pessoa, use o botão Horário na lista da equipe.</p>
+        <p className={textStyles.muted}>Códigos reutilizáveis. Para dar um horário a uma pessoa, use o botão Horário na lista da equipe.</p>
       </header>
       <CatalogScope allowed={isEscalaAdministrator(access)}>
         <CatalogManagement />
@@ -59,14 +61,14 @@ function ShiftCodes() {
 function HourReports() {
   const { plans, error, retry } = useAdminPlans();
   return (
-    <section className={styles.stackSmall} aria-label="Relatórios para a folha">
+    <section className={layoutStyles.stackSmall} aria-label="Relatórios para a folha">
       {!plans && !error && <p role="status">Carregando planejamentos…</p>}
       {error && (
         <>
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error}
           </p>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={buttonClass} onClick={retry}>
               Carregar planejamentos novamente
             </button>
@@ -89,7 +91,7 @@ const sections = {
 export function EscalasAdmin({ section }: { section: EscalasAdminSection }) {
   const Section = sections[section];
   return (
-    <div className={styles.workspace}>
+    <div className={`${layoutStyles.workspace} ui-workspace`}>
       <Section />
     </div>
   );

@@ -1,7 +1,8 @@
 import type { RefObject } from "react";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { RosterCellAbsence } from "../absences/roster-cell-absence";
 import { HolidayWorkHours } from "../holidays/holiday-work-hours";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
@@ -84,24 +85,24 @@ export function RosterDayPanel({
   apply: (next: EscalaInput) => void;
 }) {
   return selected && selectedEmployee && workspaceId && revision && holidayEditorKey ? (
-    <div className={`${panelClass} ${styles.stackSmall}`}>
-      <h3 className={styles.sectionTitle} ref={holidayHeading} tabIndex={-1}>
+    <div className={`${panelClass} ${layoutStyles.stackSmall}`}>
+      <h3 className={textStyles.sectionTitle} ref={holidayHeading} tabIndex={-1}>
         Feriado fechado · {selectedEmployee.name} · {displayDate(selected.date)}
       </h3>
       {selectedHolidayRest && (
-        <div className={styles.stackSmall}>
-          <p className={styles.muted}>
+        <div className={layoutStyles.stackSmall}>
+          <p className={textStyles.muted}>
             {selectedAssignment?.holidayRestApproved
               ? "Folga aceita neste feriado para esta pessoa."
               : "Você pode aceitar a folga neste feriado apenas para esta pessoa. A loja continua fechada e nenhuma hora trabalhada será lançada."}
           </p>
           {holidayEntry(selected.employeeId, selected.date) ? (
-            <p role="status" className={styles.muted}>
+            <p role="status" className={textStyles.muted}>
               Remova o lançamento de trabalho deste feriado antes de aceitar a folga.
             </p>
           ) : (
             (holidayHoursEditDisabled || workforceSyncRequired) && (
-              <p role="status" className={styles.muted}>
+              <p role="status" className={textStyles.muted}>
                 Confira a revisão salva e conclua as alterações pendentes antes de mudar a exceção de folga.
               </p>
             )
@@ -120,7 +121,7 @@ export function RosterDayPanel({
       )}
       {selectedHolidayWork &&
         (!published && holidayHoursEditDisabled ? (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             Salve as alterações da grade antes de lançar as horas do feriado.
           </p>
         ) : (
@@ -150,7 +151,7 @@ export function RosterDayPanel({
     </div>
   ) : (
     selected && selectedEmployee && (
-      <div className={styles.stackSmall}>
+      <div className={layoutStyles.stackSmall}>
         <CellEditor
           key={`${selected.employeeId}:${selected.date}:${selectedAssignment?.locked}`}
           employee={selectedEmployee}

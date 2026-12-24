@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import textStyles from "../styles/text.module.css";
 import { PersonDrawer } from "./person-drawer";
 import { PersonForm } from "../workforce/workforce-person-forms";
 import type { BaseTeam } from "../workforce/workforce-record";
@@ -25,7 +25,7 @@ export function NewPerson({ base, onCreated }: { base: BaseTeam; onCreated: (reg
       >
         Incluir pessoa
       </button>
-      {unknownBranch && <p className={styles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
+      {unknownBranch && <p className={textStyles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
       {open && (
         <PersonDrawer
           title="Incluir pessoa"
@@ -40,7 +40,7 @@ export function NewPerson({ base, onCreated }: { base: BaseTeam; onCreated: (reg
               content: () => (
                 <>
                   {base.error && (
-                    <p role="alert" className={styles.errorText}>
+                    <p role="alert" className={textStyles.errorText}>
                       {base.error}
                     </p>
                   )}

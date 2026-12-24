@@ -8,7 +8,9 @@ import { escalaAbsenceReasonLabels, type EscalaWorkspace } from "@/lib/escalas/t
 import { absencePeriods } from "./absence-import";
 import { AbsenceDateFields } from "./absence-date-fields";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { AbsenceCommand } from "../workspace/workspace-team-actions";
 import { displayDate } from "../workspace/workspace-model";
 
@@ -101,20 +103,22 @@ export function ManualAbsences({
 
   return (
     <details className={panelClass}>
-      <summary className={styles.disclosureTrigger}>{legacyOnly ? "Corrigir afastamentos antigos do rascunho" : "Afastamentos do planejamento"}</summary>
-      <div className={styles.stackSmall}>
+      <summary className={disclosureStyles.disclosureTrigger}>
+        {legacyOnly ? "Corrigir afastamentos antigos do rascunho" : "Afastamentos do planejamento"}
+      </summary>
+      <div className={layoutStyles.stackSmall}>
         {legacyOnly ? (
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Confira apenas os dias antigos que não são mais cobertos pela base global. A exclusão é deste rascunho e não altera afastamentos da base nem
             publicações.
           </p>
         ) : (
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Lance por colaborador e informe o primeiro e o último dia. Períodos com dias bloqueados, feriados fechados ou ajustes manuais não são salvos. A
             próxima geração considera os afastamentos salvos, sem publicar a escala.
           </p>
         )}
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {legacyOnly
             ? administrator
               ? "Lance ou encerre novos afastamentos na base global."
@@ -124,13 +128,13 @@ export function ManualAbsences({
               : "Você pode editar ou excluir os lançamentos manuais desta filial. Os lançamentos da base de pessoal são ajustados na seção de cadastros e afastamentos."}
         </p>
         {disabled && (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             Conclua a operação ou resolva as alterações pendentes para editar afastamentos.
           </p>
         )}
         {!legacyOnly && (
-          <form noValidate className={styles.stackSmall} onSubmit={add}>
-            <div className={styles.formGrid}>
+          <form noValidate className={layoutStyles.stackSmall} onSubmit={add}>
+            <div className={layoutStyles.formGrid}>
               <Field label="Colaborador" error={submitted && !person ? "Selecione um colaborador." : undefined}>
                 {id => (
                   <select id={id} required className={controlClass} disabled={disabled || Boolean(confirmation || editing)} {...register("employeeId")}>
@@ -165,8 +169,8 @@ export function ManualAbsences({
                 }
               />
             </div>
-            {person && !canAdd && <p className={styles.muted}>Este colaborador não tem dias ativos no período selecionado.</p>}
-            <div className={styles.actions}>
+            {person && !canAdd && <p className={textStyles.muted}>Este colaborador não tem dias ativos no período selecionado.</p>}
+            <div className={layoutStyles.actions}>
               <button type="submit" className={primaryClass} disabled={disabled || !canAdd || !people.length || Boolean(confirmation)}>
                 {editing ? "Salvar alteração do afastamento" : "Salvar afastamento"}
               </button>
@@ -179,10 +183,10 @@ export function ManualAbsences({
           </form>
         )}
         <div>
-          <h3 className={styles.sectionTitle}>Afastamentos registrados</h3>
-          {!groups.size && <p className={styles.muted}>Nenhum afastamento registrado no período.</p>}
+          <h3 className={textStyles.sectionTitle}>Afastamentos registrados</h3>
+          {!groups.size && <p className={textStyles.muted}>Nenhum afastamento registrado no período.</p>}
           {groups.size > 0 && (
-            <ul className={styles.stackSmall}>
+            <ul className={layoutStyles.stackSmall}>
               {people
                 .filter(entry => groups.has(entry.id))
                 .map(entry => (
@@ -190,14 +194,14 @@ export function ManualAbsences({
                     <strong>
                       {entry.name} · {entry.registration}
                     </strong>
-                    <ul className={styles.stackSmall}>
+                    <ul className={layoutStyles.stackSmall}>
                       {groups
                         .get(entry.id)
                         ?.sort((a, b) => a.range.startDate.localeCompare(b.range.startDate))
                         .map(({ range, source, removable }) => {
                           const label = `${displayDate(range.startDate)} a ${displayDate(range.endDate)}`;
                           return (
-                            <li key={`${range.startDate}:${source}`} className={styles.actions}>
+                            <li key={`${range.startDate}:${source}`} className={layoutStyles.actions}>
                               <span>
                                 {label} · {source}
                               </span>
@@ -264,7 +268,7 @@ export function ManualAbsences({
               </>
             )}
           </p>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={buttonClass} disabled={removing} onClick={() => dialog.current?.close()}>
               Manter afastamento
             </button>

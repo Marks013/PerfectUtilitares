@@ -4,7 +4,9 @@ import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { Rules, Shifts } from "../rules/configuration";
 import { buttonClass } from "../controls";
 import { Coverage } from "../rules/coverage-import";
-import styles from "../escalas.module.css";
+import buttonsStyles from "../styles/button.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { ApprovalAdministration } from "../shared/lazy-panels";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import { AreaContent } from "../shared/view-activity";
@@ -29,14 +31,14 @@ export function AdjustmentsArea(props: {
       hidden={area !== "adjustments"}
       inert={area !== "adjustments"}
       id="escala-area-adjustments"
-      className={styles.stack}
+      className={layoutStyles.stack}
       aria-labelledby="escala-adjustments-title"
     >
       <AreaContent active={area === "adjustments"}>
-        <h2 id="escala-adjustments-title" className={styles.sectionTitle}>
+        <h2 id="escala-adjustments-title" className={textStyles.sectionTitle}>
           Ajustes desta escala
         </h2>
-        <fieldset className={styles.planningChoices}>
+        <fieldset className={buttonsStyles.planningChoices}>
           <legend className="sr-only">Assunto dos ajustes</legend>
           {adjustments.map(item => (
             <button key={item.id} type="button" className={buttonClass} aria-pressed={shownAdjustment === item.id} onClick={() => setAdjustment(item.id)}>
@@ -77,7 +79,7 @@ export function AdjustmentsArea(props: {
             />
           </div>
         )}
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           <button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>
             Conferir dados atuais
           </button>

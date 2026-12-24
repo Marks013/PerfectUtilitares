@@ -3,7 +3,11 @@ import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
 import type { buildEscalaSchedule, EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaAssignment, EscalaEmployee } from "@/lib/escalas/types";
 import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import hoursStyles from "./hours-table.module.css";
+import tableStyles from "./roster-table.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import type { RosterDay } from "./roster-model";
 import type { RosterProps, TrainingDays } from "./roster-types";
@@ -46,23 +50,23 @@ export function RosterHoursTable({
 }) {
   let lastHoursSector = "";
   return (
-    <details aria-labelledby="escala-hours-title" className={styles.disclosure} open={view === "hours" || undefined}>
-      <summary id="escala-hours-title" className={styles.disclosureTrigger}>
+    <details aria-labelledby="escala-hours-title" className={disclosureStyles.disclosure} open={view === "hours" || undefined}>
+      <summary id="escala-hours-title" className={disclosureStyles.disclosureTrigger}>
         Escala de horários
       </summary>
-      <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
+      <div className={`${disclosureStyles.disclosureBody} ${layoutStyles.stackSmall}`}>
         {mode !== "hours" && hoursDateField}
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Horários deste planejamento na data escolhida. Pausas, folgas, afastamentos, treinamentos e pessoas sem horário fixo não entram na contagem por hora.
         </p>
         {displayedHours.length > 0 && (
           <section
-            className={styles.tableScroll}
+            className={hoursStyles.tableScroll}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll the hours table independently.
             tabIndex={0}
             aria-label="Horários da equipe, com rolagem horizontal"
           >
-            <table className={styles.hoursTable}>
+            <table className={hoursStyles.hoursTable}>
               <caption className="sr-only">
                 Horários da escala em {displayDate(currentDate)}. Usa os mesmos filtros de busca e setor da escala de folgas.
               </caption>
@@ -98,7 +102,7 @@ export function RosterHoursTable({
                     ...(heading
                       ? [
                           <tr key={`hours-sector-${employee.sector}`}>
-                            <th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>
+                            <th scope="rowgroup" colSpan={4} className={tableStyles.sectorHeading}>
                               {employee.sector || "Sem setor informado"}
                             </th>
                           </tr>,
@@ -106,12 +110,12 @@ export function RosterHoursTable({
                       : []),
                     <tr key={employee.id} className="border-t border-app-border">
                       <th scope="row">
-                        <span className={styles.personIdentity} title={employee.name}>
+                        <span className={tableStyles.personIdentity} title={employee.name}>
                           {employee.registration} - {employee.name}
                         </span>
                         <span className="block text-xs">{employee.role}</span>
                         {!training && (
-                          <div className={styles.mainActions}>
+                          <div className={layoutStyles.mainActions}>
                             {scheduleAction(employee, currentDate)}
                             {(!unavailable || holiday || holidayRest) && (
                               <button

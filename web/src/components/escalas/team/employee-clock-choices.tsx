@@ -4,7 +4,8 @@ import { useId } from "react";
 import { preparedShiftSignature } from "@/lib/escalas/generation/preparation";
 import type { EscalaShift } from "@/lib/escalas/types";
 import { Check } from "../controls";
-import styles from "../escalas.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
 import { clock } from "../workspace/workspace-model";
 
 export function employeeClockLabel(shift: EscalaShift) {
@@ -34,9 +35,9 @@ export function EmployeeClockChoices({ shifts, ids, onChange }: { shifts: Escala
   const hint = useId();
   const selected = new Set(ids);
   return (
-    <fieldset className={styles.stackSmall} aria-describedby={hint}>
-      <legend className={styles.fieldLabel}>Turnos autorizados</legend>
-      <p id={hint} className={styles.fieldHint}>
+    <fieldset className={layoutStyles.stackSmall} aria-describedby={hint}>
+      <legend className={formStyles.fieldLabel}>Turnos autorizados</legend>
+      <p id={hint} className={formStyles.fieldHint}>
         Esta lista mostra os horários da proposta. Para consultar todo o catálogo ou indicar a data da troca, use Alterar horário.
       </p>
       <div className="flex flex-wrap gap-x-5">

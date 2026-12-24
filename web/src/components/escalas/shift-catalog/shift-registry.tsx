@@ -4,7 +4,9 @@ import { useState } from "react";
 import type { TurnoCatalogEditableEntry, TurnoClockMarks, TurnoRegistryFilter, TurnoRegistryPageDto } from "@/lib/escalas/shift-catalog/contracts";
 import { minutesClock, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { CatalogEntryEditor } from "./catalog-entry-editor";
 import { catalogPost, catalogRequest } from "./client";
 import local from "./flow.module.css";
@@ -81,15 +83,15 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
 
   return (
     <details className={panelClass} open>
-      <summary className={styles.disclosureTrigger}>Turnos cadastrados: consultar, editar e excluir</summary>
+      <summary className={disclosureStyles.disclosureTrigger}>Turnos cadastrados: consultar, editar e excluir</summary>
       <form
-        className={styles.stackSmall}
+        className={layoutStyles.stackSmall}
         onSubmit={event => {
           event.preventDefault();
           void consult();
         }}
       >
-        <div className={styles.formGrid}>
+        <div className={layoutStyles.formGrid}>
           <Field label="Buscar por código ou horário" hint="Sem busca, mostra todos.">
             {id => (
               <input
@@ -140,9 +142,9 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
                 <strong>{clockLabel(entry.markings)}</strong> · Código {entry.code} · {entry.source === "PAYROLL" ? "Folha" : "Escalas"}
                 {entry.archived && " · Arquivado"}
               </p>
-              <p className={styles.muted}>Tempo trabalhado: {durationLabel(entry.markings)}</p>
+              <p className={textStyles.muted}>Tempo trabalhado: {durationLabel(entry.markings)}</p>
               {pending?.code !== entry.code ? (
-                <div className={styles.actions}>
+                <div className={layoutStyles.actions}>
                   <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending({ code: entry.code, action: "edit" })}>
                     Editar
                   </button>
@@ -167,7 +169,7 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
                   }
                 />
               ) : (
-                <div className={styles.stackSmall}>
+                <div className={layoutStyles.stackSmall}>
                   <p>
                     {pending.action === "delete"
                       ? `Excluir o código ${entry.code}? Só é excluído se nenhuma escala salva nem a base usarem o código ou o horário. Não há como desfazer.`
@@ -175,7 +177,7 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
                         ? "Restaurar este horário com o mesmo código?"
                         : "Arquivar? Ele deixa de ser oferecido em todas as empresas; escalas e código são preservados."}
                   </p>
-                  <div className={styles.actions}>
+                  <div className={layoutStyles.actions}>
                     <button
                       type="button"
                       className={buttonClass}

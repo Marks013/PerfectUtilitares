@@ -2,7 +2,11 @@
 
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { buttonClass, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import reviewStyles from "../review/review.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { clock } from "../workspace/workspace-model";
 import type { EscalasModel } from "./types";
 
@@ -13,7 +17,7 @@ export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { mode
     <>
       {conflict && input && canDisplayEscalaAction(access, "workspace.read", conflict.input.branchCode) && (
         <section className={panelClass} role="alert" aria-label="Comparar conflito de revisão">
-          <h2 className={styles.sectionTitle}>Escolha como continuar sem sobrescrever em silêncio</h2>
+          <h2 className={textStyles.sectionTitle}>Escolha como continuar sem sobrescrever em silêncio</h2>
           <p>
             Servidor: revisão {conflict.revision}, {conflict.input.employees.length} colaboradores, {conflict.input.defaultWeeklyHours}h. Sua edição:{" "}
             {input.employees.length} colaboradores, {input.defaultWeeklyHours}h.
@@ -23,8 +27,8 @@ export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { mode
             protegidos pelo servidor.
           </p>
           <details>
-            <summary className={styles.disclosureTrigger}>Conferir equipe e horários da revisão salva</summary>
-            <div className={styles.reviewScroller}>
+            <summary className={disclosureStyles.disclosureTrigger}>Conferir equipe e horários da revisão salva</summary>
+            <div className={reviewStyles.reviewScroller}>
               <ul>
                 {conflict.input.employees.map(person => (
                   <li key={person.id}>
@@ -52,7 +56,7 @@ export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { mode
               </ul>
             </div>
           </details>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={buttonClass} onClick={model.closeConflict}>
               Manter edição aberta sem substituir
             </button>
@@ -66,12 +70,12 @@ export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { mode
         </section>
       )}
       {!model.localBackup && model.dirty && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           O navegador não conseguiu guardar uma cópia temporária. Não recarregue nem feche esta aba antes da confirmação do salvamento.
         </p>
       )}
       {model.deferredRecovery && workspace && (
-        <p role="status" className={styles.feedback}>
+        <p role="status" className={feedbackStyles.feedback}>
           Uma edição local foi preservada nesta aba.{" "}
           {workspace.status === "PUBLISHED"
             ? "A publicação não será alterada. Para recuperar a edição, reabra o planejamento como rascunho com uma conta autorizada."
@@ -80,14 +84,14 @@ export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { mode
       )}
       {model.recovery && workspace && canSaveDraft && !needsWorkforceSync && (
         <section className={panelClass} role="alert" aria-label="Rascunho recuperável">
-          <h2 className={styles.sectionTitle}>Há um rascunho preservado neste navegador</h2>
+          <h2 className={textStyles.sectionTitle}>Há um rascunho preservado neste navegador</h2>
           <p>
             Originado na revisão {model.recovery.baseRevision}; a revisão salva atual é {workspace.revision}.{" "}
             {model.recovery.baseRevision !== workspace.revision
               ? "Restaurar usará seu rascunho como conteúdo da próxima revisão, substituindo o conteúdo atual após o salvamento. Confira antes de escolher. O histórico será mantido."
               : "Você pode retomar a edição sem refazer a importação."}
           </p>
-          <div className={styles.actions}>
+          <div className={layoutStyles.actions}>
             <button type="button" className={primaryClass} disabled={Boolean(model.busy)} onClick={model.recoverDraft}>
               Restaurar meu rascunho sobre a revisão {workspace.revision}
             </button>

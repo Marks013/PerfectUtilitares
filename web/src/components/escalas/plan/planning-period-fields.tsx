@@ -4,7 +4,8 @@ import { type EscalaPeriodMode, planningPeriodForMonth } from "@/lib/escalas/pla
 import { planningMonth } from "@/lib/escalas/planning-month";
 import { buttonClass, controlClass, Field } from "../controls";
 import { displayDate } from "../workspace/workspace-model";
-import styles from "../escalas.module.css";
+import periodStyles from "./planning-period.module.css";
+import textStyles from "../styles/text.module.css";
 
 const months = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const yearPattern = "20[0-9]{2}";
@@ -64,7 +65,7 @@ export function PlanningPeriodFields({
     onMonth(value);
   };
   return (
-    <fieldset className={styles.planningPeriodFields}>
+    <fieldset className={periodStyles.planningPeriodFields}>
       <legend className="sr-only">Período do planejamento</legend>
       <Field label="Tipo de período" hint={payroll ? "Começa no dia 21 do mês anterior e termina no dia 20 do mês escolhido." : undefined}>
         {id => (
@@ -79,7 +80,7 @@ export function PlanningPeriodFields({
           </select>
         )}
       </Field>
-      <div className={styles.planningPeriodDates}>
+      <div className={periodStyles.planningPeriodDates}>
         <Field
           label={payroll ? "Mês de fechamento" : "Mês"}
           error={unsupportedPayrollMonth ? "Para a folha de 2000, escolha fevereiro ou um mês posterior." : undefined}
@@ -115,7 +116,7 @@ export function PlanningPeriodFields({
           )}
         </Field>
       </div>
-      <div className={styles.planningPeriodShortcuts}>
+      <div className={periodStyles.planningPeriodShortcuts}>
         <button type="button" className={buttonClass} disabled={!selectedPlanningPeriod(current, mode)} onClick={() => selectShortcut(current)}>
           Mês atual
         </button>
@@ -123,7 +124,7 @@ export function PlanningPeriodFields({
           Próximo mês
         </button>
       </div>
-      <p className={`${styles.muted} ${styles.planningPeriodPreview}`} aria-live="polite" aria-atomic="true">
+      <p className={`${textStyles.muted} ${periodStyles.planningPeriodPreview}`} aria-live="polite" aria-atomic="true">
         {period ? (
           <>
             Período:{" "}

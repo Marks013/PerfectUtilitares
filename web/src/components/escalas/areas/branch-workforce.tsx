@@ -2,7 +2,8 @@
 
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { Field, controlClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
 import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 
@@ -21,12 +22,12 @@ export function BranchWorkforce(props: {
   const { branches, selected, onBranchChange, open, onOpenChange, hidden, trainingStatus, onTrainingStatus, refreshKey, onChanged } = props;
   const access = useEscalaClientAccess();
   return (
-    <details id="escala-workforce" hidden={hidden} className={styles.secondaryPanel} onToggle={event => onOpenChange(event.currentTarget.open)}>
-      <summary className={styles.disclosureTrigger}>
+    <details id="escala-workforce" hidden={hidden} className={disclosureStyles.secondaryPanel} onToggle={event => onOpenChange(event.currentTarget.open)}>
+      <summary className={disclosureStyles.disclosureTrigger}>
         {branches.length === 1 ? `Base de pessoal da filial ${branches[0]}` : "Base de pessoal por filial"}
       </summary>
       {open && (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           {branches.length > 1 && (
             <Field label="Filial para consultar">
               {id => (

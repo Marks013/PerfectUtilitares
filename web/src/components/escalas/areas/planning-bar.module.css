@@ -1,0 +1,35 @@
+/* Escalas: barra com o planejamento aberto e o estado do salvamento. */
+@layer components {
+  .planningBar {
+  min-inline-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .375rem .75rem;
+  padding: .375rem .75rem;
+  border: 1px solid var(--app-border);
+  border-radius: .75rem;
+  background: var(--app-surface);
+}
+  .planningContext {
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .125rem .625rem;
+  color: var(--app-muted);
+  font-size: .875rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+  .planningContext p { margin: 0; }
+  .planningContext strong { color: var(--app-fg); }
+  .scenarioTitle { margin: 0; font-size: .9375rem; font-weight: 750; overflow-wrap: anywhere; }
+}
+.saveStatus { font-size: .875rem; color: var(--app-muted); }
+.saveStatus[data-state="error"],
+.saveStatus[data-state="conflict"],
+.saveStatus[data-state="invalid"] { color: var(--app-coral); }

@@ -1,7 +1,9 @@
 "use client";
 
 import { type ReactNode, useId, useState } from "react";
-import styles from "../escalas.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 
 type Scope = "draft" | "always";
 
@@ -11,21 +13,21 @@ export function PersonClock({ draft, always }: { draft?: () => ReactNode; always
   const name = useId();
   const scope: Scope = (chosen === "draft" && draft) || !always ? "draft" : "always";
   const option = (value: Scope, label: string) => (
-    <label className={styles.check}>
-      <input type="radio" className={styles.checkInput} name={name} checked={scope === value} onChange={() => setChosen(value)} />
+    <label className={formStyles.check}>
+      <input type="radio" className={formStyles.checkInput} name={name} checked={scope === value} onChange={() => setChosen(value)} />
       <span>{label}</span>
     </label>
   );
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       {draft && always ? (
         <fieldset>
-          <legend className={styles.fieldLabel}>Onde a troca vale</legend>
+          <legend className={formStyles.fieldLabel}>Onde a troca vale</legend>
           {option("draft", "Só nesta escala")}
           {option("always", "Horário padrão, para todos os meses")}
         </fieldset>
       ) : (
-        <p className={styles.muted}>{draft ? "A troca de horário vale só nesta escala." : "O horário padrão vale para todos os meses."}</p>
+        <p className={textStyles.muted}>{draft ? "A troca de horário vale só nesta escala." : "O horário padrão vale para todos os meses."}</p>
       )}
       <div key={scope}>{scope === "draft" ? draft?.() : always?.()}</div>
     </div>

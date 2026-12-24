@@ -7,7 +7,10 @@ import { escalaDuration } from "@/lib/escalas/dates";
 import type { TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
 import { planningMealContext } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { catalogPost, catalogRequest } from "../shift-catalog/client";
 import { ShiftSwapReviewFeedback } from "../shift-catalog/shift-swap-feedback";
 import { CatalogScope, useCatalogTask } from "../shift-catalog/use-catalog-task";
@@ -145,11 +148,11 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
   if (!people.length) return null;
   return (
     <section className={panelClass} aria-labelledby="missing-clock-title">
-      <h3 id="missing-clock-title" className={styles.sectionTitle}>
+      <h3 id="missing-clock-title" className={textStyles.sectionTitle}>
         Informe um horário válido
       </h3>
       {pending.length > 0 ? (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           As folgas não foram sugeridas porque {pending.length === 1 ? "esta pessoa não tem" : "estas pessoas não têm"} um horário cadastrado com a duração
           diária da jornada. Digite o horário correto: ele passa a valer a partir da data indicada em cada pessoa e as folgas são sugeridas em seguida.
         </p>
@@ -157,7 +160,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
         <p role="status">Horários salvos. Já é possível gerar as folgas.</p>
       )}
       {task.error && (
-        <div ref={task.errorRef} role="alert" tabIndex={-1} className={`${styles.errorText} ${styles.feedbackFocus}`}>
+        <div ref={task.errorRef} role="alert" tabIndex={-1} className={`${textStyles.errorText} ${feedbackStyles.feedbackFocus}`}>
           <p>{task.error}</p>
         </div>
       )}
@@ -169,11 +172,11 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
           return employee && clockStartDate(workspace.input, employee, person.from);
         })();
         return (
-          <fieldset key={person.employeeId} className={styles.stackSmall} disabled={disabled || Boolean(task.busy)}>
-            <legend className={styles.fieldLabel}>
+          <fieldset key={person.employeeId} className={layoutStyles.stackSmall} disabled={disabled || Boolean(task.busy)}>
+            <legend className={formStyles.fieldLabel}>
               {person.registration} · {person.name}
             </legend>
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Jornada diária exigida: {person.requiredMinutes.map(escalaDuration).join(" ou ")}. Horários cadastrados:{" "}
               {person.availableMinutes.length ? person.availableMinutes.map(escalaDuration).join(", ") : "nenhum"}.
               {person.payrollLoad && ` Jornada de ${person.payrollLoad}.`}
@@ -195,9 +198,9 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
                 </Field>
               ))}
             </div>
-            <p className={styles.muted}>Para uma jornada curta, sem intervalo, deixe a volta e a saída final em branco.</p>
+            <p className={textStyles.muted}>Para uma jornada curta, sem intervalo, deixe a volta e a saída final em branco.</p>
             {errors[person.employeeId] && (
-              <p role="alert" className={styles.errorText}>
+              <p role="alert" className={textStyles.errorText}>
                 {errors[person.employeeId]}
               </p>
             )}
@@ -205,7 +208,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
               <ShiftSwapReviewFeedback validationIssues={own.validationIssues} canApply={own.canApply} hasRemainingPlanErrors={own.hasRemainingPlanErrors} />
             )}
             {register?.employeeId === person.employeeId ? (
-              <div className={styles.actions}>
+              <div className={layoutStyles.actions}>
                 <p role="status">Este horário ainda não existe no catálogo. Ele será cadastrado como um código novo e permanente. Confirma?</p>
                 <button type="button" className={primaryClass} onClick={() => void save(person, true)}>
                   Cadastrar e salvar horário
@@ -215,7 +218,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
                 </button>
               </div>
             ) : (
-              <div className={styles.actions}>
+              <div className={layoutStyles.actions}>
                 <button type="button" className={primaryClass} onClick={() => void save(person, false)}>
                   Conferir e salvar horário
                 </button>
@@ -226,7 +229,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
       })}
       {task.busy && <p role="status">{task.busy}</p>}
       {pending.length === 0 && (
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           <button type="button" className={primaryClass} disabled={disabled} onClick={onContinue}>
             Gerar folgas agora
           </button>

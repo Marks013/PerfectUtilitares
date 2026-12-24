@@ -12,7 +12,11 @@ import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { accessRequest } from "../workspace/operational-client";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import permissionsStyles from "../admin/permission-table.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import formStyles from "../styles/form.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 
 const NEW = "new";
 type OperatorCapability = (typeof ESCALA_OPERATOR_CAPABILITIES)[number];
@@ -168,9 +172,9 @@ function OperatorEditor({
   const change = (at: number, next: (grant: BranchGrant) => Partial<BranchGrant>) =>
     setGrants(previous => previous.map((grant, index) => (index === at ? { ...grant, ...next(grant) } : grant)));
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       <form
-        className={styles.stackSmall}
+        className={layoutStyles.stackSmall}
         onSubmit={handleSubmit(() => {
           if (busy || grantsDirty || !validateProfile()) return;
           if (operator && version) submit({ action: "UPDATE_OPERATOR", ...version, username: username.trim(), displayName: displayName.trim(), active });
@@ -180,7 +184,7 @@ function OperatorEditor({
           }
         })}
       >
-        <fieldset disabled={busy || grantsDirty} className={styles.formGrid}>
+        <fieldset disabled={busy || grantsDirty} className={layoutStyles.formGrid}>
           <Field label="Nome usado para entrar">
             {id => <input id={id} {...register("username")} className={controlClass} required maxLength={160} autoComplete="off" />}
           </Field>
@@ -188,7 +192,7 @@ function OperatorEditor({
           <Check label="Acesso ativo" checked={active} onChange={value => setValue("active", value)} />
         </fieldset>
         {error && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error}
           </p>
         )}
@@ -196,15 +200,15 @@ function OperatorEditor({
           {operator ? "Salvar nome e situação" : "Cadastrar operador e filiais"}
         </button>
       </form>
-      <fieldset disabled={busy || profileDirty} className={styles.stackSmall}>
-        <legend className={styles.sectionTitle}>Permissões por filial</legend>
-        <p className={styles.muted}>
+      <fieldset disabled={busy || profileDirty} className={layoutStyles.stackSmall}>
+        <legend className={textStyles.sectionTitle}>Permissões por filial</legend>
+        <p className={textStyles.muted}>
           Para entrar por nome, o operador ativo precisa poder consultar planejamentos em pelo menos uma filial com vínculo ativo. Nenhuma ação é concedida
           automaticamente. Publicar não inclui reabrir uma publicação nem desbloquear dias; o que é da empresa toda fica só com o administrador.
         </p>
         {grants.length > 0 ? (
-          <div className={styles.permissionScroller}>
-            <table className={styles.permissionTable}>
+          <div className={permissionsStyles.permissionScroller}>
+            <table className={permissionsStyles.permissionTable}>
               <thead>
                 <tr>
                   <th scope="col">Pode fazer</th>
@@ -250,7 +254,7 @@ function OperatorEditor({
                         <td key={grant.key}>
                           <input
                             type="checkbox"
-                            className={styles.checkInput}
+                            className={formStyles.checkInput}
                             aria-label={`${capabilityLabels[capability]} · filial ${branchName(grant, index)}`}
                             checked={grant.capabilities.includes(capability)}
                             onChange={event => {
@@ -285,7 +289,7 @@ function OperatorEditor({
             )}
           </div>
         ))}
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           <button
             type="button"
             className={buttonClass}
@@ -312,7 +316,9 @@ function OperatorEditor({
           )}
         </div>
       </fieldset>
-      <p className={styles.muted}>Salvar mudanças de acesso encerra as sessões desse operador. Ele precisará entrar novamente com as permissões atualizadas.</p>
+      <p className={textStyles.muted}>
+        Salvar mudanças de acesso encerra as sessões desse operador. Ele precisará entrar novamente com as permissões atualizadas.
+      </p>
       {(profileDirty || grantsDirty) && (
         <p role="status">
           Salve primeiro {profileDirty ? "o nome e a situação" : "as filiais e ações"} antes de alterar a outra parte. Assim as edições abertas não são
@@ -401,7 +407,7 @@ function Administration() {
     <>
       {busy && <p role="status">Processando acessos…</p>}
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error} As alterações abertas foram mantidas. Em conflito, consulte a lista antes de reenviar.
         </p>
       )}
@@ -409,13 +415,13 @@ function Administration() {
     </>
   );
   return (
-    <section className={styles.stack} aria-labelledby="escala-operators-title">
-      <header className={styles.areaHeading}>
+    <section className={layoutStyles.stack} aria-labelledby="escala-operators-title">
+      <header className={layoutStyles.areaHeading}>
         <div>
-          <h1 id="escala-operators-title" className={styles.title}>
+          <h1 id="escala-operators-title" className={textStyles.title}>
             Operadores e acessos
           </h1>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Quem entra no Escalas e o que pode fazer em cada filial. A entrada por nome separa a navegação; não comprova identidade pessoal.
           </p>
         </div>
@@ -424,19 +430,19 @@ function Administration() {
         </button>
       </header>
       {!open && feedback}
-      <div className={styles.actions}>
+      <div className={layoutStyles.actions}>
         <button type="button" className={buttonClass} disabled={busy} onClick={reload}>
           Consultar acessos novamente
         </button>
       </div>
       {view && (
         <>
-          <div className={styles.feedback}>
+          <div className={feedbackStyles.feedback}>
             <p>
               Entrada por nome: <strong>{scoped ? "liberada nas filiais marcadas" : "desligada, só o administrador entra"}</strong>
             </p>
-            <p className={styles.muted}>Mudar encerra as sessões dos operadores. O acesso da conta administrativa é preservado.</p>
-            <div className={styles.actions}>
+            <p className={textStyles.muted}>Mudar encerra as sessões dos operadores. O acesso da conta administrativa é preservado.</p>
+            <div className={layoutStyles.actions}>
               <button
                 type="button"
                 className={buttonClass}
@@ -448,8 +454,8 @@ function Administration() {
             </div>
           </div>
           {view.operators.length ? (
-            <div className={styles.permissionScroller}>
-              <table className={styles.permissionTable}>
+            <div className={permissionsStyles.permissionScroller}>
+              <table className={permissionsStyles.permissionTable}>
                 <thead>
                   <tr>
                     <th scope="col">Operador</th>
@@ -472,7 +478,7 @@ function Administration() {
                       </td>
                       <td>{item.active ? "Ativo" : "Inativo"}</td>
                       <td>
-                        <div className={styles.actions}>
+                        <div className={layoutStyles.actions}>
                           <button
                             type="button"
                             className={buttonClass}
@@ -508,7 +514,7 @@ function Administration() {
         <SidePanel title={operator?.displayName ?? "Novo operador"} subtitle={operator?.username} onClose={close} locked={busy || editingDirty}>
           {feedback}
           {editingDirty && (
-            <div className={styles.actions}>
+            <div className={layoutStyles.actions}>
               <p>Há alterações não salvas.</p>
               <button type="button" className={buttonClass} disabled={busy} onClick={close}>
                 Descartar e fechar
