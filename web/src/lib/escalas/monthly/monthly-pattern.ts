@@ -1,14 +1,14 @@
-import { operationalClosedHolidayDates } from "../calendar";
+import { operationalClosedHolidayDates } from "../calendar/calendar";
 import { dayOfWeek, operationalDates, visibleDates } from "../dates";
 import { precedesMonthlyPeriod } from "./monthly-creation";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { isLegacyWorkbookDate } from "../validation/labor-rules";
-import { isDecember2026Cutover, planningWeeks } from "../planning-calendar";
+import { isDecember2026Cutover, planningWeeks } from "../calendar/planning-calendar";
 import { preparedShiftSignature } from "../generation/preparation";
 import { applyBranchRestCalendar, hasFixedWeekendBranch, usesFixedWeekendProfile, variableRestGroups } from "../rest/rest-configuration";
 import { manualShiftAt } from "../shift-catalog/manual-override";
-import { fitsStoreClosing, storeClosingMinutes } from "../store-hours";
+import { fitsStoreClosing, storeClosingMinutes } from "../hours/store-hours";
 import { outboundTrainingDates } from "../training/training-coverage";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 

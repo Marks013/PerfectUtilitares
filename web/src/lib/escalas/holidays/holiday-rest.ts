@@ -1,6 +1,6 @@
-import { closedHolidayDates, holidayCalendarFor } from "../calendar";
+import { closedHolidayDates, holidayCalendarFor } from "../calendar/calendar";
 import { addDays, dayOfWeek, workbookHistoryDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import { EscalaError } from "../errors";
 import type { EscalaAssignment, EscalaInput } from "../types";

@@ -3,17 +3,18 @@ import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newInput } from "../src/components/escalas/workspace/workspace-model";
 import { loginAsAdmin } from "./admin-session";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
+import { escalaCommandUrl } from "../src/lib/escalas/workspace/command-url";
 
 test("cancels a real generation, preserves the saved roster and allows a new calculation", async ({ page }) => {
   test.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated database");
   test.setTimeout(150_000);
   await loginAsAdmin(page);
   const origin = new URL(page.url()).origin;
-  const post = (data: Record<string, unknown>) => page.request.post("/api/escalas", { headers: { origin }, data });
+  const post = (data: Record<string, unknown>) => page.request.post(escalaCommandUrl(data.action), { headers: { origin }, data });
   const readStatus = async (operationId: string | undefined) => {
     if (!operationId) throw new Error("No generation operation was registered");
     const result = await page.evaluate(async (id) => {
-      const response = await fetch("/api/escalas", {
+      const response = await fetch("/api/escalas/geracao", {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
@@ -41,13 +42,13 @@ test("cancels a real generation, preserves the saved roster and allows a new cal
   let operationId: string | undefined;
   try {
     await page.goto("/escala");
-    const started = page.waitForResponse(result => result.url().endsWith("/api/escalas") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "START_GENERATION");
+    const started = page.waitForResponse(result => result.url().endsWith("/api/escalas/geracao") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "START_GENERATION");
     const [registration] = await Promise.all([started, selectEscalasWorkspace(page, created)]);
     expect(registration.status()).toBe(201);
     operationId = (await registration.json()).operationId;
     expect(operationId).toBeTruthy();
     await expect.poll(() => readStatus(operationId), { timeout: 10_000, intervals: [100, 150, 200] }).toBe("RUNNING");
-    const stopped = page.waitForResponse(result => result.url().endsWith("/api/escalas") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "CANCEL_GENERATION");
+    const stopped = page.waitForResponse(result => result.url().endsWith("/api/escalas/geracao") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "CANCEL_GENERATION");
     await page.getByRole("button", { name: "Cancelar análise", exact: true }).click();
     const cancellation = await stopped;
     expect(cancellation.status()).toBe(200);
@@ -66,7 +67,7 @@ test("cancels a real generation, preserves the saved roster and allows a new cal
     expect(unchanged.revision).toBe(created.revision);
     expect(unchanged.input.assignments).toEqual(created.input.assignments);
     await openEscalasArea(page, "generate");
-    const completed = page.waitForResponse(result => result.url().endsWith("/api/escalas") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
+    const completed = page.waitForResponse(result => result.url().endsWith("/api/escalas/geracao") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
     await page.getByRole("button", { name: "Gerar escala e horários", exact: true }).click();
     const calculation = await completed;
     expect(calculation.status()).toBe(200);
@@ -84,7 +85,7 @@ test("cancels a real generation, preserves the saved roster and allows a new cal
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     }
     await page.getByRole("navigation", { name: "Etapas do planejamento", exact: true }).getByRole("button", { name: /^Montar escala/ }).click();
-    const thirdRegistration = page.waitForResponse(result => result.url().endsWith("/api/escalas") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "START_GENERATION");
+    const thirdRegistration = page.waitForResponse(result => result.url().endsWith("/api/escalas/geracao") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "START_GENERATION");
     await page.getByRole("button", { name: "Gerar escala e horários", exact: true }).click();
     operationId = (await (await thirdRegistration).json()).operationId;
     await expect.poll(() => readStatus(operationId), { timeout: 10_000, intervals: [150, 250] }).toBe("RUNNING");

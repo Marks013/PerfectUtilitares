@@ -1,7 +1,7 @@
 "use client";
 
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import styles from "../escalas.module.css";

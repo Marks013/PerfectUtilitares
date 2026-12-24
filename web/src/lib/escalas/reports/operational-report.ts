@@ -3,16 +3,16 @@ import type { CoverageReport, OperationalAnalysis } from "./coverage-report-cont
 import { analyzeOperational } from "../staffing/operational-analysis";
 import { buildCoveragePresence } from "../staffing/coverage-presence";
 import { dayOfWeek, weekStart } from "../dates";
-import { applyRestEligibility, operationalEscalaInput } from "../eligibility";
+import { applyRestEligibility, operationalEscalaInput } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { sortScheduleEntries } from "../order";
-import { buildEscalaPresentation, escalaDuration } from "../presentation";
+import { sortScheduleEntries } from "../presentation/order";
+import { buildEscalaPresentation, escalaDuration } from "../presentation/presentation";
 import { operationalReportOptionsSchema, validateOperationalReportSelection, type OperationalReportOptions } from "./operational-report-contracts";
 import { operationalReportContext } from "./operational-report-context";
 import { buildOperationalCoverageMaps, type OperationalClockBand } from "../staffing/operational-coverage-map";
 import type { EscalaInput, EscalaWorkspace } from "../types";
-import { planningWeekLabel, planningWeekStartsOn } from "../planning-calendar";
+import { planningWeekLabel, planningWeekStartsOn } from "../calendar/planning-calendar";
 
 export { operationalReportContext } from "./operational-report-context";
 

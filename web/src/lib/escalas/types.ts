@@ -203,7 +203,7 @@ export type EscalaInput = {
   branchCode: string;
   branchName: string;
   /** Administrative city and Sunday closing stamped at creation; absent keeps the legacy code-02 rule. */
-  branchProfile?: import("./branch-profile").BranchProfile;
+  branchProfile?: import("./branch/branch-profile").BranchProfile;
   /** Latest end of automatic proposals; absent uses 20:00, except branch 18 at 22:00. */
   storeClosingMinutes?: number;
   startDate: string;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Transaction } from "@/lib/db";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { addDays } from "../dates";
 import { knownSexKey, readKnownEmployeeSex } from "./global-workforce-known-sex";
 import { EscalaError } from "../errors";

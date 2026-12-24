@@ -1,7 +1,7 @@
 "use client";
 
 import { clientErrorMessage } from "@/lib/api/client-error-message";
-import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
+import { isPayrollPeriod } from "@/lib/escalas/calendar/planning-calendar";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import {

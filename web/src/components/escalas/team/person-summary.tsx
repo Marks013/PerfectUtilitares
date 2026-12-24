@@ -1,5 +1,5 @@
-import { weeklyLoadText } from "@/lib/escalas/journey";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { weeklyLoadText } from "@/lib/escalas/hours/journey";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass } from "../controls";
 import styles from "../escalas.module.css";

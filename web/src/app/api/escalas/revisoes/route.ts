@@ -9,7 +9,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
-import { listEscalaRevisions, restoreEscalaRevision } from "@/lib/escalas/revision-restore.server";
+import { listEscalaRevisions, restoreEscalaRevision } from "@/lib/escalas/revisions/revision-restore.server";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";

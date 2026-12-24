@@ -1,4 +1,4 @@
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 
 /** Initial operator grant. An absent/empty stored grant never receives these defaults implicitly. */
 export const ESCALA_OPERATOR_CAPABILITIES = Object.freeze([

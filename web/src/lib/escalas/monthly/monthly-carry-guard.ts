@@ -1,9 +1,9 @@
-import { assignmentKey } from "../assignment-key";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { assignmentKey } from "../roster/assignment-key";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { dayOfWeek, workbookHistoryDates } from "../dates";
 import { EscalaError } from "../errors";
 import { SUPERMARKET_CCT } from "../validation/labor-rules";
-import { isMonthlyPlanningPeriod, isDecember2026Cutover } from "../planning-calendar";
+import { isMonthlyPlanningPeriod, isDecember2026Cutover } from "../calendar/planning-calendar";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import type { EscalaInput, EscalaAssignment } from "../types";
 

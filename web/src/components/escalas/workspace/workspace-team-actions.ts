@@ -1,5 +1,5 @@
 import type { EscalaClockOrigin, EscalaMonthlyInheritance, EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access/access-contracts";
-import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
+import type { EscalaPeriodMode } from "@/lib/escalas/calendar/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { ClosedHolidayRestCommand } from "@/lib/escalas/holidays/holiday-rest-approval";
 import { operationalCommand } from "./operational-client";

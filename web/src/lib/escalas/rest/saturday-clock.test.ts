@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ESCALA_CAPABILITIES } from "../access/permissions";
-import { manualRosterKey } from "../manual-roster-edit";
-import { assertEscalaOperationalInput } from "../operational-input-policy";
+import { manualRosterKey } from "../roster/manual-roster-edit";
+import { assertEscalaOperationalInput } from "../policy/operational-input-policy";
 import {
   applySaturdayClocks,
   isSaturdayClockDay,
@@ -14,7 +14,7 @@ import {
 import { applyRosterChanges } from "@/components/escalas/roster/roster-model";
 import { manualAssignmentIssues } from "../shift-catalog/manual-override";
 import { planScheduleWorkbook } from "../workbook/schedule-workbook";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { newEmployee } from "@/components/escalas/workspace/workspace-model";
 import { prepareGeneration } from "../generation/generation";
 import { escalaInputSchema } from "../schema";

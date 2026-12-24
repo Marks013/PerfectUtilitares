@@ -2,7 +2,7 @@ import { EscalaError } from "../errors";
 import { dayOfWeek } from "../dates";
 import { usesMixed42 } from "../validation/labor-rules";
 import { importedShiftReference, preparedShiftSignature } from "./preparation";
-import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "../store-hours";
+import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "../hours/store-hours";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 import { paidMinutes } from "./generation-references";
 import { validateJourney, workJourney } from "../validation/validation-time";

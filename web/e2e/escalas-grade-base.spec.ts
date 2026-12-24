@@ -53,12 +53,12 @@ test("grid absences go to the branch base and the default clock is searched, rev
   const branch = "73", registration = `73${stamp}`, name = `Pessoa base ${registration}`;
   const headers = await seedBase(page, branch, registration);
   // The monthly creation brings the branch team from the base into the draft.
-  const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE_MONTH", branchCode: branch, month: "2027-02" } });
+  const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE_MONTH", branchCode: branch, month: "2027-02" } });
   expect([200, 201]).toContain(created.status());
   let workspace = await responseWorkspace(created, created.status());
   const [person] = workspace.input.employees;
   expect(person.registration).toBe(registration);
-  workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "SAVE", id: workspace.id,
+  workspace = await responseWorkspace(await page.request.post("/api/escalas/rascunho", { headers, data: { action: "SAVE", id: workspace.id,
     expectedRevision: workspace.revision, input: { ...workspace.input,
       assignments: [{ employeeId: person.id, date: "2027-02-01", kind: "OFF", locked: false }] } } }));
   const commands: Record<string, unknown>[] = [];
@@ -283,7 +283,7 @@ test("a clock change from a date is searched, previewed and applied once for the
   input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "troca", registration: "T-1", name: "Pessoa da troca",
     sector: "Loja", role: "Atendente", activeFrom: "2020-01-01", sex: "F" }];
   input.assignments = [{ employeeId: "troca", date: "2027-01-06", kind: "WORK", shiftId: input.shifts[0].id }];
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   try {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);

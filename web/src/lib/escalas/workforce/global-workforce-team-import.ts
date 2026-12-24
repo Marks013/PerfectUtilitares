@@ -1,11 +1,11 @@
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { CsvImportDiagnosticsError } from "../imports/csv-import-diagnostics";
 import { EscalaError } from "../errors";
-import { applyJourney } from "../journey";
+import { applyJourney } from "../hours/journey";
 import { hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaImportPreview } from "../imports/import";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 
 type WorkforcePerson = EscalaWorkforceSnapshot["people"][number];
 type BranchCatalog = EscalaWorkforceSnapshot["catalogs"][number];

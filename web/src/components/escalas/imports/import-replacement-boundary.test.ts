@@ -207,7 +207,7 @@ beforeEach(() => {
   });
 });
 import { requestImportReplacement } from "@/components/escalas/imports/import-replacement-client";
-import { getEscala } from "@/lib/escalas/service";
+import { getEscala } from "@/lib/escalas/workspace/service";
 import type { ImportReplacementResult } from "@/components/escalas/imports/import-replacement-client";
 
 type Call = { command: ImportSyncCommand; keys: string[]; status: number; body: Record<string, unknown> };

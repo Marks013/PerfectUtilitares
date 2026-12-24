@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import type { EscalaClockOrigin, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
-import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
+import type { EscalaPeriodMode } from "@/lib/escalas/calendar/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "../access-context";
 import { approvedPoliciesFor } from "../workspace/operational-client";

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
-import type { buildEscalaSchedule } from "@/lib/escalas/presentation";
+import { ROSTER_COLOR_LEGEND } from "@/lib/escalas/presentation/roster-colors";
+import type { buildEscalaSchedule } from "@/lib/escalas/presentation/presentation";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { VacationAdvisor } from "../absences/vacation-advisor";
 import { buttonClass } from "../controls";

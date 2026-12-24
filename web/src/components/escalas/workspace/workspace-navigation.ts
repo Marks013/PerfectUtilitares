@@ -1,4 +1,4 @@
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import type { EscalaInput } from "@/lib/escalas/types";
 
 export type WorkspacePeriod = Pick<EscalaInput, "branchCode" | "startDate" | "endDate">;

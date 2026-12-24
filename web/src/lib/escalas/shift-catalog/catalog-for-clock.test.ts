@@ -5,9 +5,9 @@ import type { EscalaWorkspace } from "../types";
 import { createTurnoCatalogEntryForClock, type TurnoClockCreation } from "./catalog-for-clock";
 
 const state = vi.hoisted(() => ({ get: vi.fn(), capability: vi.fn(), create: vi.fn(), approval: vi.fn() }));
-vi.mock("../service", () => ({ getEscala: state.get }));
+vi.mock("../workspace/service", () => ({ getEscala: state.get }));
 vi.mock("../access/access", async original => ({ ...(await original<typeof import("../access/access")>()), requireEscalaCapability: state.capability }));
-vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
+vi.mock("../policy/approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
 vi.mock("./catalog", () => ({ createTurnoCatalogEntry: state.create }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: false };

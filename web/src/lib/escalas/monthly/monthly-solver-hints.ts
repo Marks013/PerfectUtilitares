@@ -1,8 +1,8 @@
 import { dayOfWeek, operationalDates, visibleDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { isLegacyWorkbookDate } from "../validation/labor-rules";
 import { precedesMonthlyPeriod, scheduledMonth } from "./monthly-creation";
-import { isDecember2026Cutover, planningWeeks, planningWeekStartsOn } from "../planning-calendar";
+import { isDecember2026Cutover, planningWeeks, planningWeekStartsOn } from "../calendar/planning-calendar";
 import { preparedShiftSignature } from "../generation/preparation";
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import { outboundTrainingDates } from "../training/training-coverage";

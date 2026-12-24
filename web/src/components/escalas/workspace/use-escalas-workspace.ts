@@ -5,7 +5,7 @@ import { type DraftSaveQueue, parseSavedWorkspace, type SaveState, sameDraft } f
 import { recoveryFor, type RecoverableDraft } from "../plan/draft-recovery";
 import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scenarioDefinitionChanged } from "./workspace-model";
-import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/operational-input-policy";
+import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/policy/operational-input-policy";
 import type { GeneratedProposal } from "./mass-generation";
 import type { GenerationOperation } from "./generation-operation";
 import { EscalaRequestError, generationBlockReason, invalidatesCandidate, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
@@ -16,7 +16,7 @@ import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-
 import { workspaceImportAction } from "./workspace-import-action";
 import { workspaceTeamActions } from "./workspace-team-actions";
 import { sameWorkforceTarget, useWorkforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
-import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
+import { missingClosedHolidayAssignments } from "@/lib/escalas/calendar/closed-holiday-assignments";
 import type { StoredPreview } from "./workspace-opening";
 import { createWorkspaceDraftSaver } from "./workspace-draft-saver";
 import { workspaceActionTargets } from "./workspace-action-targets";

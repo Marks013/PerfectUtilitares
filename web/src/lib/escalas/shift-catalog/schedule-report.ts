@@ -1,11 +1,11 @@
 import { and, db, or } from "@/lib/db";
-import { getEscala } from "../service";
+import { getEscala } from "../workspace/service";
 import { requireEscalaCapability, type EscalaActor } from "../access/access";
 import { EscalaError } from "../errors";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { dayOfWeek } from "../dates";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { isAdministrativeEscalaSector } from "../eligibility";
+import { isAdministrativeEscalaSector } from "../roster/eligibility";
 import type { EscalaEmployee, EscalaShift, EscalaWorkspace } from "../types";
 import type { TurnoClockMarks } from "./contracts";
 import { readShiftCodeHistory } from "./code-renumbering";

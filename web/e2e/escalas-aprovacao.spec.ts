@@ -21,7 +21,7 @@ test("branch approval reviews models, keeps a refusal visible, approves and revo
   // The publication area only appears once the grid has decisions.
   input.assignments = [{ employeeId: input.employees[0]!.id, date: "2026-12-06", kind: "OFF", locked: true }];
   input.policy = { ...input.policy, source: "Referência sintética E2E", reviewed: true, reviewedBy: "Conferência E2E" };
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   const written = () => page.waitForResponse(response => response.request().method() === "POST"
     && new URL(response.url()).pathname === approval);
   // The approval keeps its origin, so this synthetic draft stays in the disposable database.

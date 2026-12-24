@@ -4,8 +4,8 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
 import { dayOfWeek } from "../dates";
 import { EscalaError } from "../errors";
-import { sortEmployees } from "../order";
-import { buildEscalaSchedule } from "../presentation";
+import { sortEmployees } from "../presentation/order";
+import { buildEscalaSchedule } from "../presentation/presentation";
 import type { EscalaEmployee, EscalaWorkspace } from "../types";
 import { buildTeamVacationAdvice, type VacationAdviceDay, vacationStartRestrictions } from "./vacation-advice";
 

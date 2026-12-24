@@ -8,7 +8,7 @@ import { GET, POST } from "./route";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), load: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access/access.server", () => ({ requireEscalaAccess: mocks.auth }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.load }));
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: mocks.load }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 const plan = dbFake.models.EscalaWorkspace.first;
 const version = dbFake.models.EscalaRevision.first;

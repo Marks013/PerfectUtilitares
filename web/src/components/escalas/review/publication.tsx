@@ -1,13 +1,13 @@
 "use client";
 
-import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
+import { defaultEscalaExportMode } from "@/lib/escalas/hours/clock-suggestion";
 import { useEffect, useRef, useState } from "react";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export/export-labels";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import type { EscalaExportMode } from "@/lib/escalas/presentation";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
-import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import type { EscalaExportMode } from "@/lib/escalas/presentation/presentation";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
+import { isPayrollPeriod } from "@/lib/escalas/calendar/planning-calendar";
 import { canExportSavedDraftPdf } from "@/lib/escalas/export/saved-draft-pdf";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { isInformationalCoverageIssue } from "@/lib/escalas/validation/validation-coverage";

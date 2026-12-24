@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { holidayCalendarFor } from "../calendar";
+import { holidayCalendarFor } from "../calendar/calendar";
 import { isDate } from "../dates";
 import type { MunicipalHolidaySettings } from "./municipal-holiday-settings";
 

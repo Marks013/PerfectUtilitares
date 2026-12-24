@@ -1,7 +1,7 @@
 "use client";
 
-import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { defaultEscalaExportMode } from "@/lib/escalas/hours/clock-suggestion";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -9,18 +9,18 @@ import { useRosterKeyboard } from "./roster-keyboard";
 import styles from "../escalas.module.css";
 import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
 import { canApproveClosedHolidayRest } from "@/lib/escalas/holidays/holiday-rest-approval";
-import { planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
-import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
-import { sortHoursEmployees } from "@/lib/escalas/order";
+import { planningWeekStartsOn } from "@/lib/escalas/calendar/planning-calendar";
+import { missingClosedHolidayAssignments } from "@/lib/escalas/calendar/closed-holiday-assignments";
+import { sortHoursEmployees } from "@/lib/escalas/presentation/order";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
-import { buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation";
+import { buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass } from "../controls";
 import { indexEmployees, searchEmployees } from "../team/employee-search";
 import { ShiftSummary } from "./shift-summary";
 import { canChangeRosterDay } from "./roster-editor";
-import { canStartShiftOnClosedSunday, manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import { canStartShiftOnClosedSunday, manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import { isCurrentRosterChange, type RosterDay } from "./roster-model";
 import { displayDate } from "../workspace/workspace-model";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "../shared/view-activity";

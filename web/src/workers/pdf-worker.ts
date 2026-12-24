@@ -283,7 +283,7 @@ function runRetentionCleanup() {
       await cleanupExpiredAccountInvitations();
     }),
     safely("retain_escala_operations", async () => {
-      const { cleanupExpiredEscalaOperations } = await import("@/lib/escalas/operational-retention");
+      const { cleanupExpiredEscalaOperations } = await import("@/lib/escalas/revisions/operational-retention");
       await cleanupExpiredEscalaOperations();
     }),
   ]).finally(() => {

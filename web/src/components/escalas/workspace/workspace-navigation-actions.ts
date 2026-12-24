@@ -1,6 +1,6 @@
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access/access-contracts";
-import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
+import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar/calendar-upgrade";
 import { parseSavedWorkspace, sameDraft } from "../plan/draft-persistence";
 import { canDisplayEscalaAction, isEscalaAdministrator } from "../access-context";
 import { loadWorkspaceSnapshot, requestWorkspaceJson } from "./workspace-client";

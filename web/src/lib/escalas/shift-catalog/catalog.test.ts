@@ -88,7 +88,7 @@ function installStore() {
     return data;
   });
 }
-vi.mock("../service", () => ({ getEscala: state.getEscala, parseEscalaInput: vi.fn((input: unknown) => input) }));
+vi.mock("../workspace/service", () => ({ getEscala: state.getEscala, parseEscalaInput: vi.fn((input: unknown) => input) }));
 
 const actor = (tenantId: string, userId: string | null = "u1", accountSessionId?: string, moduleSessionId?: string) => ({
   userId,

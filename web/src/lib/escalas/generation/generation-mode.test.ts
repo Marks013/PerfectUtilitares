@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee } from "@/components/escalas/workspace/workspace-model";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { escalaInputSchema } from "../schema";
 import type { EscalaInput } from "../types";
-import { preservePublishedDays, publishedPlanningContext } from "../continuity";
+import { preservePublishedDays, publishedPlanningContext } from "../calendar/continuity";
 import { usesMixed42Week } from "../validation/labor-rules";
 import { dateRange } from "../dates";
 

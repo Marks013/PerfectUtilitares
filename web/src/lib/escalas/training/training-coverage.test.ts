@@ -5,7 +5,7 @@ import { analyzeCoverage } from "../staffing/coverage-analysis";
 import { buildCoveragePresence, coverageAt } from "../staffing/coverage-presence";
 import { dateRange } from "../dates";
 import { findGenerationConflicts } from "../generation/generation-conflicts";
-import { newLegacyInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput } from "../calendar/legacy-calendar-test-fixture";
 import { analyzeOperational } from "../staffing/operational-analysis";
 import { trainingCoverageExclusions } from "./training-coverage";
 import type { EscalaInput, EscalaTrainingTransfer } from "../types";

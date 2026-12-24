@@ -1,7 +1,7 @@
 import { addDays, dayOfWeek } from "../dates";
-import { generationScenarioBasis } from "../hours-reference";
+import { generationScenarioBasis } from "../hours/hours-reference";
 import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate } from "../validation/labor-rules";
-import { withoutOrphanMovementPriorities } from "../movement";
+import { withoutOrphanMovementPriorities } from "../roster/movement";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import { withWorkbookIdentity, type WorkbookIdentityTarget } from "./schedule-workbook-identity";
 import type { TurnoClockMarks } from "../shift-catalog/contracts";

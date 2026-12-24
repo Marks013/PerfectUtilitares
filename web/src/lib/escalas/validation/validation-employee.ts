@@ -1,9 +1,9 @@
-import { assignmentKey } from "../assignment-key";
+import { assignmentKey } from "../roster/assignment-key";
 import { isSaturdayClockDay } from "../rest/saturday-clock";
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "../dates";
 import { regularRestQuality } from "../rest/rest-spacing";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
-import { closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates, preservesLegacyClosedSundayRest } from "../calendar";
+import { closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates, preservesLegacyClosedSundayRest } from "../calendar/calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "../types";
 import { interveningOffs, type WorkJourney } from "./validation-time";
 import {
@@ -17,7 +17,7 @@ import {
   SUNDAY_RULE_START,
   usesMixed42Week,
 } from "./labor-rules";
-import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "../planning-calendar";
+import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "../calendar/planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "../shift-catalog/manual-override";
 import type { RestProtection } from "./validation";

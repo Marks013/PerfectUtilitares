@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { newEmployee } from "../../../components/escalas/workspace/workspace-model";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { solveEscala } from "./solver-client";
 import { requestSolver } from "./solver-transport";
 import * as refinement from "../generation/roster-refinement";

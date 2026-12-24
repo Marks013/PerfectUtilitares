@@ -1,6 +1,6 @@
 import { and, db, or, type DatabaseExecutor, type Transaction } from "@/lib/db";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "../access/access";
-import { isPlanningClosedHoliday } from "../calendar";
+import { isPlanningClosedHoliday } from "../calendar/calendar";
 import { EscalaError } from "../errors";
 import { municipalHolidayEditedDates } from "./municipal-holiday-admin-preview";
 import {

@@ -1,4 +1,4 @@
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { decideEscalaPermission, type EscalaPermissionContext, type EscalaPrincipal } from "./permissions";
 
 export type EscalaPermissionScope =

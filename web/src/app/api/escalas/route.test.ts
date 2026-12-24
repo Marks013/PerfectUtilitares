@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbFake, uniqueViolation } from "@/test/db-fake";
 import type { AppSession } from "@/auth";
 import { EscalaError } from "@/lib/escalas/access/access";
-import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
+import { buildEscalaApprovedPolicy } from "@/lib/escalas/policy/approved-policy";
 import { branchWorkforceClockId } from "@/lib/escalas/workforce/global-workforce-shift-rules";
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import { EscalaSolverError } from "@/lib/escalas/solver/solver-client";
 import { RestOnlyClockRequired } from "@/lib/escalas/rest/rest-only-clock-error";
 import { WorkforceDraftConflict } from "@/lib/escalas/workforce/workforce-conflict";
-import { DELETE, GET, PATCH, POST } from "./route";
+import { DELETE, GET, PATCH } from "./route";
+import { postEscalaCommand as POST } from "@/test/escalas-command-post";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 
 const candidateDb = vi.hoisted(() => ({
@@ -122,7 +123,7 @@ vi.mock("next/headers", async original => ({
   headers: async () => new Headers(),
 }));
 vi.mock("@/lib/api/security", async original => ({ ...(await original<typeof import("@/lib/api/security")>()), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/escalas/service", () => ({
+vi.mock("@/lib/escalas/workspace/service", () => ({
   listEscalas: mocks.list,
   getEscala: mocks.get,
   getEscalaForRead: mocks.read,
@@ -234,7 +235,7 @@ describe("/api/escalas", () => {
   });
 
   it("saves and audits only the authorized closed holiday of a single person", async () => {
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     let value = newInput("18", "Filial sintética", "2026-12", 42);
     const date = "2026-12-25";
     value.policy = { ...value.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date], paidHolidayDates: [date] };
@@ -304,7 +305,7 @@ describe("/api/escalas", () => {
   });
 
   it("grava em uma revisão só as confirmações de feriado de várias pessoas e registra a quantidade", async () => {
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     let value = newInput("18", "Filial sintética", "2026-12", 42);
     const date = "2026-12-25";
     value.policy = { ...value.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date], paidHolidayDates: [date] };
@@ -356,7 +357,7 @@ describe("/api/escalas", () => {
   });
 
   it("persists admission, declared sex and the new employee's closed holiday without altering saved days", async () => {
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     const value = newInput("02", "Filial sintética", "2026-12", 42);
     const seed = {
       ...newEmployee(42),
@@ -439,7 +440,7 @@ describe("/api/escalas", () => {
     vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-workforce-sync-secret-for-route-tests");
     if (!mocks.session) throw new Error("Expected an administrator session");
     mocks.session = { ...mocks.session, escalaSessionId: "workforce-sync-test-session" };
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     mocks.read.mockImplementation(real.getEscalaForRead);
     const branchCode = protectedClock || manualClock ? "01" : "02";
     let value = newInput(branchCode, "Filial sintética", "2026-12", 42);
@@ -651,7 +652,7 @@ describe("/api/escalas", () => {
     vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-workforce-sync-secret-for-route-tests");
     if (!mocks.session) throw new Error("Expected an administrator session");
     mocks.session = { ...mocks.session, escalaSessionId: "absences-sync-test-session" };
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     mocks.read.mockImplementation(real.getEscalaForRead);
     const value = newInput("02", "Filial sintética", "2026-12", 42);
     const worker = {
@@ -946,7 +947,7 @@ describe("/api/escalas", () => {
       return entries.length;
     });
     candidateDb.countOperation.mockImplementation(async ({ where }) => operations.filter(item => matches(item, where)).length);
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const real = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     const jobs = await vi.importActual<typeof import("@/lib/escalas/solver/solve-operations")>("@/lib/escalas/solver/solve-operations");
     mocks.generate.mockImplementation(real.generateEscala);
     mocks.get.mockImplementation(real.getEscala);
@@ -1017,7 +1018,7 @@ describe("/api/escalas", () => {
   });
 
   it.each(["2026-12-24", "2026-12-26", "2026-12-31"])("moves a manual December rest to %s and appends a revision", async date => {
-    const { saveEscala } = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const { saveEscala } = await vi.importActual<typeof import("@/lib/escalas/workspace/service")>("@/lib/escalas/workspace/service");
     const value = newInput("02", "Filial sintética", "2026-12", 42);
     value.employees = [
       {
@@ -1312,7 +1313,7 @@ describe("/api/escalas", () => {
     expect(generation.status).toBe(429);
     expect(generation.headers.get("Retry-After")).toBe("73");
     expect(mocks.generate).not.toHaveBeenCalled();
-    expect(PATCH().headers.get("allow")).toBe("GET, POST, DELETE");
+    expect(PATCH().headers.get("allow")).toBe("GET, DELETE");
   });
 });
 

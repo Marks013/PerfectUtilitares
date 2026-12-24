@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { storeClosingMinutes } from "@/lib/escalas/store-hours";
+import { storeClosingMinutes } from "@/lib/escalas/hours/store-hours";
 import { StoreClosingOption } from "./store-closing-option";
 import { changeStoreClosingMinutes, coverageDefinitionChanged, newEmployee, newInput, scenarioDefinitionChanged } from "../workspace/workspace-model";
 

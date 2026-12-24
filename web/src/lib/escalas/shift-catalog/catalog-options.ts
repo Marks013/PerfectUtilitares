@@ -1,6 +1,6 @@
-import { getEscala } from "../service";
+import { getEscala } from "../workspace/service";
 import { requireEscalaCapability, type EscalaActor } from "../access/access";
-import { loadEscalaApproval } from "../approved-policy-service";
+import { loadEscalaApproval } from "../policy/approved-policy-service";
 import { EscalaError } from "../errors";
 import { checkWorkforceReady } from "../workforce/global-workforce-binding";
 import { operationalDates } from "../dates";
@@ -11,7 +11,7 @@ import { turnoCatalogOptionsSchema, type TurnoCatalogOptionsRequest, type TurnoC
 import { manualCatalogShift, manualShiftIssues, resolveCatalogShiftWindow } from "./manual-override";
 import { payrollReferenceCutoverPaused } from "./payroll-reference-cutover";
 import { canAssignCatalogShift } from "./reference-choices";
-import { payrollCodeClockMinutes } from "../reduced-clock";
+import { payrollCodeClockMinutes } from "../hours/reduced-clock";
 import { listValidatorTurnoClocks, registeredValidatorClocks } from "./validator-registered-clocks";
 import { validatorShiftWritesEnabled } from "./validator-swap";
 

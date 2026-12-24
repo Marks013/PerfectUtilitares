@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { preservePublishedDays, publishedPlanningContext } from "../continuity";
+import { preservePublishedDays, publishedPlanningContext } from "../calendar/continuity";
 import { dateRange } from "../dates";
 import { editClosedHolidayRest } from "./holiday-rest-approval";
 import { escalaInputSchema } from "../schema";

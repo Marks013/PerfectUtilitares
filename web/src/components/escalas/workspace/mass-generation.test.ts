@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
 import { newInput } from "./workspace-model";
-import type { EscalaCandidateReceipt } from "@/lib/escalas/candidate-reference";
+import type { EscalaCandidateReceipt } from "@/lib/escalas/solver/candidate-reference";
 
 function fixture() {
   const input = newInput("08", "Filial", "2026-11", 42);

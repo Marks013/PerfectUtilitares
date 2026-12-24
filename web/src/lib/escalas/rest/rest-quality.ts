@@ -1,5 +1,5 @@
-import { assignmentKey } from "../assignment-key";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { assignmentKey } from "../roster/assignment-key";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { addDays, dayOfWeek, planningWeekDates, visibleDates, weekStart } from "../dates";
 import { effectiveSundayLimit, effectiveWeeklyHours } from "../validation/labor-rules";
 import type { EscalaEmployee, EscalaInput } from "../types";

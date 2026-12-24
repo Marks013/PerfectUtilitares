@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { proposeAutomaticCoverage } from "./automatic-coverage";
 import { prepareGeneration } from "./generation";
 import { escalaInputSchema } from "../schema";

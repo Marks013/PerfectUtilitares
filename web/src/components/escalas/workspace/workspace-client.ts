@@ -1,4 +1,5 @@
 import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
+import { escalaCommandUrl } from "@/lib/escalas/workspace/command-url";
 import { restOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-error";
 import { workforceConflictContext } from "@/lib/escalas/workforce/workforce-conflict";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -53,7 +54,7 @@ export async function loadWorkspaceSnapshot(id: string, signal: AbortSignal): Pr
 
 export async function postWorkspaceCommand<T>(body: Record<string, unknown>, signal: AbortSignal, session: AbortSignal): Promise<T> {
   try {
-    return await requestWorkspaceJson<T>("/api/escalas", {
+    return await requestWorkspaceJson<T>(escalaCommandUrl(body.action), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

@@ -1,12 +1,12 @@
 import type { DatabaseExecutor, Transaction } from "@/lib/db";
 import type { EscalaAbsenceCommand } from "../access/access-contracts";
-import { canonicalBranchCode } from "../branch-code";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { canonicalBranchCode } from "../branch/branch-code";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { operationalDates } from "../dates";
 import { EscalaError } from "../errors";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
 import { inCompanyTeam, projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot, workforcePeopleInDraft } from "./global-workforce-domain";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import type { EscalaInput, EscalaWorkspace } from "../types";
 
 const outdated = () => new EscalaError(409, "ESCALA_WORKFORCE_SYNC_REQUIRED", "A base global mudou. Atualize a equipe do rascunho antes de continuar.");

@@ -5,11 +5,11 @@ import { assertGenerationRosterReady } from "./generation-readiness";
 import { prepareRoster } from "./preparation";
 import { escalaInputSchema } from "../schema";
 import { isMixed42LongShift } from "../validation/labor-rules";
-import { generationScenarioBasis, matchesHoursOnlyAssignments } from "../hours-reference";
+import { generationScenarioBasis, matchesHoursOnlyAssignments } from "../hours/hours-reference";
 import { manualCatalogShift, withManualShiftOverride } from "../shift-catalog/manual-override";
 import { validateEscala } from "../validation/validation";
 import type { EscalaInput } from "../types";
-import { adaptCompatibleSchedules } from "../schedule-adaptation";
+import { adaptCompatibleSchedules } from "../roster/schedule-adaptation";
 
 function input(): EscalaInput {
   return {

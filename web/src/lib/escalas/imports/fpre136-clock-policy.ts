@@ -1,8 +1,8 @@
 import { planningWeekDates } from "../dates";
-import { isEscalaPlanningParticipant, isRestPlanningExcludedRole, shortFpre136Minutes } from "../eligibility";
+import { isEscalaPlanningParticipant, isRestPlanningExcludedRole, shortFpre136Minutes } from "../roster/eligibility";
 import { effectiveScheduleMode, fpre136WeekdayMinutes, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { effectiveWeeklyHours } from "../validation/labor-rules";
-import { hasPreparedReducedClock, paidMinutes, reducedClockMinutes } from "../reduced-clock";
+import { hasPreparedReducedClock, paidMinutes, reducedClockMinutes } from "../hours/reduced-clock";
 import type { EscalaInput } from "../types";
 import { workforceClock } from "../workforce/workforce-clock";
 

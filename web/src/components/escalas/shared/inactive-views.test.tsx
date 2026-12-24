@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildEscalaDiagnostics } from "@/lib/escalas/diagnostics";
+import { buildEscalaDiagnostics } from "@/lib/escalas/presentation/diagnostics";
 import type { EscalaValidation } from "@/lib/escalas/types";
 import { newInput } from "../workspace/workspace-model";
 import { ValidationResults } from "../review/results";
 
-vi.mock("@/lib/escalas/diagnostics", async importActual => {
-  const actual = await importActual<typeof import("@/lib/escalas/diagnostics")>();
+vi.mock("@/lib/escalas/presentation/diagnostics", async importActual => {
+  const actual = await importActual<typeof import("@/lib/escalas/presentation/diagnostics")>();
   return { ...actual, buildEscalaDiagnostics: vi.fn(actual.buildEscalaDiagnostics) };
 });
 const validation: EscalaValidation = { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null };

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "../workspace/workspace-model";
 import { exportEscalaPdf, exportEscalaXlsx } from "@/lib/escalas/export/export";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access/access-view";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";

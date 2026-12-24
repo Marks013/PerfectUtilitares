@@ -1,4 +1,4 @@
-import { compareProposedSchedules, compareSectors } from "../order";
+import { compareProposedSchedules, compareSectors } from "../presentation/order";
 import type { OperationalReportModel } from "./operational-report";
 import { lastChangeLine, latestVariants, withoutSaturdayClock } from "../imports/latest-clock";
 import type { PeriodPdfHeader, ReportCanvas } from "./operational-report-pdf-canvas";

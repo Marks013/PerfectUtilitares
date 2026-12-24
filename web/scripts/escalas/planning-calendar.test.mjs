@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { isDecember2026Cutover, planningMonthPeriod, planningPeriodForMonth, planningWeekEnd, planningWeekStart, planningWeeks, planningWeekStartsOn }
-  from '../../src/lib/escalas/planning-calendar.ts';
+  from '../../src/lib/escalas/calendar/planning-calendar.ts';
 
 const sunday = { planningWeekStartsOn: 'SUNDAY' };
 
@@ -123,7 +123,7 @@ test('leap days, all six horizon lengths and strict month strings', () => {
 });
 
 test('calendar arithmetic is independent of the host timezone', () => {
-  const moduleUrl = new URL('../../src/lib/escalas/planning-calendar.ts', import.meta.url).href;
+  const moduleUrl = new URL('../../src/lib/escalas/calendar/planning-calendar.ts', import.meta.url).href;
   const script = `import { planningMonthPeriod } from ${JSON.stringify(moduleUrl)};
 console.log(JSON.stringify(['2026-12', '2027-01', '2028-02'].map(month =>
   planningMonthPeriod(month, { planningWeekStartsOn: 'SUNDAY' }))));`;

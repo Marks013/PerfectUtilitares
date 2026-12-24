@@ -1,4 +1,4 @@
-import { weeklyLoadText } from "@/lib/escalas/journey";
+import { weeklyLoadText } from "@/lib/escalas/hours/journey";
 import { addDays } from "@/lib/escalas/dates";
 import { latestClockLabel } from "@/lib/escalas/imports/latest-clock";
 import { escalaAbsenceReasonLabels, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";

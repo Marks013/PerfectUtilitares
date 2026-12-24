@@ -19,7 +19,7 @@ async function fixture(page: Page, locked = false) {
   if (locked) input.assignments = [{ employeeId: "p1", date: "2026-11-04", kind: "WORK", shiftId: input.shifts[0].id, locked: true }];
   else input.demands = dateRange(input.startDate, input.endDate).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
   const origin = new URL(page.url()).origin;
-  const response = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "CREATE", input } });
+  const response = await page.request.post("/api/escalas/criacao", { headers: { origin }, data: { action: "CREATE", input } });
   expect(response.status()).toBe(201);
   const workspace: EscalaWorkspace = await response.json();
   await page.goto("/escala");
@@ -36,7 +36,7 @@ async function removeFixture(page: Page, id: string) {
 }
 async function generate(page: Page, workspaceId: string) {
   await openEscalasArea(page, "generate");
-  const response = page.waitForResponse(value => value.request().method() === "POST" && value.url().endsWith("/api/escalas") && value.request().postDataJSON()?.action === "GENERATE" && value.request().postDataJSON()?.id === workspaceId, { timeout: 40_000 });
+  const response = page.waitForResponse(value => value.request().method() === "POST" && value.url().endsWith("/api/escalas/geracao") && value.request().postDataJSON()?.action === "GENERATE" && value.request().postDataJSON()?.id === workspaceId, { timeout: 40_000 });
   await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar nova proposta)$/ }).click();
   const value = await response;
   expect(value.status()).toBe(200);
@@ -80,7 +80,7 @@ test("real infeasible coverage explains the budget, opens the correct filters an
     expect(generated.proposalInput.defaultWeeklyHours).toBe(40);
     expect(generated.proposalInput.demands.length > 0).toBe(true);
     expect(generated.proposalInput.demands.every((demand: { estimated?: boolean }) => demand.estimated === true)).toBe(true);
-    const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === workspace.id);
+    const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === workspace.id);
     await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
       .getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
@@ -125,14 +125,14 @@ test("legacy global review cannot turn estimates into mandatory minima when crea
         { id: "estimated", sector: "Setor", date: input.startDate, start: 480, end: 720, minimum: 1, estimated: true },
         { id: "required", sector: "Setor", date: input.startDate, start: 780, end: 900, minimum: 1, estimated: false },
       ];
-      const response = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "CREATE", input } });
+      const response = await page.request.post("/api/escalas/criacao", { headers: { origin }, data: { action: "CREATE", input } });
       expect(response.status()).toBe(201);
       const created: EscalaWorkspace = await response.json();
       ids.push(created.id);
       expect(created.input.demands.find(demand => demand.id === "estimated")?.estimated).toBe(true);
       expect(created.input.demands.find(demand => demand.id === "required")?.estimated).toBe(false);
       const next = { ...created.input, policy: { ...created.input.policy, coverageReview: "SUGGESTED" } };
-      const savedResponse = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "SAVE", id: created.id, expectedRevision: created.revision, input: next } });
+      const savedResponse = await page.request.post("/api/escalas/rascunho", { headers: { origin }, data: { action: "SAVE", id: created.id, expectedRevision: created.revision, input: next } });
       expect(savedResponse.status()).toBe(200);
       const persisted: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(value => value.json());
       expect(persisted.input.demands.find(demand => demand.id === "estimated")?.estimated).toBe(true);

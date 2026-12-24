@@ -1,15 +1,15 @@
 import { trainingCoverageLookup } from "../training/training-coverage";
 import { dayOfWeek } from "../dates";
-import { isAdministrativeEscalaSector, operationalEscalaInput } from "../eligibility";
-import { currentLeadership } from "../leadership";
-import { movementLevel } from "../movement";
+import { isAdministrativeEscalaSector, operationalEscalaInput } from "../roster/eligibility";
+import { currentLeadership } from "../roster/leadership";
+import { movementLevel } from "../roster/movement";
 import { preservesRestDistribution } from "../rest/rest-quality";
 import { regularRestQuality } from "../rest/rest-spacing";
-import { storeClosingMinutes } from "../store-hours";
+import { storeClosingMinutes } from "../hours/store-hours";
 import type { EscalaInput, EscalaValidation } from "../types";
 import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "../validation/validation";
 import { weekendBalance } from "../rest/weekend-balance";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import {
   comparisonDates,
   coverageQuality,

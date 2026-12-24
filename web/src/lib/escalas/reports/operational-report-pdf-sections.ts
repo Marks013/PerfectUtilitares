@@ -1,6 +1,6 @@
 import { rgb } from "pdf-lib";
 import { dayOfWeek } from "../dates";
-import { escalaDateLabel, escalaDuration } from "../presentation";
+import { escalaDateLabel, escalaDuration } from "../presentation/presentation";
 import { coverageObservation, coverageReportRows, type OperationalReportModel, type OperationalPresenceRow } from "./operational-report";
 import type { PeriodPdfHeader, ReportCanvas } from "./operational-report-pdf-canvas";
 

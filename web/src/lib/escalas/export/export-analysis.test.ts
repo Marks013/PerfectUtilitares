@@ -9,7 +9,7 @@ import * as coverageAnalysis from "../staffing/coverage-analysis";
 import * as coverageReport from "../reports/coverage-report";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export";
 import { exportedPdfRowPattern } from "./export-test-utils";
-import { escalaDuration } from "../presentation";
+import { escalaDuration } from "../presentation/presentation";
 import type { EscalaWorkspace } from "../types";
 
 function fixture(): EscalaWorkspace {

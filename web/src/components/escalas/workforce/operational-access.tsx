@@ -11,7 +11,7 @@ import { EscalaAccessProvider } from "../access-context";
 import { ESCALA_ACCESS_REQUEST_TIMEOUT_MS, startOperatorSession } from "../workspace/operational-client";
 import { EscalaRequestError } from "../workspace/workspace-feedback-model";
 import { ESCALA_CAPABILITIES, ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 
 type Access = "ACCOUNT" | "MODULE" | null;
 

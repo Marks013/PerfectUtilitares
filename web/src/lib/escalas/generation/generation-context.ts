@@ -2,14 +2,14 @@ import { EscalaError } from "../errors";
 import type { RestOnlyClockContext } from "../rest/rest-only-clock-error";
 import { applyBranchRestCalendar, applyFixedWeekendProfile, usesEntryOnlyClockProfile } from "../rest/rest-configuration";
 import { fixedRestConfigurationError } from "../rest/fixed-rest";
-import { applyLocalHolidayCalendar, assertHolidayLocks } from "../calendar";
-import { operationalEscalaInput } from "../eligibility";
+import { applyLocalHolidayCalendar, assertHolidayLocks } from "../calendar/calendar";
+import { operationalEscalaInput } from "../roster/eligibility";
 import { fpre136ClockPolicy } from "../imports/fpre136-clock-policy";
 import { assertImportedClockSuggestionAllowed } from "./generation-readiness";
 import { dateRange, planningWeekDates, workbookHistoryDates, workbookOptionalHistoryDates } from "../dates";
 import { effectiveWorkDayLimit, maximumMealMinutes, minimumMealMinutes } from "../validation/labor-rules";
 import { isAutomaticPreparedShift, preparedShiftSignature } from "./preparation";
-import { storeClosingMinutes } from "../store-hours";
+import { storeClosingMinutes } from "../hours/store-hours";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 import type { MonthlyClockChoice } from "../monthly/monthly-clock-selection";
 

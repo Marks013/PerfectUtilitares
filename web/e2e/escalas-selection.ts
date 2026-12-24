@@ -1,6 +1,6 @@
 import type { Locator, Page, Request } from "@playwright/test";
 import { expect } from "./fixtures";
-import { canonicalBranchCode } from "../src/lib/escalas/branch-code";
+import { canonicalBranchCode } from "../src/lib/escalas/branch/branch-code";
 import { visibleDates } from "../src/lib/escalas/dates";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 

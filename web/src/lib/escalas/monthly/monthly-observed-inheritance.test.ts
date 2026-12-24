@@ -1,7 +1,7 @@
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { missingClosedHolidayAssignments } from "../closed-holiday-assignments";
-import { publishedPlanningContext } from "../continuity";
+import { missingClosedHolidayAssignments } from "../calendar/closed-holiday-assignments";
+import { publishedPlanningContext } from "../calendar/continuity";
 import { dateRange, dayOfWeek } from "../dates";
 import { withFixedRestSlots } from "../rest/fixed-rest";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
@@ -9,7 +9,7 @@ import { prepareGeneration } from "../generation/generation";
 import { assertGenerationRosterReady } from "../generation/generation-readiness";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { inheritMonthlyPattern } from "./monthly-pattern";
-import { planningPeriodForMonth } from "../planning-calendar";
+import { planningPeriodForMonth } from "../calendar/planning-calendar";
 import { escalaInputSchema } from "../schema";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "../types";
 import { validateEscala, validateEscalaProposal } from "../validation/validation";

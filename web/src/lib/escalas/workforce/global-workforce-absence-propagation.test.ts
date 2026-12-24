@@ -7,7 +7,7 @@ import { changedAbsenceDays, withAbsencePropagation } from "./global-workforce-a
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaInput, EscalaShift } from "../types";
 
-vi.mock("../planning-context.server", () => ({ planningContext: async (_actor: unknown, _id: string, input: unknown) => input }));
+vi.mock("../workspace/planning-context.server", () => ({ planningContext: async (_actor: unknown, _id: string, input: unknown) => input }));
 vi.mock("../access/access", async original => ({
   ...(await original<typeof import("../access/access")>()),
   lockEscalaAccess: vi.fn(),

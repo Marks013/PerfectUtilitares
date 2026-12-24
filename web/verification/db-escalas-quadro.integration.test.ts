@@ -9,15 +9,15 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { db, type Transaction } from "@/lib/db";
-import { assertNoExternalPlanReferences, assertNoOperationalPlanData, assertPublishedPlanCanBeDeleted } from "@/lib/escalas/deletion-dependencies.server";
-import { assertEscalaEmployeeRemovalAllowed } from "@/lib/escalas/employee-removal";
+import { assertNoExternalPlanReferences, assertNoOperationalPlanData, assertPublishedPlanCanBeDeleted } from "@/lib/escalas/workspace/deletion-dependencies.server";
+import { assertEscalaEmployeeRemovalAllowed } from "@/lib/escalas/workspace/employee-removal";
 import { EscalaError } from "@/lib/escalas/errors";
 import {
   loadLatestEscalaImportedTeam,
   persistEscalaImportedTeam,
   preserveLatestEscalaImportedTeamBeforeDelete,
 } from "@/lib/escalas/imports/latest-imported-team";
-import { assertNoPublishedAbsenceChanges } from "@/lib/escalas/manual-absence";
+import { assertNoPublishedAbsenceChanges } from "@/lib/escalas/roster/manual-absence";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { withAbsencePropagation } from "@/lib/escalas/workforce/global-workforce-absence-propagation";
 import { checkWorkforceWrite, workforceDraftInfo } from "@/lib/escalas/workforce/global-workforce-binding";

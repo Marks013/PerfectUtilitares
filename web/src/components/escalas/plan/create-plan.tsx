@@ -2,7 +2,7 @@
 
 import { useForm, useWatch } from "react-hook-form";
 import type { EscalaClockOrigin } from "@/lib/escalas/access/access-contracts";
-import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
+import type { EscalaPeriodMode } from "@/lib/escalas/calendar/planning-calendar";
 import { useEscalaClientAccess } from "../access-context";
 import { controlClass, Field, primaryClass } from "../controls";
 import { createPlanDefaults } from "./create-plan-defaults";

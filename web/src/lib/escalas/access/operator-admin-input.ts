@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { normalizeEscalaOperatorUsername } from "./operator-username";
 import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
 

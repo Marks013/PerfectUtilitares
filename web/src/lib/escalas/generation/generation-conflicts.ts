@@ -1,5 +1,5 @@
-import { assignmentKey } from "../assignment-key";
-import { isEscalaPlanningParticipant, operationalEscalaInput } from "../eligibility";
+import { assignmentKey } from "../roster/assignment-key";
+import { isEscalaPlanningParticipant, operationalEscalaInput } from "../roster/eligibility";
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "../dates";
 import {
   canUseSingleRestDecemberWeek,
@@ -10,8 +10,8 @@ import {
   SUPERMARKET_CCT,
   usesMixed42Week,
 } from "../validation/labor-rules";
-import { isDecember2026Cutover, planningWeekEnd } from "../planning-calendar";
-import { isPreservedImportedPartialClock } from "../reduced-clock";
+import { isDecember2026Cutover, planningWeekEnd } from "../calendar/planning-calendar";
+import { isPreservedImportedPartialClock } from "../hours/reduced-clock";
 import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "../rest/rest-configuration";
 import type { EscalaGenerationConflict, EscalaInput } from "../types";
 import { trainingCoverageLookup } from "../training/training-coverage";

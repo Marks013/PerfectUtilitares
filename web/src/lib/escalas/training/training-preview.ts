@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { buildCoveragePresence, coverageAt, coverageTimeline } from "../staffing/coverage-presence";
 import { addDays, dateRange, isDate, operationalDates } from "../dates";
 import { EscalaError } from "../errors";

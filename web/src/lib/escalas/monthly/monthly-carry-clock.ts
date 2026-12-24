@@ -1,6 +1,6 @@
 import { visibleDates } from "../dates";
 import { effectiveWeeklyMinutes, usesMixed42 } from "../validation/labor-rules";
-import { planningWeeks } from "../planning-calendar";
+import { planningWeeks } from "../calendar/planning-calendar";
 import { preparedShiftSignature } from "../generation/preparation";
 import { manualShiftAt } from "../shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";

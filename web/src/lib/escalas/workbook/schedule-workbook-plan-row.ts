@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { dayOfWeek, visibleDates, weekStart } from "../dates";
-import { applyRestEligibility, isEscalaPlanningParticipant } from "../eligibility";
+import { applyRestEligibility, isEscalaPlanningParticipant } from "../roster/eligibility";
 import { withFixedRestSlots } from "../rest/fixed-rest";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { usesMixed42Week } from "../validation/labor-rules";
-import { reducedClockMinutes } from "../reduced-clock";
+import { reducedClockMinutes } from "../hours/reduced-clock";
 import { usesFixedWeekendProfile } from "../rest/rest-configuration";
 import {
   changesProtectedSchedule,

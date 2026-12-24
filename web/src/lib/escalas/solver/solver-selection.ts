@@ -3,7 +3,7 @@ import type { EscalaInput } from "../types";
 import { compareRosterCoverage, isOperationallyReusable, preservesAdmittedDecemberCoverage, selectVerifiedRoster } from "../generation/roster-quality";
 import type { validateEscalaProposal } from "../validation/validation";
 import { decemberHolidayRestConflict } from "../holidays/holiday-rest";
-import { matchesHoursOnlyAssignments } from "../hours-reference";
+import { matchesHoursOnlyAssignments } from "../hours/hours-reference";
 import { matchesRestOnlyReferences } from "../generation/generation";
 import {
   compareCompetingRestConcentration,

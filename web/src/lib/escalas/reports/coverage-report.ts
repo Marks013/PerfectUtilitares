@@ -1,8 +1,8 @@
 import { analyzeCoverage } from "../staffing/coverage-analysis";
 import { addDays } from "../dates";
-import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "../eligibility";
+import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "../roster/eligibility";
 import { analyzeOperational } from "../staffing/operational-analysis";
-import { storeClosingMinutes } from "../store-hours";
+import { storeClosingMinutes } from "../hours/store-hours";
 import { trainingCoverageLookup } from "../training/training-coverage";
 import type { CoverageReport, CoverageReportOptions } from "./coverage-report-contracts";
 import type { EscalaInput } from "../types";

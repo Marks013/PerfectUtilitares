@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import { visibleDates } from "@/lib/escalas/dates";
-import { compareBranches } from "@/lib/escalas/order";
-import { planningCompetence, planningWeekLabel } from "@/lib/escalas/planning-calendar";
+import { compareBranches } from "@/lib/escalas/presentation/order";
+import { planningCompetence, planningWeekLabel } from "@/lib/escalas/calendar/planning-calendar";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { controlClass, Field, primaryClass } from "../controls";
 import styles from "../escalas.module.css";

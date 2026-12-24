@@ -1,7 +1,7 @@
 import { workbookBinding } from "./schedule-workbook-registration";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { addDays } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { applyBranchRestCalendar } from "../rest/rest-configuration";
 import { workbookIssuesError, type readScheduleWorkbook } from "./schedule-workbook";
 import type { ScheduleWorkbookAbsenceConfirmation, ScheduleWorkbookAbsenceRequest, ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";

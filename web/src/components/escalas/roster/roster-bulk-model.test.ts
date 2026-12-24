@@ -1,4 +1,4 @@
-import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import { manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import type { EscalaAssignment, EscalaInput } from "@/lib/escalas/types";
 import { describe, expect, it } from "vitest";
 import { canSelectRosterBulkDay, prepareRosterBulkWork } from "./roster-bulk-model";

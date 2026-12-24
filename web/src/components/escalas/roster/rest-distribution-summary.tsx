@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { restPairSummary } from "@/lib/escalas/rest/rest-quality";
 import { sundaySectorObservations } from "@/lib/escalas/rest/sunday-sector-observations";
-import { sortEmployees } from "@/lib/escalas/order";
+import { sortEmployees } from "@/lib/escalas/presentation/order";
 import type { EscalaInput } from "@/lib/escalas/types";
 import styles from "../escalas.module.css";
 

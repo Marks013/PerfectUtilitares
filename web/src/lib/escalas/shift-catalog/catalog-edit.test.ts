@@ -4,7 +4,7 @@ import { dbFake } from "@/test/db-fake";
 import { deleteTurnoCatalogEntry, listShiftRegistry, updateTurnoCatalogEntry } from "./catalog-edit";
 import { readShiftCodeRenumbering } from "./code-renumbering";
 import { catalogShiftId, manualCatalogShift } from "./manual-override";
-import { assertManualCatalogSelections } from "../draft-save-policy";
+import { assertManualCatalogSelections } from "../policy/draft-save-policy";
 import type { EscalaInput } from "../types";
 import type { TurnoClockMarks } from "./contracts";
 

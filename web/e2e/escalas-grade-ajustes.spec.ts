@@ -18,7 +18,7 @@ async function createDraft(page: Page, prefix: string) {
   const input = newInput(`${prefix}-${Date.now().toString(36)}`, "Ajustes sintéticos", "2027-01", 42);
   input.employees = ["Loja", "Padaria"].map((sector, index) => ({ ...newEmployee(42, input.shifts[0].id), id: `grade-${index}`,
     registration: `G-${index}`, name: `Pessoa da grade ${index}`, sector, role: "Atendente", activeFrom: "2020-01-01", sex: "F" as const }));
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   await page.goto("/escala");
   await selectEscalasWorkspace(page, workspace);
   await discardOpeningPreview(page);

@@ -2,15 +2,15 @@ import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation, WeeklyHours } from "@/lib/escalas/types";
 import { effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, usesMixed42Week } from "@/lib/escalas/validation/labor-rules";
 import { planningWeeklyHours } from "@/lib/escalas/generation/preparation";
-import { withoutLocalClockChoices } from "@/lib/escalas/hours-reference";
+import { withoutLocalClockChoices } from "@/lib/escalas/hours/hours-reference";
 import { withoutSaturdayClocks } from "@/lib/escalas/rest/saturday-clock";
-import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
-import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
+import { stableEscalaJson } from "@/lib/escalas/policy/operational-input-policy";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
+import { clockSuggestionDisabled } from "@/lib/escalas/hours/clock-suggestion";
 import { monthBounds, planningWeekDates } from "@/lib/escalas/dates";
-import { withoutOrphanMovementPriorities } from "@/lib/escalas/movement";
-import { storeClosingMinutes } from "@/lib/escalas/store-hours";
-import { planningWeekStartsOn, planningWeeks } from "@/lib/escalas/planning-calendar";
+import { withoutOrphanMovementPriorities } from "@/lib/escalas/roster/movement";
+import { storeClosingMinutes } from "@/lib/escalas/hours/store-hours";
+import { planningWeekStartsOn, planningWeeks } from "@/lib/escalas/calendar/planning-calendar";
 
 export const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 /** 44h is no longer offered (Samuel, 2026-12-17); a record that already uses it keeps showing its value. */

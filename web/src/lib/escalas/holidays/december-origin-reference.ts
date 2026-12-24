@@ -1,10 +1,10 @@
-import { canUpgradePlanningCalendar, sundayCalendarDraft } from "../calendar-upgrade";
-import { operationalEscalaInput } from "../eligibility";
+import { canUpgradePlanningCalendar, sundayCalendarDraft } from "../calendar/calendar-upgrade";
+import { operationalEscalaInput } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
 import { effectiveWorkDayLimit } from "../validation/labor-rules";
-import { stableEscalaJson } from "../operational-input-policy";
-import { isDecember2026Cutover } from "../planning-calendar";
+import { stableEscalaJson } from "../policy/operational-input-policy";
+import { isDecember2026Cutover } from "../calendar/planning-calendar";
 import { completeRoster, sameCoverageScenario } from "../generation/roster-quality";
 import { materializeManualShiftOverrides } from "../shift-catalog/manual-override";
 import type { EscalaInput } from "../types";

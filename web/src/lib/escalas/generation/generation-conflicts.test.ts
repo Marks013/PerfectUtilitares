@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newLegacyInput as newInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput as newInput } from "../calendar/legacy-calendar-test-fixture";
 import { addDays, dateRange } from "../dates";
 import { findFixedHolidayRestConflicts, findGenerationConflicts } from "./generation-conflicts";
 import type { EscalaInput } from "../types";

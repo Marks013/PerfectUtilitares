@@ -23,11 +23,11 @@ vi.mock("./global-workforce-draft", () => ({
   parseWorkforceDraftState: vi.fn(),
   readWorkforceForDraft: vi.fn(),
 }));
-vi.mock("../service", () => ({ getEscalaForRead: vi.fn() }));
+vi.mock("../workspace/service", () => ({ getEscalaForRead: vi.fn() }));
 
 import { keepEscalaWorkforceDraft } from "./global-workforce-keep";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
-import { getEscalaForRead } from "../service";
+import { getEscalaForRead } from "../workspace/service";
 
 const actor = { tenantId: "t", userId: "u" } as never;
 

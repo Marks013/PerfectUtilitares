@@ -1,7 +1,7 @@
 import { addDays, dateRange, dayOfWeek } from "../dates";
-import { applyLocalHolidayCalendar, closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates } from "../calendar";
-import { isEscalaPlanningParticipant, isRestPlanningExcludedRole } from "../eligibility";
-import { isDecember2026Cutover, isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "../planning-calendar";
+import { applyLocalHolidayCalendar, closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates } from "../calendar/calendar";
+import { isEscalaPlanningParticipant, isRestPlanningExcludedRole } from "../roster/eligibility";
+import { isDecember2026Cutover, isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "../calendar/planning-calendar";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "../rest/rest-configuration";
 import { usesSoftMonthlyCarry } from "./monthly-carry-guard";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";

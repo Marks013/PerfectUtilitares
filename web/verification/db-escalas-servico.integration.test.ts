@@ -13,12 +13,12 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { db } from "@/lib/db";
 import { requireEscalaCapability, type EscalaActor } from "@/lib/escalas/access/access";
-import { readBranchProfile, saveBranchProfile } from "@/lib/escalas/branch-profile.server";
-import { cleanupExpiredEscalaOperations } from "@/lib/escalas/operational-retention";
-import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
-import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
-import { listEscalaRevisions, restoreEscalaRevision } from "@/lib/escalas/revision-restore.server";
-import { createEscala, createEscalaMonth, deleteEscala, generateEscala, getEscala, recheckEscalaGeneration, saveEscala } from "@/lib/escalas/service";
+import { readBranchProfile, saveBranchProfile } from "@/lib/escalas/branch/branch-profile.server";
+import { cleanupExpiredEscalaOperations } from "@/lib/escalas/revisions/operational-retention";
+import { stableEscalaJson } from "@/lib/escalas/policy/operational-input-policy";
+import { reopenEscalaPublication } from "@/lib/escalas/workspace/reopen-publication";
+import { listEscalaRevisions, restoreEscalaRevision } from "@/lib/escalas/revisions/revision-restore.server";
+import { createEscala, createEscalaMonth, deleteEscala, generateEscala, getEscala, recheckEscalaGeneration, saveEscala } from "@/lib/escalas/workspace/service";
 import { cancelGenerationOperation, generationOperationStatus, runGenerationOperation, startGenerationOperation } from "@/lib/escalas/solver/solve-operations";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { openSql } from "./db-test-support";

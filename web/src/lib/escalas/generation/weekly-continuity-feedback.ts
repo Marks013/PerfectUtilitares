@@ -1,8 +1,8 @@
-import { assignmentKey } from "../assignment-key";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { assignmentKey } from "../roster/assignment-key";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { dateRange, operationalDates } from "../dates";
 import { openingWeekWithOneOpenDay } from "../monthly/monthly-boundary-rest";
-import { isDecember2026Cutover, isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "../planning-calendar";
+import { isDecember2026Cutover, isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "../calendar/planning-calendar";
 import { applyBranchRestCalendar } from "../rest/rest-configuration";
 import type { EscalaGenerationConflict, EscalaInput, EscalaIssue } from "../types";
 

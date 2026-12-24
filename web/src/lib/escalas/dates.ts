@@ -7,7 +7,7 @@ import {
   planningWeekEnd,
   type PlanningCalendar,
   type PlanningPeriod,
-} from "./planning-calendar";
+} from "./calendar/planning-calendar";
 
 const DAY_MS = 86_400_000;
 const branchFormatter = new Intl.DateTimeFormat("en-CA", {

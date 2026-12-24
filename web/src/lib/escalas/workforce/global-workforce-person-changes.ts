@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Transaction } from "@/lib/db";
 import type { EscalaActor } from "../access/access";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { applyJourney } from "../journey";
+import { applyJourney } from "../hours/journey";
 import { dismissEscalaWorkforcePerson, type EscalaWorkforceSnapshot, setEscalaWorkforceAbsence, setEscalaWorkforceReturnDate } from "./global-workforce-domain";
 import { branchWorkforceClockId, validateBranchWorkforceShift, validateDefaultWorkforceShift } from "./global-workforce-shift-rules";
 import { workforceShiftLoadCheck } from "./global-workforce-shift-load";

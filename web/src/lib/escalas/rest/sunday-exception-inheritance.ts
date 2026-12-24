@@ -1,4 +1,4 @@
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import type { EscalaInput } from "../types";
 
 /**

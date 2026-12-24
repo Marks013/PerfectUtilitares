@@ -1,5 +1,5 @@
 import type { EscalaClientAccess } from "./access-view";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import type { EscalaOperatorAdminCommand } from "./operator-admin-input";
 import type { EscalaCapability } from "./permissions";
 import type { EscalaEmployee, EscalaGenerationConflict, EscalaInput } from "../types";
@@ -58,7 +58,7 @@ export type EscalaOperationalCommand =
       action: "CREATE_MONTH";
       branchCode: string;
       month: string;
-      periodMode?: import("../planning-calendar").EscalaPeriodMode;
+      periodMode?: import("../calendar/planning-calendar").EscalaPeriodMode;
       branchName?: string;
       approvedPolicyVersionId?: string;
     }

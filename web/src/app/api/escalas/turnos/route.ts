@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireEscalaAccess } from "@/lib/escalas/access/access.server";
 import { allowedBranches, requireEscalaCapability, type EscalaActor } from "@/lib/escalas/access/access";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import {
   enforcePersistentRateLimit,
   jsonError,

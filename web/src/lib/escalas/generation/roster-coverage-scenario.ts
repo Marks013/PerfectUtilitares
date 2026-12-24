@@ -1,8 +1,8 @@
 import { dateRange, operationalDates, workbookHistoryDates, workbookOptionalHistoryDates } from "../dates";
-import { hasPreparedReducedClock } from "../reduced-clock";
+import { hasPreparedReducedClock } from "../hours/reduced-clock";
 import { preparedShiftSignature } from "./preparation";
-import { operationalEscalaInput } from "../eligibility";
-import { storeClosingMinutes } from "../store-hours";
+import { operationalEscalaInput } from "../roster/eligibility";
+import { storeClosingMinutes } from "../hours/store-hours";
 import type { EscalaInput } from "../types";
 import {
   allowsSingleRestDecemberTransition,
@@ -11,7 +11,7 @@ import {
   effectiveWorkDayLimit,
   TRANSITION_42_DATE,
 } from "../validation/labor-rules";
-import { planningWeekStartsOn } from "../planning-calendar";
+import { planningWeekStartsOn } from "../calendar/planning-calendar";
 
 /** Compare the same cohort and workload; different contracts are not a quality gain. */
 export function sameCoverageScenario(reference: EscalaInput, proposal: EscalaInput): boolean {

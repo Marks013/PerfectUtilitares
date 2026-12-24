@@ -4,9 +4,9 @@ import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActo
 import { escalaWorkforceSnapshotSchema, projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { parseWorkforceDraftState, projectWorkforceForDraft } from "./global-workforce-draft";
 import { planWorkforceDraftUpdate } from "./global-workforce-sync-impact";
-import { stableEscalaJson } from "../operational-input-policy";
-import { planningContext } from "../planning-context.server";
-import { parseEscalaInput } from "../service";
+import { stableEscalaJson } from "../policy/operational-input-policy";
+import { planningContext } from "../workspace/planning-context.server";
+import { parseEscalaInput } from "../workspace/service";
 import { assertTrainingDraftUnchanged } from "../training/training-draft-guard";
 import { isolateWorkforceConflicts } from "./workforce-conflict";
 

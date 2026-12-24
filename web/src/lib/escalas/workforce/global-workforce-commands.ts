@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { isDate } from "../dates";
-import { escalaJourneys } from "../journey";
+import { escalaJourneys } from "../hours/journey";
 import { type EscalaWorkforceSnapshot, maxEscalaWorkforcePeople } from "./global-workforce-domain";
 import { clockMinutes } from "../shift-catalog/domain";
 import { escalaAbsenceReasons } from "../types";

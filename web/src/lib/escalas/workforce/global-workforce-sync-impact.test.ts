@@ -3,7 +3,7 @@ import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-
 import { dateRange, dayOfWeek } from "../dates";
 import { withFixedRestSlots } from "../rest/fixed-rest";
 import { planWorkforceDraftUpdate } from "./global-workforce-sync-impact";
-import { matchesGenerationScenarioBasis } from "../hours-reference";
+import { matchesGenerationScenarioBasis } from "../hours/hours-reference";
 import type { EscalaAssignment, EscalaShift } from "../types";
 
 const ordinary: EscalaShift = {

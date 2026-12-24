@@ -15,7 +15,7 @@ const state = {
   edits: dbFake.models.AuditLog.all,
   workforce: dbFake.models.EscalaWorkforce.first,
 };
-vi.mock("../service", () => ({ getEscala: mocked.getEscala }));
+vi.mock("../workspace/service", () => ({ getEscala: mocked.getEscala }));
 vi.mock("../access/access", () => ({ requireEscalaCapability: mocked.capability }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };

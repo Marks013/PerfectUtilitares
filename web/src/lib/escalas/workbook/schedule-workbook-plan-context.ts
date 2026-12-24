@@ -1,7 +1,7 @@
 import { revertSaturdayClocks, withWeekdayClockOnSaturdays } from "../rest/saturday-clock";
-import { operationalClosedHolidayDates } from "../calendar";
+import { operationalClosedHolidayDates } from "../calendar/calendar";
 import { visibleDates } from "../dates";
-import { planningWeeks } from "../planning-calendar";
+import { planningWeeks } from "../calendar/planning-calendar";
 import { applyBranchRestCalendar } from "../rest/rest-configuration";
 import type { WorkbookClockOptions } from "./schedule-workbook-planning-rules";
 import type { WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-rest";

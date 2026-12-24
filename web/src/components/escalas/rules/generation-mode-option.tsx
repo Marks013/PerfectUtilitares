@@ -1,7 +1,7 @@
 "use client";
 
-import { clockSuggestionDisabled } from "@/lib/escalas/clock-suggestion";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { clockSuggestionDisabled } from "@/lib/escalas/hours/clock-suggestion";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { useId } from "react";

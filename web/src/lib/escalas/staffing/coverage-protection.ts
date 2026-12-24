@@ -1,6 +1,6 @@
 import { buildCoveragePresence } from "./coverage-presence";
 import { dayOfWeek, visibleDates } from "../dates";
-import { operationalEscalaInput } from "../eligibility";
+import { operationalEscalaInput } from "../roster/eligibility";
 import type { EscalaInput } from "../types";
 
 const MAX_PROTECTED_WINDOWS = 12_000;

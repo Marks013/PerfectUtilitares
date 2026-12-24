@@ -1,11 +1,11 @@
 import { operationalDates } from "../dates";
-import { operationalEscalaInput } from "../eligibility";
+import { operationalEscalaInput } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
-import { isHoursReferenceOnly } from "../hours-reference";
+import { isHoursReferenceOnly } from "../hours/hours-reference";
 import type { OperationalReportContext } from "./operational-report-contracts";
-import { compareSectors } from "../order";
-import { isCivilMonthPeriod, isPayrollPeriod, planningCompetence } from "../planning-calendar";
+import { compareSectors } from "../presentation/order";
+import { isCivilMonthPeriod, isPayrollPeriod, planningCompetence } from "../calendar/planning-calendar";
 import type { EscalaInput, EscalaWorkspace } from "../types";
 
 /** Use the same cycle limits in the filter and in the operational PDF. */

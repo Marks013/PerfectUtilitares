@@ -1,6 +1,6 @@
 import { manualCatalogShift, manualShiftAt } from "./manual-shift";
 import { addDays, dateRange, escalaDuration, isDate, operationalDates, weekStart, workbookHistoryDates } from "../dates";
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
+import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import { hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import {
@@ -10,12 +10,12 @@ import {
   SUNDAY_RULE_START,
   usesMixed42Week,
 } from "../validation/labor-rules";
-import { referenceNotices } from "../reference-notices";
-import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
-import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
+import { referenceNotices } from "../hours/reference-notices";
+import { paidMinutes, reducedClockMinutes } from "../hours/reduced-clock";
+import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../hours/store-hours";
 import { validateJourney, workJourney } from "../validation/validation-time";
 import { isSaturdayClockDay } from "../rest/saturday-clock";
-import { canStartShiftOnClosedSunday, manualCalendarProtection, manualRosterKey } from "../manual-roster-edit";
+import { canStartShiftOnClosedSunday, manualCalendarProtection, manualRosterKey } from "../roster/manual-roster-edit";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import type { TurnoClockMarks } from "./contracts";
 import { markingKey, markingsFromShift } from "./domain";

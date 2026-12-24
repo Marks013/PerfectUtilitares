@@ -1,5 +1,5 @@
-import { isEscalaPlanningParticipant } from "../eligibility";
-import { missingClosedHolidayAssignments } from "../closed-holiday-assignments";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
+import { missingClosedHolidayAssignments } from "../calendar/closed-holiday-assignments";
 import type { EscalaInput } from "../types";
 
 const stillActive = (person: EscalaInput["employees"][number], input: EscalaInput) =>

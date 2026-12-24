@@ -9,6 +9,13 @@ describe("compressão das respostas do Escalas e da Unimed", () => {
     for (const path of [
       "/api/escalas",
       "/api/escalas?id=abc",
+      "/api/escalas/criacao",
+      "/api/escalas/equipe",
+      "/api/escalas/folgas-feriado",
+      "/api/escalas/geracao",
+      "/api/escalas/publicacao",
+      "/api/escalas/rascunho",
+      "/api/escalas/sincronizacao",
       "/api/escalas/workforce?branchCode=01",
       "/api/escalas/turnos",
       "/api/unimed/beneficiaries?q=ana",

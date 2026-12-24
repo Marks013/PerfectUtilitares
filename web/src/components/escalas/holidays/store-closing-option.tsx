@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { storeClosingLabel } from "@/lib/escalas/store-hours";
+import { storeClosingLabel } from "@/lib/escalas/hours/store-hours";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field } from "../controls";
 import styles from "../escalas.module.css";

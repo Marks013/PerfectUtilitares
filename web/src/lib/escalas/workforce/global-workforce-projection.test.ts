@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { presenceDay } from "../clock-control";
+import { presenceDay } from "../hours/clock-control";
 import { dateRange } from "../dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "../generation/generation";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";

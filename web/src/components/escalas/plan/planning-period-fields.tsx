@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { EscalaClockOrigin } from "@/lib/escalas/access/access-contracts";
-import { type EscalaPeriodMode, planningPeriodForMonth } from "@/lib/escalas/planning-calendar";
-import { planningMonth } from "@/lib/escalas/planning-month";
+import { type EscalaPeriodMode, planningPeriodForMonth } from "@/lib/escalas/calendar/planning-calendar";
+import { planningMonth } from "@/lib/escalas/calendar/planning-month";
 import { buttonClass, controlClass, Field } from "../controls";
 import { displayDate } from "../workspace/workspace-model";
 import styles from "../escalas.module.css";

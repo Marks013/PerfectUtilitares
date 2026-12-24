@@ -1,6 +1,6 @@
 import { operationalDates } from "@/lib/escalas/dates";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
+import { manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { applyRosterChanges, inspectRosterChanges, isFixedRosterRest, rosterWorkShift } from "./roster-model";
 

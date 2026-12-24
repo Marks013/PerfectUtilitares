@@ -1,5 +1,5 @@
 import { dateRange, dayOfWeek, isDate } from "@/lib/escalas/dates";
-import { compareSectors } from "@/lib/escalas/order";
+import { compareSectors } from "@/lib/escalas/presentation/order";
 import type { EscalaInput } from "@/lib/escalas/types";
 
 type Priority = NonNullable<EscalaInput["movementPriorities"]>[number];

@@ -20,12 +20,12 @@ vi.mock("../access/access", async original => ({
   lockEscalaAccess: vi.fn(),
   requireEscalaCapability: vi.fn(async () => ({ mode: "SCOPED" })),
 }));
-vi.mock("../service", () => ({ getEscalaForRead: hoisted.read, parseEscalaInput: (input: unknown) => input }));
+vi.mock("../workspace/service", () => ({ getEscalaForRead: hoisted.read, parseEscalaInput: (input: unknown) => input }));
 vi.mock("./global-workforce-draft", async original => ({
   ...(await original<typeof import("./global-workforce-draft")>()),
   readWorkforceForDraft: hoisted.base,
 }));
-vi.mock("../planning-context.server", () => ({ planningContext: async (_actor: unknown, _id: string, input: unknown) => input }));
+vi.mock("../workspace/planning-context.server", () => ({ planningContext: async (_actor: unknown, _id: string, input: unknown) => input }));
 
 const day = "2026-12-19";
 const shift = { id: "s1", name: "Diurno", segments: [{ start: 480, end: 720, kind: "WORK" as const }] };

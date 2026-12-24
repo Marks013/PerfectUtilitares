@@ -1,5 +1,5 @@
 import { dayOfWeek, visibleDates, weekStart } from "../dates";
-import { planningWeekEnd } from "../planning-calendar";
+import { planningWeekEnd } from "../calendar/planning-calendar";
 import { usesMixed42Week } from "../validation/labor-rules";
 import type { EscalaEmployee, EscalaInput } from "../types";
 

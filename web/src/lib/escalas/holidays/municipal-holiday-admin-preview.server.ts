@@ -1,7 +1,7 @@
 import { and, db, or } from "@/lib/db";
-import { canonicalBranchCode } from "../branch-code";
-import { legacyBranchProfile } from "../branch-profile";
-import { applyLocalHolidayCalendar } from "../calendar";
+import { canonicalBranchCode } from "../branch/branch-code";
+import { legacyBranchProfile } from "../branch/branch-profile";
+import { applyLocalHolidayCalendar } from "../calendar/calendar";
 import { EscalaError } from "../errors";
 import { municipalHolidayChanges, municipalHolidayEditedDates, type MunicipalHolidayPreview } from "./municipal-holiday-admin-preview";
 import type { MunicipalHolidaySettings } from "./municipal-holiday-settings";

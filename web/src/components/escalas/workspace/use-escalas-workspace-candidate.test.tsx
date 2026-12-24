@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import type { EscalaCandidateReceipt } from "@/lib/escalas/candidate-reference";
+import type { EscalaCandidateReceipt } from "@/lib/escalas/solver/candidate-reference";
 import type { GeneratedProposal } from "./mass-generation";
 import { newEmployee, newInput } from "./workspace-model";
 import { useEscalasWorkspace } from "./use-escalas-workspace";

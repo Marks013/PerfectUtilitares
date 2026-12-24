@@ -7,7 +7,7 @@ import { readShiftSegments, segmentsFromShiftName } from "../roster/shift-editor
 import { useEscalaClientAccess } from "../access-context";
 import { escalaCatalogActions } from "@/lib/escalas/access/access-contracts";
 import { effectiveWorkDayLimit } from "@/lib/escalas/validation/labor-rules";
-import { isDecember2026Cutover } from "@/lib/escalas/planning-calendar";
+import { isDecember2026Cutover } from "@/lib/escalas/calendar/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import styles from "../escalas.module.css";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";

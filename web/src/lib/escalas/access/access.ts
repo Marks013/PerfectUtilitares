@@ -1,7 +1,7 @@
 import type { AppSession } from "@/auth";
 import { db, type DatabaseExecutor, type Transaction } from "@/lib/db";
 import { fromDbList } from "@/lib/db-values";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 
 import { EscalaError } from "../errors";
 import { decideEscalaPermission, ESCALA_CAPABILITY_LABELS, type EscalaCapability, type EscalaPermissionContext } from "./permissions";

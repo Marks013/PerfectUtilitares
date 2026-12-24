@@ -1,7 +1,7 @@
 "use client";
 
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
-import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
+import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { buttonClass, panelClass } from "../controls";

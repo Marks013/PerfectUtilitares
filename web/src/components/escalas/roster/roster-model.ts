@@ -1,13 +1,13 @@
 import { applySaturdayClocks, isSaturdayClockDay } from "@/lib/escalas/rest/saturday-clock";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { sameDraft } from "../plan/draft-persistence";
-import { closedHolidayDates } from "@/lib/escalas/calendar";
+import { closedHolidayDates } from "@/lib/escalas/calendar/calendar";
 import { buildCoveragePresence } from "@/lib/escalas/staffing/coverage-presence";
 import { addDays, dayOfWeek, isDate, operationalDates, planningWeekDates } from "@/lib/escalas/dates";
 import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-rest";
 import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holidays/holiday-rest";
 import { usesMixed42Week } from "@/lib/escalas/validation/labor-rules";
-import { assertManualWorkProtection } from "@/lib/escalas/manual-roster-edit";
+import { assertManualWorkProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import { preparedShiftSignature } from "@/lib/escalas/generation/preparation";
 import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";

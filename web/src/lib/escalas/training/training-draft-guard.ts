@@ -1,8 +1,8 @@
 import type { Transaction } from "@/lib/db";
 import { addDays, operationalDates } from "../dates";
 import { EscalaError } from "../errors";
-import { assertExtendedEscalaSnapshotWritable } from "../extended-snapshot-writes";
-import { stableEscalaJson } from "../operational-input-policy";
+import { assertExtendedEscalaSnapshotWritable } from "../revisions/extended-snapshot-writes";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import { manualShiftSelectionAt } from "../shift-catalog/manual-override";
 import { matchesTrainingManualShift } from "./training-assignment-plan";
 import { trainingJourneyIssues } from "./training-journey-guard";

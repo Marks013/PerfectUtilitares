@@ -15,8 +15,8 @@ import {
 } from "./labor-rules";
 import { exceedsShiftWorkBlock, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "../shift-catalog/domain";
 import { importedPayrollComparison } from "../shift-catalog/export-clock-integrity";
-import { isPreservedImportedPartialClock } from "../reduced-clock";
-import { NIGHT_CREDIT_NOTICE } from "../reference-notices";
+import { isPreservedImportedPartialClock } from "../hours/reduced-clock";
+import { NIGHT_CREDIT_NOTICE } from "../hours/reference-notices";
 
 export type WorkJourney = {
   assignment: EscalaAssignment;

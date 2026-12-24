@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import type { EscalaAdministrationView, EscalaOperatorAdminHttpCommand, EscalaOperatorView } from "@/lib/escalas/access/access-contracts";
-import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canonicalBranchCode } from "@/lib/escalas/branch/branch-code";
 import { resolveEscalaPermissionScope } from "@/lib/escalas/access/permission-scope";
 import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";

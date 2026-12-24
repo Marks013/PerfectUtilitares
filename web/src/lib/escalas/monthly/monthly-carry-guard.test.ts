@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prepareWithMonthlyCarry, retainMonthlyCarry } from "./monthly-carry-guard";
-import { scopedMonthDraft } from "../scoped-month-draft";
+import { scopedMonthDraft } from "../workspace/scoped-month-draft";
 import type { EscalaAssignment } from "../types";
 
 describe("monthly carry provenance", () => {

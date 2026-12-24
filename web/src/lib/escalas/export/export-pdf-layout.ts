@@ -1,6 +1,6 @@
 import type { PDFFont } from "pdf-lib";
 import { EXCLUDED_HOURS_LABEL } from "./export-labels";
-import { compareSectors } from "../order";
+import { compareSectors } from "../presentation/order";
 
 export function safePdfText(text: string, font: PDFFont) {
   return [...text.replace(/[\r\n\t]+/g, " ")]

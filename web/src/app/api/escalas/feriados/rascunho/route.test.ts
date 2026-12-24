@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace/workspace-model";
-import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar";
+import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar/calendar";
 import { EscalaError } from "@/lib/escalas/errors";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { dbFake } from "@/test/db-fake";
-import { savedWorkspaceView } from "@/lib/escalas/saved-workspace-view";
+import { savedWorkspaceView } from "@/lib/escalas/workspace/saved-workspace-view";
 import { POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -26,8 +26,8 @@ vi.mock("@/lib/api/security", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/api/security")>()),
   enforcePersistentRateLimit: async () => null,
 }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
-vi.mock("@/lib/escalas/planning-context.server", () => ({
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: mocks.get }));
+vi.mock("@/lib/escalas/workspace/planning-context.server", () => ({
   planningContext: mocks.context,
 }));
 vi.mock("@/lib/escalas/workforce/global-workforce-binding", () => ({ checkWorkforceWrite: mocks.ready }));

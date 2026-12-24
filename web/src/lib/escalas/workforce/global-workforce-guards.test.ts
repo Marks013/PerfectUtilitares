@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { checkWorkforceWrite, workforceDraftInfo } from "./global-workforce-binding";
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
-import { editDraftAbsences } from "../manual-absence";
+import { editDraftAbsences } from "../roster/manual-absence";
 import type { EscalaAssignment, EscalaInput, EscalaTrainingTransfer } from "../types";
 
 vi.mock("@/lib/db", () => import("@/test/db-fake"));

@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { fixedRestConfigurationError } from "./rest/fixed-rest";
-import { isPlanningClosedHoliday } from "./calendar";
+import { isPlanningClosedHoliday } from "./calendar/calendar";
 import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
-import { canonicalBranchCode } from "./branch-code";
-import { branchProfileSchema } from "./branch-profile";
-import { hasLegacyReducedExclusion } from "./eligibility";
-import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
+import { canonicalBranchCode } from "./branch/branch-code";
+import { branchProfileSchema } from "./branch/branch-profile";
+import { hasLegacyReducedExclusion } from "./roster/eligibility";
+import { isDecember2026Cutover, planningWeeks } from "./calendar/planning-calendar";
 import { escalaAbsenceReasons } from "./types";
 import { PAYROLL_REFERENCE_MAX_CODE } from "./shift-catalog/domain";
 

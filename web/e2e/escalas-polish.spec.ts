@@ -24,7 +24,7 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
   manager.shiftIds = []; manager.scheduleMode = "MISSING";
   manager.sourceSchedule = { report: "FPRE136", code: "0000", description: "Sem horário fixo", weekday: "00:00-00:00 / 00:00-00:00", saturday: "00:00-00:00 / 00:00-00:00" };
   input.employees.push(manager);
-  const createdResponse = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "CREATE", input } });
+  const createdResponse = await page.request.post("/api/escalas/criacao", { headers: { origin }, data: { action: "CREATE", input } });
   expect(createdResponse.status()).toBe(201);
   const created: EscalaWorkspace = await createdResponse.json();
   try {
@@ -40,7 +40,7 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     await pause.check();
     await pause.uncheck();
     await openEscalasArea(page, "generate");
-    const generated = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
+    const generated = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
     await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar folgas|Gerar nova proposta)$/ }).click();
     const response = await generated;
     expect(response.status()).toBe(200);

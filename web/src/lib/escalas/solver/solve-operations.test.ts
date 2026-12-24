@@ -3,8 +3,8 @@ import { dbFake } from "@/test/db-fake";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "./solve-operations";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
-import { buildEscalaApprovedPolicy } from "../approved-policy";
-import { scopedMonthDraft } from "../scoped-month-draft";
+import { buildEscalaApprovedPolicy } from "../policy/approved-policy";
+import { scopedMonthDraft } from "../workspace/scoped-month-draft";
 import { EscalaSolverError } from "./solver-errors";
 
 const mocks = vi.hoisted(() => ({
@@ -50,7 +50,7 @@ function routeDb() {
   models.User.first.mockImplementation(authorization.user);
   dbFake.execute.mockImplementation(async ({ sql, values }) => authorization.lock(sql, ...values));
 }
-vi.mock("../service", () => ({ getEscala: mocks.get, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck }));
+vi.mock("../workspace/service", () => ({ getEscala: mocks.get, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck }));
 vi.mock("./solver-transport", async original => ({
   ...(await original<typeof import("./solver-transport")>()),
   solverCapability: () => "private-capability",
@@ -240,7 +240,7 @@ async function completionAuthorization() {
     createdAt: new Date("2026-11-20T12:00:00.000Z"),
     approvedPolicyVersionId: approval.id,
   }));
-  const actual = await vi.importActual<typeof import("../service")>("../service");
+  const actual = await vi.importActual<typeof import("../workspace/service")>("../workspace/service");
   mocks.recheck.mockImplementation(async (currentActor: EscalaActor, id: string, expectedRevision: number) => {
     expect(row.state).toBe("COMPLETED");
     return actual.recheckEscalaGeneration(currentActor, id, expectedRevision);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace/workspace-model";
 import { dbFake, sqlError } from "@/test/db-fake";
-import { buildEscalaApprovedPolicy } from "../approved-policy";
+import { buildEscalaApprovedPolicy } from "../policy/approved-policy";
 import type { EscalaEmployee, EscalaShift } from "../types";
 import { applyCatalogMaintenance, getTurnoCatalogSeal, previewCatalogMaintenance, readShiftCodeUsage } from "./catalog-maintenance";
 

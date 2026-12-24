@@ -1,15 +1,15 @@
 "use client";
 
-import { customExpiryReminder } from "@/lib/escalas/reference-notices";
+import { customExpiryReminder } from "@/lib/escalas/hours/reference-notices";
 import { memo, useMemo, useRef, useState } from "react";
-import { buildEscalaDiagnostics } from "@/lib/escalas/diagnostics";
-import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
+import { buildEscalaDiagnostics } from "@/lib/escalas/presentation/diagnostics";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import { LeadershipSummary } from "../team/leadership-summary";
 import { RestDistributionSummary, type RestDistributionSearch } from "../roster/rest-distribution-summary";
 import { buildReviewRows } from "./review-model";
 import { ReviewList, type ResolveReview } from "./review-list";
 import styles from "../escalas.module.css";
-import { sortEmployees } from "@/lib/escalas/order";
+import { sortEmployees } from "@/lib/escalas/presentation/order";
 import type { EscalaAssignment, EscalaInput, EscalaSolveResult, EscalaValidation } from "@/lib/escalas/types";
 import { buttonClass, panelClass, primaryClass } from "../controls";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "../shared/view-activity";

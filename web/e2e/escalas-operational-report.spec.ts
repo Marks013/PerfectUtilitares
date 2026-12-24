@@ -90,7 +90,7 @@ test("the coverage map sends all, several or one sector for the same day", async
   }));
   input.assignments = input.employees.map(({ id }) => ({ employeeId: id, date, kind: "WORK", shiftId }));
   const headers = { origin: new URL(page.url()).origin };
-  const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+  const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201);
   const workspace: EscalaWorkspace = await created.json();
 
@@ -148,7 +148,7 @@ for (const mode of ["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const) {
     input.employees = [{ ...newEmployee(40, input.shifts.map(shift => shift.id)), id: "person", registration: "0001", name: "Жanna de teste", sector: "Loja", role: "Repositor", activeFrom: "2020-01-01" }];
     input.assignments = [{ employeeId: "person", date: "2026-11-05", kind: "ABSENCE", locked: true }, { employeeId: "person", date: "2026-11-15", kind: "HOLIDAY", locked: true }];
     const headers = { origin: new URL(page.url()).origin };
-    const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+    const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
     expect(created.status()).toBe(201);
     const workspace: EscalaWorkspace = await created.json();
     try {
@@ -207,7 +207,7 @@ test("missing saved references keep their 409 and show the reference guidance", 
   input.generationMode = "HOURS_ONLY";
   input.employees = [{ ...newEmployee(40, []), id: "person", registration: "0001", name: "Pessoa de teste", sector: "Loja", role: "Repositor", activeFrom: "2020-01-01" }];
   const headers = { origin: new URL(page.url()).origin };
-  const created = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+  const created = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
   expect(created.status()).toBe(201); const workspace: EscalaWorkspace = await created.json();
   try {
     await page.goto("/escala"); await selectEscalasWorkspace(page, workspace);
@@ -236,7 +236,7 @@ test("a delayed PDF from the previous workspace never starts a download", async 
       const input = newInput(prefix + Date.now().toString().slice(-7), "Filial sintética", "2026-11", 40);
       input.generationMode = "HOURS_ONLY";
       input.employees = [{ ...newEmployee(40, input.shifts.map(shift => shift.id)), id: "person", registration: "0001", name: "Жanna de teste", sector: "Loja", role: "Repositor", activeFrom: "2020-01-01" }];
-      const response = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
+      const response = await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } });
       expect(response.status()).toBe(201); workspaces.push(await response.json());
     }
     await page.goto("/escala"); await selectEscalasWorkspace(page, workspaces[0]);

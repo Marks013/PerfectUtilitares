@@ -1,6 +1,6 @@
 "use client";
 
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { exceedsShiftWorkBlock, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { Check } from "../controls";

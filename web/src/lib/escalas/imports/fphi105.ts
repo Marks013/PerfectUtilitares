@@ -1,7 +1,7 @@
 import { parse } from "csv-parse/sync";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { EscalaError } from "../errors";
-import { isPayrollPeriod } from "../planning-calendar";
+import { isPayrollPeriod } from "../calendar/planning-calendar";
 import type { EscalaAssignment } from "../types";
 
 export type AbsenceImportOptions = {
@@ -366,7 +366,7 @@ export function previewFphi105Import(buffer: Buffer, options: AbsenceImportOptio
   return result;
 }
 
-export { mergeAbsenceAssignments } from "../absence-merge";
+export { mergeAbsenceAssignments } from "../roster/absence-merge";
 
 /** Rows left out of a partly valid file, to be shown in the preview. The parser's own issues come first. */
 export function fphi105IgnoredRows(report: Pick<Fphi105Report, "issues" | "unrecognizedRows">) {

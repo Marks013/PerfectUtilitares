@@ -4,14 +4,14 @@ import { EscalaError, requireEscalaCapability } from "@/lib/escalas/access/acces
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
-import { getEscalaForOperationalReport } from "@/lib/escalas/service";
+import { getEscalaForOperationalReport } from "@/lib/escalas/workspace/service";
 import { buildOperationalReport, operationalReportContext } from "@/lib/escalas/reports/operational-report";
 import { exportOperationalReportPdf } from "@/lib/escalas/reports/operational-report-pdf";
-import { validateHoursReferences } from "@/lib/escalas/hours-reference";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { validateHoursReferences } from "@/lib/escalas/hours/hours-reference";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { checkWorkforceReady } from "@/lib/escalas/workforce/global-workforce-binding";
 import { operationalReportFilename, parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/reports/operational-report-contracts";
-import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
+import { isPayrollPeriod } from "@/lib/escalas/calendar/planning-calendar";
 import { logEscalaFailure } from "../failure-log";
 import { escalaFailure } from "../http";
 

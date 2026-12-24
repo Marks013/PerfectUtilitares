@@ -13,7 +13,7 @@ vi.mock("@/lib/system/resource-capacity", async original => ({
   ...(await original<typeof import("@/lib/system/resource-capacity")>()),
   assertResourceCapacity: vi.fn(),
 }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: state.getEscala }));
+vi.mock("@/lib/escalas/workspace/service", () => ({ getEscala: state.getEscala }));
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };

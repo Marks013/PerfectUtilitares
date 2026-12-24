@@ -1,7 +1,7 @@
 import { EscalaSolverError } from "./solver-errors";
 import { requestSolver } from "./solver-transport";
 import type { EscalaInput } from "../types";
-import { operationalClosedHolidayDates } from "../calendar";
+import { operationalClosedHolidayDates } from "../calendar/calendar";
 import { workerAssignments, type Assignment } from "./solver-assignments";
 import type { SolverContext } from "./solver-context";
 

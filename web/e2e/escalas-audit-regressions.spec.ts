@@ -30,7 +30,7 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
   try { await loginAsAdmin(page); } catch { throw new Error("Administrative browser authentication failed; credentials omitted"); }
   const origin = new URL(page.url()).origin;
   const headers = { origin };
-  const command = (data: unknown) => page.request.post("/api/escalas", { headers, data });
+  const command = (data: unknown) => page.request.post("/api/escalas/criacao", { headers, data });
   try {
     const created = await command({ action: "CREATE", input: draft(branch) });
     expect(created.status()).toBe(201);
@@ -77,7 +77,7 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     await expect(preserve).toBeVisible();
     await expect(preserve).not.toBeChecked();
     await preserve.check();
-    const saving = page.waitForResponse(response => response.url().endsWith("/api/escalas") && response.request().method() === "POST" && response.request().postDataJSON()?.action === "SAVE");
+    const saving = page.waitForResponse(response => response.url().endsWith("/api/escalas/rascunho") && response.request().method() === "POST" && response.request().postDataJSON()?.action === "SAVE");
     await page.getByRole("button", { name: "Confirmar alteração", exact: true }).click();
     await expect(confirmation).not.toBeChecked();
     const saved = await saving; expect(saved.status()).toBe(200);
@@ -91,14 +91,14 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     await expect(confirmation).not.toBeChecked(); await expect(approval).toBeDisabled();
 
     await openEscalasArea(page, "generate");
-    const calculating = page.waitForResponse(response => response.url().endsWith("/api/escalas") && response.request().method() === "POST" && response.request().postDataJSON()?.action === "GENERATE", { timeout: 60_000 });
+    const calculating = page.waitForResponse(response => response.url().endsWith("/api/escalas/geracao") && response.request().method() === "POST" && response.request().postDataJSON()?.action === "GENERATE", { timeout: 60_000 });
     await page.getByRole("button", { name: "Gerar nova proposta", exact: true }).click();
     const generated = await calculating; expect(generated.status()).toBe(200);
     const proposal = await generated.json();
     expect(["OPTIMAL", "FEASIBLE"]).toContain(proposal.result.status);
     expect(proposal.result.assignments.filter((day: { employeeId: string }) => day.employeeId === "audit-disabled")).toEqual([{ employeeId: "audit-disabled", date: "2026-11-03", kind: "ABSENCE" }]);
     expect(proposal.result.assignments.some((day: { employeeId: string; date: string; kind: string }) => day.employeeId !== "audit-disabled" && day.date === "2026-11-07" && day.kind === "WORK")).toBe(true);
-    const applying = page.waitForResponse(response => response.url().endsWith("/api/escalas") && response.request().method() === "POST" && response.request().postDataJSON()?.action === "APPLY_PROPOSAL");
+    const applying = page.waitForResponse(response => response.url().endsWith("/api/escalas/rascunho") && response.request().method() === "POST" && response.request().postDataJSON()?.action === "APPLY_PROPOSAL");
     await page.getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
     const applied = await applying; expect(applied.status()).toBe(200);
     const final: EscalaWorkspace = await applied.json(); owned.revision = final.revision;

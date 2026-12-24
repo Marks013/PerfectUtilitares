@@ -2,9 +2,9 @@ import { EscalaSolverError } from "./solver-errors";
 import { escalaInputSchema } from "../schema";
 import { dateRange } from "../dates";
 import { preservesWorkbookHistory } from "../generation/generation-references";
-import { hasPreparedReducedClock } from "../reduced-clock";
+import { hasPreparedReducedClock } from "../hours/reduced-clock";
 import type { logSolverRejection } from "./solver-diagnostics";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 
 import { manualAssignmentIssues } from "../shift-catalog/manual-override";
 import { assignmentKey } from "./solver-assignments";

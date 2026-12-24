@@ -1,7 +1,7 @@
-import { hasNoClock, withoutDatedClocks } from "@/lib/escalas/clock-control";
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { hasNoClock, withoutDatedClocks } from "@/lib/escalas/hours/clock-control";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { escalaEmployeeSchema } from "@/lib/escalas/schema";
-import { currentLeadership } from "@/lib/escalas/leadership";
+import { currentLeadership } from "@/lib/escalas/roster/leadership";
 import type { EscalaEmployee } from "@/lib/escalas/types";
 
 /** Keep server schema rules and editor-only required fields in one submission path. */

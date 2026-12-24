@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { addDays } from "@/lib/escalas/dates";
-import type { EscalaJourneyChoice } from "@/lib/escalas/journey";
+import type { EscalaJourneyChoice } from "@/lib/escalas/hours/journey";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "../absences/absence-date-fields";
 import { AbsenceReasonField } from "../absences/absence-reason-field";

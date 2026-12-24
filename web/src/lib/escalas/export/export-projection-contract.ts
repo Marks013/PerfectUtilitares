@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 
 /** Change whenever projection rules or the meaning of a cache identity change. */
 export const ESCALA_EXPORT_PROJECTION_CONTRACT_VERSION = 3;

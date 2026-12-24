@@ -1,11 +1,11 @@
 import type { DatabaseExecutor } from "@/lib/db";
 import { z } from "zod";
-import { canonicalBranchCode } from "../branch-code";
+import { canonicalBranchCode } from "../branch/branch-code";
 import { isDate } from "../dates";
 import { EscalaError } from "../errors";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import { materializeEscalaWorkforceDraft, type WorkforceProjectionOptions } from "./global-workforce-projection";
-import { stableEscalaJson } from "../operational-input-policy";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import type { EscalaInput } from "../types";
 
 const revision = z.number().int().min(1).max(2_147_483_647);

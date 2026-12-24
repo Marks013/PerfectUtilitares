@@ -37,7 +37,7 @@ test("private FPRE136 and FPHI105 preserve independently checked absence dates t
   await page.getByLabel("Código da filial", { exact: true }).fill("02");
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Validação privada de férias");
   await fillPlanningCreationMonth(page, "2026-11");
-  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE_MONTH");
+  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/criacao") && response.request().postDataJSON()?.action === "CREATE_MONTH");
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const created: EscalaWorkspace = await (await creating).json();
   disposableId = created.id;
@@ -79,7 +79,7 @@ test("private FPRE136 and FPHI105 preserve independently checked absence dates t
   expect(preview.impact.absences.added.every(item => Object.keys(item).every(key => ["employeeId", "registration", "date"].includes(key)))).toBe(true);
   await applyReplacement(page, absence.panel, "ABSENCES");
   await page.locator('button[aria-controls="escala-area-generate"]').click();
-  const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
+  const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
   await page.getByRole("button", { name: /^(Gerar escala e horários|Gerar nova proposta)$/ }).click();
   const generatedResponse = await generating;
   expect(generatedResponse.status()).toBe(200);
@@ -94,7 +94,7 @@ test("private FPRE136 and FPHI105 preserve independently checked absence dates t
   expect(proposal.employees.filter(person => person.planningEnabled === false).map(person => person.id).sort()).toEqual([...learnerIds].sort());
   expect(proposal.assignments.filter(item => learnerIds.has(item.employeeId)).every(item => item.kind === "ABSENCE" || item.locked)).toBe(true);
   expect(generated.validation.issues.some((issue: { code: string }) => issue.code === "PARTIAL_WEEK_PENDING")).toBe(false);
-  const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL");
+  const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL");
   await page.getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   expect((await saving).status()).toBe(200);
@@ -166,7 +166,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
     { employeeId: "b", date: input.startDate, kind: "ABSENCE", locked: true },
     { employeeId: "b", date: input.endDate, kind: "ABSENCE", locked: true },
   ];
-  const createdResponse = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "CREATE", input } });
+  const createdResponse = await page.request.post("/api/escalas/criacao", { headers: { origin }, data: { action: "CREATE", input } });
   const createBody = await createdResponse.json();
   const createCode = typeof createBody?.error?.code === "string" && /^[A-Z_]+$/.test(createBody.error.code) ? createBody.error.code : "UNCLASSIFIED";
   expect(createdResponse.status(), `CREATE public code: ${createCode}`).toBe(201);
@@ -213,7 +213,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
     expect(downloadedDraft.equals(exportedDraft), "O PDF baixado deve reproduzir a resposta do rascunho salvo.").toBe(true);
   } finally { await draftDownload.delete(); }
   await page.locator('button[aria-controls="escala-area-generate"]').click();
-  const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
+  const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/geracao") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
   await page.getByRole("button", { name: "Gerar nova proposta", exact: true }).click();
   const generatedResponse = await generating;
   const generated = await generatedResponse.json();
@@ -226,7 +226,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
   const absent = new Set(proposal.assignments.filter(item => item.kind === "ABSENCE").map(item => item.employeeId + ":" + item.date));
   expect(expected.every(key => absent.has(key))).toBe(true);
   expect(proposal.assignments).toEqual(expect.arrayContaining(input.assignments));
-  const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL");
+  const saving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas/rascunho") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL");
   await page.getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   expect((await saving).status()).toBe(200);

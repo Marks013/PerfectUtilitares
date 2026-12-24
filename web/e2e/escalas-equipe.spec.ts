@@ -4,6 +4,7 @@ import { loginAsAdmin } from "./admin-session";
 import { ensureSyntheticFpre136Clock, removeOwnedWorkspace, responseWorkspace } from "./escalas-access-fixtures";
 import { discardOpeningPreview, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace/workspace-model";
+import { escalaCommandUrl } from "../src/lib/escalas/workspace/command-url";
 
 const workforce = "/api/escalas/workforce";
 
@@ -45,7 +46,7 @@ test("base person forms create, correct, keep typed values on refusal, register 
   const branch = "77", seeded = `77${stamp}`, registration = `78${stamp}`;
   const headers = await seedBase(page, branch, seeded);
   const input = newInput(branch, `Filial equipe ${stamp}`, "2026-12", 42);
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   const written = () => page.waitForResponse(response => response.request().method() === "POST"
     && new URL(response.url()).pathname === workforce);
   try {
@@ -167,11 +168,11 @@ test("employee editor validates a new person, saves exactly what was chosen and 
   const input = newInput(`E2E-EDITOR-${Date.now().toString(36)}`, "Editor sintético", "2026-12", 42);
   input.employees = [{ ...newEmployee(42, input.shifts[0].id), id: "editor-person", registration: "E-1",
     name: "Pessoa sintética do editor", sector: "Loja", role: "Função", activeFrom: "2020-01-01", sex: "F" }];
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   const read = async () => responseWorkspace(await page.request.get(`/api/escalas?id=${workspace.id}`));
   const saves: unknown[] = [];
   page.on("request", request => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/escalas" && request.postDataJSON()?.action === "SAVE") {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/escalas/rascunho" && request.postDataJSON()?.action === "SAVE") {
       saves.push(request.postDataJSON());
     }
   });
@@ -239,9 +240,9 @@ test("manual absences and approved enrollment keep their answers in the draft", 
     selectedSeedAssignments: [], regimeModelSelections: [{ id: "regime-model-person", label: "Regime do caixa", employeeId: "model-person" }] } });
   expect(approval.status()).toBe(201);
   const { policy } = await approval.json() as { policy: { id: string } };
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE_APPROVED", approvedPolicyVersionId: policy.id } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE_APPROVED", approvedPolicyVersionId: policy.id } }), 201);
   const action = (name: string) => page.waitForResponse(response => response.request().method() === "POST"
-    && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === name);
+    && new URL(response.url()).pathname === escalaCommandUrl(name) && response.request().postDataJSON()?.action === name);
   try {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);

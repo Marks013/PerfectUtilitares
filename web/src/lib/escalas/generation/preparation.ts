@@ -1,9 +1,9 @@
-import { civilNightWorkMinutes, preparedShiftSignature } from "../shift-measures";
+import { civilNightWorkMinutes, preparedShiftSignature } from "../hours/shift-measures";
 import { addDays } from "../dates";
 import { proposeAutomaticCoverage } from "./automatic-coverage";
 import { effectiveWeeklyHours, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "../validation/labor-rules";
-import { fitProposalToClosing, fitsStoreClosing, storeClosingMinutes } from "../store-hours";
-import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "../eligibility";
+import { fitProposalToClosing, fitsStoreClosing, storeClosingMinutes } from "../hours/store-hours";
+import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "../roster/eligibility";
 import { fpre136ClockPolicy } from "../imports/fpre136-clock-policy";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek, withFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { FIXED_WEEKEND_STANDARD_MARKS, usesEntryOnlyClockProfile, usesFixedWeekendStandardClock } from "../rest/rest-configuration";
@@ -12,7 +12,7 @@ import { selectMonthlyClockReferences, type MonthlyClockChoice } from "../monthl
 import { manualCatalogShift, materializeManualShiftOverrides } from "../shift-catalog/manual-override";
 import { exceedsShiftWorkBlock, MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "../shift-catalog/domain";
 import { workforceClock } from "../workforce/workforce-clock";
-import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
+import { paidMinutes, reducedClockMinutes } from "../hours/reduced-clock";
 import { EscalaError } from "../errors";
 
 export { preparedShiftSignature };

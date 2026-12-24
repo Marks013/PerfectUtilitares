@@ -1,15 +1,15 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { db, type ModelFields, type Transaction } from "@/lib/db";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability, requireEscalaPermission } from "../access/access";
-import { loadEscalaApproval } from "../approved-policy-service";
+import { loadEscalaApproval } from "../policy/approved-policy-service";
 import { EscalaError } from "../errors";
 import { checkWorkforceWrite } from "../workforce/global-workforce-binding";
 import { compareMunicipalHolidayDraft, planMunicipalHolidayDraft } from "./municipal-holiday-draft";
 import { withMunicipalHolidays } from "./municipal-holiday-projection.server";
-import { stableEscalaJson } from "../operational-input-policy";
-import { assertTrainingWritable, planningContext } from "../planning-context.server";
+import { stableEscalaJson } from "../policy/operational-input-policy";
+import { assertTrainingWritable, planningContext } from "../workspace/planning-context.server";
 import { escalaInputSchema } from "../schema";
-import { getEscala } from "../service";
+import { getEscala } from "../workspace/service";
 import { validateSavedEscala } from "../validation/validation";
 import { assertTrainingDraftUnchanged } from "../training/training-draft-guard";
 

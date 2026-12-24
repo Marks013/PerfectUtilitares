@@ -30,7 +30,7 @@ async function createDraft(page: Page, prefix: string, assignments: [person: num
     ...assignments.map(([person, date, kind]) => ({ employeeId: `dia-${person}`, date: day(date), kind,
       ...(kind === "WORK" ? { shiftId: input.shifts[0].id } : {}), locked: false })),
   ];
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } }), 201);
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao", { headers, data: { action: "CREATE", input } }), 201);
   await page.goto("/escala");
   await selectEscalasWorkspace(page, workspace);
   await discardOpeningPreview(page);

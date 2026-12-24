@@ -2,7 +2,7 @@ import { and, db } from "@/lib/db";
 import { EscalaError, type EscalaActor } from "../access/access";
 import { fixedRestChanges } from "./fixed-rest-summary";
 import { escalaInputSchema } from "../schema";
-import { getEscala } from "../service";
+import { getEscala } from "../workspace/service";
 
 /**
  * Informational comparison for the publication panel: fixed rest and holiday rest of this planning against the

@@ -10,7 +10,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { db, type Transaction } from "@/lib/db";
 import type { EscalaActor } from "@/lib/escalas/access/access";
-import { administerEscalaApproval } from "@/lib/escalas/approved-policy-service";
+import { administerEscalaApproval } from "@/lib/escalas/policy/approved-policy-service";
 import {
   addEscalaEmployee,
   changeEscalaAbsence,
@@ -20,7 +20,7 @@ import {
   removeEscalaEmployee,
   upgradeEscalaCalendar,
   validateEscalaOperational,
-} from "@/lib/escalas/service";
+} from "@/lib/escalas/workspace/service";
 import type { EscalaInput } from "@/lib/escalas/types";
 import {
   persistWorkbookWorkforceAbsences,

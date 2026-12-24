@@ -1,7 +1,7 @@
-import { publishedPlanningContext } from "../continuity";
+import { publishedPlanningContext } from "../calendar/continuity";
 import { dateRange, escalaDuration } from "../dates";
 import { effectiveWeeklyMinutes } from "../validation/labor-rules";
-import { planningWeekEnd, planningWeekStart } from "../planning-calendar";
+import { planningWeekEnd, planningWeekStart } from "../calendar/planning-calendar";
 import type { EscalaInput, EscalaIssue } from "../types";
 
 /** The normal December model does not debit shared technical days at competence edges. */

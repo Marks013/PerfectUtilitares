@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { newLegacyInput } from "../legacy-calendar-test-fixture";
+import { newLegacyInput } from "../calendar/legacy-calendar-test-fixture";
 import { requestSolver } from "./solver-transport";
 
 vi.mock("node:fs", async original => ({

@@ -1,7 +1,7 @@
 import { restoreSaturdayClocks } from "../rest/saturday-clock";
-import { generationScenarioBasis } from "../hours-reference";
+import { generationScenarioBasis } from "../hours/hours-reference";
 import { isLegacyWorkbookDate } from "../validation/labor-rules";
-import { isDecember2026Cutover, isPayrollPeriod } from "../planning-calendar";
+import { isDecember2026Cutover, isPayrollPeriod } from "../calendar/planning-calendar";
 import { clearImportedLegacyPrefix, type WorkbookClockOptions } from "./schedule-workbook-planning-rules";
 import { collectRowError, workbookIssuesError, type WorkbookIssue } from "./schedule-workbook-errors";
 import { markingKey } from "../shift-catalog/domain";

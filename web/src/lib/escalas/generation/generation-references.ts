@@ -1,14 +1,14 @@
-import { civilNightWorkMinutes, preparedShiftSignature } from "../shift-measures";
+import { civilNightWorkMinutes, preparedShiftSignature } from "../hours/shift-measures";
 import { stableEscalaJson } from "../stable-json";
-import { assignmentKey } from "../assignment-key";
+import { assignmentKey } from "../roster/assignment-key";
 import { workbookHistoryDates } from "../dates";
-import { isEscalaPlanningParticipant } from "../eligibility";
+import { isEscalaPlanningParticipant } from "../roster/eligibility";
 import { fpre136ClockPolicy } from "../imports/fpre136-clock-policy";
 import { manualAssignmentIssues, manualShiftAt } from "../shift-catalog/manual-override";
 import { exceedsShiftWorkBlock } from "../shift-catalog/domain";
-import { isPreservedImportedPartialClock, paidMinutes, reducedClockMinutes } from "../reduced-clock";
+import { isPreservedImportedPartialClock, paidMinutes, reducedClockMinutes } from "../hours/reduced-clock";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "../types";
-export { paidMinutes } from "../reduced-clock";
+export { paidMinutes } from "../hours/reduced-clock";
 
 export function preservesWorkbookHistory(previous: EscalaInput, assignments: EscalaInput["assignments"]): boolean {
   const history = workbookHistoryDates(previous);

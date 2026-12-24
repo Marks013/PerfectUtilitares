@@ -1,6 +1,6 @@
 import { dateRange } from "../dates";
-import { generationScenarioBasis, matchesGenerationScenarioBasis } from "../hours-reference";
-import { stableEscalaJson } from "../operational-input-policy";
+import { generationScenarioBasis, matchesGenerationScenarioBasis } from "../hours/hours-reference";
+import { stableEscalaJson } from "../policy/operational-input-policy";
 import { escalaInputSchema } from "../schema";
 import type { TrainingDraft } from "./training-draft-plan";
 import type { TrainingPreviewCommand } from "./training-preview";

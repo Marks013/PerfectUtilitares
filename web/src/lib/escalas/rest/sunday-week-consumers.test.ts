@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coverageBasis, proposeAutomaticCoverage } from "../generation/automatic-coverage";
-import { fixedBoundaryReservations } from "../boundary";
+import { fixedBoundaryReservations } from "../calendar/boundary";
 import { addDays, dateRange } from "../dates";
 import { findGenerationConflicts } from "../generation/generation-conflicts";
 import { effectiveWeeklyHours, effectiveWeeklyMinutes, transitionWeeks, usesMixed42Week } from "../validation/labor-rules";

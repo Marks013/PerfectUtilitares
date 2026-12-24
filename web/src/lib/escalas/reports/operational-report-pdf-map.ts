@@ -1,5 +1,5 @@
 import { rgb } from "pdf-lib";
-import { escalaDuration } from "../presentation";
+import { escalaDuration } from "../presentation/presentation";
 import type { OperationalCoverageMap } from "../staffing/operational-coverage-map";
 import type { OperationalPresenceRow } from "./operational-report";
 import type { ReportCanvas } from "./operational-report-pdf-canvas";

@@ -1,5 +1,5 @@
 import { absoluteMinute, addDays, dateRange, dayOfWeek, visibleDates, weekStart } from "../dates";
-import { keepsPriorityLeader } from "../movement";
+import { keepsPriorityLeader } from "../roster/movement";
 import { keepsSaturdayBalance } from "./saturday-balance";
 import { regularRestQuality } from "./rest-spacing";
 import { validateEmployee } from "../validation/validation-employee";

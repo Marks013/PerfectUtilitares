@@ -4,9 +4,9 @@ import type { EscalaActor } from "../access/access";
 import type { EscalaInput } from "../types";
 import { applyAdminImport, previewAdminImport } from "./import-sync";
 import { POST } from "@/app/api/escalas/import/route";
-import { saveEscala } from "../service";
-import { reopenEscalaPublication } from "../reopen-publication";
-import { buildEscalaApprovedPolicy } from "../approved-policy";
+import { saveEscala } from "../workspace/service";
+import { reopenEscalaPublication } from "../workspace/reopen-publication";
+import { buildEscalaApprovedPolicy } from "../policy/approved-policy";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "./import-sync-contracts";
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),

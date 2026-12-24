@@ -1,7 +1,7 @@
 import { and, or, type Transaction } from "@/lib/db";
 import { jsonPathArrayContains } from "@/lib/db-sql";
 import { addDays, visibleDates } from "../dates";
-import { operationalEscalaInput } from "../eligibility";
+import { operationalEscalaInput } from "../roster/eligibility";
 import { EscalaError } from "../errors";
 import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { escalaInputSchema } from "../schema";

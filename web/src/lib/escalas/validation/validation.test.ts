@@ -1,5 +1,5 @@
 import { vi, describe, expect, it } from "vitest";
-import { assertHolidayLocks } from "../calendar";
+import { assertHolidayLocks } from "../calendar/calendar";
 import { addDays, dateRange, dayOfWeek } from "../dates";
 import { escalaInputSchema } from "../schema";
 import type { EscalaAssignment, EscalaInput, WeeklyHours } from "../types";

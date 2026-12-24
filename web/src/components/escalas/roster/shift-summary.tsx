@@ -1,8 +1,8 @@
 "use client";
 
-import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { operationalDates } from "@/lib/escalas/dates";
-import { escalaDuration, escalaShiftCodes } from "@/lib/escalas/presentation";
+import { escalaDuration, escalaShiftCodes } from "@/lib/escalas/presentation/presentation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
 import { buttonClass } from "../controls";
 import styles from "../escalas.module.css";

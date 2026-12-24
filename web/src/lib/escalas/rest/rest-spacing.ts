@@ -1,4 +1,4 @@
-import { assignmentKey } from "../assignment-key";
+import { assignmentKey } from "../roster/assignment-key";
 import { addDays, dayOfWeek, weekStart } from "../dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "../types";
 import { decemberWorkbookRotationStart } from "../validation/labor-rules";

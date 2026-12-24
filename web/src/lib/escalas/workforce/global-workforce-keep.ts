@@ -1,7 +1,7 @@
 import { db, type ModelFields } from "@/lib/db";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access/access";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
-import { getEscalaForRead } from "../service";
+import { getEscalaForRead } from "../workspace/service";
 
 const emptyState = (baseRevision: number) => ({ baseRevision, managedAbsenceKeys: [], managedEmploymentEnds: [] });
 
