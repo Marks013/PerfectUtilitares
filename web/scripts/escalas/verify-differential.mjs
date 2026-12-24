@@ -13,7 +13,7 @@ import { createSolverContext } from "../../src/lib/escalas/solver/solver-context
 import { restoreProcessorAssignments, verifyProcessorResult } from "../../src/lib/escalas/solver/solver-response-checks.ts";
 import { validateEscalaProposal } from "../../src/lib/escalas/validation/validation.ts";
 import { hasBlockingDecemberHolidayRest } from "../../src/lib/escalas/holidays/holiday-rest.ts";
-import { matchesHoursOnlyAssignments } from "../../src/lib/escalas/hours-reference.ts";
+import { matchesHoursOnlyAssignments } from "../../src/lib/escalas/hours/hours-reference.ts";
 import { matchesRestOnlyReferences } from "../../src/lib/escalas/generation/generation-references.ts";
 import { compareRoster, createTally, summarize, uncovered } from "./differential-rules.mjs";
 
