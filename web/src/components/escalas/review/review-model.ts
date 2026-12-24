@@ -1,3 +1,4 @@
+import { escapeHtml } from "@/lib/email/html";
 import type { EscalaDiagnosticNotice } from "@/lib/escalas/diagnostics";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { sortEmployees } from "@/lib/escalas/order";
@@ -129,7 +130,6 @@ export function listText(rows: readonly ReviewRow[], grouping: ReviewGrouping) {
 }
 
 const HEADINGS = ["Matrícula", "Nome", "Setor", "Cargo", "Datas", "Problema", "Detalhe"];
-const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Colunas para planilha. O HTML marca as células como texto para o Excel manter os zeros da matrícula. */
 export function listTable(rows: readonly ReviewRow[]) {

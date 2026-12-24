@@ -4,6 +4,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Check, Loader2, Search, UserRound, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { formatCompleteCpf } from "@/lib/tax-id";
 import { isValidUnimedBeneficiaryQuery } from "@/lib/unimed/beneficiary-search-query";
 
 type UnimedResolvedPricing = {
@@ -132,9 +133,7 @@ export function beneficiarySearchOptions(query: string, referenceDate?: string) 
 
 function formatCpfForDisplay(value: string | null) {
   if (!value) return "CPF não informado";
-  const digits = value.replace(/\D/g, "").slice(0, 11);
-  if (digits.length !== 11) return value;
-  return digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  return formatCompleteCpf(value.replace(/\D/g, "").slice(0, 11)) ?? value;
 }
 
 export function UnimedBeneficiarySearch({
