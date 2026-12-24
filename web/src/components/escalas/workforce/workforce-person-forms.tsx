@@ -131,15 +131,6 @@ export function PersonForm({
             )}
           </Field>
         )}
-        {!current && (
-          <Field label="Jornada">
-            {id => (
-              <select id={id} name="journey" className={controlClass} defaultValue="42H" disabled={disabled}>
-                <JourneyOptions />
-              </select>
-            )}
-          </Field>
-        )}
       </div>
       <div className={styles.actions}>
         <button type="submit" className={primaryClass} disabled={disabled}>
