@@ -309,7 +309,8 @@ test("Recortar: campos, teclado, arraste e troca de página mantêm a área de c
   await expect.poll(async () => Math.round(Number(await margin("Superior").inputValue()) / 5)).toBe(5);
 
   await page.getByRole("button", { name: "Selecionar página 1: duas.pdf" }).click();
-  expect(await values()).toEqual(["0", "0", "0", "0"]);
+  // Os campos só acompanham a página escolhida no efeito seguinte ao clique: esperar em vez de ler de imediato.
+  await expect.poll(values).toEqual(["0", "0", "0", "0"]);
   await margin("Inferior").fill("30");
   await page.getByRole("button", { name: "Aplicar nas selecionadas" }).click();
   await expect(footer(page)).toHaveText("Alterações salvas");
