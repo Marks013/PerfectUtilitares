@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
 import type { buildEscalaSchedule, EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaAssignment, EscalaEmployee } from "@/lib/escalas/types";
-import { buttonClass } from "../controls";
 import hoursStyles from "./hours-table.module.css";
 import tableStyles from "./roster-table.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
@@ -12,6 +11,7 @@ import { displayDate } from "../workspace/workspace-model";
 import type { RosterDay } from "./roster-model";
 import type { RosterProps, TrainingDays } from "./roster-types";
 import type { RosterHolidayWork } from "./use-roster-holiday-work";
+import { Button } from "@/components/ui/button";
 
 export function RosterHoursTable({
   mode,
@@ -118,11 +118,7 @@ export function RosterHoursTable({
                           <div className={layoutStyles.mainActions}>
                             {scheduleAction(employee, currentDate)}
                             {(!unavailable || holiday || holidayRest) && (
-                              <button
-                                type="button"
-                                className={buttonClass}
-                                onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}
-                              >
+                              <Button type="button" onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
                                 {holidayRest
                                   ? "Conferir feriado e exceção de folga"
                                   : holiday
@@ -132,12 +128,12 @@ export function RosterHoursTable({
                                   {" "}
                                   · {employee.name}, {displayDate(currentDate)}
                                 </span>
-                              </button>
+                              </Button>
                             )}
                             {hoursOnly && !disabled && onReviewEmployee && !scheduleStart(employee, currentDate) && (
-                              <button type="button" className={buttonClass} onClick={() => onReviewEmployee(employee.id)}>
+                              <Button type="button" onClick={() => onReviewEmployee(employee.id)}>
                                 Conferir horários do colaborador
-                              </button>
+                              </Button>
                             )}
                           </div>
                         )}

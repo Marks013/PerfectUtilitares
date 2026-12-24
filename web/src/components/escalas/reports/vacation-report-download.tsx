@@ -3,11 +3,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { downloadBlob } from "../../download-blob";
-import { buttonClass, panelClass } from "../controls";
+import { panelClass } from "../controls";
 import reportsStyles from "./reports.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { responseMessage } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 type VacationReportContext = {
   workspace: EscalaWorkspace;
@@ -110,16 +111,15 @@ export function VacationReportDownload(report: VacationReportContext) {
             da equipe.
           </p>
         </div>
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           disabled={disabled}
           onClick={() => {
             if (!disabled) void download();
           }}
         >
           {exporting ? "Preparando PDF da equipe…" : "Baixar PDF da equipe"}
-        </button>
+        </Button>
       </div>
       {report.blockedReason && (
         <p role="status" className={textStyles.muted}>

@@ -1,10 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { buttonClass, primaryClass } from "../controls";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 type Props = {
   /** Linhas com problema que a conferência encontrou. Sem linhas, não há o que importar parcialmente. */
@@ -27,13 +27,13 @@ export function WorkbookPartialChoice({ problemLines, partial, disabled, onParti
       </p>
       <div className={layoutStyles.actions}>
         {offer && (
-          <button type="button" className={primaryClass} disabled={disabled} onClick={onPartial}>
+          <Button type="button" variant="primary" disabled={disabled} onClick={onPartial}>
             Importar só as linhas corretas
-          </button>
+          </Button>
         )}
-        <button type="button" className={buttonClass} disabled={disabled} onClick={onCancel}>
+        <Button type="button" disabled={disabled} onClick={onCancel}>
           Cancelar importação
-        </button>
+        </Button>
       </div>
     </section>
   );

@@ -11,12 +11,13 @@ import { resolveEscalaPermissionScope } from "@/lib/escalas/access/permission-sc
 import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/access/permissions";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { accessRequest } from "../workspace/operational-client";
-import { buttonClass, Check, controlClass, Field, primaryClass } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import permissionsStyles from "../admin/permission-table.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 const NEW = "new";
 type OperatorCapability = (typeof ESCALA_OPERATOR_CAPABILITIES)[number];
@@ -196,9 +197,9 @@ function OperatorEditor({
             {error}
           </p>
         )}
-        <button className={primaryClass} disabled={busy || grantsDirty} type="submit">
+        <Button variant="primary" disabled={busy || grantsDirty} type="submit">
           {operator ? "Salvar nome e situação" : "Cadastrar operador e filiais"}
-        </button>
+        </Button>
       </form>
       <fieldset disabled={busy || profileDirty} className={layoutStyles.stackSmall}>
         <legend className={textStyles.sectionTitle}>Permissões por filial</legend>
@@ -227,14 +228,13 @@ function OperatorEditor({
                         )}
                       </Field>
                       <Check label="Vínculo ativo" checked={grant.active} onChange={value => change(index, () => ({ active: value }))} />
-                      <button
+                      <Button
                         type="button"
-                        className={buttonClass}
                         aria-label={`Retirar a filial ${branchName(grant, index)} desta seleção`}
                         onClick={() => setGrants(previous => previous.filter((_, at) => at !== index))}
                       >
                         Retirar
-                      </button>
+                      </Button>
                     </th>
                   ))}
                 </tr>
@@ -290,18 +290,17 @@ function OperatorEditor({
           </div>
         ))}
         <div className={layoutStyles.actions}>
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             disabled={grants.length >= 256}
             onClick={() => setGrants(previous => [...previous, { key: crypto.randomUUID(), branchCode: "", active: true, capabilities: [] }])}
           >
             Adicionar filial
-          </button>
+          </Button>
           {operator && version && (
-            <button
+            <Button
               type="button"
-              className={primaryClass}
+              variant="primary"
               onClick={() => {
                 if (grants.some(grant => !grant.branchCode.trim())) {
                   setError("Informe o código de cada filial antes de salvar.");
@@ -312,7 +311,7 @@ function OperatorEditor({
               }}
             >
               Salvar filiais e ações
-            </button>
+            </Button>
           )}
         </div>
       </fieldset>
@@ -425,15 +424,15 @@ function Administration() {
             Quem entra no Escalas e o que pode fazer em cada filial. A entrada por nome separa a navegação; não comprova identidade pessoal.
           </p>
         </div>
-        <button type="button" className={primaryClass} disabled={!view || busy} onClick={() => setSelected(NEW)}>
+        <Button type="button" variant="primary" disabled={!view || busy} onClick={() => setSelected(NEW)}>
           Novo operador
-        </button>
+        </Button>
       </header>
       {!open && feedback}
       <div className={layoutStyles.actions}>
-        <button type="button" className={buttonClass} disabled={busy} onClick={reload}>
+        <Button type="button" disabled={busy} onClick={reload}>
           Consultar acessos novamente
-        </button>
+        </Button>
       </div>
       {view && (
         <>
@@ -443,14 +442,13 @@ function Administration() {
             </p>
             <p className={textStyles.muted}>Mudar encerra as sessões dos operadores. O acesso da conta administrativa é preservado.</p>
             <div className={layoutStyles.actions}>
-              <button
+              <Button
                 type="button"
-                className={buttonClass}
                 disabled={busy}
                 onClick={() => send({ action: "SET_ACCESS_MODE", mode: scoped ? "ADMIN_ONLY" : "SCOPED", expectedVersion: view.policy.version })}
               >
                 {scoped ? "Restringir entrada à administração" : "Permitir entrada por nome nas filiais liberadas"}
-              </button>
+              </Button>
             </div>
           </div>
           {view.operators.length ? (
@@ -479,25 +477,23 @@ function Administration() {
                       <td>{item.active ? "Ativo" : "Inativo"}</td>
                       <td>
                         <div className={layoutStyles.actions}>
-                          <button
+                          <Button
                             type="button"
-                            className={buttonClass}
                             aria-haspopup="dialog"
                             aria-label={`Editar ${item.displayName}`}
                             disabled={busy}
                             onClick={() => setSelected(item.id)}
                           >
                             Editar
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
-                            className={buttonClass}
                             aria-label={`Encerrar sessões de ${item.displayName}`}
                             disabled={busy}
                             onClick={() => send({ action: "REVOKE_SESSIONS", operatorId: item.id, expectedPermissionVersion: item.permissionVersion })}
                           >
                             Encerrar sessões
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -516,9 +512,9 @@ function Administration() {
           {editingDirty && (
             <div className={layoutStyles.actions}>
               <p>Há alterações não salvas.</p>
-              <button type="button" className={buttonClass} disabled={busy} onClick={close}>
+              <Button type="button" disabled={busy} onClick={close}>
                 Descartar e fechar
-              </button>
+              </Button>
             </div>
           )}
           <OperatorEditor

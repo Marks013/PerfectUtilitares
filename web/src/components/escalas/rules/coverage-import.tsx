@@ -14,8 +14,9 @@ import {
   summarizeAutomaticCoverage,
 } from "@/lib/escalas/generation/automatic-coverage";
 import { isDecember2026Cutover } from "@/lib/escalas/planning-calendar";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { clock, datesBetween, displayDate, errorMessage, parseClock, WEEKDAYS } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export function ImportEmployees(props: ImportReplacementProps) {
   return <ImportReplacement {...props} purpose="EMPLOYEES" />;
@@ -170,10 +171,9 @@ export function Coverage({
           <p className="text-sm">
             A referência salva não corresponde ao cálculo atual. Recalcular atualiza só as estimativas do rascunho; os mínimos e os dias da grade não mudam.
           </p>
-          <button
+          <Button
             type="button"
             disabled={disabled}
-            className={buttonClass}
             onClick={() => {
               setError("");
               try {
@@ -194,15 +194,15 @@ export function Coverage({
             }}
           >
             Recalcular apenas estimativas
-          </button>
+          </Button>
         </div>
       )}
       {explicitCount > 0 && (
         <div className="space-y-3 rounded-md border border-app-border p-3">
           {!resetRequested ? (
-            <button type="button" disabled={disabled} className={buttonClass} onClick={() => setResetRequested(true)}>
+            <Button type="button" disabled={disabled} onClick={() => setResetRequested(true)}>
               Voltar à cobertura automática
-            </button>
+            </Button>
           ) : (
             <fieldset className="space-y-3" disabled={disabled} aria-label="Confirmar volta à cobertura automática">
               <p className="text-sm">
@@ -210,10 +210,10 @@ export function Coverage({
                 bloqueados e ausências não mudam. A revisão anterior permanece no histórico após salvar.
               </p>
               <div className="flex flex-wrap gap-3">
-                <button
+                <Button
                   type="button"
                   disabled={disabled}
-                  className={primaryClass}
+                  variant="primary"
                   onClick={() => {
                     onChange({ ...input, demands: [], policy: { ...input.policy, coverageReview: "SUGGESTED" } });
                     setResetRequested(false);
@@ -221,10 +221,10 @@ export function Coverage({
                   }}
                 >
                   Confirmar uso de cobertura automática
-                </button>
-                <button type="button" className={buttonClass} onClick={() => setResetRequested(false)}>
+                </Button>
+                <Button type="button" onClick={() => setResetRequested(false)}>
                   Manter mínimos atuais
-                </button>
+                </Button>
               </div>
             </fieldset>
           )}
@@ -316,9 +316,7 @@ export function Coverage({
                 {error}
               </p>
             )}
-            <button className={buttonClass} type="submit">
-              Adicionar cobertura nas datas selecionadas
-            </button>
+            <Button type="submit">Adicionar cobertura nas datas selecionadas</Button>
           </fieldset>
         </form>
       </details>
@@ -374,9 +372,8 @@ export function Coverage({
                 {demand.estimated ? "meta automática" : "mínimo obrigatório"} {demand.minimum}
               </p>
               {!demand.estimated && (
-                <button
+                <Button
                   type="button"
-                  className={buttonClass}
                   disabled={disabled}
                   onClick={() => onChange(proposeAutomaticCoverage({ ...input, demands: input.demands.filter(item => item.id !== demand.id) }))}
                 >
@@ -385,22 +382,22 @@ export function Coverage({
                     {" "}
                     faixa de {displayDate(demand.date)} às {clock(demand.start)}
                   </span>
-                </button>
+                </Button>
               )}
             </div>
           ))}
         </div>
         {pages > 1 && (
           <div className="flex items-center gap-3">
-            <button type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+            <Button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
               Anterior
-            </button>
+            </Button>
             <span className="text-sm">
               Página {currentPage + 1} de {pages}
             </span>
-            <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>
+            <Button type="button" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>
               Próxima
-            </button>
+            </Button>
           </div>
         )}
       </details>

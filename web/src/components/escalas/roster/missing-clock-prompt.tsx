@@ -6,9 +6,9 @@ import type { RestOnlyClockContext } from "@/lib/escalas/rest/rest-only-clock-er
 import { escalaDuration } from "@/lib/escalas/dates";
 import type { TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
 import { planningMealContext } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogPost, catalogRequest } from "../shift-catalog/client";
@@ -17,6 +17,7 @@ import { CatalogScope, useCatalogTask } from "../shift-catalog/use-catalog-task"
 import { saveTypedClock, type TypedClockOutcome } from "./missing-clock-flow";
 import { checkTypedClock, clockStartDate, missingClockPeople, visibleMissingClock, type MissingClockPerson } from "./missing-clock-model";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 type Marks = [string, string, string, string];
 const FIELDS = ["Entrada", "Saída para o intervalo", "Volta do intervalo", "Saída final"] as const;
@@ -210,18 +211,18 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
             {register?.employeeId === person.employeeId ? (
               <div className={layoutStyles.actions}>
                 <p role="status">Este horário ainda não existe no catálogo. Ele será cadastrado como um código novo e permanente. Confirma?</p>
-                <button type="button" className={primaryClass} onClick={() => void save(person, true)}>
+                <Button type="button" variant="primary" onClick={() => void save(person, true)}>
                   Cadastrar e salvar horário
-                </button>
-                <button type="button" className={buttonClass} onClick={() => setRegister(null)}>
+                </Button>
+                <Button type="button" onClick={() => setRegister(null)}>
                   Voltar
-                </button>
+                </Button>
               </div>
             ) : (
               <div className={layoutStyles.actions}>
-                <button type="button" className={primaryClass} onClick={() => void save(person, false)}>
+                <Button type="button" variant="primary" onClick={() => void save(person, false)}>
                   Conferir e salvar horário
-                </button>
+                </Button>
               </div>
             )}
           </fieldset>
@@ -230,9 +231,9 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
       {task.busy && <p role="status">{task.busy}</p>}
       {pending.length === 0 && (
         <div className={layoutStyles.actions}>
-          <button type="button" className={primaryClass} disabled={disabled} onClick={onContinue}>
+          <Button type="button" variant="primary" disabled={disabled} onClick={onContinue}>
             Gerar folgas agora
-          </button>
+          </Button>
         </div>
       )}
     </section>

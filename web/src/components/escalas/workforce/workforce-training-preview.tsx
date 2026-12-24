@@ -5,9 +5,9 @@ import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { isDate } from "@/lib/escalas/dates";
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import {
@@ -18,6 +18,7 @@ import {
   type TrainingTransferFields,
   type TrainingTransferPreview,
 } from "./workforce-training-preview-client";
+import { Button } from "@/components/ui/button";
 
 const displayDate = (value: string) => value.split("-").reverse().join("/");
 
@@ -107,9 +108,9 @@ export function TrainingCancellationActions({ reviewing, onReview, onBack, onUnd
   if (!reviewing)
     return (
       <div className={layoutStyles.actions}>
-        <button className={buttonClass} ref={opener} type="button" disabled={disabled} onClick={onReview}>
+        <Button ref={opener} type="button" disabled={disabled} onClick={onReview}>
           Desfazer realocação
-        </button>
+        </Button>
       </div>
     );
   return (
@@ -119,11 +120,10 @@ export function TrainingCancellationActions({ reviewing, onReview, onBack, onUnd
       </h4>
       <p>Os dias e horários registrados serão mantidos. Apenas o vínculo de treinamento será desfeito nos dois rascunhos. Nenhuma escala será publicada.</p>
       <div className={layoutStyles.actions}>
-        <button className={primaryClass} type="button" disabled={disabled} onClick={onUndo}>
+        <Button variant="primary" type="button" disabled={disabled} onClick={onUndo}>
           Confirmar que deseja desfazer
-        </button>
-        <button
-          className={buttonClass}
+        </Button>
+        <Button
           type="button"
           disabled={disabled}
           onClick={() => {
@@ -132,7 +132,7 @@ export function TrainingCancellationActions({ reviewing, onReview, onBack, onUnd
           }}
         >
           Voltar sem desfazer
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -185,9 +185,9 @@ export function TrainingPreviewSummary({
         <div className={layoutStyles.stackSmall}>
           <p>A confirmação atualiza os rascunhos envolvidos. Não publica a escala.</p>
           <div className={layoutStyles.actions}>
-            <button className={primaryClass} type="button" disabled={disabled} onClick={onConfirm}>
+            <Button variant="primary" type="button" disabled={disabled} onClick={onConfirm}>
               Confirmar realocação
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -360,9 +360,9 @@ export function WorkforceTrainingPreview({
           </Field>
         </div>
         <div className={layoutStyles.actions}>
-          <button className={buttonClass} type="submit" disabled={blocked || sameBranch || reversedDates}>
+          <Button type="submit" disabled={blocked || sameBranch || reversedDates}>
             Conferir realocação
-          </button>
+          </Button>
         </div>
         {busy && (busy === "preview" || !onTrainingStatus) && <p role="status">{pendingMessages[busy]}</p>}
         {error && (

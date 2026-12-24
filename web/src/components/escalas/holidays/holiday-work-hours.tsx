@@ -4,13 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import holidayHoursStyles from "./holiday-work-hours.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { requestWorkspaceJson } from "../workspace/workspace-client";
 import { EscalaRequestError } from "../workspace/workspace-feedback-model";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/escalas/holiday-work-hours";
 const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -294,9 +295,9 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
       )}
       {((!data && !busy) || mustReload) && (
         <div className={layoutStyles.actions}>
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => void reload()}>
+          <Button type="button" disabled={busy} onClick={() => void reload()}>
             Conferir registro atual
-          </button>
+          </Button>
         </div>
       )}
       {day?.entryAllowed === false && <p>O cadastro deste feriado não permite lançamentos.</p>}
@@ -357,25 +358,25 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
             <div className={layoutStyles.stackSmall}>
               <p>Remover somente este lançamento de trabalho no feriado? As marcações da escala continuam como estão.</p>
               <div className={layoutStyles.actions}>
-                <button type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => void save(null)}>
+                <Button type="button" disabled={busy || mustReload} onClick={() => void save(null)}>
                   Confirmar remoção
-                </button>
-                <button ref={keepButton} type="button" className={buttonClass} disabled={busy} onClick={() => setRemove(false)}>
+                </Button>
+                <Button ref={keepButton} type="button" disabled={busy} onClick={() => setRemove(false)}>
                   Manter lançamento
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
             <div className={layoutStyles.actions}>
               {canRecord && (
-                <button ref={saveButton} type="submit" className={primaryClass} disabled={busy || mustReload}>
+                <Button ref={saveButton} type="submit" variant="primary" disabled={busy || mustReload}>
                   {busy ? "Salvando…" : person?.category === "ENC" ? "Salvar horas" : "Marcar trabalho"}
-                </button>
+                </Button>
               )}
               {entry && (
-                <button ref={removeButton} type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => setRemove(true)}>
+                <Button ref={removeButton} type="button" disabled={busy || mustReload} onClick={() => setRemove(true)}>
                   Remover lançamento
-                </button>
+                </Button>
               )}
             </div>
           )}

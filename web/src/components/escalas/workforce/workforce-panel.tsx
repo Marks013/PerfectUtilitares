@@ -3,7 +3,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import panelStyles from "./workforce-panel.module.css";
@@ -15,6 +14,7 @@ import { baseRows, matchesTeamFilter, type TeamFilter, type TeamRow } from "../t
 import { useBranchWorkforce } from "./use-branch-workforce";
 import { WorkforceNewBranchShift } from "./workforce-shifts";
 import { type BaseTeam, WorkforceRecord } from "./workforce-record";
+import { Button } from "@/components/ui/button";
 
 export { EscalaCompanyImports } from "./company-imports";
 
@@ -92,9 +92,9 @@ function BranchWorkforcePanel({
 
   function actions({ name, registration, dismissed }: TeamRow) {
     const button = (label: string, tab: PersonTab) => (
-      <button type="button" className={buttonClass} aria-haspopup="dialog" aria-label={`${label} ${name}`} onClick={() => openDrawer(registration, tab)}>
+      <Button type="button" aria-haspopup="dialog" aria-label={`${label} ${name}`} onClick={() => openDrawer(registration, tab)}>
         {label}
-      </button>
+      </Button>
     );
     if (dismissed || !canEditPeople) return button("Ver ficha", "record");
     return (
@@ -139,9 +139,9 @@ function BranchWorkforcePanel({
       )}
       <div className={layoutStyles.actions}>
         {canEditPeople && <NewPerson base={base} onCreated={registration => openDrawer(registration, "record")} />}
-        <button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>
+        <Button type="button" disabled={loading || busy} onClick={() => void refresh()}>
           Atualizar base da filial
-        </button>
+        </Button>
       </div>
       {canAddBranchShifts && snapshot && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode) && (
         <WorkforceNewBranchShift disabled={workforce.disabled} mutate={workforce.mutate} />

@@ -6,6 +6,7 @@ import { buttonClass, controlClass, Field } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 function dateChangeError(input: EscalaInput, date: string) {
   if (!isDate(date)) return "Informe uma data válida.";
@@ -102,9 +103,9 @@ function BranchClosures({
             />
           )}
         </Field>
-        <button type="button" className={buttonClass} disabled={!date} onClick={() => change(date, true)}>
+        <Button type="button" disabled={!date} onClick={() => change(date, true)}>
           Adicionar fechamento da filial
-        </button>
+        </Button>
       </div>
       {!dates.length ? (
         <p className={textStyles.muted}>Nenhum fechamento específico cadastrado.</p>
@@ -114,14 +115,9 @@ function BranchClosures({
             <li key={value} className={layoutStyles.actions}>
               <time dateTime={value}>{displayDate(value)}</time>
               {!disabled && (
-                <button
-                  type="button"
-                  className={buttonClass}
-                  aria-label={`Remover fechamento da filial de ${displayDate(value)}`}
-                  onClick={() => change(value, false)}
-                >
+                <Button type="button" aria-label={`Remover fechamento da filial de ${displayDate(value)}`} onClick={() => change(value, false)}>
                   Remover
-                </button>
+                </Button>
               )}
             </li>
           ))}

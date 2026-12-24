@@ -3,7 +3,6 @@
 import type { RefObject } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass } from "../controls";
 import { DeletePlan } from "../plan/delete-plan";
 import { SAVE_LABEL } from "../plan/draft-persistence";
 import barStyles from "./planning-bar.module.css";
@@ -11,6 +10,7 @@ import feedbackStyles from "../styles/feedback.module.css";
 import textStyles from "../styles/text.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import type { Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function PlanningBar(props: {
   model: EscalasModel;
@@ -41,17 +41,16 @@ export function PlanningBar(props: {
       <span role="status" className={barStyles.saveStatus} data-state={model.saveState}>
         {workspace.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {workspace.revision} · {SAVE_LABEL[model.saveState]}
       </span>
-      <button
+      <Button
         type="button"
         ref={periodTrigger}
-        className={buttonClass}
         aria-expanded={showPeriodPanel}
         aria-controls="escala-plan-picker"
         disabled={confirmingSwitch}
         onClick={onTogglePeriodPanel}
       >
         Trocar planejamento
-      </button>
+      </Button>
       {unrestricted && can("workspace.delete") && (
         <DeletePlan
           key={`${workspace.id}:${workspace.revision}`}

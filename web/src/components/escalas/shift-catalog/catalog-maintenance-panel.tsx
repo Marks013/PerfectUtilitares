@@ -8,14 +8,15 @@ import {
   type CatalogMaintenanceResult,
 } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, panelClass, primaryClass } from "../controls";
+import { panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogPost, catalogRequest } from "./client";
 import local from "./flow.module.css";
 import type { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const actionLabel: Record<CatalogMaintenanceOperation, string> = {
   KEEP_ORDER: "Preencher lacunas mantendo a ordem",
@@ -165,15 +166,15 @@ export function CatalogMaintenancePanel({
             referências de publicações não mudam. Nenhuma exclusão ou renumeração acontece antes da confirmação.
           </p>
           {!ready ? (
-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void checkStatus()}>
+            <Button type="button" disabled={busy} onClick={() => void checkStatus()}>
               Consultar situação dos códigos
-            </button>
+            </Button>
           ) : (
             <div className={layoutStyles.actions}>
               {CATALOG_MAINTENANCE_OPERATIONS.map(operation => (
-                <button key={operation} type="button" className={buttonClass} disabled={busy} onClick={() => void buildPreview(operation)}>
+                <Button key={operation} type="button" disabled={busy} onClick={() => void buildPreview(operation)}>
                   {actionLabel[operation]}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -231,12 +232,12 @@ export function CatalogMaintenancePanel({
                     </span>
                   </label>
                   <div className={layoutStyles.actions}>
-                    <button type="button" className={primaryClass} disabled={busy || !confirmed} onClick={() => void apply()}>
+                    <Button type="button" variant="primary" disabled={busy || !confirmed} onClick={() => void apply()}>
                       {removal ? "Confirmar exclusão" : "Confirmar alteração de códigos"}
-                    </button>
-                    <button type="button" className={buttonClass} disabled={busy} onClick={reset}>
+                    </Button>
+                    <Button type="button" disabled={busy} onClick={reset}>
                       Cancelar prévia
-                    </button>
+                    </Button>
                   </div>
                 </>
               )}

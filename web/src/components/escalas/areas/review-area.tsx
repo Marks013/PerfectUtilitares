@@ -4,7 +4,7 @@ import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass, panelClass } from "../controls";
+import { panelClass } from "../controls";
 import { CoverageTimeline } from "../roster/coverage-timeline";
 import { DraftHolidayUpdate } from "../holidays/draft-holiday-update";
 import disclosureStyles from "../styles/disclosure.module.css";
@@ -18,6 +18,7 @@ import { Publication, ValidationResults, type ReviewSection } from "../review/re
 import type { ReviewTarget } from "../review/validation-guidance";
 import { AreaContent } from "../shared/view-activity";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function ReviewArea(props: {
   model: EscalasModel;
@@ -122,9 +123,9 @@ export function ReviewArea(props: {
                 <CoverageTimeline key={workspace.id} input={input} review={reviewContext?.target === "coverage" ? reviewContext : undefined} />
               )}
               {manageSettings && model.canEdit && (
-                <button type="button" className={buttonClass} onClick={() => resolve("coverage", { coverageView: "minima" })}>
+                <Button type="button" onClick={() => resolve("coverage", { coverageView: "minima" })}>
                   Ajustar mínimos e prioridades
-                </button>
+                </Button>
               )}
             </details>
           )}

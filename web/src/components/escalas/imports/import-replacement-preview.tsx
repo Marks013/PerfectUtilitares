@@ -1,14 +1,14 @@
 import type { RefObject } from "react";
 import type { ImportSyncPreview } from "@/lib/escalas/imports/import-sync-contracts";
-import { primaryClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { Fpre136MissingJourneys } from "../roster/fpre136-missing-journeys";
 import { ImportDiagnostics } from "./import-diagnostics";
 import { dateLabel, fieldLabels, kindLabels, layouts, quantity } from "./import-replacement-model";
 import local from "./import-replacement.module.css";
+import { Button } from "@/components/ui/button";
 
 /** Conferência da substituição. É chamada como função para continuar na árvore da própria sessão de importação. */
 export function renderReplacementPreview({
@@ -172,9 +172,9 @@ export function renderReplacementPreview({
             Confirmo substituir {title} da filial {preview.context.branchCode} de {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)},
             incluindo as remoções listadas, em uma nova revisão de rascunho.
           </label>
-          <button type="button" className={primaryClass} disabled={disabled || pendingSave || Boolean(busy) || !canConfirm || !confirmed} onClick={onApply}>
+          <Button type="button" variant="primary" disabled={disabled || pendingSave || Boolean(busy) || !canConfirm || !confirmed} onClick={onApply}>
             Confirmar e salvar substituição de {title}
-          </button>
+          </Button>
         </>
       )}
     </section>

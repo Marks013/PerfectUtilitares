@@ -2,8 +2,8 @@
 
 import { Download, Upload } from "lucide-react";
 import type { ReactNode } from "react";
-import { buttonClass } from "../controls";
 import styles from "./files-area.module.css";
+import { Button } from "@/components/ui/button";
 
 export type FilesTab = "download" | "import";
 
@@ -22,10 +22,10 @@ export function FilesArea({ tab, onTab, downloads, importer }: { tab: FilesTab; 
         <fieldset className={styles.tabs}>
           <legend className="sr-only">O que fazer com os arquivos</legend>
           {tabs.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" className={buttonClass} aria-pressed={active === id} onClick={() => onTab(id)}>
+            <Button key={id} type="button" aria-pressed={active === id} onClick={() => onTab(id)}>
               <Icon size={18} aria-hidden="true" />
               {label}
-            </button>
+            </Button>
           ))}
         </fieldset>
       )}

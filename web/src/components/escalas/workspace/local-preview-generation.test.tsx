@@ -6,6 +6,9 @@ import { EscalaAccessProvider } from "../access-context";
 import { EscalasWorkspace } from "../escalas-workspace";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { changeBranchWeeklyHours, changeGenerationMode, newEmployee, newInput } from "./workspace-model";
+import { Button } from "@/components/ui/button";
+
+const isButton = (type: unknown) => type === "button" || type === Button;
 
 vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
 // Os painéis carregados sob demanda entram de forma síncrona na renderização estática dos testes.
@@ -58,7 +61,7 @@ const ui = vi.hoisted(() => {
         const summary = Array.isArray(details.children) ? (details.children[0] as { props?: { children?: unknown } }) : undefined;
         if (String(summary?.props?.children).startsWith("Base de pessoal")) this.toggleWorkforce = details.onToggle;
       }
-      if (type !== "button" || !raw || typeof raw !== "object") return;
+      if (!isButton(type) || !raw || typeof raw !== "object") return;
       const props = raw as Button;
       const control = props["aria-controls"];
       if (control) buttons.set(`#${control}`, props);

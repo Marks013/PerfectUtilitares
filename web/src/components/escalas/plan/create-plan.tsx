@@ -4,7 +4,7 @@ import { useForm, useWatch } from "react-hook-form";
 import type { EscalaClockOrigin } from "@/lib/escalas/access/access-contracts";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import { useEscalaClientAccess } from "../access-context";
-import { controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import { createPlanDefaults } from "./create-plan-defaults";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
@@ -12,6 +12,7 @@ import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { errorMessage } from "../workspace/workspace-model";
 import type { CreateMonth } from "../workspace/workspace-team-actions";
+import { Button } from "@/components/ui/button";
 
 type PlanForm = { code: string; name: string | null; month: string | null; periodMode: EscalaPeriodMode; clockOrigin: EscalaClockOrigin };
 
@@ -87,9 +88,9 @@ export function CreatePlan({
             {errors.root.message}
           </p>
         )}
-        <button type="submit" className={primaryClass} disabled={!period}>
+        <Button type="submit" variant="primary" disabled={!period}>
           Iniciar planejamento
-        </button>
+        </Button>
       </fieldset>
     </form>
   );

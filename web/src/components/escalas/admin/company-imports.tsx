@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
 import { SidePanel } from "@/components/admin/side-panel";
-import { buttonClass, primaryClass } from "../controls";
 import permissionsStyles from "./permission-table.module.css";
 import { CatalogScope } from "../shift-catalog/use-catalog-task";
 import { EscalaCompanyImports } from "../workforce/workforce-panel";
 import { PayrollCodesImport } from "./payroll-codes-import";
+import { Button } from "@/components/ui/button";
 
 const reports = [
   { id: "EMPLOYEES", name: "Colaboradores", code: "FPRE136", use: "Cria e atualiza a equipe e os horários" },
@@ -40,15 +40,15 @@ export function CompanyImports() {
                 </th>
                 <td>{item.use}</td>
                 <td>
-                  <button
+                  <Button
                     type="button"
-                    className={index ? buttonClass : primaryClass}
+                    variant={index ? "default" : "primary"}
                     aria-haspopup="dialog"
                     aria-label={`Importar ${item.name} (${item.code})`}
                     onClick={() => setOpen(item.id)}
                   >
                     Importar
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}

@@ -3,12 +3,13 @@
 import { useForm, useWatch } from "react-hook-form";
 import type { TurnoCatalogEditableEntry, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import formStyles from "../styles/form.module.css";
+import { controlClass, Field } from "../controls";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogPost } from "./client";
 import type { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const labels = ["Entrada", "Saída ou início do intervalo", "Retorno do intervalo", "Saída final"] as const;
 const simpleClock = (marks: TurnoClockMarks) => marks[2] === "00:00" && marks[3] === "00:00";
@@ -111,12 +112,12 @@ export function CatalogEntryEditor({
           </>
         )}
         <div className={layoutStyles.actions}>
-          <button type="submit" className={primaryClass} disabled={!changed || !confirmed || !code}>
+          <Button type="submit" variant="primary" disabled={!changed || !confirmed || !code}>
             Salvar alteração
-          </button>
-          <button type="button" className={buttonClass} onClick={onCancel}>
+          </Button>
+          <Button type="button" onClick={onCancel}>
             Cancelar
-          </button>
+          </Button>
         </div>
       </fieldset>
     </form>

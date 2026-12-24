@@ -4,12 +4,13 @@ import { useId } from "react";
 import { planningWeekDates } from "@/lib/escalas/dates";
 import { legalWeeklyHours } from "@/lib/escalas/validation/labor-rules";
 import type { EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, Check, panelClass } from "../controls";
+import { Check, panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { changeMixed42Sectors, mixed42EligibleSectors } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const suggestedSectorNames = new Set(["frente de caixa", "acougue", "balcao"]);
 function isSuggestedSector(sector: string) {
@@ -66,9 +67,9 @@ export function Mixed42Option({ input, disabled, onChange }: { input: EscalaInpu
       )}
       {selected.length > 0 && (
         <div className={layoutStyles.actions}>
-          <button type="button" className={buttonClass} disabled={disabled} onClick={() => onChange(changeMixed42Sectors(input, []))}>
+          <Button type="button" disabled={disabled} onClick={() => onChange(changeMixed42Sectors(input, []))}>
             Limpar seleção de setores
-          </button>
+          </Button>
         </div>
       )}
     </details>

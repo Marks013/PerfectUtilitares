@@ -1,10 +1,10 @@
 "use client";
 
-import { buttonClass, primaryClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import type { BoundWorkforcePreview } from "../workspace/workspace-workforce-actions";
 import { WorkforceSkippedPeople } from "../workforce/workforce-skipped-people";
+import { Button } from "@/components/ui/button";
 
 /** Copies only the Base Global's absences into the open draft; team, clocks and the grid are not touched. */
 export function AbsencesSyncPanel({
@@ -31,9 +31,9 @@ export function AbsencesSyncPanel({
         (dias travados ficam). Equipe, horários, folgas e a grade continuam como estão.
       </p>
       <div className={layoutStyles.actions}>
-        <button type="button" className={buttonClass} disabled={disabled || Boolean(preview)} onClick={onPreview}>
+        <Button type="button" disabled={disabled || Boolean(preview)} onClick={onPreview}>
           Conferir afastamentos
-        </button>
+        </Button>
       </div>
       {absences && (
         <section className={layoutStyles.stackSmall} aria-label="Prévia dos afastamentos">
@@ -47,12 +47,12 @@ export function AbsencesSyncPanel({
           </ul>
           <WorkforceSkippedPeople people={absences.skippedPeople} />
           <div className={layoutStyles.actions}>
-            <button type="button" className={primaryClass} disabled={disabled} onClick={onApply}>
+            <Button type="button" variant="primary" disabled={disabled} onClick={onApply}>
               Aplicar afastamentos
-            </button>
-            <button type="button" className={buttonClass} onClick={onCancel}>
+            </Button>
+            <Button type="button" onClick={onCancel}>
               Voltar
-            </button>
+            </Button>
           </div>
         </section>
       )}

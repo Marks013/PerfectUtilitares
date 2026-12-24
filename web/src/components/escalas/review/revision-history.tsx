@@ -4,11 +4,12 @@ import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { buttonClass, panelClass } from "../controls";
+import { panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { requestWorkspaceJson } from "../workspace/workspace-client";
+import { Button } from "@/components/ui/button";
 
 export type RevisionEntry = {
   revision: number;
@@ -82,9 +83,9 @@ export function RevisionHistory({
         {disabledReason && workspace.status === "DRAFT" && <p className={textStyles.muted}>{disabledReason}</p>}
         {loading && <p role="status">Carregando histórico…</p>}
         {!loading && loadedFor && loadedFor !== key && (
-          <button type="button" className={buttonClass} onClick={() => void load()}>
+          <Button type="button" onClick={() => void load()}>
             Atualizar histórico
-          </button>
+          </Button>
         )}
         {error && (
           <p role="alert" className={textStyles.errorText}>
@@ -103,9 +104,9 @@ export function RevisionHistory({
                   {entry.current ? " · atual" : ""}
                 </span>
                 {!entry.current && workspace.status === "DRAFT" && (
-                  <button type="button" className={buttonClass} disabled={Boolean(disabledReason)} onClick={() => void restore(entry)}>
+                  <Button type="button" disabled={Boolean(disabledReason)} onClick={() => void restore(entry)}>
                     Restaurar<span className="sr-only"> revisão {entry.revision}</span>
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}

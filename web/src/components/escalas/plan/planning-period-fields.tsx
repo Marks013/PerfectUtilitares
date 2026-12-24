@@ -2,10 +2,11 @@ import { useState } from "react";
 import type { EscalaClockOrigin } from "@/lib/escalas/access/access-contracts";
 import { type EscalaPeriodMode, planningPeriodForMonth } from "@/lib/escalas/planning-calendar";
 import { planningMonth } from "@/lib/escalas/planning-month";
-import { buttonClass, controlClass, Field } from "../controls";
+import { controlClass, Field } from "../controls";
 import { displayDate } from "../workspace/workspace-model";
 import periodStyles from "./planning-period.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 const months = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const yearPattern = "20[0-9]{2}";
@@ -117,12 +118,12 @@ export function PlanningPeriodFields({
         </Field>
       </div>
       <div className={periodStyles.planningPeriodShortcuts}>
-        <button type="button" className={buttonClass} disabled={!selectedPlanningPeriod(current, mode)} onClick={() => selectShortcut(current)}>
+        <Button type="button" disabled={!selectedPlanningPeriod(current, mode)} onClick={() => selectShortcut(current)}>
           Mês atual
-        </button>
-        <button type="button" className={buttonClass} disabled={!selectedPlanningPeriod(next, mode)} onClick={() => selectShortcut(next)}>
+        </Button>
+        <Button type="button" disabled={!selectedPlanningPeriod(next, mode)} onClick={() => selectShortcut(next)}>
           Próximo mês
-        </button>
+        </Button>
       </div>
       <p className={`${textStyles.muted} ${periodStyles.planningPeriodPreview}`} aria-live="polite" aria-atomic="true">
         {period ? (

@@ -6,13 +6,14 @@ import { visibleDates } from "@/lib/escalas/dates";
 import { compareBranches } from "@/lib/escalas/order";
 import { planningCompetence, planningWeekLabel } from "@/lib/escalas/planning-calendar";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
-import { controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import periodStyles from "./planning-period.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import filtersStyles from "./planning-controls.module.css";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
+import { Button } from "@/components/ui/button";
 
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const displayDate = (value: string) => value.split("-").reverse().join("/");
@@ -226,9 +227,9 @@ export function PlanSelector({
               </Field>
             </div>
           )}
-          <button type="submit" className={`${primaryClass} ${filtersStyles.planAction}`} disabled={!canOpen} data-opened-plan={active?.id}>
+          <Button type="submit" variant="primary" className={filtersStyles.planAction} disabled={!canOpen} data-opened-plan={active?.id}>
             Abrir planejamento
-          </button>
+          </Button>
         </fieldset>
       </form>
       {chosen && chosen.id !== selectedId && (

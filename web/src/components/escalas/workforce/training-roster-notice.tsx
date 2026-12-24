@@ -3,7 +3,7 @@ import type { EscalaInput, EscalaTrainingTransfer } from "@/lib/escalas/types";
 import { panelClass } from "../controls";
 import shiftsStyles from "../roster/shift-summary.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { TrainingTransferManagement } from "./training-transfer-management";

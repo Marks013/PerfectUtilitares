@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, panelClass } from "../controls";
+import { panelClass } from "../controls";
 import editorStyles from "../roster/roster-editor.module.css";
-import buttonsStyles from "../styles/button.module.css";
+import buttonsStyles from "@/components/ui/button.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { hasHourReferences } from "../rules/generation-mode-option";
@@ -19,6 +19,7 @@ import type { ReviewTarget } from "../review/validation-guidance";
 import { AreaContent } from "../shared/view-activity";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function RosterArea(props: {
   model: EscalasModel;
@@ -102,18 +103,18 @@ export function RosterArea(props: {
           {!referencesOnly && (
             <fieldset className={buttonsStyles.planningChoices}>
               <legend className="sr-only">Visualização da grade</legend>
-              <button type="button" className={buttonClass} aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>
+              <Button type="button" aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>
                 Folgas
-              </button>
-              <button type="button" className={buttonClass} aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>
+              </Button>
+              <Button type="button" aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>
                 Horários
-              </button>
+              </Button>
             </fieldset>
           )}
           {canImportWorkbook && (
-            <button type="button" className={buttonClass} onClick={onImportWorkbook}>
+            <Button type="button" onClick={onImportWorkbook}>
               Importar planilha
-            </button>
+            </Button>
           )}
         </header>
         {model.outdated && hasRoster && (
@@ -189,9 +190,9 @@ export function RosterArea(props: {
                   <h2 className={textStyles.sectionTitle}>Seu resultado aparecerá aqui</h2>
                   <p className="mt-2 text-sm text-app-muted">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>
                   {!included && (canImportTeam || canAddApprovedEmployee) && (
-                    <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>
+                    <Button type="button" className="mt-4" onClick={() => setArea("team")}>
                       {canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}
-                    </button>
+                    </Button>
                   )}
                 </div>
               )

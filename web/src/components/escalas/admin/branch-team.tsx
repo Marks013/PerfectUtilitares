@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { buttonClass, controlClass, Field } from "../controls";
+import { controlClass, Field } from "../controls";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { useAdminPlans } from "./use-admin-plans";
+import { Button } from "@/components/ui/button";
 
 /** A Base Global de qualquer filial, sem precisar abrir um planejamento. */
 export function BranchTeam() {
@@ -24,9 +25,9 @@ export function BranchTeam() {
         <div className={feedbackStyles.feedback} role={training.phase === "error" ? "alert" : "status"}>
           <p>{training.message}</p>
           {training.phase !== "pending" && (
-            <button type="button" className={buttonClass} onClick={() => setTraining(undefined)}>
+            <Button type="button" onClick={() => setTraining(undefined)}>
               Fechar aviso de treinamento
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -37,9 +38,9 @@ export function BranchTeam() {
             {error} Você ainda pode digitar o código da filial.
           </p>
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} onClick={retry}>
+            <Button type="button" onClick={retry}>
               Carregar filiais novamente
-            </button>
+            </Button>
           </div>
         </>
       )}

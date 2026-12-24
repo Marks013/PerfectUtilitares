@@ -2,15 +2,15 @@
 
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { Rules, Shifts } from "../rules/configuration";
-import { buttonClass } from "../controls";
 import { Coverage } from "../rules/coverage-import";
-import buttonsStyles from "../styles/button.module.css";
+import buttonsStyles from "@/components/ui/button.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { ApprovalAdministration } from "../shared/lazy-panels";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import { AreaContent } from "../shared/view-activity";
 import type { Adjustment, Area, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function AdjustmentsArea(props: {
   model: EscalasModel;
@@ -41,9 +41,9 @@ export function AdjustmentsArea(props: {
         <fieldset className={buttonsStyles.planningChoices}>
           <legend className="sr-only">Assunto dos ajustes</legend>
           {adjustments.map(item => (
-            <button key={item.id} type="button" className={buttonClass} aria-pressed={shownAdjustment === item.id} onClick={() => setAdjustment(item.id)}>
+            <Button key={item.id} type="button" aria-pressed={shownAdjustment === item.id} onClick={() => setAdjustment(item.id)}>
               {item.label}
-            </button>
+            </Button>
           ))}
         </fieldset>
         <div id="escala-rules" tabIndex={-1} hidden={shownAdjustment !== "rules"}>
@@ -80,12 +80,12 @@ export function AdjustmentsArea(props: {
           </div>
         )}
         <div className={layoutStyles.actions}>
-          <button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>
+          <Button type="button" disabled={!model.canEdit} onClick={model.validate}>
             Conferir dados atuais
-          </button>
-          <button type="button" className={buttonClass} disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>
+          </Button>
+          <Button type="button" disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>
             Descartar alterações locais
-          </button>
+          </Button>
         </div>
       </AreaContent>
     </section>

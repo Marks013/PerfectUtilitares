@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { TurnoCatalogEntryDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "@/lib/escalas/shift-catalog/domain";
-import { controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
@@ -12,6 +12,7 @@ import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { catalogPost } from "./client";
 import { durationLabel, ShiftRegistry } from "./shift-registry";
 import { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const emptyMarks = ["", "", "", ""] as const;
 const labels = ["Entrada", "Saída para o intervalo", "Retorno do intervalo", "Saída final"] as const;
@@ -132,9 +133,9 @@ export function CatalogManagement() {
                 {shortMeal}
               </p>
             )}
-            <button type="submit" className={primaryClass} disabled={!markings || overLimit || Boolean(shortMeal)}>
+            <Button type="submit" variant="primary" disabled={!markings || overLimit || Boolean(shortMeal)}>
               Cadastrar horário
-            </button>
+            </Button>
           </fieldset>
         </form>
         {notice && <p role="status">{notice}</p>}

@@ -8,13 +8,14 @@ import {
   previewPayrollReferencesCommand,
   type PayrollReferencePreview,
 } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
-import { buttonClass, Check, controlClass, primaryClass } from "../controls";
+import { Check, controlClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogPost } from "./client";
 import type { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const reasons = {
   INVALID_CODE: "Informe um código numérico válido. Os códigos da folha de 0001 a 1499 podem ser cadastrados.",
@@ -197,9 +198,9 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
           {issue}
         </p>
       )}
-      <button type="button" className={buttonClass} disabled={blocked} onClick={() => void preview()}>
+      <Button type="button" disabled={blocked} onClick={() => void preview()}>
         Conferir códigos da folha
-      </button>
+      </Button>
       {review && (
         <section aria-label="Prévia da cópia dos códigos">
           <p role="status">
@@ -225,9 +226,9 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
                 ))}
               </ul>
               {limits.additions < review.result.additions.length && (
-                <button type="button" className={buttonClass} onClick={() => setLimits(old => ({ ...old, additions: old.additions + shown }))}>
+                <Button type="button" onClick={() => setLimits(old => ({ ...old, additions: old.additions + shown }))}>
                   Mostrar mais códigos
-                </button>
+                </Button>
               )}
             </details>
           )}
@@ -242,15 +243,15 @@ export function PayrollReferencePanel({ task }: { task: ReturnType<typeof useCat
                 ))}
               </ul>
               {limits.rejected < review.result.rejected.length && (
-                <button type="button" className={buttonClass} onClick={() => setLimits(old => ({ ...old, rejected: old.rejected + shown }))}>
+                <Button type="button" onClick={() => setLimits(old => ({ ...old, rejected: old.rejected + shown }))}>
                   Mostrar mais pendências
-                </button>
+                </Button>
               )}
             </details>
           )}
-          <button type="button" className={primaryClass} disabled={blocked || !canRegisterPayrollReview(review)} onClick={() => void apply()}>
+          <Button type="button" variant="primary" disabled={blocked || !canRegisterPayrollReview(review)} onClick={() => void apply()}>
             {review.request.fpre113 ? "Registrar FPRE113 conferido" : `Copiar ${review.result.additions.length} códigos conferidos`}
-          </button>
+          </Button>
         </section>
       )}
       {notice && <p role="status">{notice}</p>}

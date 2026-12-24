@@ -2,6 +2,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { Bell, Check, Eye, Maximize2, Monitor, Palette, PencilLine, RotateCcw, Save, Smartphone, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
 import { slugifyPresence, type PresenceEventDetail } from "./presence-admin-model";
 import { InvitationCard, invitationDate } from "./invitation-card";
 import { eventInstant, invitationDraft, invitationPayload, validateInvitation, type EditorPage, type InvitationDraft } from "./presence-editor-model";
@@ -358,7 +359,7 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
           {card}
         </div>
       </section>
-      <dialog ref={preview} className={styles.expanded} aria-label="Prévia ampliada" onClose={() => setExpanded(false)}>
+      <Dialog ref={preview} className={styles.expanded} aria-label="Prévia ampliada" onClose={() => setExpanded(false)}>
         <div className={styles.dialogBar}>
           <strong>Prévia do convite</strong>
           <button type="button" onClick={() => preview.current?.close()}>
@@ -367,7 +368,7 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
           </button>
         </div>
         {expanded && <div className={styles.sheet}>{card}</div>}
-      </dialog>
+      </Dialog>
     </div>
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { buttonClass } from "../controls";
+import { type ReactNode, useState } from "react";
 import styles from "./person-drawer.module.css";
+import { Button } from "@/components/ui/button";
+import { SideSheet } from "@/components/ui/dialog";
 
 export const TEAM_DRAWER_ID = "escala-team-drawer";
 export type PersonTab = "record" | "clock" | "absences" | "settings" | "dismissal";
@@ -23,46 +24,27 @@ export function PersonDrawer({
   onTab: (tab: PersonTab) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
   const [visited, setVisited] = useState<ReadonlySet<PersonTab>>(() => new Set([active]));
   if (!visited.has(active)) setVisited(new Set([...visited, active]));
-  // Antes dos efeitos do conteúdo, para o foco que a ficha pede não ser trocado pelo showModal().
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
   return (
-    <dialog
-      ref={dialog}
+    <SideSheet
       id={TEAM_DRAWER_ID}
-      className={styles.drawer}
-      aria-labelledby={titleId}
-      onCancel={event => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClose={event => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <header className={styles.header}>
-        <div>
-          <h2 id={titleId} className={styles.title}>
-            {title}
-          </h2>
-          {subtitle && <p>{subtitle}</p>}
-        </div>
-        <button type="button" className={buttonClass} onClick={onClose}>
+      title={title}
+      subtitle={subtitle}
+      onEscape={onClose}
+      onClose={onClose}
+      action={
+        <Button type="button" onClick={onClose}>
           Fechar
-        </button>
-      </header>
+        </Button>
+      }
+    >
       {tabs.length > 1 && (
         <nav className={styles.tabs} aria-label="Assuntos da pessoa">
           {tabs.map(tab => (
-            <button key={tab.id} type="button" className={buttonClass} aria-pressed={tab.id === active} onClick={() => onTab(tab.id)}>
+            <Button key={tab.id} type="button" aria-pressed={tab.id === active} onClick={() => onTab(tab.id)}>
               {tab.label}
-            </button>
+            </Button>
           ))}
         </nav>
       )}
@@ -73,6 +55,6 @@ export function PersonDrawer({
             {tab.content()}
           </div>
         ))}
-    </dialog>
+    </SideSheet>
   );
 }

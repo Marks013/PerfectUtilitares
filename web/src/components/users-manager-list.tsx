@@ -17,7 +17,7 @@ import { userStatusClass, userStatusLabel, type UsersManagerProps } from "./user
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
-import { secondaryButtonClass } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
 
 export function ManagedUsersList({
   model,
@@ -48,9 +48,9 @@ export function ManagedUsersList({
           Buscar por nome ou e-mail
           <input type="search" name="q" defaultValue={page.q} maxLength={120} className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3" />
         </label>
-        <button type="submit" className={secondaryButtonClass}>
+        <Button type="submit" variant="secondary">
           Buscar
-        </button>
+        </Button>
         {page.q ? (
           <Link href="/admin/usuarios#lista-usuarios" className="inline-flex min-h-11 items-center px-3 text-sm app-text">
             Limpar busca

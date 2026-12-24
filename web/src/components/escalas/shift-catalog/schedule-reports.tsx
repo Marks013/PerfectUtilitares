@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { ScheduleReportKind } from "@/lib/escalas/shift-catalog/schedule-report-pdf";
 import { downloadBlob } from "../../download-blob";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { planPeriod } from "../plan/plan-selector";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { responseMessage } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const reports: { kind: ScheduleReportKind; label: string; file: string }[] = [
   { kind: "changes", label: "Alterações de horário (PDF)", file: "alteracoes-de-horario" },
@@ -143,15 +144,15 @@ export function ScheduleReports({ plans }: { plans: WorkspaceSummary[] }) {
           </div>
           <div className={layoutStyles.inlineActions}>
             {reports.map((report, index) => (
-              <button
+              <Button
                 key={report.kind}
                 type="button"
-                className={index ? buttonClass : primaryClass}
+                variant={index ? "default" : "primary"}
                 disabled={Boolean(busy) || !selected.length}
                 onClick={() => void download(report.kind, report.file)}
               >
                 {busy === report.kind ? "Preparando PDF…" : report.label}
-              </button>
+              </Button>
             ))}
           </div>
         </>

@@ -4,7 +4,7 @@ import { useId } from "react";
 import { preparedShiftSignature } from "@/lib/escalas/generation/preparation";
 import type { EscalaShift } from "@/lib/escalas/types";
 import { Check } from "../controls";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import { clock } from "../workspace/workspace-model";
 

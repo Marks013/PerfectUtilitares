@@ -19,7 +19,7 @@ import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, panelClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import { indexEmployees, searchEmployees } from "../team/employee-search";
 import { ShiftSummary } from "./shift-summary";
 import { canChangeRosterDay } from "./roster-editor";
@@ -37,6 +37,7 @@ import { RosterDayPanel } from "./roster-day-panel";
 import { RosterAppendix } from "./roster-appendix";
 import { useRosterHolidayWork } from "./use-roster-holiday-work";
 import type { BulkSelection, RosterProps } from "./roster-types";
+import { Button } from "@/components/ui/button";
 
 export { CellEditor } from "./roster-editor";
 
@@ -337,15 +338,15 @@ export const Roster = memo(function Roster({
     const start = scheduleStart(employee, preferred);
     return (
       start && (
-        <button
+        <Button
           type="button"
-          className={`${buttonClass} ${tableStyles.rosterClockAction}`}
+          className={tableStyles.rosterClockAction}
           disabled={swapDisabled}
           aria-label={`Alterar horário de ${employee.name}`}
           onClick={() => openSchedule(employee, start)}
         >
           Alterar horário
-        </button>
+        </Button>
       )
     );
   }
@@ -422,14 +423,13 @@ export const Roster = memo(function Roster({
           {mode === "hours" ? "Horários" : mode === "rest" ? "Folgas" : hoursOnly ? "Escala de horários" : "Escala de folgas e horários"}
         </h2>
         {view !== "hours" && displayed.length > 0 && (
-          <button type="button" className={buttonClass} onClick={calendar.focusCalendar}>
+          <Button type="button" onClick={calendar.focusCalendar}>
             Ir aos dias da grade
-          </button>
+          </Button>
         )}
         {canEditRosterDays && (
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             disabled={!canUndo}
             onClick={() => {
               if (!undo || !isCurrentRosterChange(undo.applied, input)) return;
@@ -450,7 +450,7 @@ export const Roster = memo(function Roster({
             }}
           >
             Desfazer última alteração
-          </button>
+          </Button>
         )}
       </div>
       <p className={textStyles.muted}>
@@ -469,9 +469,8 @@ export const Roster = memo(function Roster({
             outras marcações não serão alteradas.
           </p>
           <div className={layoutStyles.actions}>
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               onClick={() => {
                 setSelected(null);
                 onChange({ ...input, assignments: [...input.assignments, ...missingHolidays] });
@@ -480,7 +479,7 @@ export const Roster = memo(function Roster({
               }}
             >
               Preencher feriados fechados
-            </button>
+            </Button>
           </div>
         </div>
       )}

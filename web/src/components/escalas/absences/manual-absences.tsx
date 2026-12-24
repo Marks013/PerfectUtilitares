@@ -7,12 +7,14 @@ import { operationalDates } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels, type EscalaWorkspace } from "@/lib/escalas/types";
 import { absencePeriods } from "./absence-import";
 import { AbsenceDateFields } from "./absence-date-fields";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import type { AbsenceCommand } from "../workspace/workspace-team-actions";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
+import { Dialog, dialogCardClass } from "@/components/ui/dialog";
 
 type Range = Omit<AbsenceCommand, "action">;
 const emptyRange = { employeeId: "", startDate: "", endDate: "" };
@@ -171,13 +173,13 @@ export function ManualAbsences({
             </div>
             {person && !canAdd && <p className={textStyles.muted}>Este colaborador não tem dias ativos no período selecionado.</p>}
             <div className={layoutStyles.actions}>
-              <button type="submit" className={primaryClass} disabled={disabled || !canAdd || !people.length || Boolean(confirmation)}>
+              <Button type="submit" variant="primary" disabled={disabled || !canAdd || !people.length || Boolean(confirmation)}>
                 {editing ? "Salvar alteração do afastamento" : "Salvar afastamento"}
-              </button>
+              </Button>
               {editing && (
-                <button type="button" className={buttonClass} onClick={clearRange}>
+                <Button type="button" onClick={clearRange}>
                   Cancelar edição
-                </button>
+                </Button>
               )}
             </div>
           </form>
@@ -206,9 +208,8 @@ export function ManualAbsences({
                                 {label} · {source}
                               </span>
                               {removable && !legacyOnly && (
-                                <button
+                                <Button
                                   type="button"
-                                  className={buttonClass}
                                   disabled={disabled}
                                   onClick={() => {
                                     setEditing(range);
@@ -220,12 +221,11 @@ export function ManualAbsences({
                                   aria-label={`Editar afastamento de ${entry.name}, ${label}`}
                                 >
                                   Editar
-                                </button>
+                                </Button>
                               )}
                               {removable && (
-                                <button
+                                <Button
                                   type="button"
-                                  className={buttonClass}
                                   disabled={disabled || Boolean(editing)}
                                   onClick={() => {
                                     confirmRemoval(range);
@@ -234,7 +234,7 @@ export function ManualAbsences({
                                   aria-label={`Excluir afastamento de ${entry.name}, ${label}`}
                                 >
                                   Excluir
-                                </button>
+                                </Button>
                               )}
                             </li>
                           );
@@ -245,7 +245,7 @@ export function ManualAbsences({
             </ul>
           )}
         </div>
-        <dialog
+        <Dialog
           ref={dialog}
           onClose={() => confirmRemoval(null)}
           onCancel={event => {
@@ -253,7 +253,7 @@ export function ManualAbsences({
           }}
           aria-labelledby={confirmationTitle}
           aria-describedby={confirmationDescription}
-          className="m-auto w-[calc(100%_-_2rem)] max-w-lg app-radius-lg border border-app-border bg-app-surface p-6 text-app-fg backdrop:bg-black/50"
+          className={dialogCardClass}
         >
           <h3 id={confirmationTitle} className="text-lg font-bold">
             Excluir afastamento?
@@ -269,19 +269,14 @@ export function ManualAbsences({
             )}
           </p>
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} disabled={removing} onClick={() => dialog.current?.close()}>
+            <Button type="button" disabled={removing} onClick={() => dialog.current?.close()}>
               Manter afastamento
-            </button>
-            <button
-              type="button"
-              className={`${buttonClass} border-app-coral text-app-danger-text`}
-              disabled={disabled || removing || !confirmation}
-              onClick={remove}
-            >
+            </Button>
+            <Button type="button" className="border-app-coral text-app-danger-text" disabled={disabled || removing || !confirmation} onClick={remove}>
               Confirmar exclusão
-            </button>
+            </Button>
           </div>
-        </dialog>
+        </Dialog>
       </div>
     </details>
   );

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { absencePropagationNotice } from "../absences/absence-propagation-notice";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass, controlClass, Field } from "../controls";
+import { controlClass, Field } from "../controls";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
@@ -23,6 +23,7 @@ import {
 import { emptyImport, employeeDetailsKey, type ImportFields, type ImportReview, reportHint } from "./company-import-model";
 import { CompanyImportConfirmation } from "./company-import-confirmation";
 import { CompanyImportPreview } from "./company-import-preview";
+import { Button } from "@/components/ui/button";
 
 type CompanyImportProps = {
   purpose: WorkforceImportPurpose;
@@ -316,7 +317,7 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
           />
         )}
         <div className={layoutStyles.actions}>
-          <button ref={reviewButton} type="submit" className={buttonClass} disabled={disabled || !file}>
+          <Button ref={reviewButton} type="submit" disabled={disabled || !file}>
             {missingJourneyCodes.length
               ? "Conferir arquivo novamente"
               : detailsForReview.length
@@ -324,7 +325,7 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
                 : purpose === "EMPLOYEES"
                   ? "Conferir todas as filiais do arquivo"
                   : "Conferir arquivo"}
-          </button>
+          </Button>
         </div>
       </form>
       {canApply && (

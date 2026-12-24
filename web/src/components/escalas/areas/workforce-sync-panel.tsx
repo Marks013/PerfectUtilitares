@@ -2,13 +2,14 @@
 
 import type { RefObject } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, panelClass, primaryClass } from "../controls";
+import { panelClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
 import { WorkforceEmploymentChanges } from "../workforce/workforce-employment-changes";
 import { WorkforceSkippedPeople } from "../workforce/workforce-skipped-people";
 import type { Area, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function WorkforceSyncPanel({
   model,
@@ -41,25 +42,23 @@ export function WorkforceSyncPanel({
         <>
           <p className={textStyles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>
           <div className={layoutStyles.actions}>
-            <button
+            <Button
               ref={workforceUpdateButton}
               type="button"
-              className={buttonClass}
               disabled={Boolean(
                 model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview,
               )}
               onClick={model.previewWorkforceUpdate}
             >
               Atualizar somente o necessário
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={buttonClass}
               disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
               onClick={model.keepWorkforceDraft}
             >
               Manter equipe do rascunho como está
-            </button>
+            </Button>
           </div>
           {model.workforcePreview && model.workforcePreview.scope !== "ABSENCES" && (
             <div className={layoutStyles.stackSmall}>
@@ -85,24 +84,23 @@ export function WorkforceSyncPanel({
               <WorkforceEmploymentChanges changes={model.workforcePreview.employmentChanges} people={input.employees} />
               <WorkforceSkippedPeople people={model.workforcePreview.skippedPeople} />
               <div className={layoutStyles.actions}>
-                <button
+                <Button
                   type="button"
-                  className={primaryClass}
+                  variant="primary"
                   disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
                   onClick={model.applyWorkforceUpdate}
                 >
                   Aplicar atualização
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className={buttonClass}
                   onClick={() => {
                     model.dismissWorkforceUpdate();
                     requestAnimationFrame(() => workforceUpdateButton.current?.focus());
                   }}
                 >
                   Voltar
-                </button>
+                </Button>
               </div>
             </div>
           )}

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { buttonClass } from "../controls";
 import { escalaDuration } from "@/lib/escalas/dates";
 import { workforceConflictAction } from "@/lib/escalas/workforce/workforce-conflict";
 import type { EscalaGenerationConflict } from "@/lib/escalas/types";
@@ -9,6 +8,7 @@ import { recoveryActionLabel, type EscalaProblem, type EscalaRecoveryAction } fr
 import type { EscalaRecoveryContext } from "./recovery-navigation";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
+import { Button } from "@/components/ui/button";
 
 /** Domingo a sábado, no formato 5×2: cinco dias de trabalho entre duas folgas. */
 const WEEK = [
@@ -95,9 +95,8 @@ export function WorkspaceFeedback({
         (conflict.target === "rules" && !canManageRules ? (
           <p className={feedbackStyles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
         ) : (
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             onClick={() =>
               onAction(conflict.target, {
                 employeeId: conflict.employeeId,
@@ -109,7 +108,7 @@ export function WorkspaceFeedback({
             }
           >
             {recoveryActionLabel(conflict.target)}
-          </button>
+          </Button>
         ))}
     </li>
   );
@@ -145,15 +144,14 @@ export function WorkspaceFeedback({
           {problem.action === "rules" && !canManageRules ? (
             <p className={feedbackStyles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
           ) : (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               onClick={() => {
                 if (problem.action) onAction(problem.action, clock ? { employeeId: clock.employeeId } : undefined);
               }}
             >
               {clock ? "Conferir horário do colaborador" : (problem.actionLabel ?? "Conferir dados")}
-            </button>
+            </Button>
           )}
         </div>
       )}

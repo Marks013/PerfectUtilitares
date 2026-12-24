@@ -10,7 +10,7 @@ import {
 import { controlClass, Field } from "../controls";
 import workbookStyles from "./workbook-import.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { displayDate } from "../workspace/workspace-model";

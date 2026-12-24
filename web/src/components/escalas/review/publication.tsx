@@ -11,7 +11,7 @@ import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
 import { canExportSavedDraftPdf } from "@/lib/escalas/export/saved-draft-pdf";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { isInformationalCoverageIssue } from "@/lib/escalas/validation/validation-coverage";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { displayDate, responseMessage } from "../workspace/workspace-model";
 import { ProcessingBar } from "../workspace/workspace-feedback";
 import { DRAFT_SAVE_REQUIRES_ACCESS, WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
@@ -24,6 +24,7 @@ import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
+import { Button } from "@/components/ui/button";
 
 type Format = "pdf" | "xlsx";
 type FileState = {
@@ -370,9 +371,9 @@ export function Publication({
               : "Você pode exportar a grade atual quando ela estiver disponível. Para exportar a candidata, aguarde a atualização da grade por uma pessoa autorizada."}
           </p>
           {canApplyCandidate && (
-            <button type="button" className={primaryClass} disabled={busy || Boolean(exporting)} onClick={onUseCandidate}>
+            <Button type="button" variant="primary" disabled={busy || Boolean(exporting)} onClick={onUseCandidate}>
               Usar proposta na grade
-            </button>
+            </Button>
           )}
         </section>
       )}
@@ -420,9 +421,9 @@ export function Publication({
                       Baixar {label}
                     </a>
                   )}
-                  <button type="button" className={current ? buttonClass : primaryClass} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>
+                  <Button type="button" variant={current ? "default" : "primary"} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>
                     {exporting === format ? "Gerando…" : `Gerar ${label}`}
-                  </button>
+                  </Button>
                 </article>
               );
             })}
@@ -441,9 +442,9 @@ export function Publication({
               : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}
           </p>
           {canRegenerate && (
-            <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>
+            <Button type="button" disabled={busy || Boolean(exporting)} onClick={onRegenerate}>
               Ir para montar escala
-            </button>
+            </Button>
           )}
         </div>
       ) : (
@@ -458,9 +459,9 @@ export function Publication({
             <ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} />
             {!exportHidden && (
               <div className={`${layoutStyles.actions} ui-actions`}>
-                <button type="button" className={buttonClass} onClick={() => setExportHidden(true)}>
+                <Button type="button" onClick={() => setExportHidden(true)}>
                   Ocultar janela
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -494,9 +495,8 @@ export function Publication({
               disabled={!readyToReopen}
               onChange={confirmRevision}
             />
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               aria-describedby="escala-publication-guidance"
               disabled={!readyToReopen || !confirmed}
               onClick={() => {
@@ -504,15 +504,14 @@ export function Publication({
               }}
             >
               Reabrir como rascunho
-            </button>
+            </Button>
           </>
         )
       ) : (
         <>
           <Check label={`Conferi esta revisão da filial ${branchCode}`} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             aria-describedby={[
               "escala-publication-guidance",
               blockers.length && "escala-publication-blockers",
@@ -526,7 +525,7 @@ export function Publication({
             }}
           >
             Publicar proposta
-          </button>
+          </Button>
         </>
       )}
     </>

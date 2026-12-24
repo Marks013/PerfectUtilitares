@@ -1,7 +1,7 @@
 "use client";
 
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
-import { buttonClass, panelClass, primaryClass } from "../controls";
+import { panelClass } from "../controls";
 import reviewStyles from "../review/review.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
@@ -9,6 +9,7 @@ import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { clock } from "../workspace/workspace-model";
 import type { EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { model: EscalasModel; canSaveDraft: boolean; needsWorkforceSync: boolean }) {
   const { input, workspace, conflict } = model;
@@ -57,15 +58,15 @@ export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { mode
             </div>
           </details>
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} onClick={model.closeConflict}>
+            <Button type="button" onClick={model.closeConflict}>
               Manter edição aberta sem substituir
-            </button>
-            <button type="button" className={buttonClass} onClick={model.acceptServerRevision}>
+            </Button>
+            <Button type="button" onClick={model.acceptServerRevision}>
               Usar revisão do servidor e descartar edição local
-            </button>
-            <button type="button" className={primaryClass} disabled={!conflict.canEdit} onClick={model.rebaseDraft}>
+            </Button>
+            <Button type="button" variant="primary" disabled={!conflict.canEdit} onClick={model.rebaseDraft}>
               Usar minha edição sobre a revisão {conflict.revision}
-            </button>
+            </Button>
           </div>
         </section>
       )}
@@ -92,12 +93,12 @@ export function DraftNotices({ model, canSaveDraft, needsWorkforceSync }: { mode
               : "Você pode retomar a edição sem refazer a importação."}
           </p>
           <div className={layoutStyles.actions}>
-            <button type="button" className={primaryClass} disabled={Boolean(model.busy)} onClick={model.recoverDraft}>
+            <Button type="button" variant="primary" disabled={Boolean(model.busy)} onClick={model.recoverDraft}>
               Restaurar meu rascunho sobre a revisão {workspace.revision}
-            </button>
-            <button type="button" className={buttonClass} onClick={model.ignoreRecovery}>
+            </Button>
+            <Button type="button" onClick={model.ignoreRecovery}>
               Manter somente a revisão salva
-            </button>
+            </Button>
           </div>
         </section>
       )}

@@ -8,17 +8,18 @@ import type { EscalaEmployee, EscalaInput, WeeklyHours } from "@/lib/escalas/typ
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { validateEmployeeForm } from "./employee-form";
 import { HistoryEditor } from "./employee-history-editor";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { FixedRestFields, PreferredRestDays } from "../holidays/fixed-rest-fields";
 import { LeadershipFields } from "./leadership-fields";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { displayDate, weeklyHoursOptions } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export function EmployeeEditor({
   employee,
@@ -95,9 +96,9 @@ export function EmployeeEditor({
             filial.
           </p>
           <FixedRestFields employee={existing} input={input} onChange={setDraft} />
-          <button type="button" className={buttonClass} onClick={onCancel}>
+          <Button type="button" onClick={onCancel}>
             Fechar consulta
-          </button>
+          </Button>
         </section>
       );
     return (
@@ -166,12 +167,12 @@ export function EmployeeEditor({
           </p>
         )}
         <div className={layoutStyles.actions}>
-          <button type="submit" className={primaryClass}>
+          <Button type="submit" variant="primary">
             {managedTeam ? "Aplicar folgas semanais à proposta" : "Aplicar cadastro à proposta"}
-          </button>
-          <button type="button" className={buttonClass} onClick={onCancel}>
+          </Button>
+          <Button type="button" onClick={onCancel}>
             Cancelar edição
-          </button>
+          </Button>
         </div>
       </form>
     );
@@ -516,9 +517,9 @@ export function EmployeeEditor({
         <EmployeeClockChoices shifts={input.shifts} ids={activeShiftIds} onChange={ids => change("shiftIds", ids)} />
       )}
       {onOpenCatalog && (
-        <button type="button" className={buttonClass} onClick={onOpenCatalog}>
+        <Button type="button" onClick={onOpenCatalog}>
           Consultar catálogo global e alterar horário
-        </button>
+        </Button>
       )}
       {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && (
         <PreferredRestDays
@@ -553,12 +554,12 @@ export function EmployeeEditor({
         </div>
       )}
       <div className="flex flex-wrap gap-3">
-        <button className={primaryClass} type="submit">
+        <Button variant="primary" type="submit">
           Aplicar cadastro à proposta
-        </button>
-        <button className={buttonClass} type="button" onClick={onCancel}>
+        </Button>
+        <Button type="button" onClick={onCancel}>
           Cancelar edição
-        </button>
+        </Button>
       </div>
     </form>
   );

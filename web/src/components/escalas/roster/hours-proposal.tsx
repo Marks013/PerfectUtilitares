@@ -15,8 +15,9 @@ import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesEntryOnlyClock
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/schedule-adaptation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { changeContinuousWorkLimit, clock, errorMessage } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export function ContinuousWorkOption({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
   if (usesEntryOnlyClockProfile(input)) return null;
@@ -185,9 +186,9 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                   </select>
                 )}
               </Field>
-              <button type="button" className={primaryClass} onClick={() => apply(anchor)}>
+              <Button type="button" variant="primary" onClick={() => apply(anchor)}>
                 Ajustar horários no rascunho
-              </button>
+              </Button>
             </fieldset>
           ) : (
             <p className="text-sm">Pessoas sem horário fixo participam normalmente das folgas. A contagem por hora considera somente horários informados.</p>
@@ -212,9 +213,8 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                   </li>
                 ))}
               </ul>
-              <button
+              <Button
                 type="button"
-                className={buttonClass}
                 disabled={disabled || anchor === "departure"}
                 onClick={() => {
                   setAnchor("departure");
@@ -222,7 +222,7 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                 }}
               >
                 Experimentar manter a saída
-              </button>
+              </Button>
             </div>
           )}
         </>

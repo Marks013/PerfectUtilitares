@@ -13,11 +13,12 @@ import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { sortEmployees } from "@/lib/escalas/order";
 import type { EscalaAssignment, EscalaInput, EscalaSolveResult, EscalaValidation } from "@/lib/escalas/types";
-import { buttonClass, panelClass, primaryClass } from "../controls";
+import { panelClass } from "../controls";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "../shared/view-activity";
 import { displayDate } from "../workspace/workspace-model";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { isReviewInformation, shouldShowReviewIssue } from "./validation-guidance";
+import { Button } from "@/components/ui/button";
 
 function changesBetween(previous: EscalaAssignment[], next: EscalaAssignment[]) {
   const before = new Map(previous.map(item => [`${item.employeeId}:${item.date}`, item]));
@@ -201,12 +202,12 @@ export const Proposals = memo(function Proposals({
       <RestDistributionSummary input={generated.proposalInput} previousInput={input} search={generated.result.restQuality?.search} />
       <Changes input={input} assignments={generated.proposalInput.assignments} />
       <div className="flex flex-wrap gap-3">
-        <button type="button" className={primaryClass} disabled={disabled || !generated.validation.valid} onClick={onGenerated}>
+        <Button type="button" variant="primary" disabled={disabled || !generated.validation.valid} onClick={onGenerated}>
           Aplicar proposta à grade
-        </button>
-        <button type="button" className={buttonClass} disabled={disabled} onClick={onDismiss}>
+        </Button>
+        <Button type="button" disabled={disabled} onClick={onDismiss}>
           Descartar sugestão
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -276,10 +277,9 @@ export const ValidationResults = memo(function ValidationResults({
       <fieldset className={reviewStyles.reviewTabs}>
         <legend className="sr-only">Tipo de revisão</legend>
         {menus.map(menu => (
-          <button
+          <Button
             type="button"
             key={menu.id}
-            className={buttonClass}
             aria-pressed={view === menu.id}
             aria-controls="escala-review-content"
             onClick={() => {
@@ -288,7 +288,7 @@ export const ValidationResults = memo(function ValidationResults({
             }}
           >
             {menu.label} ({menu.count})
-          </button>
+          </Button>
         ))}
       </fieldset>
       {expiry && <p className={textStyles.muted}>{expiry}</p>}

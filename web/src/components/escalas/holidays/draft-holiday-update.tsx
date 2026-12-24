@@ -4,7 +4,6 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, primaryClass } from "../controls";
 import { parseSavedWorkspace } from "../plan/draft-persistence";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
@@ -12,6 +11,7 @@ import textStyles from "../styles/text.module.css";
 import { requestWorkspaceJson } from "../workspace/workspace-client";
 import { EscalaRequestError } from "../workspace/workspace-feedback-model";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/escalas/feriados/rascunho";
 const holidayState = z.enum(["NONE", "OPEN", "CLOSED"]);
@@ -147,9 +147,9 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
           <p className={textStyles.muted}>Compare o calendário da filial com a revisão salva. Conferir não muda a escala.</p>
         </div>
         <div className={layoutStyles.actions}>
-          <button type="button" className={buttonClass} disabled={Boolean(pending)} onClick={consult}>
+          <Button type="button" disabled={Boolean(pending)} onClick={consult}>
             {pending === "PREVIEW" ? "Conferindo feriados…" : "Conferir feriados"}
-          </button>
+          </Button>
         </div>
         {error && (
           <p className={textStyles.errorText} ref={errorMessage} tabIndex={-1} role="alert">
@@ -225,9 +225,9 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
               ) : (
                 preview.impactToken && (
                   <div className={layoutStyles.actions}>
-                    <button type="button" className={primaryClass} disabled={Boolean(pending)} onClick={apply}>
+                    <Button type="button" variant="primary" disabled={Boolean(pending)} onClick={apply}>
                       {pending === "APPLY" ? "Atualizando feriados…" : "Atualizar só os feriados"}
-                    </button>
+                    </Button>
                   </div>
                 )
               ))}

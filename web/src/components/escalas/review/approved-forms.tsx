@@ -12,12 +12,13 @@ import { useEscalaClientAccess } from "../access-context";
 import { approvedPoliciesFor } from "../workspace/operational-client";
 import { createPlanDefaults } from "../plan/create-plan-defaults";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "../plan/planning-period-fields";
 import type { CreateMonth } from "../workspace/workspace-team-actions";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 const emptyEnrollment = { modelId: "", name: "", registration: "", sex: "", activeFrom: "" };
 
@@ -154,12 +155,12 @@ export function CreateApprovedPlan({
         <p role="status">A configuração anterior da filial será verificada ao abrir o rascunho.</p>
       )}
       <div className={layoutStyles.actions}>
-        <button type="submit" className={primaryClass} disabled={!ready}>
+        <Button type="submit" variant="primary" disabled={!ready}>
           {selection ? "Criar com esta equipe" : "Criar ou abrir rascunho"}
-        </button>
-        <button type="button" className={buttonClass} disabled={disabled || policies.loading || !branchCode} onClick={policies.refresh}>
+        </Button>
+        <Button type="button" disabled={disabled || policies.loading || !branchCode} onClick={policies.refresh}>
           Consultar novamente
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -275,16 +276,16 @@ export function ApprovedEmployeeForm({
           </p>
         )}
         <div className={layoutStyles.actions}>
-          <button type="submit" className={primaryClass} disabled={disabled || submitting || !ready}>
+          <Button type="submit" variant="primary" disabled={disabled || submitting || !ready}>
             {submitting ? "Confirmando cadastro…" : "Cadastrar e salvar colaborador"}
-          </button>
-          <button type="button" className={buttonClass} disabled={disabled || submitting || policies.loading || !approvalId} onClick={policies.refresh}>
+          </Button>
+          <Button type="button" disabled={disabled || submitting || policies.loading || !approvalId} onClick={policies.refresh}>
             Consultar modelos novamente
-          </button>
+          </Button>
           {Boolean(name || registration || sex || activeFrom || modelId) && (
-            <button type="button" className={buttonClass} disabled={disabled || submitting} onClick={reset}>
+            <Button type="button" disabled={disabled || submitting} onClick={reset}>
               Descartar preenchimento do novo cadastro
-            </button>
+            </Button>
           )}
         </div>
       </form>

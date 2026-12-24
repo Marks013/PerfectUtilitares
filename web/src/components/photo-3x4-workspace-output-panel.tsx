@@ -7,6 +7,7 @@ import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
 import { downloadResult, getPhotoFormErrorMessages, PhotoWorkspaceError } from "./photo-3x4-workspace-model";
 import buttonsStyles from "./photo-3x4/buttons.module.css";
 import outputStyles from "./photo-3x4/output-panel.module.css";
+import { LabelField } from "@/components/ui/field";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
@@ -64,17 +65,15 @@ export function PhotoOutputPanel({
     <aside className={outputStyles.controlsPanel}>
       <h2>Saída</h2>
       <div className="mt-4 grid gap-4">
-        <label className="block text-sm font-medium app-text">
-          Formato
+        <LabelField label="Formato">
           <select {...form.register("format")} aria-label="Formato" className={textFieldClass}>
             <option value="jpeg">JPG</option>
             <option value="png">PNG</option>
             <option value="webp">WEBP</option>
           </select>
-        </label>
+        </LabelField>
 
-        <label className="block text-sm font-medium app-text">
-          Brilho
+        <LabelField label="Brilho">
           <input
             type="range"
             min={0.1}
@@ -85,10 +84,9 @@ export function PhotoOutputPanel({
             className="mt-2 w-full"
           />
           <span className="mt-1 block text-xs app-text-muted">{Number(brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}</span>
-        </label>
+        </LabelField>
 
-        <label className="block text-sm font-medium app-text">
-          Contraste
+        <LabelField label="Contraste">
           <input
             type="range"
             min={0.1}
@@ -99,7 +97,7 @@ export function PhotoOutputPanel({
             className="mt-2 w-full"
           />
           <span className="mt-1 block text-xs app-text-muted">{Number(contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}</span>
-        </label>
+        </LabelField>
 
         <label className={outputStyles.borderControl}>
           <input type="checkbox" {...form.register("addBorder")} />
@@ -108,8 +106,7 @@ export function PhotoOutputPanel({
 
         {watchedAddBorder ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm font-medium app-text">
-              Borda
+            <LabelField label="Borda">
               <input
                 type="number"
                 min={1}
@@ -124,22 +121,20 @@ export function PhotoOutputPanel({
                   {borderError}
                 </span>
               ) : null}
-            </label>
-            <label className="block text-sm font-medium app-text">
-              Cor
+            </LabelField>
+            <LabelField label="Cor">
               <select {...form.register("borderColor")} className={textFieldClass}>
                 <option value="black">Preta</option>
                 <option value="white">Branca</option>
               </select>
-            </label>
+            </LabelField>
           </div>
         ) : null}
 
-        <label className="block text-sm font-medium app-text">
-          Qualidade
+        <LabelField label="Qualidade">
           <input type="range" min={40} max={100} step={1} {...form.register("quality", { valueAsNumber: true })} className="mt-2 w-full" />
           <span className="mt-1 block text-xs app-text-muted">{Number(watchedQuality || PHOTO_DEFAULTS.quality)}</span>
-        </label>
+        </LabelField>
       </div>
 
       {Object.values(form.formState.errors).length ? (

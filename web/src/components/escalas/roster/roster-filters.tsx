@@ -3,7 +3,7 @@ import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
 import { compareSectors } from "@/lib/escalas/order";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field } from "../controls";
+import { controlClass, Field } from "../controls";
 import tableStyles from "./roster-table.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
@@ -12,6 +12,7 @@ import filtersStyles from "../plan/planning-controls.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import type { RosterDay } from "./roster-model";
 import type { RosterProps } from "./roster-types";
+import { Button } from "@/components/ui/button";
 
 /** Visualização, busca, filtros e páginas da grade. */
 export function RosterFilters({
@@ -134,15 +135,15 @@ export function RosterFilters({
               )}
             </Field>
           </div>
-          <button
+          <Button
             type="button"
-            className={`${buttonClass} ${filtersStyles.rosterFilterToggle}`}
+            className={filtersStyles.rosterFilterToggle}
             aria-expanded={filtersExpanded}
             aria-controls={rosterOptionsId}
             onClick={() => setFiltersExpanded(expanded => !expanded)}
           >
             {sector ? "Filtros (1)" : "Filtros"}
-          </button>
+          </Button>
           <div id={rosterOptionsId} className={filtersStyles.rosterOptions} data-expanded={filtersExpanded}>
             <Field label="Filtrar setor">
               {id => (
@@ -221,9 +222,9 @@ export function RosterFilters({
                 : "Nenhum colaborador nesta visualização."}
           </p>
           {hasFilters && (
-            <button type="button" className={buttonClass} onClick={clearFilters}>
+            <Button type="button" onClick={clearFilters}>
               Limpar filtros
-            </button>
+            </Button>
           )}
         </div>
       </fieldset>
@@ -232,15 +233,15 @@ export function RosterFilters({
       )}
       {pages > 1 && (
         <nav className={layoutStyles.actions} aria-label="Páginas da grade">
-          <button type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => changePage(currentPage - 1)}>
+          <Button type="button" disabled={currentPage === 0} onClick={() => changePage(currentPage - 1)}>
             Anterior
-          </button>
+          </Button>
           <span ref={pageIndicator} tabIndex={-1} role="status" className={`text-sm ${feedbackStyles.feedbackFocus}`}>
             Página {currentPage + 1} de {pages}
           </span>
-          <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => changePage(currentPage + 1)}>
+          <Button type="button" disabled={currentPage + 1 === pages} onClick={() => changePage(currentPage + 1)}>
             Próxima
-          </button>
+          </Button>
         </nav>
       )}
     </>

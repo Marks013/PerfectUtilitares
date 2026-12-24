@@ -2,15 +2,16 @@
 
 import { type RefObject, useEffect, useRef } from "react";
 import { CreateApprovedPlan } from "../review/approved-forms";
-import { buttonClass, panelClass, primaryClass } from "../controls";
+import { panelClass } from "../controls";
 import { CreatePlan } from "./create-plan";
 import { PlanSelector, planPeriod } from "./plan-selector";
 import type { useEscalasWorkspace, WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import periodStyles from "./planning-period.module.css";
-import buttonsStyles from "../styles/button.module.css";
+import buttonsStyles from "@/components/ui/button.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 type PeriodAction = "open" | "create";
 type PickerModel = Pick<
@@ -106,12 +107,12 @@ export function WorkspacePlanPicker({
       {canCreate && (
         <fieldset className={buttonsStyles.planningChoices} disabled={Boolean(pendingId)}>
           <legend className="sr-only">Como selecionar o planejamento</legend>
-          <button type="button" className={buttonClass} aria-pressed={action === "open"} onClick={() => onAction("open")}>
+          <Button type="button" aria-pressed={action === "open"} onClick={() => onAction("open")}>
             Abrir existente
-          </button>
-          <button type="button" className={buttonClass} aria-pressed={action === "create"} onClick={() => onAction("create")}>
+          </Button>
+          <Button type="button" aria-pressed={action === "create"} onClick={() => onAction("create")}>
             Criar planejamento
-          </button>
+          </Button>
         </fieldset>
       )}
       {action === "create" && show ? (
@@ -144,9 +145,9 @@ export function WorkspacePlanPicker({
         ))
       )}
       {model.indexFailed && !busy && (
-        <button type="button" className={buttonClass} onClick={model.retryIndex}>
+        <Button type="button" onClick={model.retryIndex}>
           Carregar planejamentos novamente
-        </button>
+        </Button>
       )}
       {pendingId && (
         <section className={feedbackStyles.feedback} data-tone="warning" aria-labelledby="escala-switch-title">
@@ -164,23 +165,23 @@ export function WorkspacePlanPicker({
           {model.dirty && <p>Há alterações ainda não salvas.</p>}
           {model.generated && <p>A proposta ainda não foi aplicada. Ao trocar de planejamento, ela será descartada.</p>}
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} disabled={busy} onClick={cancelSwitch}>
+            <Button type="button" disabled={busy} onClick={cancelSwitch}>
               Permanecer neste planejamento
-            </button>
+            </Button>
             {destination && model.dirty && canSaveDraft && (
-              <button
+              <Button
                 type="button"
-                className={primaryClass}
+                variant="primary"
                 disabled={busy || !model.canEdit || model.saveState === "saving"}
                 onClick={() => model.saveAndOpen(destination.id)}
               >
                 {model.generated ? "Salvar edição e abrir sem a proposta" : "Salvar e abrir"}
-              </button>
+              </Button>
             )}
             {destination && (
-              <button type="button" className={buttonClass} disabled={busy} onClick={() => model.open(destination.id, true)}>
+              <Button type="button" disabled={busy} onClick={() => model.open(destination.id, true)}>
                 {model.generated ? (model.dirty ? "Descartar edição e proposta e abrir" : "Descartar proposta e abrir") : "Descartar alterações e abrir"}
-              </button>
+              </Button>
             )}
           </div>
         </section>

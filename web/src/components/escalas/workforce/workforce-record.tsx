@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { buttonClass } from "../controls";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
@@ -10,6 +9,7 @@ import { WorkforceJourney } from "./workforce-journey";
 import { PersonAbsences, PersonDismissal, PersonForm } from "./workforce-person-forms";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 import { WorkforceTrainingPreview, type WorkforceTrainingStatus } from "./workforce-training-preview";
+import { Button } from "@/components/ui/button";
 
 export type BaseTeam = ReturnType<typeof useBranchWorkforce> & {
   branchCode: string;
@@ -48,9 +48,9 @@ export function WorkforceRecord({
             {error}
           </p>
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>
+            <Button type="button" disabled={loading || busy} onClick={() => void refresh()}>
               Atualizar base da filial
-            </button>
+            </Button>
           </div>
         </>
       )}

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { TurnoCatalogEditableEntry, TurnoClockMarks, TurnoRegistryFilter, TurnoRegistryPageDto } from "@/lib/escalas/shift-catalog/contracts";
 import { minutesClock, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, controlClass, Field, panelClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
@@ -11,6 +11,7 @@ import { CatalogEntryEditor } from "./catalog-entry-editor";
 import { catalogPost, catalogRequest } from "./client";
 import local from "./flow.module.css";
 import type { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/escalas/turnos";
 const filters: Record<TurnoRegistryFilter, string> = { ALL: "Todos", PAYROLL: "Folha (1 a 1499)", CATALOG: "Escalas (1500 em diante)", ARCHIVED: "Arquivados" };
@@ -128,9 +129,9 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
             )}
           </Field>
         </div>
-        <button type="submit" className={buttonClass} disabled={busy}>
+        <Button type="submit" disabled={busy}>
           Consultar turnos
-        </button>
+        </Button>
       </form>
       {notice && <p role="status">{notice}</p>}
       {result && <p role="status">{result.total === 1 ? "1 turno encontrado." : `${result.total} turnos encontrados.`}</p>}
@@ -145,17 +146,17 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
               <p className={textStyles.muted}>Tempo trabalhado: {durationLabel(entry.markings)}</p>
               {pending?.code !== entry.code ? (
                 <div className={layoutStyles.actions}>
-                  <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending({ code: entry.code, action: "edit" })}>
+                  <Button type="button" disabled={busy} onClick={() => setPending({ code: entry.code, action: "edit" })}>
                     Editar
-                  </button>
+                  </Button>
                   {entry.source === "CATALOG" && (
-                    <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending({ code: entry.code, action: "archive" })}>
+                    <Button type="button" disabled={busy} onClick={() => setPending({ code: entry.code, action: "archive" })}>
                       {entry.archived ? "Restaurar" : "Arquivar"}
-                    </button>
+                    </Button>
                   )}
-                  <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending({ code: entry.code, action: "delete" })}>
+                  <Button type="button" disabled={busy} onClick={() => setPending({ code: entry.code, action: "delete" })}>
                     Excluir
-                  </button>
+                  </Button>
                 </div>
               ) : pending.action === "edit" ? (
                 <CatalogEntryEditor
@@ -178,17 +179,12 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
                         : "Arquivar? Ele deixa de ser oferecido em todas as empresas; escalas e código são preservados."}
                   </p>
                   <div className={layoutStyles.actions}>
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      disabled={busy}
-                      onClick={() => void (pending.action === "delete" ? remove(entry) : changeArchived(entry))}
-                    >
+                    <Button type="button" disabled={busy} onClick={() => void (pending.action === "delete" ? remove(entry) : changeArchived(entry))}>
                       {pending.action === "delete" ? "Confirmar exclusão" : entry.archived ? "Confirmar restauração" : "Confirmar arquivamento"}
-                    </button>
-                    <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending(null)}>
+                    </Button>
+                    <Button type="button" disabled={busy} onClick={() => setPending(null)}>
                       Cancelar
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -197,9 +193,9 @@ export function ShiftRegistry({ task }: { task: ReturnType<typeof useCatalogTask
         </ul>
       )}
       {result?.nextCursor && (
-        <button type="button" disabled={busy} className={buttonClass} onClick={() => void consult(result.nextCursor ?? undefined)}>
+        <Button type="button" disabled={busy} onClick={() => void consult(result.nextCursor ?? undefined)}>
           Próxima página
-        </button>
+        </Button>
       )}
     </details>
   );

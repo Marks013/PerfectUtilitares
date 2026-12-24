@@ -5,7 +5,6 @@ import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas
 import { AbsenceImport } from "../absences/absence-import";
 import { AbsencesSyncPanel } from "../absences/absences-sync-panel";
 import { ApprovedEmployeeForm } from "../review/approved-forms";
-import { primaryClass } from "../controls";
 import { ImportEmployees } from "../rules/coverage-import";
 import { Employees } from "../team/employees";
 import { TeamEmployees } from "../team/employees-with-base";
@@ -19,6 +18,7 @@ import { AreaContent } from "../shared/view-activity";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { pruneMixed42Sectors } from "../workspace/workspace-model";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function TeamArea(props: {
   model: EscalasModel;
@@ -171,9 +171,9 @@ export function TeamArea(props: {
         )}
         {included > 0 && (
           <div className={layoutStyles.inlineActions}>
-            <button type="button" className={primaryClass} onClick={() => resolve("generate")}>
+            <Button type="button" variant="primary" onClick={() => resolve("generate")}>
               Continuar para montar escala
-            </button>
+            </Button>
           </div>
         )}
       </AreaContent>

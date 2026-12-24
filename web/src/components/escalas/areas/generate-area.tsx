@@ -7,7 +7,7 @@ import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import { isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, EscalaWorkspace, WeeklyHours } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { buttonClass, controlClass, Field, panelClass } from "../controls";
 import generateStyles from "./generate-area.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
@@ -20,6 +20,7 @@ import type { ReviewTarget } from "../review/validation-guidance";
 import { AreaContent } from "../shared/view-activity";
 import { changeBranchWeeklyHours, clock, weeklyHoursOptions } from "../workspace/workspace-model";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function GenerateArea(props: {
   model: EscalasModel;
@@ -155,16 +156,16 @@ export function GenerateArea(props: {
           </p>
           <div className={layoutStyles.mainActions}>
             {model.dirty && canSaveDraft && (
-              <button type="button" className={buttonClass} disabled={!model.canEdit || model.saveState === "saving"} onClick={model.save}>
+              <Button type="button" disabled={!model.canEdit || model.saveState === "saving"} onClick={model.save}>
                 {["error", "conflict", "invalid"].includes(model.saveState) ? "Tentar salvar" : "Salvar agora"}
-              </button>
+              </Button>
             )}
             {!importedHoursOnly && (
-              <button
+              <Button
                 id="escala-generate-action"
                 ref={generateAction}
                 type="button"
-                className={primaryClass}
+                variant="primary"
                 disabled={!generate || included === 0}
                 onClick={model.generate}
               >
@@ -183,7 +184,7 @@ export function GenerateArea(props: {
                           : generationMode === "REST_ONLY"
                             ? "Gerar folgas"
                             : "Gerar escala e horários"}
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -194,17 +195,16 @@ export function GenerateArea(props: {
               revisão salva.
             </p>
             <div className={layoutStyles.actions}>
-              <button
+              <Button
                 ref={discardButton}
                 type="button"
-                className={buttonClass}
                 disabled={Boolean(model.busy) || model.saveState === "saving"}
                 aria-expanded={discardTarget?.id === workspace.id && discardTarget.revision === workspace.revision}
                 aria-controls="escala-confirm-discard"
                 onClick={() => setDiscardTarget({ id: workspace.id, revision: workspace.revision })}
               >
                 Descartar alterações locais
-              </button>
+              </Button>
             </div>
             {discardTarget?.id === workspace.id && discardTarget.revision === workspace.revision && (
               <fieldset id="escala-confirm-discard" className={`${layoutStyles.stackSmall} min-w-0 border-0 p-0`}>
@@ -214,19 +214,18 @@ export function GenerateArea(props: {
                   servidor.
                 </p>
                 <div className={layoutStyles.actions}>
-                  <button
+                  <Button
                     type="button"
-                    className={buttonClass}
                     onClick={() => {
                       setDiscardTarget(null);
                       discardButton.current?.focus();
                     }}
                   >
                     Manter alterações locais
-                  </button>
-                  <button type="button" className={buttonClass} disabled={Boolean(model.busy) || model.saveState === "saving"} onClick={confirmDiscard}>
+                  </Button>
+                  <Button type="button" disabled={Boolean(model.busy) || model.saveState === "saving"} onClick={confirmDiscard}>
                     Confirmar descarte e carregar revisão salva
-                  </button>
+                  </Button>
                 </div>
               </fieldset>
             )}
@@ -240,9 +239,9 @@ export function GenerateArea(props: {
                 Abrir Base Global
               </a>
             ) : (
-              <button type="button" className={buttonClass} onClick={() => setArea("team")}>
+              <Button type="button" onClick={() => setArea("team")}>
                 Conferir equipe
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -255,9 +254,9 @@ export function GenerateArea(props: {
               {manageSettings && (
                 <>
                   <ContinuousWorkOption input={input} disabled={!model.canEdit} onChange={model.update} />
-                  <button type="button" className={buttonClass} onClick={() => resolve("intervals")}>
+                  <Button type="button" onClick={() => resolve("intervals")}>
                     Simular jornada de mais de 4h até 6h sem pausa de 15 min
-                  </button>
+                  </Button>
                 </>
               )}
             </div>

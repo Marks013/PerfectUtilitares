@@ -5,7 +5,7 @@ import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-res
 import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { Check, controlClass, Field } from "../controls";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import textStyles from "../styles/text.module.css";
 import { WEEKDAYS } from "../workspace/workspace-model";
 

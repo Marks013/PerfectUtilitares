@@ -6,7 +6,7 @@ import { useForm, useWatch } from "react-hook-form";
 import type { ImportSyncPreview, ImportSyncPurpose } from "@/lib/escalas/imports/import-sync-contracts";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/imports/import-sync-contracts";
 import { useEscalaClientAccess } from "../access-context";
-import { buttonClass, controlClass, Field, panelClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import importLayout from "./import-layout.module.css";
 import { importReplacementFileSizeMessage } from "./import-replacement-client";
 import { renderPendingEmployeeDetails, renderRegistrationCorrections } from "./import-replacement-corrections";
@@ -24,10 +24,11 @@ import {
 import { renderReplacementPreview } from "./import-replacement-preview";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import local from "./import-replacement.module.css";
+import { Button } from "@/components/ui/button";
 
 export { replacementDateErrors, type ImportReplacementProps } from "./import-replacement-model";
 
@@ -362,9 +363,9 @@ function ReplacementSession({
       {pendingSave && (
         <p role="status">
           Há alterações pendentes.{" "}
-          <button type="button" className={buttonClass} disabled={disabled || Boolean(busy)} onClick={onSave}>
+          <Button type="button" disabled={disabled || Boolean(busy)} onClick={onSave}>
             Salvar alterações antes de conferir
-          </button>
+          </Button>
         </p>
       )}
       {disabled && <p className={textStyles.muted}>Conclua a operação, a proposta ou a recuperação pendente. Resolva conflitos antes de importar.</p>}
@@ -476,21 +477,14 @@ function ReplacementSession({
       {employees &&
         detailRows.length > 0 &&
         renderPendingEmployeeDetails({ detailsRef, detailRows, details, canConfirm, preview, disabled, pendingSave, busy, updateDetails })}
-      <button
-        ref={reviewButton}
-        type="button"
-        className={buttonClass}
-        disabled={disabled || pendingSave || Boolean(busy) || !file}
-        onClick={() => void execute(false)}
-      >
+      <Button ref={reviewButton} type="button" disabled={disabled || pendingSave || Boolean(busy) || !file} onClick={() => void execute(false)}>
         {missingJourneys.length ? "Conferir arquivo novamente" : detailRows.length ? "Conferir dados preenchidos" : `Conferir substituição de ${title}`}
-      </button>
+      </Button>
       {busy && (
         <p role="status">
           {busy}{" "}
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             onClick={() => {
               const applying = busy.startsWith("Salvando");
               invalidate();
@@ -498,7 +492,7 @@ function ReplacementSession({
             }}
           >
             Cancelar espera da importação
-          </button>
+          </Button>
         </p>
       )}
       {error && (

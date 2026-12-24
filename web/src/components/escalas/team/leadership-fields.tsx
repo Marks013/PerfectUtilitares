@@ -2,7 +2,8 @@
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { currentLeadership } from "@/lib/escalas/leadership";
 import { compareSectors } from "@/lib/escalas/order";
-import { buttonClass, Check, controlClass, Field } from "../controls";
+import { Check, controlClass, Field } from "../controls";
+import { Button } from "@/components/ui/button";
 
 export function LeadershipFields({
   employee,
@@ -64,9 +65,9 @@ export function LeadershipFields({
         </fieldset>
       )}
       {employee.leadership?.source === "MANUAL" && (
-        <button type="button" className={buttonClass} onClick={() => onChange(undefined)}>
+        <Button type="button" onClick={() => onChange(undefined)}>
           Usar sugestão do cargo
-        </button>
+        </Button>
       )}
     </details>
   );

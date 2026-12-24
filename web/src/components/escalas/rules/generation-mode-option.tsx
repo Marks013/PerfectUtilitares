@@ -7,10 +7,10 @@ import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escala
 import { useId } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { changeGenerationMode } from "../workspace/workspace-model";
-import { buttonClass } from "../controls";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 export function hasHourReferences(input: EscalaInput) {
   const shifts = new Set(input.shifts.filter(shift => shift.segments.some(segment => segment.kind === "WORK")).map(shift => shift.id));
@@ -56,9 +56,9 @@ export function GenerationModeOption({
               Este rascunho ainda está configurado para sugerir horários. Peça à administração para selecionar a geração de folgas.
             </p>
           ) : (
-            <button type="button" className={buttonClass} disabled={disabled} onClick={() => onChange(changeGenerationMode(input, "REST_ONLY"))}>
+            <Button type="button" disabled={disabled} onClick={() => onChange(changeGenerationMode(input, "REST_ONLY"))}>
               Selecionar geração de folgas
-            </button>
+            </Button>
           ))}
       </div>
     );
@@ -73,9 +73,8 @@ export function GenerationModeOption({
           (readOnly ? (
             <p className={textStyles.muted}>Este rascunho está configurado para gerar só horários. Peça à administração para selecionar a geração de folgas.</p>
           ) : (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               disabled={disabled}
               onClick={() => {
                 onSelectImportedRest?.();
@@ -83,7 +82,7 @@ export function GenerationModeOption({
               }}
             >
               Selecionar geração de folgas
-            </button>
+            </Button>
           ))}
       </div>
     );

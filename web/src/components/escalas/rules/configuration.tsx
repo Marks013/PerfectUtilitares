@@ -13,13 +13,14 @@ import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import { clock } from "../workspace/workspace-model";
 import { DecemberTransitionRestOption, LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
 import { HolidayCalendarFields } from "../holidays/holiday-calendar-fields";
 import { ShiftSummary } from "../roster/shift-summary";
 import { exceedsShiftWorkBlock, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, type TurnoMealContext } from "@/lib/escalas/shift-catalog/domain";
 import { assertLocalShiftCatalogIntegrity, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
+import { Button } from "@/components/ui/button";
 
 export function Rules({
   input,
@@ -250,9 +251,9 @@ function ShiftEditor({
                 {endError}
               </p>
             )}
-            <button type="button" className={buttonClass} onClick={() => remove(index)}>
+            <Button type="button" onClick={() => remove(index)}>
               Remover período {index + 1}
-            </button>
+            </Button>
           </div>
         );
       })}
@@ -278,20 +279,15 @@ function ShiftEditor({
         </p>
       )}
       <div className={layoutStyles.actions}>
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={fields.length >= 12}
-          onClick={() => append({ start: "", end: "", kind: "WORK" }, { shouldFocus: false })}
-        >
+        <Button type="button" disabled={fields.length >= 12} onClick={() => append({ start: "", end: "", kind: "WORK" }, { shouldFocus: false })}>
           Adicionar período
-        </button>
-        <button type="submit" className={primaryClass}>
+        </Button>
+        <Button type="submit" variant="primary">
           Aplicar turno
-        </button>
-        <button type="button" className={buttonClass} onClick={onCancel}>
+        </Button>
+        <Button type="button" onClick={onCancel}>
           Cancelar
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -308,9 +304,8 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
         <h2 id="escala-shifts-title" className={textStyles.sectionTitle}>
           Turnos disponíveis para a proposta
         </h2>
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           disabled={disabled}
           onClick={() => {
             setRemoving(null);
@@ -326,7 +321,7 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
           }}
         >
           Adicionar turno
-        </button>
+        </Button>
       </div>
       <ShiftSummary
         input={input}
@@ -349,9 +344,8 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
           ) : (
             <>
               <p>Excluir “{removing.name}” deste rascunho? As revisões salvas anteriores não serão alteradas.</p>
-              <button
+              <Button
                 type="button"
-                className={buttonClass}
                 disabled={disabled}
                 onClick={() => {
                   const next = { ...input, shifts: input.shifts.filter(item => item.id !== removing.id) };
@@ -361,12 +355,12 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
                 }}
               >
                 Confirmar exclusão
-              </button>
+              </Button>
             </>
           )}
-          <button type="button" className={buttonClass} onClick={() => setRemoving(null)}>
+          <Button type="button" onClick={() => setRemoving(null)}>
             Cancelar exclusão
-          </button>
+          </Button>
         </div>
       )}
       {editing && (

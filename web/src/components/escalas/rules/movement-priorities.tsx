@@ -5,9 +5,10 @@ import { useForm, useWatch } from "react-hook-form";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { compareSectors } from "@/lib/escalas/order";
 import { visibleDates } from "@/lib/escalas/dates";
-import { buttonClass, Check, controlClass, Field } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import { addMovementSelection, movementRows } from "./movement-priorities-model";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export function MovementPriorities({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
   const visible = visibleDates(input),
@@ -112,9 +113,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
               <p className="text-xs text-app-muted">Marque somente os dias conhecidos. Nenhum dia é selecionado automaticamente.</p>
             </fieldset>
           )}
-          <button type="submit" className={buttonClass}>
-            Acrescentar indicação
-          </button>
+          <Button type="submit">Acrescentar indicação</Button>
         </fieldset>
       </form>
       <div id={feedbackId}>
@@ -139,9 +138,8 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
                   <strong className="font-medium">{priority.sector || "Toda a filial"}</strong> · {displayDate(priority.startDate)}
                   {priority.endDate !== priority.startDate ? `–${displayDate(priority.endDate)}` : ""} · {labels[priority.level]}
                 </span>
-                <button
+                <Button
                   type="button"
-                  className={buttonClass}
                   disabled={disabled}
                   aria-label={`Remover indicação de ${priority.sector || "toda a filial"} em ${displayDate(priority.startDate)}`}
                   onClick={() =>
@@ -152,7 +150,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
                   }
                 >
                   Remover
-                </button>
+                </Button>
               </li>
             ))}
         </ul>

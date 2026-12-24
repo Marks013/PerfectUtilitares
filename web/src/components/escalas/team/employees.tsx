@@ -24,9 +24,10 @@ import { TeamList } from "./team-list";
 import { matchesTeamFilter, teamRows, type TeamFilter, type TeamRow } from "./team-table-model";
 import { type BaseTeam, WorkforceRecord } from "../workforce/workforce-record";
 import { NewPerson } from "./new-person";
-import { buttonClass, panelClass } from "../controls";
+import { panelClass } from "../controls";
 import { newEmployee } from "../workspace/workspace-model";
 import { stableEscalaJson } from "@/lib/escalas/operational-input-policy";
+import { Button } from "@/components/ui/button";
 
 export function Employees({
   input,
@@ -187,9 +188,8 @@ export function Employees({
     const { employee, name, registration } = row;
     const hidden = (text: string) => <span className="sr-only">{text}</span>;
     const button = (label: string, tab: PersonTab, suffix: string, draft?: EscalaEmployee) => (
-      <button
+      <Button
         type="button"
-        className={buttonClass}
         aria-controls={open?.registration === registration ? TEAM_DRAWER_ID : undefined}
         aria-haspopup="dialog"
         disabled={!canManage}
@@ -197,19 +197,18 @@ export function Employees({
       >
         {label}
         {hidden(suffix)}
-      </button>
+      </Button>
     );
     // Sem permissão ou em escala publicada a ficha continua disponível para consulta.
     const view = !canManage && (
-      <button
+      <Button
         type="button"
-        className={buttonClass}
         aria-haspopup="dialog"
         aria-controls={open?.registration === registration ? TEAM_DRAWER_ID : undefined}
         onClick={event => openDrawer(registration, "record", event.currentTarget, employee, true)}
       >
         Ver ficha{hidden(` de ${name}`)}
-      </button>
+      </Button>
     );
     if (!employee) return view || button("Ver ficha", "record", ` de ${name}`);
     return (
@@ -219,29 +218,27 @@ export function Employees({
           ? button("Editar", "record", ` cadastro de ${name}`, employee)
           : button(managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : "Editar", "record", ` ${name}`, employee)}
         {((renderSwap && canAssignCatalogShift(employee)) || (base && !row.dismissed)) && (
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             aria-label={`Alterar horário de ${name}`}
             aria-haspopup="dialog"
             disabled={!base && swapDisabled}
             onClick={event => openDrawer(registration, "clock", event.currentTarget, employee)}
           >
             Horário
-          </button>
+          </Button>
         )}
         {base && !row.dismissed && button("Afastar", "absences", ` ${name}`, employee)}
         {(base || (onStandingHolidayRest && administrative && isEscalaPlanningParticipant(employee))) && button("Configurar", "settings", ` ${name}`, employee)}
         {base && !row.dismissed && button("Demitir", "dismissal", ` ${name}`, employee)}
         {showRemoval && (
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             disabled={!canManage || removalPending || (!onRemoveEmployee && input.assignments.some(day => day.employeeId === employee.id && day.locked))}
             onClick={() => startRemoval(employee)}
           >
             Remover<span className="sr-only"> {name} da proposta</span>
-          </button>
+          </Button>
         )}
       </>
     );
@@ -361,9 +358,8 @@ export function Employees({
           Colaboradores
         </h2>
         {administrative && !managedTeam && (
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             disabled={!canManage || input.employees.length >= 250}
             onClick={event => {
               const initial = input.shifts.filter(shift => /^turno-inicial(?:-|$)/.test(shift.id)).map(shift => shift.id);
@@ -372,7 +368,7 @@ export function Employees({
             }}
           >
             Adicionar colaborador
-          </button>
+          </Button>
         )}
         <div className={layoutStyles.actions}>
           {headerAction}
@@ -455,12 +451,12 @@ export function Employees({
             </p>
           )}
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} disabled={!canManage || protectedRemoval || removalPending} onClick={() => void confirmRemoval()}>
+            <Button type="button" disabled={!canManage || protectedRemoval || removalPending} onClick={() => void confirmRemoval()}>
               Confirmar remoção da proposta
-            </button>
-            <button type="button" className={buttonClass} disabled={removalPending} onClick={cancelRemoval}>
+            </Button>
+            <Button type="button" disabled={removalPending} onClick={cancelRemoval}>
               Manter colaborador
-            </button>
+            </Button>
           </div>
         </section>
       )}

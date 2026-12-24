@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, panelClass } from "../controls";
+import { panelClass } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { RosterCellAbsence } from "../absences/roster-cell-absence";
@@ -11,6 +11,7 @@ import { CellEditor, SwapEditor } from "./roster-editor";
 import type { RosterDay } from "./roster-model";
 import type { RosterProps } from "./roster-types";
 import type { RosterHolidayWork } from "./use-roster-holiday-work";
+import { Button } from "@/components/ui/button";
 
 /** Painel aberto abaixo da grade para o dia escolhido: feriado fechado ou edição da marcação. */
 export function RosterDayPanel({
@@ -107,16 +108,15 @@ export function RosterDayPanel({
               </p>
             )
           )}
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             disabled={disabled || holidayHoursEditDisabled || workforceSyncRequired || Boolean(holidayEntry(selected.employeeId, selected.date))}
             onClick={() =>
               changeClosedHolidayRest?.({ employeeId: selected.employeeId, date: selected.date, approved: !selectedAssignment?.holidayRestApproved })
             }
           >
             {selectedAssignment?.holidayRestApproved ? "Retirar exceção de folga" : "Aceitar folga neste feriado"}
-          </button>
+          </Button>
         </div>
       )}
       {selectedHolidayWork &&
@@ -145,9 +145,9 @@ export function RosterDayPanel({
             }}
           />
         ))}
-      <button type="button" className={buttonClass} onClick={closeEditor}>
+      <Button type="button" onClick={closeEditor}>
         Voltar à grade
-      </button>
+      </Button>
     </div>
   ) : (
     selected && selectedEmployee && (

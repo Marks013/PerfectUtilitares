@@ -1,12 +1,12 @@
 import type { RefObject } from "react";
 import type { TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
-import { buttonClass, primaryClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import { ShiftSwapReviewFeedback, shiftTimeLabel } from "./shift-swap-feedback";
 import { rangeLabel, type shiftTimeDetails, type SwapReview } from "./shift-swap-model";
+import { Button } from "@/components/ui/button";
 
 /** Conferência da troca ou da remoção de uma alteração manual, antes de salvar. */
 export function ShiftSwapReview({
@@ -102,12 +102,12 @@ export function ShiftSwapReview({
         </details>
       )}
       <div className={layoutStyles.actions}>
-        <button type="button" className={primaryClass} disabled={Boolean(busy) || !currentPreview.canApply} onClick={onApply}>
+        <Button type="button" variant="primary" disabled={Boolean(busy) || !currentPreview.canApply} onClick={onApply}>
           {restoreReview ? "Confirmar remoção da alteração manual" : "Salvar troca de turno"}
-        </button>
-        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={onBack}>
+        </Button>
+        <Button type="button" disabled={Boolean(busy)} onClick={onBack}>
           Voltar à escolha
-        </button>
+        </Button>
       </div>
     </div>
   );

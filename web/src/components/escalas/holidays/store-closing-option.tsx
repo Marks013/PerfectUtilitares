@@ -3,11 +3,12 @@
 import { useId } from "react";
 import { storeClosingLabel } from "@/lib/escalas/store-hours";
 import type { EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field } from "../controls";
+import { controlClass, Field } from "../controls";
 import generateStyles from "../areas/generate-area.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { changeStoreClosingMinutes } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export function StoreClosingOption({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
   const hint = useId();
@@ -33,14 +34,14 @@ export function StoreClosingOption({ input, disabled, onChange }: { input: Escal
             />
           )}
         </Field>
-        <button
+        <Button
           type="button"
-          className={`${buttonClass} ${generateStyles.quietAction}`}
+          className={generateStyles.quietAction}
           disabled={disabled || input.storeClosingMinutes === undefined}
           onClick={() => onChange(changeStoreClosingMinutes(input, undefined))}
         >
           Usar padrão da filial
-        </button>
+        </Button>
       </div>
       <p id={hint} className={textStyles.muted}>
         As jornadas propostas terminam até este horário. Padrão desta filial: {storeClosingLabel({ ...input, storeClosingMinutes: undefined })}. Ao mudar, gere

@@ -15,11 +15,11 @@ import {
 } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, controlClass } from "../controls";
+import { controlClass } from "../controls";
 import workbookStyles from "./workbook-import.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import textStyles from "../styles/text.module.css";
 import flow from "./import-flow.module.css";
 import importLayout from "./import-layout.module.css";
@@ -36,6 +36,7 @@ import { WorkbookError, WorkbookRosterNotices } from "./schedule-workbook-notice
 import { WorkbookPartialChoice } from "./schedule-workbook-partial";
 import { renderWorkbookPreview } from "./schedule-workbook-preview";
 import { WorkbookApplied } from "./schedule-workbook-applied";
+import { Button } from "@/components/ui/button";
 
 export { WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-notices";
 
@@ -363,14 +364,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   }
 
   const checkButton = (
-    <button
-      type="button"
-      className={buttonClass}
-      disabled={disabled || busy || waitingForRetry || !file || completed || incompleteAbsences}
-      onClick={() => void run("PREVIEW")}
-    >
+    <Button type="button" disabled={disabled || busy || waitingForRetry || !file || completed || incompleteAbsences} onClick={() => void run("PREVIEW")}>
       Conferir mudanças
-    </button>
+    </Button>
   );
 
   const step = completed || (preview && !reviewPending) ? 2 : file ? 1 : 0;

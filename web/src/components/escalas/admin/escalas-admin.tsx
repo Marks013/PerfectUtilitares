@@ -2,8 +2,7 @@
 
 import { type ReactNode, useState } from "react";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass } from "../controls";
-import buttonsStyles from "../styles/button.module.css";
+import buttonsStyles from "@/components/ui/button.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { MunicipalHolidaySettingsPanel } from "../holidays/municipal-holiday-settings";
@@ -14,6 +13,7 @@ import { CatalogScope } from "../shift-catalog/use-catalog-task";
 import { BranchTeam } from "./branch-team";
 import { CompanyImports } from "./company-imports";
 import { useAdminPlans } from "./use-admin-plans";
+import { Button } from "@/components/ui/button";
 
 export type EscalasAdminSection = "equipe" | "turnos" | "feriados" | "operadores" | "relatorios";
 
@@ -29,12 +29,12 @@ function TeamAndImports() {
       </header>
       <fieldset className={buttonsStyles.planningChoices}>
         <legend className="sr-only">O que fazer</legend>
-        <button type="button" className={buttonClass} aria-pressed={view === "imports"} onClick={() => setView("imports")}>
+        <Button type="button" aria-pressed={view === "imports"} onClick={() => setView("imports")}>
           Importar arquivos
-        </button>
-        <button type="button" className={buttonClass} aria-pressed={view === "team"} onClick={() => setView("team")}>
+        </Button>
+        <Button type="button" aria-pressed={view === "team"} onClick={() => setView("team")}>
           Equipe por filial
-        </button>
+        </Button>
       </fieldset>
       {view === "imports" ? <CompanyImports /> : <BranchTeam />}
     </section>
@@ -69,9 +69,9 @@ function HourReports() {
             {error}
           </p>
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} onClick={retry}>
+            <Button type="button" onClick={retry}>
               Carregar planejamentos novamente
-            </button>
+            </Button>
           </div>
         </>
       )}

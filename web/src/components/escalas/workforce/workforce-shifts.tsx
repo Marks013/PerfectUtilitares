@@ -16,9 +16,9 @@ import {
   turnoClockMealIssue,
   turnoClockWorkMinutes,
 } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { catalogError, catalogRequest } from "../shift-catalog/client";
@@ -26,6 +26,7 @@ import catalogStyles from "../shift-catalog/flow.module.css";
 import { revealCatalogError } from "../shift-catalog/use-catalog-task";
 import type { WorkforceAbsence, WorkforceBranchShift, WorkforceChange, WorkforcePerson } from "./workforce-panel-client";
 import { clock } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 function shiftLabel(shift: WorkforceBranchShift) {
   const periods = shift.segments.filter(segment => segment.kind === "WORK");
@@ -237,9 +238,9 @@ export function WorkforceShifts({
                   />
                 )}
               </Field>
-              <button type="submit" className={buttonClass} disabled={busy}>
+              <Button type="submit" disabled={busy}>
                 Buscar horários
-              </button>
+              </Button>
             </form>
             {catalog.isFetching && <p role="status">Consultando catálogo global…</p>}
             {error && (
@@ -295,9 +296,9 @@ export function WorkforceShifts({
               </details>
             )}
             {catalog.hasNextPage && (
-              <button type="button" className={buttonClass} disabled={busy} onClick={() => void catalog.fetchNextPage()}>
+              <Button type="button" disabled={busy} onClick={() => void catalog.fetchNextPage()}>
                 Carregar mais horários
-              </button>
+              </Button>
             )}
             {review && chosen ? (
               <div className={layoutStyles.stackSmall}>
@@ -305,19 +306,19 @@ export function WorkforceShifts({
                   Salvar {chosen.code} · {catalogClockLabel(chosen.markings)} como horário padrão de {employee.name}?
                 </p>
                 <div className={layoutStyles.actions}>
-                  <button type="button" className={primaryClass} disabled={!mayConfirm} onClick={() => void confirm()}>
+                  <Button type="button" variant="primary" disabled={!mayConfirm} onClick={() => void confirm()}>
                     Confirmar horário padrão
-                  </button>
-                  <button type="button" className={buttonClass} disabled={disabled} onClick={() => setReview(false)}>
+                  </Button>
+                  <Button type="button" disabled={disabled} onClick={() => setReview(false)}>
                     Cancelar alteração
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
               chosen && (
-                <button type="button" className={buttonClass} disabled={!mayConfirm} onClick={() => setReview(true)}>
+                <Button type="button" disabled={!mayConfirm} onClick={() => setReview(true)}>
                   Conferir horário padrão
-                </button>
+                </Button>
               )
             )}
           </div>
@@ -383,18 +384,18 @@ export function WorkforceNewBranchShift({ disabled, mutate }: { disabled: boolea
             <div className={layoutStyles.stackSmall}>
               <p role="status">Cadastrar {catalogClockLabel(marks)}?</p>
               <div className={layoutStyles.actions}>
-                <button type="button" className={primaryClass} disabled={disabled} onClick={() => void save()}>
+                <Button type="button" variant="primary" disabled={disabled} onClick={() => void save()}>
                   Confirmar cadastro do horário
-                </button>
-                <button type="button" className={buttonClass} disabled={disabled} onClick={() => setReview(false)}>
+                </Button>
+                <Button type="button" disabled={disabled} onClick={() => setReview(false)}>
                   Voltar
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
-            <button type="submit" className={buttonClass} disabled={disabled || !trimmed}>
+            <Button type="submit" disabled={disabled || !trimmed}>
               Conferir novo horário
-            </button>
+            </Button>
           )}
         </form>
       </div>

@@ -3,11 +3,11 @@ import { ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
 import type { buildEscalaSchedule } from "@/lib/escalas/presentation";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { VacationAdvisor } from "../absences/vacation-advisor";
-import { buttonClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import type { RosterProps } from "./roster-types";
+import { Button } from "@/components/ui/button";
 
 /** Conteúdo abaixo da grade: legenda, consulta de férias, turnos utilizados e não incluídos. */
 export function RosterAppendix({
@@ -79,9 +79,9 @@ export function RosterAppendix({
                 <p>Motivo: {reason}</p>
                 <p>{guidance}</p>
                 {onReviewEmployee && (
-                  <button type="button" className={buttonClass} onClick={() => onReviewEmployee(employee.id)}>
+                  <Button type="button" onClick={() => onReviewEmployee(employee.id)}>
                     Conferir colaborador
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}

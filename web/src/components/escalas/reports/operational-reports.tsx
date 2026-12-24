@@ -21,13 +21,14 @@ import {
 import { operationalReportContext } from "@/lib/escalas/reports/operational-report-context";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { downloadBlob } from "../../download-blob";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import reportsStyles from "./reports.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
+import { Button } from "@/components/ui/button";
 
 const mapWithTimeline: readonly OperationalReportSection[] = [...OPERATIONAL_REPORT_PRESETS.map.sections, "presence"];
 const reportDateLabel = (day: string) => day.split("-").reverse().join("/");
@@ -240,15 +241,9 @@ export function OperationalReports({
               {(Object.keys(OPERATIONAL_REPORT_PRESETS) as (keyof typeof OPERATIONAL_REPORT_PRESETS)[])
                 .filter(key => OPERATIONAL_REPORT_PRESETS[key].sections.every(section => available.includes(section)))
                 .map(key => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={buttonClass}
-                    aria-pressed={chosenPreset === OPERATIONAL_REPORT_PRESETS[key]}
-                    onClick={() => preset(key)}
-                  >
+                  <Button key={key} type="button" aria-pressed={chosenPreset === OPERATIONAL_REPORT_PRESETS[key]} onClick={() => preset(key)}>
                     {OPERATIONAL_REPORT_PRESETS[key].label}
-                  </button>
+                  </Button>
                 ))}
             </fieldset>
             <div>
@@ -393,15 +388,15 @@ export function OperationalReports({
               {sectionStatus}
             </p>
             <div className={layoutStyles.actions}>
-              <button
+              <Button
                 type="button"
-                className={primaryClass}
+                variant="primary"
                 disabled={!month || !selected.length || (usesDate && !selectedDate) || mapSectorsMissing}
                 onClick={download}
                 aria-describedby={sectionStatusId}
               >
                 {isMap ? "Gerar PDF do mapa" : "Gerar PDF operacional"}
-              </button>
+              </Button>
             </div>
           </fieldset>
           {stage !== "ready" && (

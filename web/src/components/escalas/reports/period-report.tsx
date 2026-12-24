@@ -9,7 +9,7 @@ import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { downloadBlob } from "../../download-blob";
 import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "../access-context";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { parseSavedWorkspace } from "../plan/draft-persistence";
 import { periodReportCandidates, periodReportDaySectors, periodReportPlanLabel, periodReportPreview } from "./period-report-model";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
@@ -18,6 +18,7 @@ import { EscalaRequestError, responseCode } from "../workspace/workspace-feedbac
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 type Format = "pdf" | "xlsx";
 type Kind = "schedule" | "operational";
@@ -305,9 +306,9 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
           </p>
         )}
         {pairError && (
-          <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>
+          <Button type="button" disabled={disabled} onClick={retry}>
             Atualizar planejamentos
-          </button>
+          </Button>
         )}
         {preview && (
           <>
@@ -465,39 +466,28 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                         ? `Não há dados para ${unavailableSectors.join(", ")} com as opções atuais. Confira os setores antes de gerar.`
                         : "O filtro não encontra setores neste relatório."}
                     </p>
-                    <button
+                    <Button
                       type="button"
-                      className={buttonClass}
                       onClick={() => {
                         setSectorFilter(sectors);
                         setFeedback(null);
                       }}
                     >
                       {sectors.length ? "Manter apenas os setores disponíveis" : "Limpar filtro de setores"}
-                    </button>
+                    </Button>
                   </>
                 )
               )}
               <div className={layoutStyles.actions}>
                 {pdf && (
-                  <button
-                    type="button"
-                    className={primaryClass}
-                    disabled={blocked || loading || status?.state === "stale"}
-                    onClick={() => void download("pdf")}
-                  >
+                  <Button type="button" variant="primary" disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("pdf")}>
                     Gerar PDF de 21 a 20
-                  </button>
+                  </Button>
                 )}
                 {xlsx && !encOnly && (
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={blocked || loading || status?.state === "stale"}
-                    onClick={() => void download("xlsx")}
-                  >
+                  <Button type="button" disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("xlsx")}>
                     Gerar XLSX de 21 a 20
-                  </button>
+                  </Button>
                 )}
               </div>
             </fieldset>
@@ -510,9 +500,9 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
               </p>
             )}
             {status?.state === "stale" && (
-              <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>
+              <Button type="button" disabled={disabled} onClick={retry}>
                 Atualizar planejamentos
-              </button>
+              </Button>
             )}
           </>
         )}

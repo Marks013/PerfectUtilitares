@@ -9,6 +9,8 @@ import { jornadaExceptionSchema, type JornadaExceptionFormInput, type JornadaExc
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
+import { LabelField } from "@/components/ui/field";
 
 type UserOption = {
   id: string;
@@ -120,8 +122,7 @@ export function JornadaExceptionsManager({ initialExceptions, users }: { initial
       </div>
 
       <form onSubmit={submit} className="mt-5 grid gap-3 lg:grid-cols-6">
-        <label className="block text-sm font-medium app-text lg:col-span-2">
-          Usuário autorizado
+        <LabelField label="Usuário autorizado" className="lg:col-span-2">
           <select {...form.register("userId")} disabled={!activeUsers.length} className={`${textFieldClass} app-disabled-surface`}>
             {activeUsers.map(user => (
               <option key={user.value} value={user.value}>
@@ -129,31 +130,24 @@ export function JornadaExceptionsManager({ initialExceptions, users }: { initial
               </option>
             ))}
           </select>
-        </label>
-        <label className="block text-sm font-medium app-text lg:col-span-2">
-          Nome da exceção
+        </LabelField>
+        <LabelField label="Nome da exceção" className="lg:col-span-2">
           <input {...form.register("nome")} className={textFieldClass} placeholder="Ex.: escala autorizada gerência" />
-        </label>
-        <label className="block text-sm font-medium app-text lg:col-span-2">
-          Segunda a sexta
+        </LabelField>
+        <LabelField label="Segunda a sexta" className="lg:col-span-2">
           <input {...form.register("horarios")} className={textFieldClass} placeholder="08:00 11:30 13:30 18:00" />
-        </label>
-        <label className="block text-sm font-medium app-text lg:col-span-2">
-          Sábado opcional
+        </LabelField>
+        <LabelField label="Sábado opcional" className="lg:col-span-2">
           <input {...form.register("sabadoHorarios")} className={textFieldClass} placeholder="08:00 12:00" />
-        </label>
+        </LabelField>
         <label className="flex items-center gap-2 self-end text-sm font-medium app-text">
           <input type="checkbox" {...form.register("active")} className="size-4 rounded app-border" />
           Ativa
         </label>
-        <button
-          type="submit"
-          disabled={!activeUsers.length || createMutation.isPending}
-          className="inline-flex items-center justify-center gap-2 self-end app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
-        >
+        <Button type="submit" disabled={!activeUsers.length || createMutation.isPending} variant="action" className="self-end">
           <ShieldCheck className="size-4" aria-hidden="true" />
           {createMutation.isPending ? "Salvando..." : "Autorizar"}
-        </button>
+        </Button>
       </form>
 
       {Object.values(form.formState.errors).length ? (

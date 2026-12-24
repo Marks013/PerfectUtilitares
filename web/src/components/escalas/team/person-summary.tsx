@@ -1,13 +1,13 @@
 import { weeklyLoadText } from "@/lib/escalas/journey";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass } from "../controls";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { PersonCard } from "./person-card";
 import { savedEmployeeClocks, SavedEmployeeClocks } from "./saved-employee-clocks";
 import { exclusionNote } from "./team-table-model";
+import { Button } from "@/components/ui/button";
 
 /** Consulta de uma pessoa do rascunho: origem do horário, horário salvo, pendências e a ficha completa. */
 export function PersonSummary({ input, employee }: { input: EscalaInput; employee: EscalaEmployee }) {
@@ -64,16 +64,10 @@ export function HolidayRestToggle({
   const standing = employee.holidayRestStanding === true;
   return (
     <div className={layoutStyles.actions}>
-      <button
-        type="button"
-        className={buttonClass}
-        disabled={disabled}
-        aria-pressed={standing}
-        onClick={() => onChange({ employeeId: employee.id, enabled: !standing })}
-      >
+      <Button type="button" disabled={disabled} aria-pressed={standing} onClick={() => onChange({ employeeId: employee.id, enabled: !standing })}>
         {standing ? "Retirar folga permanente em feriado" : "Liberar folga permanente em feriado"}
         <span className="sr-only"> de {employee.name}</span>
-      </button>
+      </Button>
       <p className={textStyles.muted}>Segue para os próximos meses até você desmarcar.</p>
     </div>
   );

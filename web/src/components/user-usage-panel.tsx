@@ -6,7 +6,8 @@ import { useState } from "react";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import styles from "./portal-admin.module.css";
 import { type UserStatus, userStatusLabel } from "./users-manager-model";
-import { dangerNotice, secondaryButtonClass } from "@/components/ui/classes";
+import { dangerNotice } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
 
 type UsagePeriod = "day" | "month" | "year";
 
@@ -119,9 +120,9 @@ export function UserUsagePanel() {
           Buscar no uso por nome ou e-mail
           <input name="usuario-uso" type="search" maxLength={120} className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3" />
         </label>
-        <button type="submit" className={secondaryButtonClass}>
+        <Button type="submit" variant="secondary">
           Buscar uso
-        </button>
+        </Button>
         {search ? (
           <button
             type="reset"
@@ -198,19 +199,19 @@ export function UserUsagePanel() {
       {page || nextCursor || previousCursor ? (
         <nav aria-label="Páginas de uso" className="flex flex-wrap gap-2 border-t app-border px-4 py-3">
           {page ? (
-            <button type="button" onClick={() => setPage(null)} className={secondaryButtonClass}>
+            <Button type="button" onClick={() => setPage(null)} variant="secondary">
               Primeira página de uso
-            </button>
+            </Button>
           ) : null}
           {previousCursor ? (
-            <button type="button" onClick={() => setPage({ direction: "before", cursor: previousCursor })} className={secondaryButtonClass}>
+            <Button type="button" onClick={() => setPage({ direction: "before", cursor: previousCursor })} variant="secondary">
               Página de uso anterior
-            </button>
+            </Button>
           ) : null}
           {nextCursor ? (
-            <button type="button" onClick={() => setPage({ direction: "after", cursor: nextCursor })} className={secondaryButtonClass}>
+            <Button type="button" onClick={() => setPage({ direction: "after", cursor: nextCursor })} variant="secondary">
               Próxima página de uso
-            </button>
+            </Button>
           ) : null}
         </nav>
       ) : null}

@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { primaryClass } from "../controls";
 import textStyles from "../styles/text.module.css";
 import { PersonDrawer } from "./person-drawer";
 import { PersonForm } from "../workforce/workforce-person-forms";
 import type { BaseTeam } from "../workforce/workforce-record";
+import { Button } from "@/components/ui/button";
 
 /** Cadastro de pessoa nova na Base Global, na mesma ficha lateral das demais. */
 export function NewPerson({ base, onCreated }: { base: BaseTeam; onCreated: (registration: string) => void }) {
@@ -13,9 +13,9 @@ export function NewPerson({ base, onCreated }: { base: BaseTeam; onCreated: (reg
   const unknownBranch = Boolean(base.snapshot && !base.snapshot.catalogs.length);
   return (
     <>
-      <button
+      <Button
         type="button"
-        className={primaryClass}
+        variant="primary"
         aria-haspopup="dialog"
         disabled={!base.snapshot || unknownBranch}
         onClick={() => {
@@ -24,7 +24,7 @@ export function NewPerson({ base, onCreated }: { base: BaseTeam; onCreated: (reg
         }}
       >
         Incluir pessoa
-      </button>
+      </Button>
       {unknownBranch && <p className={textStyles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
       {open && (
         <PersonDrawer

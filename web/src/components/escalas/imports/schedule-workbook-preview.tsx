@@ -2,11 +2,11 @@ import type { RefObject } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { isDate } from "@/lib/escalas/dates";
 import type { ScheduleWorkbookPreview } from "@/lib/escalas/workbook/schedule-workbook-contracts";
-import { Check, controlClass, Field, primaryClass } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import workbookStyles from "./workbook-import.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import { FixedRestNotice } from "../holidays/fixed-rest-notice";
@@ -16,6 +16,7 @@ import { WorkbookIdentityReview } from "./schedule-workbook-identity-notice";
 import type { WorkbookFields } from "./schedule-workbook-model";
 import { WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice, WorkbookRosterNotices } from "./schedule-workbook-notices";
 import { WorkbookHiddenRowsNotice, WorkbookIgnoredRows } from "./schedule-workbook-partial";
+import { Button } from "@/components/ui/button";
 
 /** Seção "Prévia da importação". É chamada como função para continuar na árvore do próprio importador. */
 export function renderWorkbookPreview({
@@ -173,9 +174,9 @@ export function renderWorkbookPreview({
       {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
       <div className={workbookStyles.workbookFooter}>
         <p className={textStyles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
-        <button
+        <Button
           type="button"
-          className={primaryClass}
+          variant="primary"
           disabled={
             disabled ||
             busy ||
@@ -187,7 +188,7 @@ export function renderWorkbookPreview({
           onClick={() => void run("APPLY")}
         >
           Aplicar ao rascunho
-        </button>
+        </Button>
       </div>
       {preview.ignoredRows && (
         <WorkbookIgnoredRows lines={new Set(preview.ignoredRows.issues.map(issue => issue.line)).size}>

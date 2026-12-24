@@ -1,4 +1,4 @@
-/* Escalas: botões e grupos de escolha. */
+/* Botões e grupos de escolha compartilhados. */
 @layer components {
   .planningChoices { min-inline-size: 0; display: flex; flex-wrap: wrap; gap: .375rem; }
   .planningChoices .button[aria-pressed="true"] {

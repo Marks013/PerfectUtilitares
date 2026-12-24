@@ -1,13 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { buttonClass } from "../controls";
 import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import type { EscalaRecoveryContext } from "./recovery-navigation";
 import { WorkspaceFeedback } from "./workspace-feedback";
 import type { EscalaProblem, EscalaRecoveryAction } from "./workspace-feedback-model";
+import { Button } from "@/components/ui/button";
 
 export function EscalasStatus({
   busy,
@@ -83,21 +83,20 @@ export function EscalasStatus({
         {busy && (cancellable || !hidden) && (
           <div className={`${layoutStyles.actions} ui-actions`}>
             {!hidden && (
-              <button
+              <Button
                 type="button"
-                className={buttonClass}
                 onClick={() => {
                   setHidden(true);
                   content.current?.focus();
                 }}
               >
                 Ocultar janela
-              </button>
+              </Button>
             )}
             {cancellable && (
-              <button type="button" className={buttonClass} onClick={onCancel}>
+              <Button type="button" onClick={onCancel}>
                 {cancelLabel}
-              </button>
+              </Button>
             )}
           </div>
         )}

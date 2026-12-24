@@ -9,10 +9,11 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "../access-context";
 import { useApprovedPolicies } from "./approved-forms";
 import { accessRequest } from "../workspace/operational-client";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 type ApprovalFields = { models: Record<string, string>; includeProtectedDays: boolean; reviewed: boolean; selected: string };
 
@@ -150,14 +151,14 @@ export function ApprovalAdministration({
           checked={reviewed}
           onChange={value => form.setValue("reviewed", value)}
         />
-        <button
+        <Button
           type="button"
-          className={primaryClass}
+          variant="primary"
           disabled={!reviewed || Object.keys(models).length === 0 || Object.values(models).some(label => !label.trim())}
           onClick={() => run("approve")}
         >
           Liberar esta configuração para a filial
-        </button>
+        </Button>
         <Field label="Versão aprovada deste período">
           {id => (
             <select id={id} className={controlClass} value={selectedPolicy?.id ?? ""} onChange={event => form.setValue("selected", event.target.value)}>
@@ -175,22 +176,21 @@ export function ApprovalAdministration({
           vinculação.
         </p>
         {workspace.status === "PUBLISHED" && <p className={textStyles.muted}>Reabra a publicação como rascunho para vincular outra versão.</p>}
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           disabled={!selectedPolicy || workspace.status !== "DRAFT"}
           onClick={() => {
             if (selectedPolicy) rebase(selectedPolicy.id);
           }}
         >
           Vincular versão ao planejamento atual
-        </button>
+        </Button>
         <details>
           <summary className={disclosureStyles.disclosureTrigger}>Revogar uma versão aprovada</summary>
           <p>Revogar bloqueia novos usos operacionais desta versão, sem apagar o histórico. Selecione a versão acima e confira o número antes de continuar.</p>
-          <button type="button" className={buttonClass} disabled={!selectedPolicy} onClick={() => run("revoke")}>
+          <Button type="button" disabled={!selectedPolicy} onClick={() => run("revoke")}>
             Revogar versão {selectedPolicy?.version ?? "selecionada"}
-          </button>
+          </Button>
         </details>
       </fieldset>
       {disabled && <p className={textStyles.muted}>Salve as alterações e resolva a proposta pendente antes de aprovar ou vincular uma versão.</p>}
@@ -201,9 +201,9 @@ export function ApprovalAdministration({
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      <button type="button" className={buttonClass} disabled={busy || policies.loading} onClick={policies.refresh}>
+      <Button type="button" disabled={busy || policies.loading} onClick={policies.refresh}>
         Consultar versões novamente
-      </button>
+      </Button>
     </section>
   );
 }

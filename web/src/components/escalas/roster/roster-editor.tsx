@@ -14,7 +14,7 @@ import feedbackStyles from "../styles/feedback.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, Check, controlClass, Field, primaryClass } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import {
   applyRosterChanges,
   applyRosterFixedRest,
@@ -30,6 +30,7 @@ import {
 import { displayDate, errorMessage } from "../workspace/workspace-model";
 import { employeeClockGroups, employeeClockLabel } from "../team/employee-clock-choices";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
+import { Button } from "@/components/ui/button";
 
 type Preview = { source: EscalaInput; input: EscalaInput; impact: ReturnType<typeof inspectRosterChanges> };
 
@@ -97,12 +98,12 @@ function Impact({
       )}
       {controls}
       <div className={layoutStyles.actions}>
-        <button type="button" className={primaryClass} onClick={confirm}>
+        <Button type="button" variant="primary" onClick={confirm}>
           {newErrors.length ? "Aplicar com conflitos ao rascunho" : "Confirmar alteração"}
-        </button>
-        <button type="button" className={buttonClass} onClick={cancel}>
+        </Button>
+        <Button type="button" onClick={cancel}>
           Voltar à edição
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -299,9 +300,9 @@ export function CellEditor({
       )}
       {canEditSchedule && !untimed && !holiday && assignment?.kind !== "HOLIDAY" && (
         <div className={layoutStyles.actions}>
-          <button type="button" className={buttonClass} disabled={editScheduleDisabled || Boolean(current)} onClick={onEditSchedule}>
+          <Button type="button" disabled={editScheduleDisabled || Boolean(current)} onClick={onEditSchedule}>
             Alterar horário a partir deste dia
-          </button>
+          </Button>
           {editScheduleDisabled && !dayEditReason && (
             <p className={textStyles.muted}>Salve o rascunho e conclua a conferência em aberto para trocar o horário.</p>
           )}
@@ -324,10 +325,9 @@ export function CellEditor({
         <fieldset disabled={Boolean(current)} className={layoutStyles.stackSmall}>
           <div className={layoutStyles.actions}>
             {(!fixedWeekend || weekend) && (
-              <button
+              <Button
                 ref={offTrigger}
                 type="button"
-                className={buttonClass}
                 onClick={() => {
                   setChooseReplacement(false);
                   setValue("kind", "OFF");
@@ -335,13 +335,12 @@ export function CellEditor({
                 }}
               >
                 Marcar folga
-              </button>
+              </Button>
             )}
             {fixedRest?.employee && (
-              <button
+              <Button
                 ref={fixedOffTrigger}
                 type="button"
-                className={buttonClass}
                 aria-expanded={replacements?.length ? replacingRest : undefined}
                 aria-controls={replacements?.length ? "escala-fixed-rest-replacement" : undefined}
                 onClick={() => {
@@ -353,12 +352,12 @@ export function CellEditor({
                 }}
               >
                 Marcar folga fixa {weeklyRestLabels[dayOfWeek(date)]}
-              </button>
+              </Button>
             )}
             {(!fixedWeekend || !weekend) && (
-              <button
+              <Button
                 type="button"
-                className={`${buttonClass} ${editorStyles.areaTab}`}
+                className={editorStyles.areaTab}
                 aria-pressed={kind === workKind}
                 onClick={() => {
                   setChooseReplacement(false);
@@ -367,7 +366,7 @@ export function CellEditor({
                 }}
               >
                 {untimed ? "Marcar presença" : canChooseDailyShift ? "Trabalho · 8h ou 9h" : "Marcar trabalho"}
-              </button>
+              </Button>
             )}
           </div>
           {fixedRest?.message && <p className={textStyles.muted}>{fixedRest.message}</p>}
@@ -406,9 +405,9 @@ export function CellEditor({
                   </select>
                 )}
               </Field>
-              <button type="submit" className={primaryClass} disabled={!replacement}>
+              <Button type="submit" variant="primary" disabled={!replacement}>
                 Conferir troca e folga fixa
-              </button>
+              </Button>
             </div>
           )}
           {kind === "WORK" && canChooseDailyShift && (
@@ -432,16 +431,16 @@ export function CellEditor({
             </p>
           )}
           {wasLocked && mayUnlock && assignment && (
-            <button type="button" className={buttonClass} onClick={() => previewDay(assignment.kind, false, undefined, { unlock: true })}>
+            <Button type="button" onClick={() => previewDay(assignment.kind, false, undefined, { unlock: true })}>
               Retirar proteção deste dia
-            </button>
+            </Button>
           )}
           {administrative && !wasLocked && !managedTeam && !dedicatedAbsences && (
             <details className={disclosureStyles.disclosure}>
               <summary className={disclosureStyles.disclosureTrigger}>Opções de edição</summary>
-              <button
+              <Button
                 type="button"
-                className={`${buttonClass} ${editorStyles.areaTab}`}
+                className={editorStyles.areaTab}
                 aria-pressed={kind === "ABSENCE"}
                 onClick={() => {
                   setError("");
@@ -449,14 +448,14 @@ export function CellEditor({
                 }}
               >
                 Marcar afastamento
-              </button>
+              </Button>
             </details>
           )}
           {(wasLocked || kind !== "OFF") && (
             <div className={layoutStyles.actions}>
-              <button ref={trigger} type="submit" className={primaryClass} disabled={kind === "WORK" && !shiftId}>
+              <Button ref={trigger} type="submit" variant="primary" disabled={kind === "WORK" && !shiftId}>
                 Conferir alteração
-              </button>
+              </Button>
             </div>
           )}
         </fieldset>
@@ -502,9 +501,9 @@ export function CellEditor({
           }}
         />
       )}
-      <button type="button" className={buttonClass} onClick={onCancel}>
+      <Button type="button" onClick={onCancel}>
         {canChange ? "Cancelar edição" : "Fechar consulta"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -626,9 +625,9 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
             )}
           </Field>
           <div className={layoutStyles.actions}>
-            <button ref={trigger} type="submit" className={buttonClass} disabled={!target}>
+            <Button ref={trigger} type="submit" disabled={!target}>
               Conferir troca
-            </button>
+            </Button>
           </div>
         </fieldset>
       </form>

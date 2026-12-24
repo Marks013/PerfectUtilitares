@@ -4,10 +4,10 @@ import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { operationalDates } from "@/lib/escalas/dates";
 import { escalaDuration, escalaShiftCodes } from "@/lib/escalas/presentation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
-import { buttonClass } from "../controls";
 import shiftsStyles from "./shift-summary.module.css";
 import disclosureStyles from "../styles/disclosure.module.css";
 import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 /** Stable shift IDs remain distinct, even when two imported references share a description. */
 export function ShiftSummary({
@@ -125,14 +125,14 @@ export function ShiftSummary({
                     </details>
                   )}
                   {onEdit && (
-                    <button type="button" className={buttonClass} disabled={disabled} onClick={() => onEdit(shift)}>
+                    <Button type="button" disabled={disabled} onClick={() => onEdit(shift)}>
                       Editar {codes.get(shift.id)}
-                    </button>
+                    </Button>
                   )}
                   {onRemove && (
-                    <button type="button" className={buttonClass} disabled={disabled} onClick={() => onRemove(shift)}>
+                    <Button type="button" disabled={disabled} onClick={() => onRemove(shift)}>
                       Excluir {codes.get(shift.id)}
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}

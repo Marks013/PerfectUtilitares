@@ -11,12 +11,12 @@ import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-cont
 import { isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { canStartShiftOnClosedSunday } from "@/lib/escalas/manual-roster-edit";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { employeeClockGroups } from "../team/employee-clock-choices";
 import { rosterShiftOptions, rosterWorkShift } from "../roster/roster-model";
 import feedbackStyles from "../styles/feedback.module.css";
-import formStyles from "../styles/form.module.css";
+import formStyles from "@/components/ui/field.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import local from "./flow.module.css";
@@ -43,6 +43,7 @@ import {
   type SwapValues,
 } from "./shift-swap-model";
 import { ShiftSwapReview } from "./shift-swap-review";
+import { Button } from "@/components/ui/button";
 
 type Props = {
   workspace: EscalaWorkspace;
@@ -412,9 +413,8 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
             {employee.registration} - {employee.name}
           </p>
         </div>
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           disabled={Boolean(busy)}
           onClick={() => {
             restoreFocus();
@@ -422,7 +422,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
           }}
         >
           Fechar
-        </button>
+        </Button>
       </div>
       {error && (
         <div
@@ -457,9 +457,8 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
                   {rangeLabel(range)} · {shiftTimeLabel(range.markings)}
                   {range.continues && " · Vigência contínua"}
                 </p>
-                <button
+                <Button
                   type="button"
-                  className={buttonClass}
                   disabled={!editable || Boolean(busy)}
                   onClick={event => {
                     restoreOpener.current = event.currentTarget;
@@ -467,7 +466,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
                   }}
                 >
                   Conferir remoção de {rangeLabel(range)}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -577,15 +576,14 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
           </fieldset>
         )}
         {cursor && (
-          <button type="button" className={buttonClass} disabled={!enabled || Boolean(busy)} onClick={loadMore}>
+          <Button type="button" disabled={!enabled || Boolean(busy)} onClick={loadMore}>
             Carregar mais turnos
-          </button>
+          </Button>
         )}
         <div className={layoutStyles.actions}>
           {error && !loaded && (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               disabled={!enabled || Boolean(busy)}
               onClick={() => {
                 if (!validateFields()) return;
@@ -594,11 +592,11 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
               }}
             >
               Consultar turnos permitidos novamente
-            </button>
+            </Button>
           )}
-          <button type="button" className={primaryClass} disabled={!enabled || Boolean(busy) || !chosen} onClick={requestPreview}>
+          <Button type="button" variant="primary" disabled={!enabled || Boolean(busy) || !chosen} onClick={requestPreview}>
             Conferir troca de turno
-          </button>
+          </Button>
         </div>
       </div>
       {showReview && (
@@ -620,9 +618,9 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       {busy && (
         <p role="status">
           {busy}{" "}
-          <button type="button" className={buttonClass} onClick={cancelWait}>
+          <Button type="button" onClick={cancelWait}>
             Cancelar espera
-          </button>
+          </Button>
         </p>
       )}
       {!enabled && (

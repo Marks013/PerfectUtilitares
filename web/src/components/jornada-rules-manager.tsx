@@ -9,6 +9,8 @@ import { jornadaRuleSchema, type JornadaRuleFormInput, type JornadaRuleFormValue
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
+import { LabelField } from "@/components/ui/field";
 
 type JornadaRule = JornadaRuleFormValues & {
   id: string;
@@ -166,14 +168,12 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
         </div>
 
         <form onSubmit={submit} className="mt-5 space-y-4">
-          <label className="block text-sm font-medium app-text">
-            Nome
+          <LabelField label="Nome">
             <input {...form.register("nome")} disabled={!canManage} className={`${textFieldClass} app-disabled-surface`} />
-          </label>
+          </LabelField>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm font-medium app-text">
-              Duração
+            <LabelField label="Duração">
               <input
                 type="number"
                 min={1}
@@ -182,9 +182,8 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                 disabled={!canManage}
                 className={`${textFieldClass} app-disabled-surface`}
               />
-            </label>
-            <label className="block text-sm font-medium app-text">
-              Horas semanais
+            </LabelField>
+            <LabelField label="Horas semanais">
               <input
                 type="number"
                 min={1}
@@ -193,9 +192,8 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                 disabled={!canManage}
                 className={`${textFieldClass} app-disabled-surface`}
               />
-            </label>
-            <label className="block text-sm font-medium app-text">
-              Horas mensais
+            </LabelField>
+            <LabelField label="Horas mensais">
               <input
                 type="number"
                 min={1}
@@ -205,19 +203,17 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                 readOnly
                 className="mt-1 w-full app-radius-md border app-border app-bg-surface px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
               />
-            </label>
-            <label className="block text-sm font-medium app-text">
-              Status
+            </LabelField>
+            <LabelField label="Status">
               <select {...form.register("active")} disabled={!canManage} className={`${textFieldClass} app-disabled-surface`}>
                 <option value="true">Ativa</option>
                 <option value="false">Inativa</option>
               </select>
-            </label>
+            </LabelField>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm font-medium app-text">
-              Intervalo mínimo
+            <LabelField label="Intervalo mínimo">
               <input
                 type="number"
                 min={0}
@@ -226,9 +222,8 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                 disabled={!canManage}
                 className={`${textFieldClass} app-disabled-surface`}
               />
-            </label>
-            <label className="block text-sm font-medium app-text">
-              Intervalo máximo
+            </LabelField>
+            <LabelField label="Intervalo máximo">
               <input
                 type="number"
                 min={0}
@@ -237,9 +232,8 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                 disabled={!canManage}
                 className={`${textFieldClass} app-disabled-surface`}
               />
-            </label>
-            <label className="block text-sm font-medium app-text sm:col-span-2">
-              Limite por período antes/depois do intervalo (minutos)
+            </LabelField>
+            <LabelField label="Limite por período antes/depois do intervalo (minutos)" className="sm:col-span-2">
               <input
                 type="number"
                 min={1}
@@ -251,7 +245,7 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
                 className={`${textFieldClass} app-disabled-surface`}
               />
               <span className="mt-1 block text-xs font-normal app-text-muted">Ex.: 240 = 04:00; 300 = 05:00. Vale para cada bloco trabalhado.</span>
-            </label>
+            </LabelField>
           </div>
 
           <fieldset disabled={!canManage} className="space-y-2">
@@ -278,14 +272,10 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
             </p>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={!canManage || saveMutation.isPending}
-            className="inline-flex w-full items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
-          >
+          <Button type="submit" disabled={!canManage || saveMutation.isPending} variant="action" className="w-full">
             <Save className="size-4" aria-hidden="true" />
             {saveMutation.isPending ? "Salvando..." : "Salvar"}
-          </button>
+          </Button>
         </form>
       </section>
 

@@ -12,7 +12,7 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context
 import { absencePeriods } from "./absence-import";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
 import { AbsenceReasonField } from "./absence-reason-field";
-import { buttonClass, Check, primaryClass } from "../controls";
+import { Check } from "../controls";
 import { absencePropagationNotice } from "./absence-propagation-notice";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
@@ -21,6 +21,7 @@ import { canSelectRosterBulkDay } from "../roster/roster-bulk-model";
 import { changeWorkforce, readWorkforce, type WorkforceChange } from "../workforce/workforce-panel-client";
 import { displayDate } from "../workspace/workspace-model";
 import type { AbsenceCommand } from "../workspace/workspace-team-actions";
+import { Button } from "@/components/ui/button";
 
 type Period = { startDate: string; endDate: string | null; reason?: EscalaAbsenceReason };
 type ClosedPeriod = { startDate: string; endDate: string };
@@ -301,9 +302,9 @@ function BranchAbsence({
     return (
       <div className={layoutStyles.stackSmall}>
         <p role="alert">{clientErrorMessage(base.error, "Não foi possível consultar os afastamentos da filial.")}</p>
-        <button type="button" className={buttonClass} onClick={() => void base.refetch()}>
+        <Button type="button" onClick={() => void base.refetch()}>
           Tentar novamente
-        </button>
+        </Button>
       </div>
     );
   const snapshot = base.data;
@@ -475,9 +476,9 @@ function ConfirmBulkAbsence({
       </p>
       {managed && <AbsenceReasonField value={reason} onChange={value => setValue("reason", value)} disabled={pending} />}
       <div className={layoutStyles.actions}>
-        <button type="submit" className={primaryClass} disabled={pending}>
+        <Button type="submit" variant="primary" disabled={pending}>
           Confirmar afastamento
-        </button>
+        </Button>
       </div>
       {pending && <p role="status">Salvando afastamento…</p>}
       {error && (
@@ -612,14 +613,13 @@ function AbsencePeriodForm({
       {!confirm && (
         <div className={layoutStyles.actions}>
           {!removeOnly && (
-            <button type="submit" className={primaryClass} disabled={pending}>
+            <Button type="submit" variant="primary" disabled={pending}>
               Salvar afastamento
-            </button>
+            </Button>
           )}
           {remove && (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               disabled={pending}
               onClick={() => {
                 setConfirm(true);
@@ -628,7 +628,7 @@ function AbsencePeriodForm({
               }}
             >
               Excluir afastamento
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -636,12 +636,12 @@ function AbsencePeriodForm({
         <div className={layoutStyles.stackSmall}>
           <p>Excluir este período de afastamento? Revise os dias liberados antes de publicar.</p>
           <div className={layoutStyles.actions}>
-            <button type="button" className={buttonClass} disabled={pending} onClick={() => setConfirm(false)}>
+            <Button type="button" disabled={pending} onClick={() => setConfirm(false)}>
               Manter afastamento
-            </button>
-            <button type="button" className={primaryClass} disabled={pending} onClick={() => perform(remove, "Afastamento excluído.")}>
+            </Button>
+            <Button type="button" variant="primary" disabled={pending} onClick={() => perform(remove, "Afastamento excluído.")}>
               Confirmar exclusão
-            </button>
+            </Button>
           </div>
         </div>
       )}

@@ -17,12 +17,13 @@ import {
   type MunicipalHolidaySettings,
 } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass, Check, controlClass, Field, primaryClass } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import disclosureStyles from "../styles/disclosure.module.css";
 import layoutStyles from "../styles/layout.module.css";
 import textStyles from "../styles/text.module.css";
 import holidayLayout from "./municipal-holiday-layout.module.css";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/escalas/feriados";
 const municipalities = {
@@ -375,9 +376,9 @@ function MunicipalHolidayEditor() {
         </p>
       )}
       {!saved && (
-        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={load}>
+        <Button type="button" disabled={Boolean(busy)} onClick={load}>
           {busy ? "Carregando calendários…" : "Consultar calendários"}
-        </button>
+        </Button>
       )}
       {error && (
         <p role="alert" className={textStyles.errorText}>
@@ -385,9 +386,9 @@ function MunicipalHolidayEditor() {
         </p>
       )}
       {conflict && (
-        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={load}>
+        <Button type="button" disabled={Boolean(busy)} onClick={load}>
           Recarregar configuração e descartar edição local
-        </button>
+        </Button>
       )}
       {saved && !editable && <p role="status">Somente consulta. A edição será liberada após a validação da recuperação.</p>}
       {saved && shownSettings && (
@@ -424,9 +425,9 @@ function MunicipalHolidayEditor() {
                 <>
                   <div className={holidayLayout.dateControls}>
                     <input {...accessibility} id={id} type="date" className={controlClass} {...register("date", { onChange: () => clearErrors("date") })} />
-                    <button type="button" className={buttonClass} disabled={!date} onClick={() => changeDate(date, "add")}>
+                    <Button type="button" disabled={!date} onClick={() => changeDate(date, "add")}>
                       Adicionar data
-                    </button>
+                    </Button>
                   </div>
                 </>
               )}
@@ -454,26 +455,20 @@ function MunicipalHolidayEditor() {
                           onChange={checked => changeDate(entry.date, checked ? "close" : "open")}
                         />
                       )}
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        aria-label={`Remover ajuste de ${displayDate(entry.date)}`}
-                        onClick={() => changeDate(entry.date, "remove")}
-                      >
+                      <Button type="button" aria-label={`Remover ajuste de ${displayDate(entry.date)}`} onClick={() => changeDate(entry.date, "remove")}>
                         Remover ajuste
-                      </button>
+                      </Button>
                     </div>
                   )}
                   {editable && entry.automatic && !entry.manual && !entry.closed && (
                     <div className={`${layoutStyles.actions} ${holidayLayout.entryActions}`}>
-                      <button
+                      <Button
                         type="button"
-                        className={buttonClass}
                         aria-label={`Cadastrar fechamento em ${displayDate(entry.date)}`}
                         onClick={() => createAutomaticClosure(entry.date)}
                       >
                         Cadastrar fechamento
-                      </button>
+                      </Button>
                     </div>
                   )}
                   {entry.closed && (
@@ -497,12 +492,11 @@ function MunicipalHolidayEditor() {
           )}
           {editable && (
             <div className={layoutStyles.actions}>
-              <button type="button" className={primaryClass} disabled={!dirty || Boolean(preview)} onClick={consultImpact}>
+              <Button type="button" variant="primary" disabled={!dirty || Boolean(preview)} onClick={consultImpact}>
                 Conferir impacto
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className={buttonClass}
                 disabled={!dirty}
                 onClick={() => {
                   discardEdits();
@@ -510,7 +504,7 @@ function MunicipalHolidayEditor() {
                 }}
               >
                 Descartar alterações
-              </button>
+              </Button>
             </div>
           )}
           {dirty && <p className={textStyles.muted}>Há ajustes não salvos. Confira o impacto antes de confirmar o novo calendário.</p>}
@@ -531,12 +525,12 @@ function MunicipalHolidayEditor() {
                 </ul>
               )}
               <div className={layoutStyles.actions}>
-                <button type="button" className={primaryClass} disabled={!dirty} onClick={save}>
+                <Button type="button" variant="primary" disabled={!dirty} onClick={save}>
                   Salvar calendários da empresa
-                </button>
-                <button type="button" className={buttonClass} onClick={() => previewing.reset()}>
+                </Button>
+                <Button type="button" onClick={() => previewing.reset()}>
                   Voltar aos ajustes
-                </button>
+                </Button>
               </div>
             </>
           )}

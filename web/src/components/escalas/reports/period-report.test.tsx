@@ -6,6 +6,9 @@ import { Check, Field } from "../controls";
 import { PeriodReport } from "./period-report";
 import { periodReportCandidates, periodReportPreview } from "./period-report-model";
 import { newEmployee, newInput } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
+
+const isButton = (type: unknown) => type === "button" || type === Button;
 
 const hooks = vi.hoisted(() => ({
   values: [] as unknown[],
@@ -143,7 +146,7 @@ function select(tree: ReactElement<NodeProps>[], label: string, value: string) {
 }
 
 function button(tree: ReactElement<NodeProps>[], label: string) {
-  return tree.find(node => node.type === "button" && node.props.children === label)?.props;
+  return tree.find(node => isButton(node.type) && node.props.children === label)?.props;
 }
 
 function check(tree: ReactElement<NodeProps>[], label: string, checked = true) {

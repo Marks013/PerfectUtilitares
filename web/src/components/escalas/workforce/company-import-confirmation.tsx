@@ -1,7 +1,8 @@
-import { Check, primaryClass } from "../controls";
+import { Check } from "../controls";
 import layoutStyles from "../styles/layout.module.css";
 import type { WorkforceImportPurpose } from "./workforce-panel-client";
 import type { ImportFields, ImportReview } from "./company-import-model";
+import { Button } from "@/components/ui/button";
 
 type ConfirmationProps = {
   purpose: WorkforceImportPurpose;
@@ -90,9 +91,9 @@ export function CompanyImportConfirmation({
         />
       )}
       <div className={layoutStyles.actions}>
-        <button type="button" className={primaryClass} disabled={disabled || !confirmed || (requiresRemovals && !confirmedRemovals)} onClick={onApply}>
+        <Button type="button" variant="primary" disabled={disabled || !confirmed || (requiresRemovals && !confirmedRemovals)} onClick={onApply}>
           {purpose === "EMPLOYEES" ? "Importar todas as filiais do arquivo" : "Confirmar importação"}
-        </button>
+        </Button>
       </div>
     </div>
   );
