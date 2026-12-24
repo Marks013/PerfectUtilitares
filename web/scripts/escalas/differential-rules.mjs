@@ -15,7 +15,7 @@ const STRUCTURE = ["PRESERVACAO_ABSENCE_CHANGED", "HOLIDAY_INVALID", "HOLIDAY_CL
 const WEEK_COUNT = ["FIVE_BY_TWO"];
 
 /** Regra do modelo -> códigos do verificador que expressam a mesma regra (basta um). */
-export const RULE_CODES = {
+const RULE_CODES = {
   INDISPONIVEL_TURNO: UNAVAILABLE,
   INDISPONIVEL_SEM_HORARIO: UNAVAILABLE,
   ESTRUTURA_DIA: STRUCTURE,
@@ -35,7 +35,7 @@ export const RULE_CODES = {
   SEMANA_FOLGAS: WEEK_COUNT,
   SEMANA_PARCIAL_DIAS: ["FIVE_BY_TWO", "WORK_STREAK"],
   SEMANA_CARGA_EXATA: ["WEEKLY_MINUTES", "WEEKLY_LIMIT", "MIXED_42_WEEK"],
-  SEMANA_CARGA_MAXIMA: ["WEEKLY_LIMIT", "CONTRACT_LIMIT"],
+  SEMANA_CARGA_MAXIMA: ["WEEKLY_LIMIT"],
   MISTA42_DOIS_LONGOS: ["MIXED_42_WEEK"],
   MODO_HORARIO: ["SCHEDULE_MODE"],
   PADRAO_VARIAVEL: ["VARIABLE_REST_PATTERN_FIXED"],
@@ -80,7 +80,7 @@ const approvedHolidayRest = input =>
  * Diferenças conhecidas, cada uma num único sentido e com condição estreita. Qualquer outra faz o
  * teste falhar. Todas dependem de decisão do dono; estão em linguagem simples no relatório (linha 83).
  */
-export const KNOWN_DIFFERENCES = {
+const KNOWN_DIFFERENCES = {
   // O modelo exige folga vizinha em toda folga comum; o verificador só em semana completa com duas.
   CONSECUTIVA_MAIS_ESTRITA: found => solverStricter(found, "CONSECUTIVA", "CONSECUTIVA_FRONTEIRA"),
   // Semana de 13 a 19/12 com seis dias de 8h24: o verificador aceita com aviso; o modelo nunca a monta.
@@ -94,8 +94,6 @@ export const KNOWN_DIFFERENCES = {
   // Três folgas na virada do mês: o período mensal corta a semana no dia 1 só para o verificador.
   TRES_FOLGAS_NA_VIRADA_DO_MES: found =>
     found.warnings.includes("CONSECUTIVE_REST_WEEK_BOUNDARY") && solverStricter(found, "FOLGAS_SEGUIDAS"),
-  // Contrato acima do limite semanal cadastrado: o modelo monta dentro do limite; o verificador recusa o cadastro.
-  CONTRATO_ACIMA_DO_LIMITE: found => verifierStricter(found, "CONTRACT_LIMIT"),
   // Fim de semana fixo com folga aprovada em feriado: o verificador cobra a carga inteira em quatro dias.
   FIM_DE_SEMANA_FIXO_COM_FERIADO_APROVADO: found =>
     fixedWeekend(found.record.input) && approvedHolidayRest(found.record.input) && verifierStricter(found, "FIVE_BY_TWO", "WEEKLY_MINUTES"),
@@ -104,9 +102,10 @@ export const KNOWN_DIFFERENCES = {
 /**
  * Regras que a execução do CI (90 sementes ou mais) precisa ver recusadas pelos dois lados.
  * Ficam fora as raras demais para exigir: excedente de compensação, transição de dezembro com uma folga,
- * turno sobre folga (só com virada de dia) e a estrutura de turno (o oráculo nunca a quebra sozinha).
+ * turno sobre folga (só com virada de dia), par de folgas na fronteira do período seguinte e a estrutura
+ * de turno (o oráculo nunca a quebra sozinha).
  */
-const RARE = new Set(["TURNO_COMPENSACAO", "TRANSICAO_UMA_FOLGA", "TURNO_SOBRE_FOLGA", "ESTRUTURA_TURNO"]);
+const RARE = new Set(["TURNO_COMPENSACAO", "TRANSICAO_UMA_FOLGA", "TURNO_SOBRE_FOLGA", "ESTRUTURA_TURNO", "CONSECUTIVA_FRONTEIRA"]);
 
 export const uncovered = rules => Object.keys(RULE_CODES).filter(rule => !RARE.has(rule) && !rules[rule]);
 
@@ -124,8 +123,12 @@ function add(tally, kind, record, roster, codes, detail) {
     tally.groups.set(key, { kind, detail, solverOk: roster.accepted, rules: roster.rules, codes, count: 1, seeds: [record.seed], source: roster.source });
 }
 
-export function compareRoster(tally, record, roster, codes, warnings) {
+export function compareRoster(tally, record, roster, found, warnings) {
   tally.rosters++;
+  // Contrato acima do limite semanal é erro de cadastro, não da grade: o modelo monta dentro do limite
+  // e o verificador recusa qualquer grade da pessoa. Também é diferença conhecida.
+  const codes = found.filter(code => code !== "CONTRACT_LIMIT");
+  if (roster.accepted && codes.length !== found.length) tally.known.CONTRATO_ACIMA_DO_LIMITE = (tally.known.CONTRATO_ACIMA_DO_LIMITE ?? 0) + 1;
   const solverOk = roster.accepted;
   if (solverOk) tally.solverAccepted++;
   const verifierOk = !codes.length;
