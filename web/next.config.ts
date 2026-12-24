@@ -53,6 +53,10 @@ const faceDetectionFrameHeaders = [
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR?.trim() || ".next",
   output: "standalone",
+  compiler: {
+    // Deixa o código de log interno do Sentry fora dos pacotes. Voltar atrás para usar `debug: true` no SDK.
+    define: { __SENTRY_DEBUG__: false },
+  },
   turbopack: {
     resolveAlias: apelidosDoNavegador(process.env.NEXT_PUBLIC_SENTRY_DSN),
   },
