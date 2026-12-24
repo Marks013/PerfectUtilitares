@@ -1,10 +1,10 @@
-import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { parseCompetencyFileName, sortAndValidateCompetencies } from "./competency";
 import { SalaryAdjustmentError } from "./errors";
 import type { EventAdjustmentSettings } from "./event-adjustment-types";
 import { parseSalaryEventWorkbook } from "./event-parser";
 import { MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_FILE_BYTES, MIN_FILES, MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES, MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES } from "./limits";
 import { parseMoneyCents } from "./money";
+import type { Competency } from "./types";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -95,16 +95,15 @@ export function validateEventAdjustmentFiles(values: FormDataEntryValue[]) {
   };
 }
 
-export async function parseEventAdjustmentFiles(validated: ReturnType<typeof validateEventAdjustmentFiles>) {
+export async function parseEventAdjustmentFiles(files: Array<{ name: string; competency: Competency; bytes: Uint8Array }>) {
   const parsed = [];
-  for (const { file, competency } of validated.files) {
-    await yieldToEventLoop();
-    const bytes = prepareXlsxArchive(Buffer.from(await file.arrayBuffer()), {
+  for (const { name, competency, bytes: uploaded } of files) {
+    const bytes = prepareXlsxArchive(Buffer.from(uploaded.buffer, uploaded.byteOffset, uploaded.byteLength), {
       strict: true,
       maxEntryUncompressedBytes: MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES,
       maxTotalUncompressedBytes: MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES,
     });
-    parsed.push(await parseSalaryEventWorkbook(bytes, competency, file.name));
+    parsed.push(await parseSalaryEventWorkbook(bytes, competency, name));
   }
   return parsed;
 }

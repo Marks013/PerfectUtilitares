@@ -121,6 +121,7 @@ vi.mock("@/lib/auth/password-recovery", async importOriginal => ({
 }));
 
 vi.mock("@/lib/db", () => import("@/test/db-fake"));
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 
 import { dbFake } from "@/test/db-fake";
 import { PATCH as patchAccount } from "@/app/api/account/route";

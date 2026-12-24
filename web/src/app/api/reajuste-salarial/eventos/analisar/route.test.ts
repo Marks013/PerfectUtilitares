@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { eventRequest, presenceEventRequest } from "@/lib/reajuste-salarial/event-adjustment-test-support";
 import { requireSameOrigin, enforcePersistentRateLimit } from "@/lib/api/security";
 import { requireReajusteAccess } from "@/lib/reajuste-salarial/access.server";
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "./route";
 
 beforeEach(() => vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true"));

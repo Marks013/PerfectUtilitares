@@ -8,7 +8,7 @@
     "preinstall": "node scripts/check-toolchain.mjs",
     "check:toolchain": "node scripts/check-toolchain.mjs",
     "dev": "next dev",
-    "predev": "npm run sync:pdfjs && npm run build:ferias-worker && npm run build:unimed-worker",
+    "predev": "npm run sync:pdfjs && npm run build:ferias-worker && npm run build:unimed-worker && npm run build:processing-worker",
     "setup:env": "node scripts/ensure-env.mjs",
     "env:set": "node scripts/set-env-value.mjs",
     "admin:rotate-password": "tsx scripts/rotate-admin-password.ts",
@@ -29,9 +29,10 @@
     "clean:optional-wasm": "node scripts/clean-optional-wasm.mjs",
     "cleanup:artifacts": "node scripts/cleanup-artifacts.mjs",
     "cleanup:deploy": "npm run cleanup:artifacts",
-    "prebuild": "npm run setup:env && npm run sync:check && npm run sync:pdfjs && npm run prisma:generate && npm run build:ferias-worker && npm run build:unimed-worker",
+    "prebuild": "npm run setup:env && npm run sync:check && npm run sync:pdfjs && npm run prisma:generate && npm run build:ferias-worker && npm run build:unimed-worker && npm run build:processing-worker",
     "build": "next build",
     "build:ferias-worker": "node scripts/build-ferias-worker.mjs",
+    "build:processing-worker": "node scripts/build-processing-worker.mjs",
     "build:pdf-worker": "esbuild src/workers/pdf-worker.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:@sentry/nextjs=@sentry/node --outfile=dist/pdf-worker.mjs && esbuild src/workers/pdf-processor.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:@sentry/nextjs=@sentry/node --outfile=dist/pdf-processor.mjs",
     "build:unimed-worker": "node scripts/build-unimed-worker.mjs",
     "docker:build": "node scripts/docker-production.mjs build",
@@ -100,7 +101,6 @@
     "@sentry/profiling-node": "11.29.0",
     "@tanstack/react-query": "5.108.9",
     "@xmldom/xmldom": "0.9.12",
-    "archiver": "8.0.0",
     "bcryptjs": "3.0.3",
     "clsx": "2.1.1",
     "csv-parse": "7.0.3",
@@ -132,7 +132,6 @@
     "@playwright/test": "1.66.1",
     "@prisma/prisma7": "7.10.1",
     "@tailwindcss/postcss": "4.3.5",
-    "@types/archiver": "8.0.0",
     "@types/node": "24.19.4",
     "@types/nodemailer": "8.0.2",
     "@types/pdfkit": "^0.17.7",
@@ -158,9 +157,6 @@
     "fast-uri": "3.1.9",
     "glob": {
       ".": "14.0.6",
-      "minimatch": "11.0.10"
-    },
-    "readdir-glob": {
       "minimatch": "11.0.10"
     },
     "@prisma/config": {

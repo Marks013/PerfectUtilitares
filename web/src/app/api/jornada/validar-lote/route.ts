@@ -14,10 +14,12 @@ import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { db } from "@/lib/db";
 import { fromDbList } from "@/lib/db-values";
-import { DEFAULT_JORNADA_BATCH_CONFIG, validarJornadaBatchXlsx } from "@/lib/jornada/batch-validation";
-import { generateJornadaBatchReportPdf } from "@/lib/jornada/batch-pdf";
+import { DEFAULT_JORNADA_BATCH_CONFIG } from "@/lib/jornada/batch-validation";
 import type { JornadaBatchConfig } from "@/lib/jornada/batch-validation";
-import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
+import { JORNADA_BATCH_XLSX_LIMITS } from "@/lib/jornada/batch-types";
+import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
+import { ProcessingWorkerError, processingStageOf } from "@/lib/processing/task-errors";
+import { runInWorker } from "@/lib/processing/worker-runner";
 import { recordUserUsage } from "@/lib/usage/record";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 
@@ -25,7 +27,7 @@ export const runtime = "nodejs";
 
 const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
-/** Falha do servidor (banco ou PDF), nunca da planilha enviada: a mensagem original não vai para a tela. */
+/** Falha do servidor (banco, processamento ou PDF), nunca da planilha enviada: a mensagem original não vai para a tela. */
 class BatchServerError extends Error {
   constructor(
     readonly stage: string,
@@ -170,29 +172,31 @@ export async function POST(request: Request) {
     if (!multipart.ok) return multipart.response;
     const formData = multipart.data;
     const file = getUploadedFile(formData);
-    const buffer = prepareXlsxArchive(Buffer.from(await file.arrayBuffer()), {
-      maxEntryUncompressedBytes: 16 * 1024 * 1024,
-      maxTotalUncompressedBytes: 64 * 1024 * 1024,
-    });
+    const buffer = Buffer.from(await file.arrayBuffer());
+    // Só o diretório do ZIP: recusa o arquivo inválido antes de consultar o banco, sem descompactar aqui.
+    validateXlsxArchive(buffer, JORNADA_BATCH_XLSX_LIMITS);
     const config = getConfig(formData);
     const [rules, codigos] = await serverStep("rules", () =>
       Promise.all([db.orm.public.JornadaRule.where({ active: true }).all(), db.orm.public.CodigoJornada.select("codigo", "horariosNormalizado").all()]),
     );
     const codigoByHorario = new Map(codigos.map(codigo => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]));
-    const report = await validarJornadaBatchXlsx({
+    const asPdf = shouldReturnPdf(formData);
+    const body = await runInWorker("jornada-batch", {
       buffer,
       fileName: file.name,
       config,
       rules: rules.map(rule => ({ ...rule, diasValidos: fromDbList(rule.diasValidos) })),
       codigoByHorario,
+      format: asPdf ? "pdf" : "json",
+      detalhado: parseBoolean(formData.get("pdfDetalhado"), false),
+    }).catch((error: unknown) => {
+      // Falha da thread ou do PDF é do servidor; as demais são da planilha enviada.
+      const stage = error instanceof ProcessingWorkerError ? "worker" : processingStageOf(error);
+      if (stage === "worker" || stage === "pdf") throw new BatchServerError(stage, error);
+      throw error;
     });
 
-    if (shouldReturnPdf(formData)) {
-      const pdf = await serverStep("pdf", () =>
-        generateJornadaBatchReportPdf(report, {
-          detalhado: parseBoolean(formData.get("pdfDetalhado"), false),
-        }),
-      );
+    if (asPdf) {
       const timestamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
       await serverStep("usage", () =>
         recordUserUsage({
@@ -200,16 +204,16 @@ export async function POST(request: Request) {
           module: "JORNADA",
           operation: "VALIDAR_LOTE_PDF",
           inputBytes: file.size,
-          outputBytes: pdf.byteLength,
+          outputBytes: body.byteLength,
         }),
       );
 
-      return new NextResponse(new Uint8Array(pdf), {
+      return new NextResponse(new Uint8Array(body), {
         status: 200,
         headers: {
           "Cache-Control": "no-store",
           "Content-Disposition": `attachment; filename="Relatorio_Validacao_${timestamp}.pdf"`,
-          "Content-Length": String(pdf.byteLength),
+          "Content-Length": String(body.byteLength),
           "Content-Type": "application/pdf",
           "X-Content-Type-Options": "nosniff",
         },
@@ -225,7 +229,7 @@ export async function POST(request: Request) {
       }),
     );
 
-    return NextResponse.json(report);
+    return new NextResponse(new Uint8Array(body), { headers: { "Content-Type": "application/json" } });
   } catch (error) {
     if (error instanceof BatchServerError) {
       console.error(JSON.stringify({ event: "jornada_batch_failed", stage: error.stage, name: error.name }));

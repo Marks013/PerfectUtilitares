@@ -7,12 +7,12 @@ import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { getRequestContentLength } from "@/lib/system/resource-capacity";
 import { recordUserUsage } from "@/lib/usage/record";
 import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
+import { processingStageOf } from "@/lib/processing/task-errors";
+import { runInWorker } from "@/lib/processing/worker-runner";
 import { requireReajusteAccess } from "./access.server";
 import { SalaryAdjustmentError } from "./errors";
 import { reajusteDisabledResponse } from "./feature";
-import { buildEventAdjustmentReport } from "./event-adjustments";
-import { generateEventAdjustmentPdf } from "./event-adjustment-pdf";
-import { parseEventAdjustmentFiles, parseEventAdjustmentSettings, validateEventAdjustmentFiles } from "./event-adjustment-request";
+import { parseEventAdjustmentSettings, validateEventAdjustmentFiles } from "./event-adjustment-request";
 import { MAX_REQUEST_BYTES, RATE_LIMIT, RATE_WINDOW_MS } from "./limits";
 import { runWithReajusteProcessingSlot } from "./processing-gate";
 import { hasDeclaredReajusteContentLength } from "./request-security";
@@ -40,7 +40,6 @@ export async function handleEventAdjustment(request: Request, output: "analysis"
   const processing = await runWithReajusteProcessingSlot(async () => {
     let fileCount = 0;
     let totalBytes = 0;
-    let stage = "upload";
     try {
       let formData: FormData;
       try {
@@ -56,21 +55,22 @@ export async function handleEventAdjustment(request: Request, output: "analysis"
       const excludeAbsentLatest = parseExcludeAbsentLatest(formData);
       if (output === "pdf" && settings.bonusNewValueCents === null && settings.sundayNewValueCents === null)
         return jsonError(400, "REAJUSTE_RULE_INVALID", "Informe ao menos um novo valor para gerar o PDF.");
-      stage = "parse";
-      const parsed = await parseEventAdjustmentFiles(validated);
-      stage = "calculate";
-      const report = buildEventAdjustmentReport(parsed, settings, new Date(), salaryScope, excludeAbsentLatest);
-      if (output === "analysis") {
-        return NextResponse.json({ report }, { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+      const files = await Promise.all(
+        validated.files.map(async ({ file, competency }) => ({ name: file.name, competency, bytes: Buffer.from(await file.arrayBuffer()) })),
+      );
+      const result = await runInWorker("salary-events", { files, settings, salaryScope, excludeAbsentLatest, output });
+      if (result.status === "analysis") {
+        return new NextResponse(new Uint8Array(result.json), {
+          headers: { "Cache-Control": "no-store", "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" },
+        });
       }
-      if (report.issueCount > 0)
+      if (result.status === "events-pending")
         return jsonError(
           409,
           "REAJUSTE_EVENTS_PENDING",
           "Há pagamentos com quantidade não confirmada. Confira os valores anteriores e as pendências da apuração antes de gerar o PDF.",
         );
-      stage = "render";
-      const pdf = await generateEventAdjustmentPdf(report);
+      const { pdf, first, last } = result;
       await recordUserUsage({
         userId: session?.user.id,
         module: "PDF",
@@ -78,8 +78,6 @@ export async function handleEventAdjustment(request: Request, output: "analysis"
         inputBytes: totalBytes,
         outputBytes: pdf.byteLength,
       });
-      const first = report.competencies[0].key;
-      const last = report.competencies.at(-1)?.key ?? first;
       return new NextResponse(new Uint8Array(pdf), {
         status: 200,
         headers: {
@@ -97,7 +95,7 @@ export async function handleEventAdjustment(request: Request, output: "analysis"
         return jsonError(400, "REAJUSTE_WORKBOOK_INVALID", `${error.message} Exporte novamente como .xlsx e tente outra vez.`);
       const correlationId = randomUUID();
       Sentry.captureException(new Error("Event adjustment processing failed"), {
-        tags: { component: "event-adjustment", stage, output, correlationId },
+        tags: { component: "event-adjustment", stage: processingStageOf(error) ?? "upload", output, correlationId },
         extra: { fileCount, totalBytes, errorType: error instanceof Error ? error.name : "unknown" },
       });
       return jsonError(503, "REAJUSTE_GENERATION_FAILED", `Não foi possível concluir a apuração. Código: ${correlationId}`);

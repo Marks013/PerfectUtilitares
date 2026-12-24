@@ -469,7 +469,7 @@ try {
     await access(path.join(cwd, "dist", "pdf-processor.mjs"));
     for (const relative of [
       "public", ".next/static", "dist/ferias-workbook-worker.cjs",
-      "dist/unimed-workbook-worker.cjs",
+      "dist/unimed-workbook-worker.cjs", "dist/processing-worker.cjs",
       "node_modules/@img", "node_modules/pdfkit/js/data",
       "node_modules/pdfjs-dist/cmaps", "node_modules/pdfjs-dist/standard_fonts",
       "node_modules/pdfjs-dist/wasm",

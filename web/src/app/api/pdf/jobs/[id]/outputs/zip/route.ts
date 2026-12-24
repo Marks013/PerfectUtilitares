@@ -1,11 +1,11 @@
-import { ZipArchive } from "archiver";
-import { PassThrough, Readable } from "node:stream";
+import { Readable } from "node:stream";
 import { enforceSharedRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
 import { db } from "@/lib/db";
 import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
 import { createAttachmentHeader, uniqueDownloadName } from "@/lib/pdf/downloads";
 import { openPdfStorageDownload } from "@/lib/pdf/storage";
 import { orderedPageArtifacts } from "@/lib/pdf/numbered-output";
+import { createZipStream } from "@/lib/pdf/zip-stream";
 
 export const runtime = "nodejs";
 
@@ -80,53 +80,27 @@ export async function GET(request: Request, context: RouteContext) {
     return jsonError(410, "PDF_OUTPUT_EXPIRED", "Um ou mais arquivos não estão mais disponíveis para download.");
   }
 
-  const output = new PassThrough();
-  const archive = new ZipArchive({
-    // Os PDFs normalmente já contêm streams compactados.
-    zlib: { level: 1 },
-  });
   const usedNames = new Set<string>();
+  const output = createZipStream(
+    files.map(file => ({
+      name: uniqueDownloadName(file.originalName, usedNames),
+      open: () => file.handle.createReadStream(),
+      mtime: file.stats.mtime,
+      mode: file.stats.mode,
+    })),
+  );
 
-  const fail = (error: Error) => output.destroy(error);
-  const timeout = setTimeout(() => fail(new Error("Tempo limite para download do ZIP.")), ZIP_DOWNLOAD_TIMEOUT_MS);
+  const timeout = setTimeout(() => output.destroy(new Error("Tempo limite para download do ZIP.")), ZIP_DOWNLOAD_TIMEOUT_MS);
   timeout.unref();
   const abort = () => output.destroy();
   request.signal.addEventListener("abort", abort, { once: true });
-  archive.on("error", fail);
-  archive.on("warning", fail);
-  let source: Readable | undefined;
   output.once("close", () => {
     clearTimeout(timeout);
     request.signal.removeEventListener("abort", abort);
-    if (!output.readableEnded) archive.abort();
-    source?.destroy();
     void releaseFiles();
   });
-  archive.pipe(output);
 
   const webStream = Readable.toWeb(output) as ReadableStream<Uint8Array>;
-  let index = 0;
-  function appendNext() {
-    if (output.destroyed) return;
-    const file = files[index++];
-    if (!file) {
-      void archive.finalize().catch(fail);
-      return;
-    }
-    try {
-      source = file.handle.createReadStream();
-      source.once("error", fail);
-      archive.append(source, {
-        name: uniqueDownloadName(file.originalName, usedNames),
-        date: file.stats.mtime,
-        mode: file.stats.mode,
-      });
-    } catch (error) {
-      fail(error instanceof Error ? error : new Error("Falha ao ler arquivo do ZIP."));
-    }
-  }
-  archive.on("entry", appendNext);
-  appendNext();
 
   return new Response(webStream, { headers });
 }

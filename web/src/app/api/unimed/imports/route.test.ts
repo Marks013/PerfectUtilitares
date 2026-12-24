@@ -83,6 +83,7 @@ vi.mock("@/lib/unimed/xlsx-security", async importOriginal => {
   };
 });
 
+vi.mock("@/lib/processing/worker-runner", () => import("@/test/inline-processing"));
 import { GET, POST } from "@/app/api/unimed/imports/route";
 import { UnimedImportValidationError } from "@/lib/unimed/importer";
 import { UnimedPublishError } from "@/lib/unimed/publisher";

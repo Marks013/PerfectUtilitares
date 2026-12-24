@@ -1,3 +1,9 @@
+/** Teto descompactado da planilha da validação em lote. */
+export const JORNADA_BATCH_XLSX_LIMITS = {
+  maxEntryUncompressedBytes: 16 * 1024 * 1024,
+  maxTotalUncompressedBytes: 64 * 1024 * 1024,
+};
+
 export type JornadaBatchConfig = {
   validarPeriodos: boolean;
   validarJornada: boolean;
