@@ -68,7 +68,7 @@ export function ManagedUsersList({
       ) : users.length === 0 ? (
         <p className="px-4 py-3 text-sm app-text-muted">Nenhum usuário encontrado.</p>
       ) : null}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto max-lg:last:rounded-b-[inherit]">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="app-bg-surface app-text-muted">
             <tr>
@@ -76,7 +76,7 @@ export function ManagedUsersList({
               <th className="px-4 py-3">Empresa</th>
               <th className="px-4 py-3">Perfil</th>
               <th className="px-4 py-3">Status</th>
-              <th className="sticky right-0 px-4 py-3 text-right app-bg-surface">Ações</th>
+              <th className="px-4 py-3 text-right max-lg:sticky max-lg:right-0 max-lg:bg-app-surface">Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -99,7 +99,7 @@ export function ManagedUsersList({
                     {user.id === currentUserId ? " · atual" : ""}
                   </span>
                 </td>
-                <td className="sticky right-0 px-4 py-3 app-bg-card">
+                <td className="px-4 py-3 max-lg:sticky max-lg:right-0 max-lg:bg-app-card">
                   <div className="flex justify-end gap-2 max-sm:flex-col">
                     <button
                       type="button"
