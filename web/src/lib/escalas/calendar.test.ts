@@ -162,6 +162,19 @@ describe("local holiday calendar", () => {
     input.assignments[0] = { employeeId: "p", date: "2026-12-25", kind: "ABSENCE", locked: true };
     expect(assertHolidayLocks(input)).toBeUndefined();
   });
+  // Decisão do dono pendente (auditoria, linha 83): no fim de semana fixo, o que a folga aprovada em feriado
+  // substitui? Hoje o verificador cobra 42h em quatro dias e o modelo do processador não acha solução sem afastamento.
+  it.fails("accepts the fixed weekend Christmas week with an approved holiday rest", () => {
+    const input = week();
+    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    input.assignments = ["21", "22", "23", "24"].map(day => ({ employeeId: "p", date: `2026-12-${day}`, kind: "WORK" as const, shiftId: "day" }));
+    input.assignments.push(
+      { employeeId: "p", date: "2026-12-25", kind: "HOLIDAY", holidayRestApproved: true },
+      { employeeId: "p", date: "2026-12-26", kind: "OFF" },
+      { employeeId: "p", date: "2026-12-27", kind: "OFF" },
+    );
+    expect(validateEscala(input).issues.filter(issue => issue.severity === "ERROR")).toEqual([]);
+  });
   it("validates Christmas as four workdays, two regular rests and a distinct closure without fake work minutes", () => {
     const input = week();
     input.assignments = ["21", "22", "23", "24"].map(day => ({ employeeId: "p", date: `2026-12-${day}`, kind: "WORK" as const, shiftId: "day" }));

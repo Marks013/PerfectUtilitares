@@ -680,7 +680,8 @@ export function validateEmployee(
     if (future.kind === "OFF" && allWork.some(journey => journey.assignment.date <= input.endDate && journey.occupiedDates.includes(future.date)))
       issue("OFF_OCCUPIED", "Uma jornada deste período ocupa uma folga já publicada no próximo período.", future.date);
   }
-  if (person.offPattern === "CONSECUTIVE") {
+  // No fim de semana fixo o par é o próprio sábado e domingo; a mesma isenção da conferência dentro do período.
+  if (!fixedWeekend && person.offPattern === "CONSECUTIVE") {
     for (const future of person.planningFuture ?? []) {
       if (!isRegularRest(future.date) || future.date !== addDays(input.endDate, 1)) continue;
       const after = addDays(future.date, 1);

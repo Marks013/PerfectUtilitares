@@ -89,6 +89,10 @@ export function verifyProcessorResult(context: SolverContext, result: ProcessorR
         throw new Error("Changed locked day");
       }
     }
+    // Afastamento só existe quando já estava na grade: o processador não pode criar um para dispensar trabalho.
+    trace.reason = "ABSENCE_CHANGED";
+    const absences = new Set(parsed.assignments.filter(day => day.kind === "ABSENCE").map(assignmentKey));
+    if (result.assignments.some(day => day.kind === "ABSENCE" && !absences.has(assignmentKey(day)))) throw new Error("Invented absence");
     let expected = parsed.assignments.filter(
       item => retained.has(item.employeeId) && (preserveExcluded(item) || item.locked || item.kind === "ABSENCE"),
     ).length;

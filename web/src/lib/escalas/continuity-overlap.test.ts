@@ -92,6 +92,21 @@ describe("published overlap preservation", () => {
     ];
     expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "CONSECUTIVE_OFF", date: "2026-12-07" }));
   });
+  it("does not require the consecutive pair at the next-period edge under the fixed weekend profile", () => {
+    const input = fixture();
+    const person = input.employees[0];
+    person.scheduleMode = "MISSING";
+    person.shiftIds = [];
+    input.shifts = [];
+    person.offPattern = "CONSECUTIVE";
+    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    input.assignments = [{ employeeId: "e", date: "2026-12-06", kind: "ABSENCE" }];
+    person.planningFuture = [
+      { employeeId: "e", date: "2026-12-07", kind: "OFF" },
+      { employeeId: "e", date: "2026-12-08", kind: "DUTY" },
+    ];
+    expect(validateEscala(input).issues.filter(issue => issue.code.startsWith("CONSECUTIVE_"))).toEqual([]);
+  });
   it("accepts equivalent shared shifts copied by more than one published peer", () => {
     const input = fixture();
     input.shifts = [];

@@ -2239,6 +2239,17 @@ describe("isolated schedule processor client", { timeout: 30_000 }, () => {
     );
     await expect(solveEscala(fixture())).rejects.toMatchObject({ code: "SOLVER_RESPONSE_INCOMPLETE" });
   });
+  it.each([0, 1])("rejects a complete result that invented an absence (day %s)", async index => {
+    vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+    const assignments = completeAssignments().map((day, position) =>
+      position === index ? { employeeId: day.employeeId, date: day.date, kind: "ABSENCE" as const } : day,
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ status: "FEASIBLE", assignments, message: "Pronto", wallTimeSeconds: 1 })),
+    );
+    await expect(solveEscala(fixture())).rejects.toMatchObject({ code: "SOLVER_PROTECTED_RECORD_CHANGED" });
+  });
   it("rejects a complete result that removed an absence", async () => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     vi.stubGlobal(
