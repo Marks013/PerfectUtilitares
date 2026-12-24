@@ -2,8 +2,13 @@ import type { RefObject } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { isDate } from "@/lib/escalas/dates";
 import type { ScheduleWorkbookPreview } from "@/lib/escalas/workbook/schedule-workbook-contracts";
-import { Check, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { Check, controlClass, Field } from "../controls";
+import workbookStyles from "./workbook-import.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { FixedRestNotice } from "../holidays/fixed-rest-notice";
 import { CopyWorkbookErrors, markingLabel } from "./schedule-workbook-copy";
 import { WorkbookDiagnosticsDetails } from "./schedule-workbook-diagnostics";
@@ -11,6 +16,7 @@ import { WorkbookIdentityReview } from "./schedule-workbook-identity-notice";
 import type { WorkbookFields } from "./schedule-workbook-model";
 import { WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice, WorkbookRosterNotices } from "./schedule-workbook-notices";
 import { WorkbookHiddenRowsNotice, WorkbookIgnoredRows } from "./schedule-workbook-partial";
+import { Button } from "@/components/ui/button";
 
 /** Seção "Prévia da importação". É chamada como função para continuar na árvore do próprio importador. */
 export function renderWorkbookPreview({
@@ -47,15 +53,15 @@ export function renderWorkbookPreview({
     run: (action: "PREVIEW" | "APPLY") => Promise<void>;
   }) {
   return (
-    <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
+    <section className={workbookStyles.workbookPreview} aria-labelledby={previewTitleId}>
       <div>
-        <h3 id={previewTitleId} ref={previewHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>
+        <h3 id={previewTitleId} ref={previewHeading} tabIndex={-1} className={`${textStyles.sectionTitle} ${feedbackStyles.feedbackFocus}`}>
           Prévia da importação
         </h3>
         <WorkbookPreviewPeriod dateRanges={preview.dateRanges} legacyPrefix={preview.legacyPrefix} />
       </div>
       {Boolean(preview.ignoredHiddenRows) && <WorkbookHiddenRowsNotice rows={preview.ignoredHiddenRows ?? 0} sectors={preview.ignoredHiddenSectors} />}
-      <dl className={styles.workbookCounts}>
+      <dl className={workbookStyles.workbookCounts}>
         <div>
           <dt>Colaboradores na planilha</dt>
           <dd>{preview.people}</dd>
@@ -70,7 +76,7 @@ export function renderWorkbookPreview({
         </div>
       </dl>
       {Boolean(preview.holidayRestRemovals) && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {preview.holidayRestRemovals === 1
             ? "1 exceção de folga no feriado será retirada"
             : `${preview.holidayRestRemovals} exceções de folga no feriado serão retiradas`}
@@ -78,11 +84,11 @@ export function renderWorkbookPreview({
         </p>
       )}
       {!reviewPending && preview.clockChanges === 0 && !preview.manualClockChoices?.length && (
-        <p className={styles.muted}>Nenhum horário será alterado. Se esperava uma mudança, confira a coluna “Horário proposto” na planilha.</p>
+        <p className={textStyles.muted}>Nenhum horário será alterado. Se esperava uma mudança, confira a coluna “Horário proposto” na planilha.</p>
       )}
       {(preview.clockChanges > 0 || removeSavedClocks || isDate(clockChangeFrom)) && (
-        <div className={styles.stackSmall}>
-          <h4 className={styles.sectionTitle}>Mudança de horário</h4>
+        <div className={layoutStyles.stackSmall}>
+          <h4 className={textStyles.sectionTitle}>Mudança de horário</h4>
           <Field
             label="Data da mudança de horário"
             hint="O novo horário vale a partir desta data, mesmo em folga ou feriado. Em branco, cada horário começa no primeiro dia em que muda."
@@ -116,9 +122,9 @@ export function renderWorkbookPreview({
         </div>
       )}
       {Boolean(preview.manualClockChoices?.length) && (
-        <div className={styles.stackSmall}>
-          <h4 className={styles.sectionTitle}>Horários diferentes das escolhas do rascunho</h4>
-          <p className={styles.muted}>
+        <div className={layoutStyles.stackSmall}>
+          <h4 className={textStyles.sectionTitle}>Horários diferentes das escolhas do rascunho</h4>
+          <p className={textStyles.muted}>
             Na planilha antiga, escolha as linhas em que deseja usar o “Horário proposto” no lugar do horário salvo. Isso só vale para dias já trabalhados e que
             podem ser editados.
           </p>
@@ -138,15 +144,15 @@ export function renderWorkbookPreview({
         </div>
       )}
       {preview.newShifts.length > 0 && (
-        <div className={styles.stackSmall}>
-          <p className={styles.fieldLabel}>Horários sem código no catálogo global</p>
-          <ul className={styles.workbookList}>
+        <div className={layoutStyles.stackSmall}>
+          <p className={formStyles.fieldLabel}>Horários sem código no catálogo global</p>
+          <ul className={workbookStyles.workbookList}>
             {preview.newShifts.map(marks => (
               <li key={marks.join(" ")}>{markingLabel(marks)}</li>
             ))}
           </ul>
           {preview.registersNewShifts === false ? (
-            <p className={styles.muted}>Peça à administração para cadastrar os horários listados e confira a planilha novamente.</p>
+            <p className={textStyles.muted}>Peça à administração para cadastrar os horários listados e confira a planilha novamente.</p>
           ) : (
             <Check
               label="Cadastrar esses horários no catálogo global e usar na escala"
@@ -166,11 +172,11 @@ export function renderWorkbookPreview({
         />
       )}
       {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
-      <div className={styles.workbookFooter}>
-        <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
-        <button
+      <div className={workbookStyles.workbookFooter}>
+        <p className={textStyles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
+        <Button
           type="button"
-          className={primaryClass}
+          variant="primary"
           disabled={
             disabled ||
             busy ||
@@ -182,7 +188,7 @@ export function renderWorkbookPreview({
           onClick={() => void run("APPLY")}
         >
           Aplicar ao rascunho
-        </button>
+        </Button>
       </div>
       {preview.ignoredRows && (
         <WorkbookIgnoredRows lines={new Set(preview.ignoredRows.issues.map(issue => issue.line)).size}>
@@ -193,13 +199,13 @@ export function renderWorkbookPreview({
       {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
       {preview.missingPeopleWarnings && <WorkbookRosterNotices missingPeople={preview.missingPeopleWarnings} />}
       {preview.preserved || preview.fixed.length || preview.markingWarnings || preview.holidayRestWarnings || preview.absenceWarnings ? (
-        <details className={styles.disclosure}>
-          <summary className={styles.disclosureTrigger}>Ver marcações e linhas preservadas</summary>
-          {preview.preserved > 0 && <p className={styles.muted}>Datas protegidas preservadas: {preview.preserved}.</p>}
+        <details className={disclosureStyles.disclosure}>
+          <summary className={disclosureStyles.disclosureTrigger}>Ver marcações e linhas preservadas</summary>
+          {preview.preserved > 0 && <p className={textStyles.muted}>Datas protegidas preservadas: {preview.preserved}.</p>}
           {preview.fixed.length > 0 && (
-            <details className={styles.disclosure}>
-              <summary className={styles.disclosureTrigger}>Folgas fixas identificadas ({preview.fixed.length})</summary>
-              <ul className={styles.workbookList}>
+            <details className={disclosureStyles.disclosure}>
+              <summary className={disclosureStyles.disclosureTrigger}>Folgas fixas identificadas ({preview.fixed.length})</summary>
+              <ul className={workbookStyles.workbookList}>
                 {preview.fixed.map(item => (
                   <li key={item.registration}>
                     Matrícula {item.registration}: {item.days.length ? item.days.join(" e ") : "folgas em rodízio"}

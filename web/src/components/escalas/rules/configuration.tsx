@@ -9,15 +9,18 @@ import { escalaCatalogActions } from "@/lib/escalas/access/access-contracts";
 import { effectiveWorkDayLimit } from "@/lib/escalas/validation/labor-rules";
 import { isDecember2026Cutover } from "@/lib/escalas/calendar/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import { clock } from "../workspace/workspace-model";
 import { DecemberTransitionRestOption, LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
 import { HolidayCalendarFields } from "../holidays/holiday-calendar-fields";
 import { ShiftSummary } from "../roster/shift-summary";
 import { exceedsShiftWorkBlock, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, type TurnoMealContext } from "@/lib/escalas/shift-catalog/domain";
 import { assertLocalShiftCatalogIntegrity, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
+import { Button } from "@/components/ui/button";
 
 export function Rules({
   input,
@@ -38,10 +41,10 @@ export function Rules({
   return (
     <section className={panelClass} aria-labelledby="escala-rules-title">
       <div>
-        <h2 id="escala-rules-title" className={styles.sectionTitle}>
+        <h2 id="escala-rules-title" className={textStyles.sectionTitle}>
           Premissas da simulação
         </h2>
-        <p className={styles.subtitle}>
+        <p className={textStyles.subtitle}>
           O algoritmo aplica os descansos e preserva as restrições informadas. Nada aqui precisa ser preenchido para gerar um rascunho.
         </p>
       </div>
@@ -79,17 +82,17 @@ export function Rules({
         )}
       </dl>
       {input.policy.maxConsecutiveWorkDays > 5 && (
-        <p className={styles.errorText}>
+        <p className={textStyles.errorText}>
           Esta revisão usa um limite antigo de {input.policy.maxConsecutiveWorkDays} dias. O modelo 5×2 permite no máximo cinco dias consecutivos. Gere
           novamente para conferir a grade com esse limite.
         </p>
       )}
       <HolidayCalendarFields input={input} disabled={disabled} fixedWeekend={fixedWeekend} onChange={onChange} holidaysHref={holidaysHref} />
-      <fieldset disabled={disabled} className={styles.stackSmall}>
+      <fieldset disabled={disabled} className={layoutStyles.stackSmall}>
         {draft && transition && <DecemberTransitionRestOption input={input} onChange={onChange} />}
         <ShortMealSimulation input={input} onChange={onChange} />
-        <details className={styles.stackSmall}>
-          <summary className={styles.disclosureTrigger}>{hoursOnly ? "Consultar regras dos dias já registrados" : "Demais regras da filial"}</summary>
+        <details className={layoutStyles.stackSmall}>
+          <summary className={disclosureStyles.disclosureTrigger}>{hoursOnly ? "Consultar regras dos dias já registrados" : "Demais regras da filial"}</summary>
           <LaborPolicyFields input={input} onChange={onChange} />
         </details>
       </fieldset>
@@ -172,7 +175,7 @@ function ShiftEditor({
           />
         )}
       </Field>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Use HH:MM. Após a meia-noite, continue a contagem: 25:00 significa 01:00 do dia seguinte. Refeições e pausas não cobrem atendimento.
       </p>
       {fields.map((item, index) => {
@@ -215,7 +218,7 @@ function ShiftEditor({
               )}
             </Field>
             {startError && (
-              <p id={`${errorId}-${index}-start`} role="alert" className={styles.errorText}>
+              <p id={`${errorId}-${index}-start`} role="alert" className={textStyles.errorText}>
                 {startError}
               </p>
             )}
@@ -244,13 +247,13 @@ function ShiftEditor({
               )}
             </Field>
             {endError && (
-              <p id={`${errorId}-${index}-end`} role="alert" className={styles.errorText}>
+              <p id={`${errorId}-${index}-end`} role="alert" className={textStyles.errorText}>
                 {endError}
               </p>
             )}
-            <button type="button" className={buttonClass} onClick={() => remove(index)}>
+            <Button type="button" onClick={() => remove(index)}>
               Remover período {index + 1}
-            </button>
+            </Button>
           </div>
         );
       })}
@@ -265,29 +268,26 @@ function ShiftEditor({
         </p>
       )}
       {"segments" in preview && exceedsShiftWorkBlock(preview) && (
-        <p className={styles.errorText}>Novos períodos de trabalho podem ter no máximo {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>
+        <p className={textStyles.errorText}>Novos períodos de trabalho podem ter no máximo {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>
       )}
-      {"segments" in preview && localShiftMealIssue(preview, mealContext) && <p className={styles.errorText}>{localShiftMealIssue(preview, mealContext)}</p>}
+      {"segments" in preview && localShiftMealIssue(preview, mealContext) && (
+        <p className={textStyles.errorText}>{localShiftMealIssue(preview, mealContext)}</p>
+      )}
       {errors.root && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {errors.root.message}
         </p>
       )}
-      <div className={styles.actions}>
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={fields.length >= 12}
-          onClick={() => append({ start: "", end: "", kind: "WORK" }, { shouldFocus: false })}
-        >
+      <div className={layoutStyles.actions}>
+        <Button type="button" disabled={fields.length >= 12} onClick={() => append({ start: "", end: "", kind: "WORK" }, { shouldFocus: false })}>
           Adicionar período
-        </button>
-        <button type="submit" className={primaryClass}>
+        </Button>
+        <Button type="submit" variant="primary">
           Aplicar turno
-        </button>
-        <button type="button" className={buttonClass} onClick={onCancel}>
+        </Button>
+        <Button type="button" onClick={onCancel}>
           Cancelar
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -301,12 +301,11 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
   return (
     <section className={panelClass} aria-labelledby="escala-shifts-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="escala-shifts-title" className={styles.sectionTitle}>
+        <h2 id="escala-shifts-title" className={textStyles.sectionTitle}>
           Turnos disponíveis para a proposta
         </h2>
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           disabled={disabled}
           onClick={() => {
             setRemoving(null);
@@ -322,7 +321,7 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
           }}
         >
           Adicionar turno
-        </button>
+        </Button>
       </div>
       <ShiftSummary
         input={input}
@@ -337,17 +336,16 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
         }}
       />
       {removing && (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           {isLocalShiftReferenced(input, removing.id) ? (
-            <p role="alert" className={styles.errorText}>
+            <p role="alert" className={textStyles.errorText}>
               Este turno está em uso. Atualize as referências da equipe e da grade antes de excluir.
             </p>
           ) : (
             <>
               <p>Excluir “{removing.name}” deste rascunho? As revisões salvas anteriores não serão alteradas.</p>
-              <button
+              <Button
                 type="button"
-                className={buttonClass}
                 disabled={disabled}
                 onClick={() => {
                   const next = { ...input, shifts: input.shifts.filter(item => item.id !== removing.id) };
@@ -357,12 +355,12 @@ export function Shifts({ input, disabled, onChange }: { input: EscalaInput; disa
                 }}
               >
                 Confirmar exclusão
-              </button>
+              </Button>
             </>
           )}
-          <button type="button" className={buttonClass} onClick={() => setRemoving(null)}>
+          <Button type="button" onClick={() => setRemoving(null)}>
             Cancelar exclusão
-          </button>
+          </Button>
         </div>
       )}
       {editing && (

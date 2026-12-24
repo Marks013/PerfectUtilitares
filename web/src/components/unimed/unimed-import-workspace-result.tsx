@@ -3,6 +3,8 @@
 import { AlertCircle, Archive, CheckCircle2, Loader2 } from "lucide-react";
 import type { ImportState, PublishResult } from "./unimed-import-workspace-model";
 
+const SOURCE_LABELS: Record<string, string> = { BENEFICIARIES: "Beneficiários", INVOICES: "Faturas", ADDRESSES: "Endereços" };
+
 function SummaryMetric({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-xl border border-app-border bg-app-surface p-3">
@@ -57,6 +59,79 @@ export function UnimedImportStatus({ state }: { state: ImportState }) {
   );
 }
 
+/** Totais e alertas: só existem com a competência completa; antes disso o servidor devolve zeros. */
+function UnimedImportTotals({ summary }: { summary: PublishResult["summary"] }) {
+  return (
+    <>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <SummaryMetric label="beneficiários" value={summary.beneficiaries} />
+        <SummaryMetric label="itens de fatura" value={summary.invoiceItems} />
+        <SummaryMetric label="endereços" value={summary.addresses} />
+        <SummaryMetric label="lojas" value={summary.branches} />
+        <SummaryMetric label="linhas ignoradas" value={summary.skippedRows} />
+      </div>
+      <div className="mt-4 rounded-xl border border-app-warning-border bg-app-warning-soft p-4">
+        <div className="flex items-center gap-2 font-black text-app-fg">
+          <Archive className="size-4" aria-hidden="true" />
+          Alertas de conciliação
+        </div>
+        <ul className="mt-2 grid gap-1 text-sm text-app-muted sm:grid-cols-3">
+          <li>Faturas sem vínculo: {summary.warnings.unmatchedInvoiceItems}</li>
+          <li>Dependentes sem vínculo: {summary.warnings.unmatchedDependents}</li>
+          <li>Planos ambíguos: {summary.warnings.ambiguousPlanCodes}</li>
+        </ul>
+        {(summary.warningDetails?.unmatchedInvoiceItems.length ?? 0) > 0 ? (
+          <details className="mt-3 text-sm text-app-muted">
+            <summary className="cursor-pointer font-bold text-app-fg">Ver faturas sem vínculo</summary>
+            <p className="mt-2">
+              Estes itens possuem CPF na fatura, mas o CPF não existe na base de beneficiários. O sistema não força associação por nome ou matrícula para evitar
+              vínculo incorreto.
+            </p>
+            <ul className="mt-2 max-h-48 space-y-1 overflow-auto">
+              {summary.warningDetails?.unmatchedInvoiceItems.map(item => (
+                <li key={item.sourceKey}>
+                  {item.sourceKey} · {item.branchCode} · {item.beneficiaryName} · {item.itemDescription}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {(summary.warningDetails?.unmatchedDependents.length ?? 0) > 0 ? (
+          <details className="mt-3 text-sm text-app-muted">
+            <summary className="cursor-pointer font-bold text-app-fg">Ver dependentes sem titular seguro</summary>
+            <ul className="mt-2 space-y-1">
+              {summary.warningDetails?.unmatchedDependents.map(item => (
+                <li key={item.sourceKey}>
+                  {item.branchCode} · {item.fullName} · sem referência de titular na fatura
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {(summary.warningDetails?.ambiguousPlanCodes.length ?? 0) > 0 ? (
+          <details className="mt-3 text-sm text-app-muted">
+            <summary className="cursor-pointer font-bold text-app-fg">Ver planos realmente ambíguos</summary>
+            <ul className="mt-2 space-y-1">
+              {summary.warningDetails?.ambiguousPlanCodes.map(item => (
+                <li key={item.sourceKey}>
+                  {item.branchCode} · {item.fullName} · {item.planCodes.join(" / ")}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </div>
+      <div className="mt-3 rounded-xl border border-app-border bg-app-card p-4 text-sm text-app-muted">
+        <div className="font-black text-app-fg">Banco de endereços complementar</div>
+        <p className="mt-1">
+          {summary.information.addressOnlyRows} registros existem somente no banco de endereços e foram ignorados. Eles não criam plano, cobrança ou
+          beneficiário. O CPF faz a correlação prioritária; após o vínculo, a matrícula do banco de endereços é usada para facilitar a pesquisa do colaborador.
+        </p>
+      </div>
+    </>
+  );
+}
+
 export function UnimedImportResult({ result }: { result: PublishResult }) {
   return (
     <section className="rounded-(--app-radius-lg) border border-app-success-border bg-app-card p-5 shadow-[var(--app-shadow)] sm:p-6" aria-live="polite">
@@ -64,7 +139,11 @@ export function UnimedImportResult({ result }: { result: PublishResult }) {
         <CheckCircle2 className="size-8 shrink-0 text-app-lime" aria-hidden="true" />
         <div>
           <h2 className="text-xl font-black text-app-fg">
-            {result.idempotent ? "Competência já estava publicada" : result.ready ? "Competência pronta para uso" : "Fontes importadas com sucesso"}
+            {!result.ready
+              ? "Fontes guardadas; faltam fontes para concluir"
+              : result.idempotent
+                ? "Competência já estava publicada"
+                : "Competência pronta para uso"}
           </h2>
           <p className="mt-1 text-sm text-app-muted">
             {result.ready
@@ -77,74 +156,17 @@ export function UnimedImportResult({ result }: { result: PublishResult }) {
       {!result.ready && result.missingSources.length > 0 ? (
         <div className="mt-4 rounded-xl border border-app-warning-border bg-app-warning-soft p-4 text-sm text-app-muted">
           <div className="font-black text-app-fg">Fontes ainda necessárias</div>
-          <p className="mt-1">{result.missingSources.join(", ")}. Importe cada fonte quando estiver disponível; os dados já enviados foram mantidos.</p>
+          <p className="mt-1">
+            {result.missingSources.map(source => SOURCE_LABELS[source] ?? source).join(", ")}. Importe cada fonte quando estiver disponível; os dados já
+            enviados foram mantidos.
+          </p>
         </div>
       ) : null}
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <SummaryMetric label="beneficiários" value={result.summary.beneficiaries} />
-        <SummaryMetric label="itens de fatura" value={result.summary.invoiceItems} />
-        <SummaryMetric label="endereços" value={result.summary.addresses} />
-        <SummaryMetric label="lojas" value={result.summary.branches} />
-        <SummaryMetric label="linhas ignoradas" value={result.summary.skippedRows} />
-      </div>
-      <div className="mt-4 rounded-xl border border-app-warning-border bg-app-warning-soft p-4">
-        <div className="flex items-center gap-2 font-black text-app-fg">
-          <Archive className="size-4" aria-hidden="true" />
-          Alertas de conciliação
-        </div>
-        <ul className="mt-2 grid gap-1 text-sm text-app-muted sm:grid-cols-3">
-          <li>Faturas sem vínculo: {result.summary.warnings.unmatchedInvoiceItems}</li>
-          <li>Dependentes sem vínculo: {result.summary.warnings.unmatchedDependents}</li>
-          <li>Planos ambíguos: {result.summary.warnings.ambiguousPlanCodes}</li>
-        </ul>
-        {(result.summary.warningDetails?.unmatchedInvoiceItems.length ?? 0) > 0 ? (
-          <details className="mt-3 text-sm text-app-muted">
-            <summary className="cursor-pointer font-bold text-app-fg">Ver faturas sem vínculo</summary>
-            <p className="mt-2">
-              Estes itens possuem CPF na fatura, mas o CPF não existe na base de beneficiários. O sistema não força associação por nome ou matrícula para evitar
-              vínculo incorreto.
-            </p>
-            <ul className="mt-2 max-h-48 space-y-1 overflow-auto">
-              {result.summary.warningDetails?.unmatchedInvoiceItems.map(item => (
-                <li key={item.sourceKey}>
-                  {item.sourceKey} · {item.branchCode} · {item.beneficiaryName} · {item.itemDescription}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {(result.summary.warningDetails?.unmatchedDependents.length ?? 0) > 0 ? (
-          <details className="mt-3 text-sm text-app-muted">
-            <summary className="cursor-pointer font-bold text-app-fg">Ver dependentes sem titular seguro</summary>
-            <ul className="mt-2 space-y-1">
-              {result.summary.warningDetails?.unmatchedDependents.map(item => (
-                <li key={item.sourceKey}>
-                  {item.branchCode} · {item.fullName} · sem referência de titular na fatura
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {(result.summary.warningDetails?.ambiguousPlanCodes.length ?? 0) > 0 ? (
-          <details className="mt-3 text-sm text-app-muted">
-            <summary className="cursor-pointer font-bold text-app-fg">Ver planos realmente ambíguos</summary>
-            <ul className="mt-2 space-y-1">
-              {result.summary.warningDetails?.ambiguousPlanCodes.map(item => (
-                <li key={item.sourceKey}>
-                  {item.branchCode} · {item.fullName} · {item.planCodes.join(" / ")}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </div>
-      <div className="mt-3 rounded-xl border border-app-border bg-app-card p-4 text-sm text-app-muted">
-        <div className="font-black text-app-fg">Banco de endereços complementar</div>
-        <p className="mt-1">
-          {result.summary.information.addressOnlyRows} registros existem somente no banco de endereços e foram ignorados. Eles não criam plano, cobrança ou
-          beneficiário. O CPF faz a correlação prioritária; após o vínculo, a matrícula do banco de endereços é usada para facilitar a pesquisa do colaborador.
-        </p>
-      </div>
+      {result.ready ? (
+        <UnimedImportTotals summary={result.summary} />
+      ) : (
+        <p className="mt-4 text-sm text-app-muted">Os totais e os alertas de conciliação aparecem quando a competência estiver completa.</p>
+      )}
     </section>
   );
 }

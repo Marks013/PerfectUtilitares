@@ -3,10 +3,13 @@
 import { useForm, useWatch } from "react-hook-form";
 import type { TurnoCatalogEditableEntry, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { controlClass, Field } from "../controls";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { catalogPost } from "./client";
 import type { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const labels = ["Entrada", "Saída ou início do intervalo", "Retorno do intervalo", "Saída final"] as const;
 const simpleClock = (marks: TurnoClockMarks) => marks[2] === "00:00" && marks[3] === "00:00";
@@ -53,9 +56,9 @@ export function CatalogEntryEditor({
   }
 
   return (
-    <form className={styles.stackSmall} onSubmit={handleSubmit(save)}>
-      <fieldset className={styles.stackSmall} disabled={busy}>
-        <legend className={styles.sectionTitle}>Editar código {entry.code}</legend>
+    <form className={layoutStyles.stackSmall} onSubmit={handleSubmit(save)}>
+      <fieldset className={layoutStyles.stackSmall} disabled={busy}>
+        <legend className={textStyles.sectionTitle}>Editar código {entry.code}</legend>
         <Field label="Novo código" hint={entry.source === "PAYROLL" ? "Folha: de 1 a 1499." : "Escalas: de 1500 a 9999."}>
           {id => (
             <input
@@ -71,7 +74,7 @@ export function CatalogEntryEditor({
             />
           )}
         </Field>
-        <div className={styles.formGrid}>
+        <div className={layoutStyles.formGrid}>
           {labels.map((label, index) => (
             <Field key={label} label={label}>
               {id => (
@@ -92,7 +95,7 @@ export function CatalogEntryEditor({
           ))}
         </div>
         {!markings && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             Confira a ordem das marcações. Sem intervalo, preencha somente as duas primeiras.
           </p>
         )}
@@ -102,19 +105,19 @@ export function CatalogEntryEditor({
               Escalas já salvas, publicadas ou em rascunho, continuam com o código e o horário antigos. A mudança vale para novas escolhas, importações e
               relatórios. Confira também o cadastro na folha, pois o sistema externo não é atualizado.
             </p>
-            <label className={styles.check}>
-              <input type="checkbox" className={styles.checkInput} {...register("confirmed")} />
+            <label className={formStyles.check}>
+              <input type="checkbox" className={formStyles.checkInput} {...register("confirmed")} />
               <span>Conferi e autorizo a alteração.</span>
             </label>
           </>
         )}
-        <div className={styles.actions}>
-          <button type="submit" className={primaryClass} disabled={!changed || !confirmed || !code}>
+        <div className={layoutStyles.actions}>
+          <Button type="submit" variant="primary" disabled={!changed || !confirmed || !code}>
             Salvar alteração
-          </button>
-          <button type="button" className={buttonClass} onClick={onCancel}>
+          </Button>
+          <Button type="button" onClick={onCancel}>
             Cancelar
-          </button>
+          </Button>
         </div>
       </fieldset>
     </form>

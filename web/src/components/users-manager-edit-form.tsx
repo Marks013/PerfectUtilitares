@@ -6,21 +6,20 @@ import { getFormErrorMessages } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 import { dangerNotice } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
+import { LabelField } from "@/components/ui/field";
 
 export function ManagedUserEditForm({ model }: { model: Pick<UsersManagerState, "submitEdit" | "editForm" | "tenantOptions" | "saveMutation"> }) {
   const { submitEdit, editForm, tenantOptions, saveMutation } = model;
   return (
     <form onSubmit={submitEdit} className="space-y-4">
-      <label className="block text-sm font-medium app-text">
-        Nome
+      <LabelField label="Nome">
         <input {...editForm.register("name")} className={styles.control} />
-      </label>
-      <label className="block text-sm font-medium app-text">
-        E-mail
+      </LabelField>
+      <LabelField label="E-mail">
         <input type="email" {...editForm.register("email")} className={styles.control} />
-      </label>
-      <label className="block text-sm font-medium app-text">
-        Empresa
+      </LabelField>
+      <LabelField label="Empresa">
         <select {...editForm.register("tenantId")} disabled={!tenantOptions.length} className={styles.control}>
           {tenantOptions.map(tenant => (
             <option key={tenant.value} value={tenant.value}>
@@ -28,23 +27,21 @@ export function ManagedUserEditForm({ model }: { model: Pick<UsersManagerState, 
             </option>
           ))}
         </select>
-      </label>
+      </LabelField>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm font-medium app-text">
-          Perfil
+        <LabelField label="Perfil">
           <select {...editForm.register("role")} className={styles.control}>
             <option value="OPERATOR">Operador</option>
             <option value="ADMIN">Administrador</option>
           </select>
-        </label>
-        <label className="block text-sm font-medium app-text">
-          Status
+        </LabelField>
+        <LabelField label="Status">
           <select {...editForm.register("status")} className={styles.control}>
             <option value="ACTIVE">Ativo</option>
             <option value="BLOCKED">Bloqueado temporariamente</option>
             <option value="BANNED">Banido</option>
           </select>
-        </label>
+        </LabelField>
       </div>
       <p className="app-radius-md border app-border app-bg-surface p-3 text-xs app-text-muted">
         Para recuperar a senha, use a recuperação de acesso na tela de login.
@@ -70,14 +67,10 @@ export function ManagedUserEditForm({ model }: { model: Pick<UsersManagerState, 
           Usuário atualizado.
         </p>
       ) : null}
-      <button
-        type="submit"
-        disabled={saveMutation.isPending}
-        className="inline-flex w-full items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
-      >
+      <Button type="submit" disabled={saveMutation.isPending} variant="action" className="w-full">
         <Save className="size-4" aria-hidden="true" />
         {saveMutation.isPending ? "Salvando..." : "Salvar alterações"}
-      </button>
+      </Button>
     </form>
   );
 }

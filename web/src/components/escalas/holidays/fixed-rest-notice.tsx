@@ -1,5 +1,7 @@
 import type { FixedRestChanges, FixedRestSummary } from "@/lib/escalas/rest/fixed-rest-summary";
-import styles from "../escalas.module.css";
+import workbookStyles from "../imports/workbook-import.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import textStyles from "../styles/text.module.css";
 
 const groups = (items: FixedRestSummary["byRole"]) =>
   items.map(item => `${item.name}: ${item.people}${item.holiday ? ` (${item.holiday} em feriado)` : ""}`).join(" · ");
@@ -9,18 +11,18 @@ export function FixedRestNotice({ summary, changes, heading }: { summary: FixedR
   if (!summary.people) return null;
   const list = "changes" in summary ? summary : undefined;
   return (
-    <details className={styles.disclosure}>
-      <summary className={styles.disclosureTrigger}>
+    <details className={disclosureStyles.disclosure}>
+      <summary className={disclosureStyles.disclosureTrigger}>
         {heading} ({summary.people})
       </summary>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Somente informativo: nada é bloqueado e o controle das folgas fixas continua com a administração.
         {summary.holidayPeople ? ` Folgas em feriado: ${summary.holidayPeople} ${summary.holidayPeople === 1 ? "pessoa" : "pessoas"}.` : ""}
       </p>
-      <p className={styles.muted}>Por cargo — {groups(summary.byRole)}</p>
-      <p className={styles.muted}>Por setor — {groups(summary.bySector)}</p>
+      <p className={textStyles.muted}>Por cargo — {groups(summary.byRole)}</p>
+      <p className={textStyles.muted}>Por setor — {groups(summary.bySector)}</p>
       {changes && list && (
-        <ul className={styles.workbookList}>
+        <ul className={workbookStyles.workbookList}>
           {list.changes.map(item => (
             <li key={item.registration}>
               {item.registration} - {item.name} ({item.role}, {item.sector}): {item.previousDays.join(" e ") || "sem folga fixa"} →{" "}

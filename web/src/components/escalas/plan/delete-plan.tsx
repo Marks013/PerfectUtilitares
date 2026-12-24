@@ -3,8 +3,9 @@
 import { useRef } from "react";
 import { visibleDates } from "@/lib/escalas/dates";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass } from "../controls";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
+import { Dialog, dialogCardClass } from "@/components/ui/dialog";
 
 export function DeletePlan({ workspace, dirty, busy, onDelete }: { workspace: EscalaWorkspace; dirty: boolean; busy: boolean; onDelete: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -12,15 +13,10 @@ export function DeletePlan({ workspace, dirty, busy, onDelete }: { workspace: Es
   const dates = visibleDates(workspace.input);
   return (
     <>
-      <button type="button" className={`${buttonClass} text-app-danger-text`} disabled={busy} onClick={() => dialog.current?.showModal()}>
+      <Button type="button" className="text-app-danger-text" disabled={busy} onClick={() => dialog.current?.showModal()}>
         Excluir planejamento
-      </button>
-      <dialog
-        ref={dialog}
-        aria-labelledby="escala-delete-title"
-        aria-describedby="escala-delete-description"
-        className="m-auto w-[calc(100%_-_2rem)] max-w-lg app-radius-lg border border-app-border bg-app-surface p-6 text-app-fg backdrop:bg-black/50"
-      >
+      </Button>
+      <Dialog ref={dialog} aria-labelledby="escala-delete-title" aria-describedby="escala-delete-description" className={dialogCardClass}>
         <h2 id="escala-delete-title" className="text-lg font-bold">
           {workspace.status === "PUBLISHED" ? "Excluir esta escala publicada?" : "Excluir este planejamento?"}
         </h2>
@@ -35,22 +31,22 @@ export function DeletePlan({ workspace, dirty, busy, onDelete }: { workspace: Es
           {dirty && <p>As alterações locais ainda não salvas também serão descartadas.</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-3">
-          <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>
+          <Button type="button" onClick={() => dialog.current?.close()}>
             Manter planejamento
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             disabled={busy}
-            className={`${buttonClass} border-app-coral text-app-danger-text`}
+            className="border-app-coral text-app-danger-text"
             onClick={() => {
               dialog.current?.close();
               onDelete();
             }}
           >
             Confirmar exclusão
-          </button>
+          </Button>
         </div>
-      </dialog>
+      </Dialog>
     </>
   );
 }

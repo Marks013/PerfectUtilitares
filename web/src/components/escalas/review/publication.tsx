@@ -11,15 +11,20 @@ import { isPayrollPeriod } from "@/lib/escalas/calendar/planning-calendar";
 import { canExportSavedDraftPdf } from "@/lib/escalas/export/saved-draft-pdf";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { isInformationalCoverageIssue } from "@/lib/escalas/validation/validation-coverage";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { displayDate, responseMessage } from "../workspace/workspace-model";
 import { ProcessingBar } from "../workspace/workspace-feedback";
 import { DRAFT_SAVE_REQUIRES_ACCESS, WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
 import { isReviewedRevisionCurrent, type ReviewedRevision } from "./publication-review";
 import { hasHourReferences } from "../rules/generation-mode-option";
 import { FixedRestPublicationNotice } from "../holidays/fixed-rest-publication-notice";
-import styles from "../escalas.module.css";
+import reviewStyles from "./review.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
+import { Button } from "@/components/ui/button";
 
 type Format = "pdf" | "xlsx";
 type FileState = {
@@ -36,7 +41,7 @@ const CONTENT = { rest: "Folgas", hours: "Horários", both: "Folgas e horários"
 function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
   const unique = [...new Set(issues.map(issue => [issue.date ? displayDate(issue.date) : "", issue.message].filter(Boolean).join(" · ")))];
   return (
-    <div id="escala-publication-estimates" className={styles.stackSmall}>
+    <div id="escala-publication-estimates" className={layoutStyles.stackSmall}>
       <p>
         <strong>Avisos de cobertura estimada ({unique.length})</strong>
       </p>
@@ -48,7 +53,7 @@ function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
       </ul>
       {unique.length > 3 && (
         <details>
-          <summary className={styles.disclosureTrigger}>Ver mais {unique.length - 3}</summary>
+          <summary className={disclosureStyles.disclosureTrigger}>Ver mais {unique.length - 3}</summary>
           <ul className="list-disc pl-5">
             {unique.slice(3).map(message => (
               <li key={message}>{message}</li>
@@ -79,7 +84,7 @@ function ApprovalBlockers({ issues, workspace }: { issues: EscalaIssue[]; worksp
     );
   };
   return (
-    <div id="escala-publication-blockers" className={`${styles.stackSmall} text-sm`} aria-live="polite">
+    <div id="escala-publication-blockers" className={`${layoutStyles.stackSmall} text-sm`} aria-live="polite">
       {missingDays.length > 0 && (
         <div>
           <p>
@@ -341,7 +346,7 @@ export function Publication({
   const fileControls = view !== "review" && (
     <>
       {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && !(view === "files" && !needsSync && !unsavableChanges && !dirty) && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {needsSync ? (
             canSaveDraft ? (
               <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
@@ -358,7 +363,7 @@ export function Publication({
         </p>
       )}
       {candidatePending && (
-        <section className={styles.stackSmall} aria-label="Proposta candidata pendente">
+        <section className={layoutStyles.stackSmall} aria-label="Proposta candidata pendente">
           <p>
             Há uma proposta candidata ainda não aplicada. PDF e XLSX usam a revisão salva da grade atual.{" "}
             {canApplyCandidate
@@ -366,9 +371,9 @@ export function Publication({
               : "Você pode exportar a grade atual quando ela estiver disponível. Para exportar a candidata, aguarde a atualização da grade por uma pessoa autorizada."}
           </p>
           {canApplyCandidate && (
-            <button type="button" className={primaryClass} disabled={busy || Boolean(exporting)} onClick={onUseCandidate}>
+            <Button type="button" variant="primary" disabled={busy || Boolean(exporting)} onClick={onUseCandidate}>
               Usar proposta na grade
-            </button>
+            </Button>
           )}
         </section>
       )}
@@ -394,20 +399,20 @@ export function Publication({
             )}
           </Field>
           {referencesOnly && (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Arquivo de referências: ainda não há distribuição completa dos dias. Não representa presença diária nem cobertura garantida.
             </p>
           )}
-          <div className={styles.fileGrid}>
+          <div className={reviewStyles.fileGrid}>
             {allowedFormats.map(format => {
               const file = files[format];
               const current = file && isDownloadCurrent(file, format);
               const label = isDraftPdf(format) ? "PDF do rascunho" : format.toUpperCase();
               return (
-                <article key={format} className={styles.fileCard} aria-label={`Arquivo ${label}`}>
+                <article key={format} className={reviewStyles.fileCard} aria-label={`Arquivo ${label}`}>
                   <div>
                     <h3 className="font-semibold">{label}</h3>
-                    <p className={styles.muted}>
+                    <p className={textStyles.muted}>
                       {exporting === format ? "Processando…" : current ? "Pronto para baixar" : file ? "Desatualizado — gere novamente" : "Ainda não gerado"}
                     </p>
                   </div>
@@ -416,9 +421,9 @@ export function Publication({
                       Baixar {label}
                     </a>
                   )}
-                  <button type="button" className={current ? buttonClass : primaryClass} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>
+                  <Button type="button" variant={current ? "default" : "primary"} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>
                     {exporting === format ? "Gerando…" : `Gerar ${label}`}
-                  </button>
+                  </Button>
                 </article>
               );
             })}
@@ -430,16 +435,16 @@ export function Publication({
           Rascunho para conferência. O PDF usa as marcações da revisão salva e avisa que há pendências. Confira a validação antes de aprovar a grade.
         </p>
       ) : !needsSync && outdated ? (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           <p className="text-sm">
             {canRegenerate
               ? "A grade está desatualizada. Gere uma nova proposta. Os arquivos ficarão disponíveis depois que a grade for atualizada e salva."
               : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}
           </p>
           {canRegenerate && (
-            <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>
+            <Button type="button" disabled={busy || Boolean(exporting)} onClick={onRegenerate}>
               Ir para montar escala
-            </button>
+            </Button>
           )}
         </div>
       ) : (
@@ -448,15 +453,15 @@ export function Publication({
         canSaveDraft && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>
       )}
       {exporting && (
-        <div className={exportHidden ? undefined : styles.floatingStatus}>
-          <div className={exportHidden ? styles.stackSmall : styles.floatingCard}>
-            <p className={styles.feedbackHeader}>Preparando {exporting.toUpperCase()}…</p>
+        <div className={exportHidden ? undefined : feedbackStyles.floatingStatus}>
+          <div className={exportHidden ? layoutStyles.stackSmall : feedbackStyles.floatingCard}>
+            <p className={feedbackStyles.feedbackHeader}>Preparando {exporting.toUpperCase()}…</p>
             <ProcessingBar label={`Preparando ${exporting.toUpperCase()} da revisão correta`} />
             {!exportHidden && (
-              <div className={styles.actions}>
-                <button type="button" className={buttonClass} onClick={() => setExportHidden(true)}>
+              <div className={`${layoutStyles.actions} ui-actions`}>
+                <Button type="button" onClick={() => setExportHidden(true)}>
                   Ocultar janela
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -466,7 +471,7 @@ export function Publication({
         {exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}
       </p>
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
@@ -475,7 +480,7 @@ export function Publication({
   const reviewControls = view !== "files" && canReview && (
     <>
       {!published && <p className="text-sm">O salvamento automático não publica. A aprovação exige revisão conferida e perfil autorizado.</p>}
-      <p id="escala-publication-guidance" className={styles.muted}>
+      <p id="escala-publication-guidance" className={textStyles.muted}>
         {approvalGuidance}
       </p>
       {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace} />}
@@ -490,9 +495,8 @@ export function Publication({
               disabled={!readyToReopen}
               onChange={confirmRevision}
             />
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               aria-describedby="escala-publication-guidance"
               disabled={!readyToReopen || !confirmed}
               onClick={() => {
@@ -500,15 +504,14 @@ export function Publication({
               }}
             >
               Reabrir como rascunho
-            </button>
+            </Button>
           </>
         )
       ) : (
         <>
           <Check label={`Conferi esta revisão da filial ${branchCode}`} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             aria-describedby={[
               "escala-publication-guidance",
               blockers.length && "escala-publication-blockers",
@@ -522,7 +525,7 @@ export function Publication({
             }}
           >
             Publicar proposta
-          </button>
+          </Button>
         </>
       )}
     </>
@@ -536,33 +539,33 @@ export function Publication({
   return (
     <section className={panelClass} aria-labelledby={titleId}>
       <div>
-        <h2 id={titleId} className={styles.sectionTitle}>
+        <h2 id={titleId} className={textStyles.sectionTitle}>
           {title}
         </h2>
-        <p className={styles.subtitle}>
+        <p className={textStyles.subtitle}>
           Filial {branchCode} · {period} · revisão salva {workspace.revision}
           {view !== "review" && ` · ${CONTENT[selectedMode]}`}
         </p>
         {view !== "review" && order && (
-          <p className={styles.muted}>Ordenação das linhas: {order === "name" ? "setor e nome" : "setor, cargo, horário e nome"}.</p>
+          <p className={textStyles.muted}>Ordenação das linhas: {order === "name" ? "setor e nome" : "setor, cargo, horário e nome"}.</p>
         )}
       </div>
       {fileControls}
       {view !== "files" &&
         (canReview ? (
           view === "review" ? (
-            <div className={styles.stackSmall}>
+            <div className={layoutStyles.stackSmall}>
               <h3 className="font-semibold">Aprovação interna (opcional)</h3>
               {reviewControls}
             </div>
           ) : (
             <details>
-              <summary className={styles.disclosureTrigger}>Aprovação interna (opcional)</summary>
+              <summary className={disclosureStyles.disclosureTrigger}>Aprovação interna (opcional)</summary>
               {reviewControls}
             </details>
           )
         ) : (
-          <p className={styles.muted}>{published ? "Revisão publicada e preservada." : "Rascunho não publicado."}</p>
+          <p className={textStyles.muted}>{published ? "Revisão publicada e preservada." : "Rascunho não publicado."}</p>
         ))}
     </section>
   );

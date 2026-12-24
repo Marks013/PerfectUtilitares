@@ -1,11 +1,14 @@
 import type { RefObject } from "react";
 import type { ImportSyncPreview } from "@/lib/escalas/imports/import-sync-contracts";
-import { primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { Fpre136MissingJourneys } from "../roster/fpre136-missing-journeys";
 import { ImportDiagnostics } from "./import-diagnostics";
 import { dateLabel, fieldLabels, kindLabels, layouts, quantity } from "./import-replacement-model";
 import local from "./import-replacement.module.css";
+import { Button } from "@/components/ui/button";
 
 /** Conferência da substituição. É chamada como função para continuar na árvore da própria sessão de importação. */
 export function renderReplacementPreview({
@@ -46,8 +49,8 @@ export function renderReplacementPreview({
   onApply: () => void;
 }) {
   return (
-    <section ref={previewRef} tabIndex={-1} aria-label="Conferência da substituição" className={`${styles.stackSmall} ${local.review}`}>
-      <h3 className={styles.sectionTitle}>Confira o que será substituído</h3>
+    <section ref={previewRef} tabIndex={-1} aria-label="Conferência da substituição" className={`${layoutStyles.stackSmall} ${local.review}`}>
+      <h3 className={textStyles.sectionTitle}>Confira o que será substituído</h3>
       <p>
         {layouts[preview.layout]} · filial {preview.context.branchCode} · revisão {preview.context.revision} · {dateLabel(preview.scope.startDate)} a{" "}
         {dateLabel(preview.scope.endDate)}.
@@ -87,7 +90,7 @@ export function renderReplacementPreview({
           .filter(([key]) => preview.impact.people[key].length > 0)
           .map(([key, label]) => (
             <details key={key} open={key === "removed"} className={key === "removed" ? local.departures : undefined}>
-              <summary className={styles.disclosureTrigger}>
+              <summary className={disclosureStyles.disclosureTrigger}>
                 {label} ({preview.impact.people[key].length})
               </summary>
               {key === "removed" && (
@@ -115,7 +118,7 @@ export function renderReplacementPreview({
           ] as const
         ).map(([key, label]) => (
           <details key={key} open={key === "removed" && preview.impact.absences[key].length > 0}>
-            <summary className={styles.disclosureTrigger}>
+            <summary className={disclosureStyles.disclosureTrigger}>
               {label} ({preview.impact.absences[key].length})
             </summary>
             <ul>
@@ -128,7 +131,7 @@ export function renderReplacementPreview({
           </details>
         ))}
       <details>
-        <summary className={styles.disclosureTrigger}>
+        <summary className={disclosureStyles.disclosureTrigger}>
           Atribuições e referências alteradas ({preview.impact.assignments.length + preview.impact.references.length})
         </summary>
         <ul>
@@ -158,9 +161,9 @@ export function renderReplacementPreview({
               automaticamente.
             </p>
           )}
-          <label className={styles.check}>
+          <label className={formStyles.check}>
             <input
-              className={styles.checkInput}
+              className={formStyles.checkInput}
               type="checkbox"
               checked={confirmed}
               disabled={disabled || Boolean(busy) || !canConfirm}
@@ -169,9 +172,9 @@ export function renderReplacementPreview({
             Confirmo substituir {title} da filial {preview.context.branchCode} de {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)},
             incluindo as remoções listadas, em uma nova revisão de rascunho.
           </label>
-          <button type="button" className={primaryClass} disabled={disabled || pendingSave || Boolean(busy) || !canConfirm || !confirmed} onClick={onApply}>
+          <Button type="button" variant="primary" disabled={disabled || pendingSave || Boolean(busy) || !canConfirm || !confirmed} onClick={onApply}>
             Confirmar e salvar substituição de {title}
-          </button>
+          </Button>
         </>
       )}
     </section>

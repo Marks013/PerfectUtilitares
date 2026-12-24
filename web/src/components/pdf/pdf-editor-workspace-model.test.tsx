@@ -35,7 +35,7 @@ describe("editor canvas interaction lock", () => {
       tool: "TEXT",
     });
     const overlay = Children.toArray(tree.props.children).find(
-      child => isValidElement<{ className: string }>(child) && child.props.className === "pdf-editor-canvas__overlay",
+      child => isValidElement<{ "data-testid"?: string }>(child) && child.props["data-testid"] === "pdf-editor-canvas__overlay",
     ) as ReactElement<{ onPointerDown: (event: unknown) => void }>;
     overlay.props.onPointerDown({
       clientX: 25,

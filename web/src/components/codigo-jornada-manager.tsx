@@ -9,6 +9,8 @@ import { codigoJornadaSchema, type CodigoJornadaFormInput, type CodigoJornadaFor
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { readResponseErrorMessage } from "@/lib/api/response-error-message";
 import { dangerNotice, textFieldClass } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
+import { LabelField } from "@/components/ui/field";
 
 type CodigoJornada = {
   id: string;
@@ -169,7 +171,7 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
   const submit = form.handleSubmit(values => saveMutation.mutate({ id: editingId, values, version: editorVersion.current }));
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
       <div className="space-y-4">
         <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
           <div className="flex items-center justify-between gap-3">
@@ -190,28 +192,22 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
           </div>
 
           <form onSubmit={submit} className="mt-5 space-y-4">
-            <label className="block text-sm font-medium app-text">
-              Código
+            <LabelField label="Código">
               <input {...form.register("codigo")} className={`${textFieldClass} app-disabled-surface`} />
-            </label>
+            </LabelField>
 
-            <label className="block text-sm font-medium app-text">
-              Horários
+            <LabelField label="Horários">
               <input {...form.register("horariosOriginal")} placeholder="08:00 12:00 13:00 17:00" className={`${textFieldClass} app-disabled-surface`} />
-            </label>
+            </LabelField>
 
             {Object.values(form.formState.errors).length ? <p className={dangerNotice}>Informe código e 2 ou 4 horários no formato HH:MM.</p> : null}
 
             {saveMutation.isError ? <p className={dangerNotice}>{clientErrorMessage(saveMutation.error)}</p> : null}
 
-            <button
-              type="submit"
-              disabled={saveMutation.isPending}
-              className="inline-flex w-full items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
-            >
+            <Button type="submit" disabled={saveMutation.isPending} variant="action" className="w-full">
               <Save className="size-4" aria-hidden="true" />
               {saveMutation.isPending ? "Salvando..." : "Salvar"}
-            </button>
+            </Button>
           </form>
         </section>
 

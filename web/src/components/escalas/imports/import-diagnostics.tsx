@@ -1,5 +1,6 @@
 import { addDays } from "@/lib/escalas/dates";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import textStyles from "../styles/text.module.css";
 import local from "./import-replacement.module.css";
 
 type ImportDiagnostic = { code?: string; message: string; employeeId?: string; line?: number; date?: string; branchCode?: string };
@@ -80,9 +81,9 @@ export function ImportDiagnostics({
               </p>
               {total > 1 && (
                 <details>
-                  <summary className={styles.disclosureTrigger}>
+                  <summary className={disclosureStyles.disclosureTrigger}>
                     Ver detalhes ({total} ocorrências)
-                    {locations[0][1].line !== undefined && <span className={styles.muted}> · a partir da linha {locations[0][1].line}</span>}
+                    {locations[0][1].line !== undefined && <span className={textStyles.muted}> · a partir da linha {locations[0][1].line}</span>}
                   </summary>
                   <ul>
                     {locations.map(([locationKey, location]) => (

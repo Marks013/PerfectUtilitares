@@ -37,7 +37,7 @@ const published = {
   competencyId: "c1",
   batchId: "b1",
   ready: false,
-  missingSources: ["Faturas"],
+  missingSources: ["INVOICES"],
   summary: {
     beneficiaries: 1234,
     invoiceItems: 0,
@@ -99,14 +99,17 @@ test("import publishes the chosen sources and releases the files", async ({ page
   await expect(dialog).toContainText("Beneficiários, Endereços");
   await dialog.getByRole("button", { name: "Confirmar importação" }).click();
 
-  await expect(page.getByRole("heading", { name: "Fontes importadas com sucesso" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Fontes guardadas; faltam fontes para concluir" })).toBeVisible();
   expect(received).toEqual([
     ["year", "2026"],
     ["month", "11"],
     ["beneficiaryFiles", "loja-1.csv"],
     ["addressFile", "enderecos.xlsx"],
   ]);
-  await expect(page.getByText("1.234")).toBeVisible();
+  // Competência incompleta: nomeia a fonte que falta e não mostra totais nem alertas.
+  await expect(page.getByText(/^Faturas\. Importe cada fonte/)).toBeVisible();
+  await expect(page.getByText("Os totais e os alertas de conciliação aparecem quando a competência estiver completa.")).toBeVisible();
+  await expect(page.getByText("1.234")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remover loja-1.csv" })).toHaveCount(0);
 });
 
@@ -150,7 +153,7 @@ test("import shows the server reason, connection failures and can be cancelled",
   await expect(page.getByLabel(/^Mês e ano/)).toHaveValue("");
   release();
   await expect(alert).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Fontes importadas com sucesso" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Fontes guardadas; faltam fontes para concluir" })).toHaveCount(0);
 });
 
 test("payroll loans import on their own", async ({ page }) => {

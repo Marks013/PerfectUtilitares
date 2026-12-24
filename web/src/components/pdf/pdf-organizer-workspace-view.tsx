@@ -25,6 +25,9 @@ import { PDF_RESULT_RETENTION_MINUTES } from "@/lib/pdf/constants";
 import type { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspace";
 import { SortablePage } from "./pdf-organizer-workspace-model";
 import { PdfVisualCropEditor } from "./pdf-visual-crop-editor";
+import organizerStyles from "./styles/organizer.module.css";
+import shellStyles from "./styles/shell.module.css";
+import cropStyles from "./styles/visual-crop.module.css";
 
 type Model = ReturnType<typeof usePdfOrganizerWorkspaceController>;
 
@@ -70,24 +73,25 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
   return (
     <div
       {...getRootProps({
-        className: "pdf-workspace pdf-organizer",
+        className: `${shellStyles.workspace} ${organizerStyles.organizer}`,
+        "data-testid": "pdf-workspace",
         role: "region",
         "aria-label": copy.title,
         "data-drag-active": isDragActive,
       })}
     >
       <input {...getInputProps({ "aria-label": "Selecionar arquivos PDF" })} />
-      <header className="pdf-organizer__header">
+      <header className={organizerStyles.organizerHeader}>
         <div>
-          {operation !== "ORGANIZE" ? <p className="pdf-eyebrow">{copy.eyebrow}</p> : null}
+          {operation !== "ORGANIZE" ? <p className={shellStyles.eyebrow}>{copy.eyebrow}</p> : null}
           <h1>{copy.title}</h1>
         </div>
-        <div className="pdf-organizer__header-actions">
-          <Link href="/pdf" className="pdf-secondary-button">
+        <div className={organizerStyles.organizerHeaderActions}>
+          <Link href="/pdf" className={shellStyles.secondaryButton}>
             <ArrowLeft className="size-4" aria-hidden="true" />
             Todas as ferramentas
           </Link>
-          <button type="button" className="pdf-secondary-button" onClick={open} disabled={Boolean(upload) || processingLocked}>
+          <button type="button" className={shellStyles.secondaryButton} onClick={open} disabled={Boolean(upload) || processingLocked}>
             <Upload className="size-4" aria-hidden="true" />
             Adicionar PDFs
           </button>
@@ -127,9 +131,9 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
         </fieldset>
       ) : null}
 
-      <fieldset className="pdf-workspace__toolbar">
+      <fieldset className={organizerStyles.workspaceToolbar}>
         <legend className="sr-only">Ações das páginas</legend>
-        <div className="pdf-toolbar-group">
+        <div className={organizerStyles.toolbarGroup}>
           <button type="button" onClick={undo} disabled={!model.canUndo} title="Desfazer">
             <Undo2 className="size-4" aria-hidden="true" />
             Desfazer
@@ -147,7 +151,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           </button>
         ) : null}
 
-        <div className="pdf-toolbar-group pdf-toolbar-group--selection">
+        <div className={`${organizerStyles.toolbarGroup} ${organizerStyles.toolbarGroupSelection}`}>
           <button type="button" onClick={() => rotate(selectedIds)} disabled={!selectedIds.size || processingLocked}>
             <RotateCw className="size-4" aria-hidden="true" />
             Girar
@@ -156,18 +160,18 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
             <Copy className="size-4" aria-hidden="true" />
             Duplicar
           </button>
-          <button type="button" className="pdf-danger-button" onClick={() => remove(selectedIds)} disabled={!selectedIds.size || processingLocked}>
+          <button type="button" className={organizerStyles.dangerButton} onClick={() => remove(selectedIds)} disabled={!selectedIds.size || processingLocked}>
             <Trash2 className="size-4" aria-hidden="true" />
             Excluir
           </button>
           {selectedIds.size ? (
-            <button type="button" className="pdf-icon-button" onClick={model.clearSelection} disabled={processingLocked} title="Limpar seleção">
+            <button type="button" className={shellStyles.iconButton} onClick={model.clearSelection} disabled={processingLocked} title="Limpar seleção">
               <X className="size-4" aria-hidden="true" />
               <span className="sr-only">Limpar seleção</span>
             </button>
           ) : null}
         </div>
-        <p className="pdf-organizer__selection" role="status">
+        <p className={organizerStyles.organizerSelection} role="status">
           {selected.length
             ? `${selected.length} página${selected.length > 1 ? "s selecionadas" : " selecionada"}`
             : `${pages.length} página${pages.length === 1 ? "" : "s"}`}
@@ -175,7 +179,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       </fieldset>
 
       {operation === "CROP" && pages.length ? (
-        <section className="pdf-crop-controls">
+        <section className={cropStyles.cropControls}>
           <header>
             <div>
               <strong>Área que será mantida</strong>
@@ -208,7 +212,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {error ? (
-        <div className="pdf-alert pdf-alert--danger" role="alert">
+        <div className={`${shellStyles.alert} ${shellStyles.alertDanger}`} data-testid="pdf-alert" role="alert">
           {error}
           <button type="button" onClick={() => setError(null)} aria-label="Fechar aviso">
             <X className="size-4" aria-hidden="true" />
@@ -217,7 +221,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {processing.status === "QUEUED" || processing.status === "RUNNING" ? (
-        <section className="pdf-processing-panel" aria-live="polite">
+        <section className={shellStyles.processingPanel} data-testid="pdf-processing-panel" aria-live="polite">
           <div>
             <Loader2 className="size-5 animate-spin" aria-hidden="true" />
             <span>
@@ -226,7 +230,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
             </span>
           </div>
           <div
-            className="pdf-progress-track"
+            className={shellStyles.progressTrack}
             role="progressbar"
             aria-label="Progresso do PDF"
             aria-valuemin={0}
@@ -240,8 +244,8 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {processing.status === "SUCCEEDED" && processing.outputs.length ? (
-        <section className="pdf-output-panel" aria-live="polite">
-          <div className="pdf-output-panel__heading">
+        <section className={shellStyles.outputPanel} data-testid="pdf-output-panel" aria-live="polite">
+          <div className={shellStyles.outputPanelHeading}>
             <span>
               <Check className="size-5" aria-hidden="true" />
             </span>
@@ -259,9 +263,9 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
             </div>
           </div>
 
-          <div className="pdf-output-list">
+          <div className={shellStyles.outputList}>
             {processing.outputs.map(output => (
-              <a key={output.id} href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className="pdf-output-row">
+              <a key={output.id} href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className={shellStyles.outputRow}>
                 <span>
                   <strong>{output.originalName}</strong>
                   <small>{(Number(output.sizeBytes) / 1024 / 1024).toFixed(2)} MB</small>
@@ -272,7 +276,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           </div>
 
           {processing.outputs.length > 1 ? (
-            <a href={`/api/pdf/jobs/${jobId}/outputs/zip`} className="pdf-secondary-button">
+            <a href={`/api/pdf/jobs/${jobId}/outputs/zip`} className={shellStyles.secondaryButton}>
               <Archive className="size-4" aria-hidden="true" />
               Baixar todos em ZIP
             </a>
@@ -281,12 +285,12 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {upload ? (
-        <div className="pdf-organizer__upload" role="status">
-          <div className="pdf-upload-progress">
+        <div className={organizerStyles.organizerUpload} data-testid="pdf-organizer__upload" role="status">
+          <div className={organizerStyles.uploadProgress}>
             <Loader2 className="size-5 animate-spin" aria-hidden="true" />
             <div>
               <strong>{upload.fileName}</strong>
-              <div className="pdf-progress-track">
+              <div className={shellStyles.progressTrack}>
                 <span style={{ width: `${upload.progress}%` }} />
               </div>
             </div>
@@ -296,7 +300,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {pages.length ? (
-        <p className="pdf-organizer__hint">
+        <p className={organizerStyles.organizerHint}>
           Arraste as páginas ou use o menu de cada uma.
           {model.showReverse && pages.length > 1 ? " Inverter ordem coloca todas as páginas da última para a primeira, mesmo com uma seleção." : null}
         </p>
@@ -311,7 +315,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           onDragCancel={() => setActiveId(null)}
         >
           <SortableContext items={pages.map(page => page.id)} strategy={rectSortingStrategy}>
-            <section className="pdf-page-grid" aria-label="Páginas do documento">
+            <section className={organizerStyles.pageGrid} aria-label="Páginas do documento">
               {pages.map((page, index) => (
                 <SortablePage
                   key={page.id}
@@ -335,7 +339,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
 
           <DragOverlay>
             {activePage ? (
-              <div className="pdf-page-drag-overlay">
+              <div className={organizerStyles.pageDragOverlay}>
                 <GripVertical className="size-5" aria-hidden="true" />
                 {activePage.fileName} · página {activePage.sourcePage}
               </div>
@@ -343,7 +347,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           </DragOverlay>
         </DndContext>
       ) : (
-        <section className="pdf-empty-workspace">
+        <section className={organizerStyles.emptyWorkspace}>
           <div>
             <Upload className="size-8" aria-hidden="true" />
           </div>
@@ -353,8 +357,8 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
         </section>
       )}
 
-      <footer className="pdf-organizer__footer">
-        <div className="pdf-workspace__status" role="status">
+      <footer className={organizerStyles.organizerFooter}>
+        <div className={organizerStyles.workspaceStatus} data-testid="pdf-workspace__status" role="status">
           {saveState === "saving" ? (
             <>
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -370,13 +374,14 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           {saveState === "error" || saveState === "pending" ? "Alterações não salvas" : null}
         </div>
         {saveState === "error" && !processingLocked ? (
-          <button type="button" className="pdf-secondary-button" disabled={Boolean(upload)} onClick={model.retrySave}>
+          <button type="button" className={shellStyles.secondaryButton} disabled={Boolean(upload)} onClick={model.retrySave}>
             Tentar salvar novamente
           </button>
         ) : null}
         <button
           type="button"
-          className="pdf-primary-button pdf-organizer__finish"
+          className={organizerStyles.organizerFinish}
+          data-testid="pdf-organizer__finish"
           disabled={!pages.length || Boolean(upload) || processingLocked}
           onClick={finalizePdf}
         >

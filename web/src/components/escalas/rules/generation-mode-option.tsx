@@ -7,8 +7,10 @@ import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escala
 import { useId } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { changeGenerationMode } from "../workspace/workspace-model";
-import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 export function hasHourReferences(input: EscalaInput) {
   const shifts = new Set(input.shifts.filter(shift => shift.segments.some(segment => segment.kind === "WORK")).map(shift => shift.id));
@@ -43,37 +45,36 @@ export function GenerationModeOption({
   const { preserveAll, matchingEmployeeIds } = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
   if (clockSuggestionDisabled(input))
     return (
-      <div className={styles.nextStep}>
+      <div className={layoutStyles.nextStep}>
         <p role="status">
           <strong>Jornada de 42 horas: só folgas.</strong> A sugestão de horários está desativada nesta jornada. A geração sugere as folgas e mantém os horários
           cadastrados.
         </p>
         {mode !== "REST_ONLY" &&
           (readOnly ? (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Este rascunho ainda está configurado para sugerir horários. Peça à administração para selecionar a geração de folgas.
             </p>
           ) : (
-            <button type="button" className={buttonClass} disabled={disabled} onClick={() => onChange(changeGenerationMode(input, "REST_ONLY"))}>
+            <Button type="button" disabled={disabled} onClick={() => onChange(changeGenerationMode(input, "REST_ONLY"))}>
               Selecionar geração de folgas
-            </button>
+            </Button>
           ))}
       </div>
     );
   if (preserveAll)
     return (
-      <div className={styles.nextStep}>
+      <div className={layoutStyles.nextStep}>
         <p role="status">
           <strong>Horários da Base Global em uso.</strong> O FPRE136 corresponde às {input.defaultWeeklyHours}h do rascunho. A escala usa os horários da Base
           Global, incluindo os padrões definidos na ficha da equipe.
         </p>
         {mode === "HOURS_ONLY" &&
           (readOnly ? (
-            <p className={styles.muted}>Este rascunho está configurado para gerar só horários. Peça à administração para selecionar a geração de folgas.</p>
+            <p className={textStyles.muted}>Este rascunho está configurado para gerar só horários. Peça à administração para selecionar a geração de folgas.</p>
           ) : (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               disabled={disabled}
               onClick={() => {
                 onSelectImportedRest?.();
@@ -81,7 +82,7 @@ export function GenerationModeOption({
               }}
             >
               Selecionar geração de folgas
-            </button>
+            </Button>
           ))}
       </div>
     );
@@ -100,36 +101,36 @@ export function GenerationModeOption({
     HOURS_ONLY: "Ajusta só a entrada e mantém a saída, o intervalo e os dias já registrados. Sem grade, prepara referências de horário para conferência.",
   };
   const matchingNotice = matchingEmployeeIds.size > 0 && (
-    <p className={styles.muted}>
+    <p className={textStyles.muted}>
       Para quem já tem a jornada selecionada no FPRE136, a escala segue o horário da Base Global. A sugestão fica disponível para o restante da equipe.
     </p>
   );
   if (readOnly)
     return (
-      <section className={styles.muted} aria-label="Modo definido pela administração">
+      <section className={textStyles.muted} aria-label="Modo definido pela administração">
         <strong>Modo definido pela administração:</strong> {options.find(option => option.value === mode)?.label} · {input.defaultWeeklyHours} horas semanais.
         {matchingNotice}
       </section>
     );
   return (
-    <fieldset disabled={disabled} aria-describedby={`${id}-help`} className={styles.stackSmall}>
-      <legend className={styles.fieldLabel}>O que gerar?</legend>
-      <div className={styles.actions}>
+    <fieldset disabled={disabled} aria-describedby={`${id}-help`} className={layoutStyles.stackSmall}>
+      <legend className={formStyles.fieldLabel}>O que gerar?</legend>
+      <div className={layoutStyles.actions}>
         {options.map(option => (
-          <label key={option.value} className={styles.check}>
+          <label key={option.value} className={formStyles.check}>
             <input
               type="radio"
               name={id}
               value={option.value}
               checked={mode === option.value}
-              className={styles.checkInput}
+              className={formStyles.checkInput}
               onChange={() => onChange(changeGenerationMode(input, option.value))}
             />
             <span>{option.label}</span>
           </label>
         ))}
       </div>
-      <p id={`${id}-help`} className={styles.muted}>
+      <p id={`${id}-help`} className={textStyles.muted}>
         {entryOnly
           ? branchDescription[mode]
           : mode === "HOURS_ONLY"

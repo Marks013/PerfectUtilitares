@@ -1,7 +1,7 @@
 import { addDays } from "@/lib/escalas/dates";
-import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
 import type { WorkforcePendingPeople as Pending } from "../workspace/workspace-workforce-actions";
+import { Button } from "@/components/ui/button";
 
 export type SkippedWorkforcePeople = Pending["people"] | undefined;
 
@@ -55,13 +55,13 @@ export function WorkforceSkippedPeople({ people }: { people: SkippedWorkforcePeo
 export function WorkforcePendingPeople({ pending, workspaceId, onClose }: { pending: Pending | null; workspaceId: string | undefined; onClose: () => void }) {
   if (!pending || pending.workspaceId !== workspaceId) return null;
   return (
-    <section className={styles.stackSmall} aria-label="Pessoas para ajuste manual">
+    <section className={layoutStyles.stackSmall} aria-label="Pessoas para ajuste manual">
       <p>{pending.people.length} pessoa(s) ficaram como estavam neste rascunho e precisam de ajuste manual.</p>
       <PeopleList people={pending.people} />
-      <div className={styles.actions}>
-        <button type="button" className={buttonClass} onClick={onClose}>
+      <div className={layoutStyles.actions}>
+        <Button type="button" onClick={onClose}>
           Fechar lista
-        </button>
+        </Button>
       </div>
     </section>
   );

@@ -6,6 +6,8 @@ import { getFormErrorMessages, formatDate } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 import { dangerNotice } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
+import { LabelField } from "@/components/ui/field";
 
 export function UserInvitationForm({
   model,
@@ -24,16 +26,13 @@ export function UserInvitationForm({
       </p>
 
       <form onSubmit={submitInvitation} className="mt-4 grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm font-medium app-text">
-          Nome
+        <LabelField label="Nome">
           <input {...invitationForm.register("name")} className={styles.control} />
-        </label>
-        <label className="block text-sm font-medium app-text">
-          E-mail
+        </LabelField>
+        <LabelField label="E-mail">
           <input type="email" {...invitationForm.register("email")} className={styles.control} />
-        </label>
-        <label className="block text-sm font-medium app-text">
-          Empresa
+        </LabelField>
+        <LabelField label="Empresa">
           <select {...invitationForm.register("tenantId")} disabled={!tenantOptions.length} className={styles.control}>
             {tenantOptions.map(tenant => (
               <option key={tenant.value} value={tenant.value}>
@@ -41,22 +40,17 @@ export function UserInvitationForm({
               </option>
             ))}
           </select>
-        </label>
-        <label className="block text-sm font-medium app-text">
-          Perfil
+        </LabelField>
+        <LabelField label="Perfil">
           <select {...invitationForm.register("role")} className={styles.control}>
             <option value="OPERATOR">Operador</option>
             <option value="ADMIN">Administrador</option>
           </select>
-        </label>
-        <button
-          type="submit"
-          disabled={inviteMutation.isPending || !tenantOptions.length}
-          className="inline-flex items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
-        >
+        </LabelField>
+        <Button type="submit" disabled={inviteMutation.isPending || !tenantOptions.length} variant="action">
           <MailPlus className="size-4" aria-hidden="true" />
           {inviteMutation.isPending ? "Gerando..." : "Gerar convite"}
-        </button>
+        </Button>
       </form>
       {getFormErrorMessages(invitationForm.formState.errors).length ? (
         <div role="alert" className={`mt-3 ${dangerNotice}`}>

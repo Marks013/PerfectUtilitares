@@ -4,6 +4,8 @@ import { Download, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
 import { getEditorState, getFileKey } from "./photo-3x4-workspace-model";
+import buttonsStyles from "./photo-3x4/buttons.module.css";
+import fileListStyles from "./photo-3x4/file-list.module.css";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
@@ -26,7 +28,7 @@ function PhotoLotThumbnail({ file }: { file: File }) {
 
   return (
     // biome-ignore lint/performance/noImgElement: miniatura de arquivo local selecionado
-    <img className="photo-file-row__thumbnail" src={source} alt="" loading="lazy" decoding="async" />
+    <img className={fileListStyles.fileRowThumbnail} src={source} alt="" loading="lazy" decoding="async" />
   );
 }
 
@@ -42,36 +44,36 @@ export function PhotoFileList({
   isDownloading,
 }: Props) {
   return (
-    <div className="photo-file-list">
-      <div className="photo-file-list__header">
+    <div className={fileListStyles.fileList}>
+      <div className={fileListStyles.fileListHeader}>
         <h2>Fotos do lote</h2>
-        <button type="button" onClick={clearFiles} disabled={isBusy} className="photo-mini-button">
+        <button type="button" onClick={clearFiles} disabled={isBusy} className={buttonsStyles.miniButton}>
           <X className="size-3" aria-hidden="true" />
           Limpar
         </button>
       </div>
-      <div className="photo-file-list__items">
+      <div className={fileListStyles.fileListItems}>
         {files.map((file, index) => {
           const fileKey = getFileKey(file);
           const fileState = getEditorState(editorStates, fileKey);
           const hasFaceCrop = fileState.cropMode === "manual" && Boolean(fileState.croppedArea);
           const isProcessingThisFile = isDownloading && processingFileKey === fileKey;
           return (
-            <div key={fileKey} className={index === selectedIndex ? "photo-file-row photo-file-row--active" : "photo-file-row"}>
+            <div key={fileKey} className={index === selectedIndex ? `${fileListStyles.fileRow} ${fileListStyles.fileRowActive}` : fileListStyles.fileRow}>
               <button
                 type="button"
                 onClick={() => setSelectedIndex(index)}
                 aria-pressed={index === selectedIndex}
                 title={file.name}
-                className="photo-file-row__select"
+                className={fileListStyles.fileRowSelect}
               >
                 <PhotoLotThumbnail file={file} />
-                <span className="photo-file-row__index" aria-hidden="true">
+                <span className={fileListStyles.fileRowIndex} aria-hidden="true">
                   {index + 1}
                 </span>
-                <span className="photo-file-row__name">{file.name}</span>
+                <span className={fileListStyles.fileRowName}>{file.name}</span>
               </button>
-              <span className="photo-file-row__meta">
+              <span className={fileListStyles.fileRowMeta}>
                 {hasFaceCrop ? <small>Recorte manual</small> : null}
                 {(file.size / 1024 / 1024).toFixed(2)} MB
               </span>
@@ -79,7 +81,7 @@ export function PhotoFileList({
                 type="button"
                 onClick={() => processPhotoFile(file)}
                 disabled={isBusy}
-                className="photo-file-row__download"
+                className={fileListStyles.fileRowDownload}
                 title={`Baixar ${file.name}`}
                 aria-label={`Baixar ${file.name}`}
               >

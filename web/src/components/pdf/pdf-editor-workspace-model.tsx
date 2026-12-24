@@ -8,9 +8,15 @@ import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdf
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 import { PdfWorkspaceError } from "./pdf-job-polling";
 import { readApiError } from "./pdf-client";
+import editorStyles from "./styles/editor.module.css";
 
 export type EditorOperation = "EDIT" | "ANNOTATE";
 export type EditorTool = "SELECT" | "TEXT" | "HIGHLIGHT" | "RECTANGLE" | "DRAW";
+
+const AREA_ANNOTATION_CLASS: Partial<Record<EditorTool, string>> = {
+  HIGHLIGHT: editorStyles.editorAnnotationHighlight,
+  RECTANGLE: editorStyles.editorAnnotationRectangle,
+};
 export type Point = { x: number; y: number };
 
 export type EditorPage = PdfManifest["pages"][number];
@@ -263,7 +269,8 @@ export function EditorCanvas({
   return (
     <div
       ref={containerRef}
-      className="pdf-editor-canvas"
+      className={editorStyles.editorCanvas}
+      data-testid="pdf-editor-canvas"
       data-tool={tool}
       data-locked={locked}
       data-preview={preview}
@@ -272,12 +279,13 @@ export function EditorCanvas({
     >
       <canvas ref={canvasRef} aria-label={`Página ${page.sourcePage}`} width={0} height={0} />
       {preview !== "ready" ? (
-        <span className="pdf-editor-canvas__status" role="status">
+        <span className={editorStyles.editorCanvasStatus} role="status">
           {preview === "loading" ? "Carregando página" : "Não foi possível exibir esta página."}
         </span>
       ) : null}
       <div
-        className="pdf-editor-canvas__overlay"
+        className={editorStyles.editorCanvasOverlay}
+        data-testid="pdf-editor-canvas__overlay"
         onPointerDown={event => {
           if (locked || preview !== "ready" || tool === "SELECT") return;
           const point = pointFromEvent(event);
@@ -338,7 +346,8 @@ export function EditorCanvas({
             return (
               <span
                 key={annotation.id}
-                className="pdf-editor-annotation pdf-editor-annotation--text"
+                className={`${editorStyles.editorAnnotation} ${editorStyles.editorAnnotationText}`}
+                data-testid="pdf-editor-annotation--text"
                 style={{
                   color: annotation.color,
                   fontSize: `${(annotation.fontSize * displayWidth) / pageSize.width}px`,
@@ -356,7 +365,7 @@ export function EditorCanvas({
               <svg
                 key={annotation.id}
                 aria-hidden="true"
-                className="pdf-editor-annotation pdf-editor-annotation--draw"
+                className={`${editorStyles.editorAnnotation} ${editorStyles.editorAnnotationDraw}`}
                 viewBox={`0 0 ${pageSize.width} ${pageSize.height}`}
                 preserveAspectRatio="none"
               >
@@ -375,7 +384,7 @@ export function EditorCanvas({
           return (
             <span
               key={annotation.id}
-              className={`pdf-editor-annotation pdf-editor-annotation--${annotation.type.toLowerCase()}`}
+              className={`${editorStyles.editorAnnotation} ${AREA_ANNOTATION_CLASS[annotation.type]}`}
               style={{
                 borderColor: annotation.color,
                 borderWidth: `${(2 * displayWidth) / pageSize.width}px`,
@@ -391,7 +400,7 @@ export function EditorCanvas({
         })}
         {areaPreview ? (
           <span
-            className={`pdf-editor-annotation pdf-editor-annotation--preview pdf-editor-annotation--${tool.toLowerCase()}`}
+            className={`${editorStyles.editorAnnotation} ${editorStyles.editorAnnotationPreview} ${AREA_ANNOTATION_CLASS[tool] ?? ""}`}
             style={{
               borderColor: color,
               borderWidth: `${(2 * displayWidth) / pageSize.width}px`,
@@ -407,7 +416,7 @@ export function EditorCanvas({
         {drawPreview.length ? (
           <svg
             aria-hidden="true"
-            className="pdf-editor-annotation pdf-editor-annotation--draw"
+            className={`${editorStyles.editorAnnotation} ${editorStyles.editorAnnotationDraw}`}
             viewBox={`0 0 ${pageSize.width} ${pageSize.height}`}
             preserveAspectRatio="none"
           >

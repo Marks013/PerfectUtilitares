@@ -5,8 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { absencePropagationNotice } from "../absences/absence-propagation-notice";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass, controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import { controlClass, Field } from "../controls";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import importLayout from "../imports/import-layout.module.css";
 import { ImportDiagnostics } from "../imports/import-diagnostics";
 import {
@@ -21,6 +23,7 @@ import {
 import { emptyImport, employeeDetailsKey, type ImportFields, type ImportReview, reportHint } from "./company-import-model";
 import { CompanyImportConfirmation } from "./company-import-confirmation";
 import { CompanyImportPreview } from "./company-import-preview";
+import { Button } from "@/components/ui/button";
 
 type CompanyImportProps = {
   purpose: WorkforceImportPurpose;
@@ -219,30 +222,30 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
   }
 
   return (
-    <div className={`${styles.stackSmall} ${importLayout.companyLayout}`} aria-busy={disabled}>
-      <p className={styles.muted}>
+    <div className={`${layoutStyles.stackSmall} ${importLayout.companyLayout}`} aria-busy={disabled}>
+      <p className={textStyles.muted}>
         Envie um relatório da empresa vinculada, com uma ou várias filiais. Confira as filiais na prévia antes de confirmar. Escalas publicadas permanecem
         intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.
       </p>
       {busy && <p role="status">{busy}</p>}
       {error && (
-        <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>
+        <div ref={errorRef} tabIndex={-1} className={feedbackStyles.feedbackFocus}>
           {error instanceof WorkforceImportFeedbackError ? (
             <ImportDiagnostics diagnostics={error.issues} blocking />
           ) : (
-            <p role="alert" className={styles.errorText}>
+            <p role="alert" className={textStyles.errorText}>
               {error.message}
             </p>
           )}
         </div>
       )}
       {notice && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {notice}
         </p>
       )}
-      <form className={styles.stackSmall} onSubmit={handleSubmit(preview)}>
-        <div className={`${styles.formGrid} ${importLayout.companyFields}`}>
+      <form className={layoutStyles.stackSmall} onSubmit={handleSubmit(preview)}>
+        <div className={`${layoutStyles.formGrid} ${importLayout.companyFields}`}>
           <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>
             {(id, a11y) => (
               <>
@@ -313,8 +316,8 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
             onDetails={updateDetails}
           />
         )}
-        <div className={styles.actions}>
-          <button ref={reviewButton} type="submit" className={buttonClass} disabled={disabled || !file}>
+        <div className={layoutStyles.actions}>
+          <Button ref={reviewButton} type="submit" disabled={disabled || !file}>
             {missingJourneyCodes.length
               ? "Conferir arquivo novamente"
               : detailsForReview.length
@@ -322,7 +325,7 @@ function CompanyImportForm({ purpose, onBusyChange }: CompanyImportProps) {
                 : purpose === "EMPLOYEES"
                   ? "Conferir todas as filiais do arquivo"
                   : "Conferir arquivo"}
-          </button>
+          </Button>
         </div>
       </form>
       {canApply && (

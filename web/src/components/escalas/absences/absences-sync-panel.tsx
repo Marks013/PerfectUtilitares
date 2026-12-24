@@ -1,9 +1,10 @@
 "use client";
 
-import { buttonClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { BoundWorkforcePreview } from "../workspace/workspace-workforce-actions";
 import { WorkforceSkippedPeople } from "../workforce/workforce-skipped-people";
+import { Button } from "@/components/ui/button";
 
 /** Copies only the Base Global's absences into the open draft; team, clocks and the grid are not touched. */
 export function AbsencesSyncPanel({
@@ -21,21 +22,21 @@ export function AbsencesSyncPanel({
 }) {
   const absences = preview?.scope === "ABSENCES" ? preview : null;
   return (
-    <section aria-labelledby="escala-absences-sync-title" className={styles.nextStep}>
-      <h3 id="escala-absences-sync-title" className={styles.sectionTitle}>
+    <section aria-labelledby="escala-absences-sync-title" className={layoutStyles.nextStep}>
+      <h3 id="escala-absences-sync-title" className={textStyles.sectionTitle}>
         Atualizar só os afastamentos
       </h3>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Traz da Base Global os afastamentos novos, alterados ou encerrados e retira do rascunho os que a Base Global não lista, inclusive os lançados à mão
         (dias travados ficam). Equipe, horários, folgas e a grade continuam como estão.
       </p>
-      <div className={styles.actions}>
-        <button type="button" className={buttonClass} disabled={disabled || Boolean(preview)} onClick={onPreview}>
+      <div className={layoutStyles.actions}>
+        <Button type="button" disabled={disabled || Boolean(preview)} onClick={onPreview}>
           Conferir afastamentos
-        </button>
+        </Button>
       </div>
       {absences && (
-        <section className={styles.stackSmall} aria-label="Prévia dos afastamentos">
+        <section className={layoutStyles.stackSmall} aria-label="Prévia dos afastamentos">
           <ul>
             <li>
               Dias de afastamento · {absences.addedAbsences} inclusões e {absences.removedAbsences} retiradas
@@ -45,13 +46,13 @@ export function AbsencesSyncPanel({
             </li>
           </ul>
           <WorkforceSkippedPeople people={absences.skippedPeople} />
-          <div className={styles.actions}>
-            <button type="button" className={primaryClass} disabled={disabled} onClick={onApply}>
+          <div className={layoutStyles.actions}>
+            <Button type="button" variant="primary" disabled={disabled} onClick={onApply}>
               Aplicar afastamentos
-            </button>
-            <button type="button" className={buttonClass} onClick={onCancel}>
+            </Button>
+            <Button type="button" onClick={onCancel}>
               Voltar
-            </button>
+            </Button>
           </div>
         </section>
       )}

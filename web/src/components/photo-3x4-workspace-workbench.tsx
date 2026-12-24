@@ -3,14 +3,17 @@
 import { ChevronLeft, ChevronRight, Loader2, ScanFace, Upload } from "lucide-react";
 import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
 import type { EditorState, WorkProgress } from "./photo-3x4-workspace-model";
+import buttonsStyles from "./photo-3x4/buttons.module.css";
+import studioStyles from "./photo-3x4/studio.module.css";
+import workbenchStyles from "./photo-3x4/workbench.module.css";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 
 export function PhotoUploadHeader({ isBusy, updateFiles }: Pick<Model, "isBusy" | "updateFiles">) {
   return (
-    <header className="photo-studio__header">
+    <header className={workbenchStyles.studioHeader}>
       <h1>Fotos 3×4</h1>
-      <label className="photo-primary-button photo-upload-button">
+      <label className={`${buttonsStyles.primaryButton} ${studioStyles.uploadButton}`}>
         <Upload className="size-4" aria-hidden="true" />
         <span>Selecionar fotos</span>
         <input
@@ -34,7 +37,7 @@ type CurrentFileProps = Pick<Model, "goToPhoto" | "isBatch" | "selectedIndex"> &
 
 export function PhotoCurrentFile({ fileName, goToPhoto, isBatch, selectedIndex, total }: CurrentFileProps) {
   return (
-    <div className="photo-current-file">
+    <div className={workbenchStyles.currentFile}>
       <div>
         <p className="text-xs font-semibold uppercase app-text-muted">Editando</p>
         <p className="truncate text-sm font-semibold app-text" title={fileName}>
@@ -43,13 +46,13 @@ export function PhotoCurrentFile({ fileName, goToPhoto, isBatch, selectedIndex, 
       </div>
       {isBatch ? (
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => goToPhoto(-1)} className="photo-icon-button" aria-label="Foto anterior">
+          <button type="button" onClick={() => goToPhoto(-1)} className={buttonsStyles.iconButton} aria-label="Foto anterior">
             <ChevronLeft className="size-4" aria-hidden="true" />
           </button>
           <span className="min-w-16 text-center text-sm font-medium app-text-muted">
             {selectedIndex + 1}/{total}
           </span>
-          <button type="button" onClick={() => goToPhoto(1)} className="photo-icon-button" aria-label="Próxima foto">
+          <button type="button" onClick={() => goToPhoto(1)} className={buttonsStyles.iconButton} aria-label="Próxima foto">
             <ChevronRight className="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -60,15 +63,15 @@ export function PhotoCurrentFile({ fileName, goToPhoto, isBatch, selectedIndex, 
 
 export function PhotoWorkProgress({ progress, percent }: { progress: NonNullable<WorkProgress>; percent: number }) {
   return (
-    <div className="photo-work-progress" aria-live="polite">
-      <div className="photo-work-progress__head">
+    <div className={workbenchStyles.workProgress} aria-live="polite">
+      <div className={workbenchStyles.workProgressHead}>
         <span>{progress.label}</span>
         <strong>{percent}%</strong>
       </div>
-      <div className="photo-work-progress__bar">
+      <div className={workbenchStyles.workProgressBar}>
         <span style={{ width: `${percent}%` }} />
       </div>
-      <div className="photo-work-progress__meta">
+      <div className={workbenchStyles.workProgressMeta}>
         <span>
           {progress.current}/{progress.total}
         </span>
@@ -109,12 +112,12 @@ export function PhotoEditorControls({
 }: EditorControlsProps) {
   return (
     <>
-      <div className="photo-editor-toolbar">
+      <div className={workbenchStyles.editorToolbar}>
         <button
           type="button"
           aria-pressed={cropMode === "auto"}
           onClick={() => setSelectedEditorState({ cropMode: "auto" })}
-          className={cropMode === "auto" ? "photo-mode-button photo-mode-button--active" : "photo-mode-button"}
+          className={cropMode === "auto" ? `${buttonsStyles.modeButton} ${buttonsStyles.modeButtonActive}` : buttonsStyles.modeButton}
         >
           Recorte automático
         </button>
@@ -122,16 +125,16 @@ export function PhotoEditorControls({
           type="button"
           aria-pressed={cropMode === "manual"}
           onClick={() => setSelectedEditorState({ cropMode: "manual" })}
-          className={cropMode === "manual" ? "photo-mode-button photo-mode-button--active" : "photo-mode-button"}
+          className={cropMode === "manual" ? `${buttonsStyles.modeButton} ${buttonsStyles.modeButtonActive}` : buttonsStyles.modeButton}
         >
           Recorte manual
         </button>
-        <button type="button" onClick={detectFace} disabled={!previewUrl || isBusy} className="photo-mode-button">
+        <button type="button" onClick={detectFace} disabled={!previewUrl || isBusy} className={buttonsStyles.modeButton}>
           {isDetectingFace ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ScanFace className="size-4" aria-hidden="true" />}
           {isDetectingFace ? "Detectando..." : "Auto detectar rosto"}
         </button>
         {isBatch ? (
-          <button type="button" onClick={detectFacesInBatch} disabled={!hasFiles || isBusy} className="photo-mode-button">
+          <button type="button" onClick={detectFacesInBatch} disabled={!hasFiles || isBusy} className={buttonsStyles.modeButton}>
             {isDetectingBatchFaces ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ScanFace className="size-4" aria-hidden="true" />}
             {isDetectingBatchFaces ? "Detectando lote..." : "Auto detectar lote"}
           </button>
@@ -139,7 +142,7 @@ export function PhotoEditorControls({
       </div>
       <p className="text-xs app-text-muted">{cropModeDescription}</p>
       {cropMode === "manual" ? (
-        <label className="photo-zoom-control">
+        <label className={workbenchStyles.zoomControl}>
           Zoom
           <input
             type="range"

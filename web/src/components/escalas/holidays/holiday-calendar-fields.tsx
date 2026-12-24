@@ -3,8 +3,10 @@ import { holidayCalendarFor } from "@/lib/escalas/calendar/calendar";
 import { isDate } from "@/lib/escalas/dates";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 function dateChangeError(input: EscalaInput, date: string) {
   if (!isDate(date)) return "Informe uma data válida.";
@@ -78,9 +80,9 @@ function BranchClosures({
     if (result.input !== input) onChange(result.input);
   }
   return (
-    <fieldset disabled={disabled} className={styles.stackSmall}>
+    <fieldset disabled={disabled} className={layoutStyles.stackSmall}>
       <legend>Fechamentos específicos da filial fora de feriados</legend>
-      <div className={styles.actions}>
+      <div className={layoutStyles.actions}>
         <Field label="Data de fechamento" error={error}>
           {id => (
             <input
@@ -101,26 +103,21 @@ function BranchClosures({
             />
           )}
         </Field>
-        <button type="button" className={buttonClass} disabled={!date} onClick={() => change(date, true)}>
+        <Button type="button" disabled={!date} onClick={() => change(date, true)}>
           Adicionar fechamento da filial
-        </button>
+        </Button>
       </div>
       {!dates.length ? (
-        <p className={styles.muted}>Nenhum fechamento específico cadastrado.</p>
+        <p className={textStyles.muted}>Nenhum fechamento específico cadastrado.</p>
       ) : (
-        <ul className={styles.stackSmall}>
+        <ul className={layoutStyles.stackSmall}>
           {dates.map(value => (
-            <li key={value} className={styles.actions}>
+            <li key={value} className={layoutStyles.actions}>
               <time dateTime={value}>{displayDate(value)}</time>
               {!disabled && (
-                <button
-                  type="button"
-                  className={buttonClass}
-                  aria-label={`Remover fechamento da filial de ${displayDate(value)}`}
-                  onClick={() => change(value, false)}
-                >
+                <Button type="button" aria-label={`Remover fechamento da filial de ${displayDate(value)}`} onClick={() => change(value, false)}>
                   Remover
-                </button>
+                </Button>
               )}
             </li>
           ))}
@@ -151,14 +148,14 @@ export function HolidayCalendarFields({
   const recordedByCalendar = new Set(input.policy.calendarProvenance?.dates ?? []);
   const legacy = new Set(dates.filter(day => !labels.has(day) && !recordedByCalendar.has(day)));
   return (
-    <section className={styles.stackSmall} aria-label="Feriados e fechamentos">
-      <h3 className={styles.sectionTitle}>Feriados e fechamentos</h3>
-      <p className={styles.muted}>
+    <section className={layoutStyles.stackSmall} aria-label="Feriados e fechamentos">
+      <h3 className={textStyles.sectionTitle}>Feriados e fechamentos</h3>
+      <p className={textStyles.muted}>
         {`Referência municipal: ${calendar.label}.`}{" "}
         {local ? "Fechamento padrão em 01/01, 01/05 e 25/12." : "Esta revisão conserva as datas do calendário anterior."}{" "}
         {fixedWeekend ? "Os sábados e domingos são folgas fixas da filial." : "As folgas de domingo continuam no rodízio."}
       </p>
-      <div className={styles.stackSmall}>
+      <div className={layoutStyles.stackSmall}>
         <h4>Feriados registrados neste planejamento</h4>
         {!dates.length ? (
           <p>Nenhum feriado registrado neste período.</p>
@@ -176,9 +173,9 @@ export function HolidayCalendarFields({
         )}
       </div>
       {legacy.size > 0 && (
-        <p className={styles.muted}>As datas manuais desta revisão foram preservadas e não foram copiadas automaticamente para o cadastro global.</p>
+        <p className={textStyles.muted}>As datas manuais desta revisão foram preservadas e não foram copiadas automaticamente para o cadastro global.</p>
       )}
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Ajuste feriados e fechamentos em feriados no cadastro global do município. O trabalho em feriado continua sujeito às regras e autorizações do
         planejamento.
       </p>

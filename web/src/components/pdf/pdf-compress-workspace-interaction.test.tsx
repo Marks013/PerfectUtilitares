@@ -134,24 +134,25 @@ function makeModel(options?: { phase?: WorkState["phase"]; outputs?: PdfOutput[]
 describe("PDF compression workspace interaction regressions", () => {
   it("puts upload before compression controls and reveals the controls after analysis", () => {
     const { model } = makeModel({ outputs: [] });
-    const classes = (state: ViewModel) => {
-      const names: string[] = [];
+    const testIds = (state: ViewModel) => {
+      const ids: string[] = [];
       visit(PdfCompressWorkspaceView({ model: state }), ({ props }) => {
-        if (typeof props.className === "string") names.push(...props.className.split(" "));
+        const id = (props as { "data-testid"?: unknown })["data-testid"];
+        if (typeof id === "string") ids.push(id);
       });
-      return names;
+      return ids;
     };
 
-    const empty = classes({ ...model, files: [], settings: null });
+    const empty = testIds({ ...model, files: [], settings: null });
     expect(empty).toContain("pdf-dropzone");
     expect(empty).not.toContain("pdf-compress-settings");
 
-    const analyzing = classes({ ...model, analyzing: true });
+    const analyzing = testIds({ ...model, analyzing: true });
     expect(analyzing).toContain("pdf-compress-settings");
     expect(analyzing).not.toContain("pdf-quality-control");
     expect(analyzing).not.toContain("pdf-compression-advanced");
 
-    const ready = classes(model);
+    const ready = testIds(model);
     expect(ready).toContain("pdf-quality-control");
     expect(ready).toContain("pdf-compression-advanced");
     expect(ready.indexOf("pdf-dropzone")).toBeLessThan(ready.indexOf("pdf-quality-control"));

@@ -19,6 +19,7 @@ import { JornadaHistorySection } from "./jornada-validation-form-jornada-history
 import { JornadaDiagnosticPanel, JornadaNightShiftNotice, JornadaValidationFields } from "./jornada-validation-form-sections";
 import { useJornadaHistory } from "./use-jornada-history";
 import { useSessionSignal } from "./use-session-signal";
+import validationStyles from "./jornada/validation.module.css";
 
 export function useJornadaValidationFormController({ userId }: { userId: string }) {
   const signal = useSessionSignal();
@@ -207,9 +208,9 @@ function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJo
     temJornadaNoturna,
   } = useJornadaValidationFormController(props);
   return (
-    <div className="jornada-studio">
-      <section className="jornada-command" aria-labelledby="jornada-validator-title">
-        <header className="jornada-command__intro">
+    <div className={validationStyles.studio}>
+      <section className={validationStyles.command} aria-labelledby="jornada-validator-title">
+        <header className={validationStyles.commandIntro}>
           <h1 id="jornada-validator-title">Validar jornada</h1>
           {temJornadaNoturna ? <JornadaNightShiftNotice /> : null}
         </header>

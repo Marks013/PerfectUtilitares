@@ -7,6 +7,9 @@ import { EscalaAccessProvider } from "../access-context";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { CatalogManagement } from "./catalog-management";
 import { CatalogScope } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
+
+const isButton = (type: unknown) => type === "button" || type === Button;
 
 // Exercise the real handlers and HTTP transport without introducing a browser dependency into Vitest.
 const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], simulated: true, sealed: false }));
@@ -77,7 +80,7 @@ function nodes(tree: ReactNode): ReactElement<Props>[] {
   return [tree, ...nodes(tree.props.children)];
 }
 function button(label: string) {
-  return nodes(panel()).find(node => node.type === "button" && node.props.children === label)?.props;
+  return nodes(panel()).find(node => isButton(node.type) && node.props.children === label)?.props;
 }
 function confirm() {
   nodes(panel())

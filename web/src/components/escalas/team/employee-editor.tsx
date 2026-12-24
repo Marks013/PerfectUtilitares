@@ -8,15 +8,18 @@ import type { EscalaEmployee, EscalaInput, WeeklyHours } from "@/lib/escalas/typ
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { validateEmployeeForm } from "./employee-form";
 import { HistoryEditor } from "./employee-history-editor";
-import styles from "../escalas.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { FixedRestFields, PreferredRestDays } from "../holidays/fixed-rest-fields";
 import { LeadershipFields } from "./leadership-fields";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import { displayDate, weeklyHoursOptions } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export function EmployeeEditor({
   employee,
@@ -88,14 +91,14 @@ export function EmployeeEditor({
           <h3 id="escala-employee-editor-title" className="font-semibold">
             Consultar cadastro · {existing.name}
           </h3>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Matrícula {existing.registration} · {existing.sector} · {existing.role}. Os dados cadastrais são mantidos na área de equipe e afastamentos da
             filial.
           </p>
           <FixedRestFields employee={existing} input={input} onChange={setDraft} />
-          <button type="button" className={buttonClass} onClick={onCancel}>
+          <Button type="button" onClick={onCancel}>
             Fechar consulta
-          </button>
+          </Button>
         </section>
       );
     return (
@@ -132,7 +135,7 @@ export function EmployeeEditor({
         <h3 id="escala-employee-editor-title" className="font-semibold">
           Editar colaborador
         </h3>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Matrícula {existing.registration} · {existing.sector} · {existing.role}
         </p>
         {!managedTeam && (
@@ -159,17 +162,17 @@ export function EmployeeEditor({
           />
         )}
         {error && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error}
           </p>
         )}
-        <div className={styles.actions}>
-          <button type="submit" className={primaryClass}>
+        <div className={layoutStyles.actions}>
+          <Button type="submit" variant="primary">
             {managedTeam ? "Aplicar folgas semanais à proposta" : "Aplicar cadastro à proposta"}
-          </button>
-          <button type="button" className={buttonClass} onClick={onCancel}>
+          </Button>
+          <Button type="button" onClick={onCancel}>
             Cancelar edição
-          </button>
+          </Button>
         </div>
       </form>
     );
@@ -360,14 +363,14 @@ export function EmployeeEditor({
               )}
             </Field>
             {usesRegisteredSundayRule ? (
-              <p className={styles.fieldHint}>
+              <p className={formStyles.fieldHint}>
                 <strong>Regra padrão de descanso aos domingos.</strong> Com o sexo cadastral informado, o limite padrão é{" "}
                 {defaultSundayLimit === 2 ? "de dois domingos trabalhados seguidos" : "de um domingo trabalhado por vez"}.
               </p>
             ) : (
               <>
                 {draft.sex && input.endDate >= SUNDAY_RULE_START && (
-                  <p className={styles.fieldHint}>
+                  <p className={formStyles.fieldHint}>
                     As opções abaixo valem para o período anterior a 13/12/2026. A partir dessa data, o sexo cadastral define o limite padrão de{" "}
                     {defaultSundayLimit} {defaultSundayLimit === 1 ? "domingo trabalhado seguido" : "domingos trabalhados seguidos"}.
                   </p>
@@ -415,10 +418,10 @@ export function EmployeeEditor({
             )}
           </>
         )}
-        <div className={styles.field}>
-          <label className={styles.check}>
+        <div className={formStyles.field}>
+          <label className={formStyles.check}>
             <input
-              className={styles.checkInput}
+              className={formStyles.checkInput}
               type="checkbox"
               checked={draft.allowTwoConsecutiveSundays === true}
               aria-describedby={sundayExceptionHintId}
@@ -426,7 +429,7 @@ export function EmployeeEditor({
             />
             <span>Permitir até dois domingos trabalhados seguidos para este colaborador</span>
           </label>
-          <p id={sundayExceptionHintId} className={styles.fieldHint}>
+          <p id={sundayExceptionHintId} className={formStyles.fieldHint}>
             Ao desmarcar, volta a valer a regra padrão. O terceiro domingo seguido continua bloqueado. Esta opção não altera os dias já registrados nem comprova
             conformidade legal.
           </p>
@@ -482,7 +485,7 @@ export function EmployeeEditor({
         </p>
       )}
       {isAdministrativeEscalaSector(draft.sector) ? (
-        <p className={styles.muted}>Setor administrativo: o cadastro fica salvo, mas não entra na escala nem na cobertura.</p>
+        <p className={textStyles.muted}>Setor administrativo: o cadastro fica salvo, mas não entra na escala nem na cobertura.</p>
       ) : (
         <Check
           label="Incluir colaborador no planejamento desta proposta"
@@ -514,9 +517,9 @@ export function EmployeeEditor({
         <EmployeeClockChoices shifts={input.shifts} ids={activeShiftIds} onChange={ids => change("shiftIds", ids)} />
       )}
       {onOpenCatalog && (
-        <button type="button" className={buttonClass} onClick={onOpenCatalog}>
+        <Button type="button" onClick={onOpenCatalog}>
           Consultar catálogo global e alterar horário
-        </button>
+        </Button>
       )}
       {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && (
         <PreferredRestDays
@@ -551,12 +554,12 @@ export function EmployeeEditor({
         </div>
       )}
       <div className="flex flex-wrap gap-3">
-        <button className={primaryClass} type="submit">
+        <Button variant="primary" type="submit">
           Aplicar cadastro à proposta
-        </button>
-        <button className={buttonClass} type="button" onClick={onCancel}>
+        </Button>
+        <Button type="button" onClick={onCancel}>
           Cancelar edição
-        </button>
+        </Button>
       </div>
     </form>
   );

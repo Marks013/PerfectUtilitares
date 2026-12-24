@@ -3,11 +3,13 @@
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { TurnoCatalogEntryDto } from "@/lib/escalas/shift-catalog/contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import importLayout from "../imports/import-layout.module.css";
 import { catalogPost } from "../shift-catalog/client";
 import { useCatalogTask } from "../shift-catalog/use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 function workPeriods(value: string) {
   const [entry, exit, resume, end] = value.split(" ");
@@ -87,8 +89,8 @@ export function Fpre136MissingJourneys({
 
   if (!missing.length) return null;
   return (
-    <section ref={panel} aria-labelledby={titleId} data-import-blockers tabIndex={-1} className={`${styles.stackSmall} ${styles.feedbackFocus}`}>
-      <h4 id={titleId} className={styles.sectionTitle}>
+    <section ref={panel} aria-labelledby={titleId} data-import-blockers tabIndex={-1} className={`${layoutStyles.stackSmall} ${feedbackStyles.feedbackFocus}`}>
+      <h4 id={titleId} className={textStyles.sectionTitle}>
         Horários sem código correspondente
       </h4>
       <p>
@@ -104,9 +106,8 @@ export function Fpre136MissingJourneys({
             ) : (
               canCreate.has(markings) &&
               selected !== markings && (
-                <button
+                <Button
                   type="button"
-                  className={buttonClass}
                   disabled={busy || Boolean(selected)}
                   ref={button => {
                     if (button) triggers.current.set(markings, button);
@@ -119,15 +120,15 @@ export function Fpre136MissingJourneys({
                   aria-label={`Criar jornada de 08:24: ${workPeriods(markings)}`}
                 >
                   Criar jornada de 08:24
-                </button>
+                </Button>
               )
             )}
           </li>
         ))}
       </ul>
       {selected && (
-        <div className={styles.stackSmall}>
-          <h5 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>
+        <div className={layoutStyles.stackSmall}>
+          <h5 ref={heading} tabIndex={-1} className={`${textStyles.sectionTitle} ${feedbackStyles.feedbackFocus}`}>
             Confirmar cadastro de jornada
           </h5>
           <p>
@@ -135,12 +136,11 @@ export function Fpre136MissingJourneys({
             importação.
           </p>
           <div className={importLayout.journeyActions}>
-            <button type="button" className={primaryClass} disabled={busy} onClick={() => void create()}>
+            <Button type="button" variant="primary" disabled={busy} onClick={() => void create()}>
               Confirmar cadastro no catálogo
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={buttonClass}
               disabled={busy}
               onClick={() => {
                 returnTo.current = selected;
@@ -149,7 +149,7 @@ export function Fpre136MissingJourneys({
               }}
             >
               Voltar sem cadastrar
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -158,13 +158,13 @@ export function Fpre136MissingJourneys({
         {lastCreated ? `Código ${lastCreated} cadastrado. Confira o arquivo novamente.` : ""}
       </span>
       {task.error && (
-        <div role="alert" tabIndex={-1} ref={task.errorRef} className={styles.feedbackFocus}>
+        <div role="alert" tabIndex={-1} ref={task.errorRef} className={feedbackStyles.feedbackFocus}>
           {task.error}
         </div>
       )}
-      <button type="button" className={buttonClass} disabled={busy} onClick={onCancel}>
+      <Button type="button" disabled={busy} onClick={onCancel}>
         Cancelar importação
-      </button>
+      </Button>
     </section>
   );
 }

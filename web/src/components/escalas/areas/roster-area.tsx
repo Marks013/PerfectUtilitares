@@ -4,8 +4,11 @@ import type { ReactNode } from "react";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import { panelClass } from "../controls";
+import editorStyles from "../roster/roster-editor.module.css";
+import buttonsStyles from "@/components/ui/button.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { hasHourReferences } from "../rules/generation-mode-option";
 import { HoursReferencePreview } from "../roster/hours-reference-preview";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
@@ -16,6 +19,7 @@ import type { ReviewTarget } from "../review/validation-guidance";
 import { AreaContent } from "../shared/view-activity";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function RosterArea(props: {
   model: EscalasModel;
@@ -90,27 +94,27 @@ export function RosterArea(props: {
   const rosterMode = area === "hours" ? "hours" : "rest";
   const referencesOnly = isHoursReferenceOnly(input);
   return (
-    <section hidden={!rosterActive} inert={!rosterActive} id="escala-area-roster" className={styles.stackSmall} aria-labelledby="escala-grade-title">
+    <section hidden={!rosterActive} inert={!rosterActive} id="escala-area-roster" className={layoutStyles.stackSmall} aria-labelledby="escala-grade-title">
       <AreaContent active={rosterActive}>
-        <header className={styles.areaHeading}>
-          <h2 id="escala-grade-title" className={styles.sectionTitle}>
+        <header className={layoutStyles.areaHeading}>
+          <h2 id="escala-grade-title" className={textStyles.sectionTitle}>
             Grade de folgas e horários
           </h2>
           {!referencesOnly && (
-            <fieldset className={styles.planningChoices}>
+            <fieldset className={buttonsStyles.planningChoices}>
               <legend className="sr-only">Visualização da grade</legend>
-              <button type="button" className={buttonClass} aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>
+              <Button type="button" aria-pressed={rosterMode === "rest"} onClick={() => setArea("roster")}>
                 Folgas
-              </button>
-              <button type="button" className={buttonClass} aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>
+              </Button>
+              <Button type="button" aria-pressed={rosterMode === "hours"} onClick={() => setArea("hours")}>
                 Horários
-              </button>
+              </Button>
             </fieldset>
           )}
           {canImportWorkbook && (
-            <button type="button" className={buttonClass} onClick={onImportWorkbook}>
+            <Button type="button" onClick={onImportWorkbook}>
               Importar planilha
-            </button>
+            </Button>
           )}
         </header>
         {model.outdated && hasRoster && (
@@ -136,15 +140,15 @@ export function RosterArea(props: {
             onTrainingStatus(status);
           }}
         />
-        <div id="escala-roster" tabIndex={-1} className={styles.stackSmall}>
+        <div id="escala-roster" tabIndex={-1} className={layoutStyles.stackSmall}>
           {hasRoster && (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Grade atual · revisão salva {workspace.revision}
               {model.dirty ? " · alterações aguardando salvamento" : ""}
               {model.generated ? " · a candidata acima ainda não foi aplicada" : ""}.
             </p>
           )}
-          <div className={shiftEditor ? styles.editorColumns : styles.stackSmall}>
+          <div className={shiftEditor ? editorStyles.editorColumns : layoutStyles.stackSmall}>
             {referencesOnly && hasHourReferences(input) ? (
               <HoursReferencePreview input={input} />
             ) : hasRoster ? (
@@ -182,13 +186,13 @@ export function RosterArea(props: {
               />
             ) : (
               !model.generated && (
-                <div className={`${panelClass} ${styles.emptyState}`}>
-                  <h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2>
+                <div className={`${panelClass} ${layoutStyles.emptyState}`}>
+                  <h2 className={textStyles.sectionTitle}>Seu resultado aparecerá aqui</h2>
                   <p className="mt-2 text-sm text-app-muted">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>
                   {!included && (canImportTeam || canAddApprovedEmployee) && (
-                    <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>
+                    <Button type="button" className="mt-4" onClick={() => setArea("team")}>
                       {canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}
-                    </button>
+                    </Button>
                   )}
                 </div>
               )

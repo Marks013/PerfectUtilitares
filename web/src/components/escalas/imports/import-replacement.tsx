@@ -6,7 +6,7 @@ import { useForm, useWatch } from "react-hook-form";
 import type { ImportSyncPreview, ImportSyncPurpose } from "@/lib/escalas/imports/import-sync-contracts";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/imports/import-sync-contracts";
 import { useEscalaClientAccess } from "../access-context";
-import { buttonClass, controlClass, Field, panelClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import importLayout from "./import-layout.module.css";
 import { importReplacementFileSizeMessage } from "./import-replacement-client";
 import { renderPendingEmployeeDetails, renderRegistrationCorrections } from "./import-replacement-corrections";
@@ -22,8 +22,13 @@ import {
   type ReplacementFields,
 } from "./import-replacement-model";
 import { renderReplacementPreview } from "./import-replacement-preview";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import local from "./import-replacement.module.css";
+import { Button } from "@/components/ui/button";
 
 export { replacementDateErrors, type ImportReplacementProps } from "./import-replacement-model";
 
@@ -343,13 +348,13 @@ function ReplacementSession({
   ]);
   return (
     <details className={`${panelClass} ${local.root} ${importLayout.companyLayout}`} open={(employees && !workspace.input.employees.length) || undefined}>
-      <summary className={styles.disclosureTrigger}>Importar e substituir {title}</summary>
+      <summary className={disclosureStyles.disclosureTrigger}>Importar e substituir {title}</summary>
       <p>
         Filial {workspace.input.branchCode} · {workspace.input.branchName} · revisão {workspace.revision}. Planejamento completo: {dateLabel(startDate)} a{" "}
         {dateLabel(endDate)}
         {hasMonthEdges ? ", incluindo bordas de outros meses" : ""}.
       </p>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         {employees
           ? "O arquivo completo define a equipe deste período. Os registros do arquivo substituem os dados correspondentes, colaboradores removidos manualmente podem voltar e quem não estiver no arquivo poderá sair. A revisão anterior fica no histórico. A equipe confirmada será usada nos próximos planejamentos aprovados desta filial."
           : "O arquivo completo substitui os afastamentos no intervalo escolhido. Dias antigos ausentes no arquivo serão retirados e ficarão sem atribuição; não será inventado trabalho ou folga. Não classifica férias e não importa dados médicos."}{" "}
@@ -358,12 +363,12 @@ function ReplacementSession({
       {pendingSave && (
         <p role="status">
           Há alterações pendentes.{" "}
-          <button type="button" className={buttonClass} disabled={disabled || Boolean(busy)} onClick={onSave}>
+          <Button type="button" disabled={disabled || Boolean(busy)} onClick={onSave}>
             Salvar alterações antes de conferir
-          </button>
+          </Button>
         </p>
       )}
-      {disabled && <p className={styles.muted}>Conclua a operação, a proposta ou a recuperação pendente. Resolva conflitos antes de importar.</p>}
+      {disabled && <p className={textStyles.muted}>Conclua a operação, a proposta ou a recuperação pendente. Resolva conflitos antes de importar.</p>}
       <Field label={employees ? "Arquivo de equipe CSV ou XLSX" : "Arquivo de afastamentos CSV"}>
         {id => (
           <>
@@ -394,7 +399,7 @@ function ReplacementSession({
           Será conferida a equipe de todo o intervalo acima.{hasMonthEdges ? " Relatório apenas do mês visível não autoriza excluir pessoas das bordas." : ""}
         </p>
       ) : (
-        <div className={styles.formGrid}>
+        <div className={layoutStyles.formGrid}>
           <Field label="Substituir afastamentos a partir de" error={dateErrors.start}>
             {id => (
               <input
@@ -435,9 +440,9 @@ function ReplacementSession({
           </Field>
         </div>
       )}
-      <label className={styles.check}>
+      <label className={formStyles.check}>
         <input
-          className={styles.checkInput}
+          className={formStyles.checkInput}
           type="checkbox"
           checked={coverage}
           disabled={disabled || Boolean(busy)}
@@ -449,7 +454,7 @@ function ReplacementSession({
         Declaro que o arquivo cobre integralmente{" "}
         {employees ? "a equipe desta filial em todo o planejamento" : "os afastamentos desta filial no intervalo escolhido"}. Vou conferir todas as remoções.
       </label>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Esta declaração não comprova o arquivo automaticamente e não libera arquivo identificado como parcial, vazio, inválido ou ambíguo.
       </p>
       {employees &&
@@ -472,21 +477,14 @@ function ReplacementSession({
       {employees &&
         detailRows.length > 0 &&
         renderPendingEmployeeDetails({ detailsRef, detailRows, details, canConfirm, preview, disabled, pendingSave, busy, updateDetails })}
-      <button
-        ref={reviewButton}
-        type="button"
-        className={buttonClass}
-        disabled={disabled || pendingSave || Boolean(busy) || !file}
-        onClick={() => void execute(false)}
-      >
+      <Button ref={reviewButton} type="button" disabled={disabled || pendingSave || Boolean(busy) || !file} onClick={() => void execute(false)}>
         {missingJourneys.length ? "Conferir arquivo novamente" : detailRows.length ? "Conferir dados preenchidos" : `Conferir substituição de ${title}`}
-      </button>
+      </Button>
       {busy && (
         <p role="status">
           {busy}{" "}
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             onClick={() => {
               const applying = busy.startsWith("Salvando");
               invalidate();
@@ -494,11 +492,11 @@ function ReplacementSession({
             }}
           >
             Cancelar espera da importação
-          </button>
+          </Button>
         </p>
       )}
       {error && (
-        <div ref={errorRef} tabIndex={-1} role="alert" className={styles.feedbackFocus}>
+        <div ref={errorRef} tabIndex={-1} role="alert" className={feedbackStyles.feedbackFocus}>
           <p>{error}</p>
         </div>
       )}

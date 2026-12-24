@@ -5,7 +5,8 @@ import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/rest/fixed-res
 import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { Check, controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import textStyles from "../styles/text.module.css";
 import { WEEKDAYS } from "../workspace/workspace-model";
 
 const SLOTS = [
@@ -19,7 +20,7 @@ export function PreferredRestDays({ values, change, label }: { values: number[];
   return (
     <fieldset className="min-w-0" aria-describedby={hint}>
       <legend className="text-sm font-semibold">{label}</legend>
-      <p id={hint} className={styles.fieldHint}>
+      <p id={hint} className={formStyles.fieldHint}>
         Marque os dias preferidos para as próximas escalas. Para mudar uma folga já marcada, abra a grade.
       </p>
       <div className="flex flex-wrap gap-x-4">
@@ -43,7 +44,7 @@ export function FixedRestFields({ employee, input, onChange }: { employee: Escal
     return (
       <div className="space-y-1 col-span-full">
         <p className="text-sm font-semibold">Folgas fixas aos sábados e domingos</p>
-        <p className={styles.muted}>Esta regra é definida para toda a filial.</p>
+        <p className={textStyles.muted}>Esta regra é definida para toda a filial.</p>
       </div>
     );
   const slots = fixedRestSlots(employee);
@@ -51,7 +52,7 @@ export function FixedRestFields({ employee, input, onChange }: { employee: Escal
     return (
       <div className="space-y-1 col-span-full">
         <p className="text-sm font-semibold">Folgas semanais registradas</p>
-        <p className={styles.muted}>Este planejamento ajusta apenas os horários e mantém as folgas da grade.</p>
+        <p className={textStyles.muted}>Este planejamento ajusta apenas os horários e mantém as folgas da grade.</p>
         <ul className="space-y-1 text-sm">
           {SLOTS.map(({ label, index }) => {
             const slot = slots[index];

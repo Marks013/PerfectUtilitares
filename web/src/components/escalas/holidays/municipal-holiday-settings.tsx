@@ -17,10 +17,13 @@ import {
   type MunicipalHolidaySettings,
 } from "@/lib/escalas/holidays/municipal-holiday-settings";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass, Check, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { Check, controlClass, Field } from "../controls";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import holidayLayout from "./municipal-holiday-layout.module.css";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/escalas/feriados";
 const municipalities = {
@@ -357,39 +360,39 @@ function MunicipalHolidayEditor() {
   }
 
   return (
-    <section className={styles.stackSmall} aria-labelledby="escala-holidays-title">
-      <h1 id="escala-holidays-title" className={styles.title}>
+    <section className={layoutStyles.stackSmall} aria-labelledby="escala-holidays-title">
+      <h1 id="escala-holidays-title" className={textStyles.title}>
         Feriados e fechamentos
       </h1>
-      <p className={styles.muted}>O município define o calendário das filiais. Salvar o calendário não modifica rascunhos nem grades publicadas.</p>
+      <p className={textStyles.muted}>O município define o calendário das filiais. Salvar o calendário não modifica rascunhos nem grades publicadas.</p>
       {editable && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Fechar a loja neste calendário não concede horas ou folgas. Tirar um ajuste manual mantém a regra automática, quando existir.
         </p>
       )}
       {saved && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Por padrão, é possível registrar trabalho em feriado fechado. Isso não abre a loja, e desativar a opção não apaga lançamentos anteriores.
         </p>
       )}
       {!saved && (
-        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={load}>
+        <Button type="button" disabled={Boolean(busy)} onClick={load}>
           {busy ? "Carregando calendários…" : "Consultar calendários"}
-        </button>
+        </Button>
       )}
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
       {conflict && (
-        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={load}>
+        <Button type="button" disabled={Boolean(busy)} onClick={load}>
           Recarregar configuração e descartar edição local
-        </button>
+        </Button>
       )}
       {saved && !editable && <p role="status">Somente consulta. A edição será liberada após a validação da recuperação.</p>}
       {saved && shownSettings && (
-        <fieldset disabled={Boolean(busy) || conflict} className={`${styles.stackSmall} ${holidayLayout.fields}`}>
+        <fieldset disabled={Boolean(busy) || conflict} className={`${layoutStyles.stackSmall} ${holidayLayout.fields}`}>
           <legend>Ajustes de feriados e fechamentos</legend>
           <div className={holidayLayout.filters}>
             <Field label="Município do calendário" hint={municipalities[municipality].scope}>
@@ -422,9 +425,9 @@ function MunicipalHolidayEditor() {
                 <>
                   <div className={holidayLayout.dateControls}>
                     <input {...accessibility} id={id} type="date" className={controlClass} {...register("date", { onChange: () => clearErrors("date") })} />
-                    <button type="button" className={buttonClass} disabled={!date} onClick={() => changeDate(date, "add")}>
+                    <Button type="button" disabled={!date} onClick={() => changeDate(date, "add")}>
                       Adicionar data
-                    </button>
+                    </Button>
                   </div>
                 </>
               )}
@@ -437,14 +440,14 @@ function MunicipalHolidayEditor() {
                   <time dateTime={entry.date}>{displayDate(entry.date)}</time>
                   <div className={holidayLayout.entryTitle}>
                     <strong>{entry.name}</strong>
-                    <span className={styles.muted}>
+                    <span className={textStyles.muted}>
                       {entry.closed ? "Loja fechada" : "Sem fechamento no calendário"}
                       {" · "}
                       {entry.automatic ? (entry.manual ? "Automático com ajuste manual" : "Automático") : "Ajuste manual"}
                     </span>
                   </div>
                   {editable && entry.manual && (
-                    <div className={`${styles.actions} ${holidayLayout.entryActions}`}>
+                    <div className={`${layoutStyles.actions} ${holidayLayout.entryActions}`}>
                       {!entry.automaticClosure && (
                         <Check
                           label={`Fechar em ${displayDate(entry.date)}`}
@@ -452,26 +455,20 @@ function MunicipalHolidayEditor() {
                           onChange={checked => changeDate(entry.date, checked ? "close" : "open")}
                         />
                       )}
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        aria-label={`Remover ajuste de ${displayDate(entry.date)}`}
-                        onClick={() => changeDate(entry.date, "remove")}
-                      >
+                      <Button type="button" aria-label={`Remover ajuste de ${displayDate(entry.date)}`} onClick={() => changeDate(entry.date, "remove")}>
                         Remover ajuste
-                      </button>
+                      </Button>
                     </div>
                   )}
                   {editable && entry.automatic && !entry.manual && !entry.closed && (
-                    <div className={`${styles.actions} ${holidayLayout.entryActions}`}>
-                      <button
+                    <div className={`${layoutStyles.actions} ${holidayLayout.entryActions}`}>
+                      <Button
                         type="button"
-                        className={buttonClass}
                         aria-label={`Cadastrar fechamento em ${displayDate(entry.date)}`}
                         onClick={() => createAutomaticClosure(entry.date)}
                       >
                         Cadastrar fechamento
-                      </button>
+                      </Button>
                     </div>
                   )}
                   {entry.closed && (
@@ -485,7 +482,7 @@ function MunicipalHolidayEditor() {
                           onChange={checked => changeHolidayWork(entry.date, checked)}
                         />
                       ) : (
-                        <span className={styles.muted}>Lançamento de trabalho: {savedWorkAllowed(entry.date) ? "permitido" : "bloqueado"}</span>
+                        <span className={textStyles.muted}>Lançamento de trabalho: {savedWorkAllowed(entry.date) ? "permitido" : "bloqueado"}</span>
                       )}
                     </div>
                   )}
@@ -494,13 +491,12 @@ function MunicipalHolidayEditor() {
             </ul>
           )}
           {editable && (
-            <div className={styles.actions}>
-              <button type="button" className={primaryClass} disabled={!dirty || Boolean(preview)} onClick={consultImpact}>
+            <div className={layoutStyles.actions}>
+              <Button type="button" variant="primary" disabled={!dirty || Boolean(preview)} onClick={consultImpact}>
                 Conferir impacto
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className={buttonClass}
                 disabled={!dirty}
                 onClick={() => {
                   discardEdits();
@@ -508,10 +504,10 @@ function MunicipalHolidayEditor() {
                 }}
               >
                 Descartar alterações
-              </button>
+              </Button>
             </div>
           )}
-          {dirty && <p className={styles.muted}>Há ajustes não salvos. Confira o impacto antes de confirmar o novo calendário.</p>}
+          {dirty && <p className={textStyles.muted}>Há ajustes não salvos. Confira o impacto antes de confirmar o novo calendário.</p>}
           {preview && (
             <>
               <h3 ref={previewHeading} tabIndex={-1}>
@@ -528,13 +524,13 @@ function MunicipalHolidayEditor() {
                   ))}
                 </ul>
               )}
-              <div className={styles.actions}>
-                <button type="button" className={primaryClass} disabled={!dirty} onClick={save}>
+              <div className={layoutStyles.actions}>
+                <Button type="button" variant="primary" disabled={!dirty} onClick={save}>
                   Salvar calendários da empresa
-                </button>
-                <button type="button" className={buttonClass} onClick={() => previewing.reset()}>
+                </Button>
+                <Button type="button" onClick={() => previewing.reset()}>
                   Voltar aos ajustes
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -553,7 +549,7 @@ function MunicipalHolidayImpact({ preview }: { preview: MunicipalHolidayPreview 
   return (
     <>
       {preview.changes.length ? (
-        <ul className={`${styles.stackSmall} ${holidayLayout.impactList}`}>
+        <ul className={`${layoutStyles.stackSmall} ${holidayLayout.impactList}`}>
           {preview.changes.map(change => (
             <li key={`${change.municipality}:${change.date}`}>
               <strong>
@@ -573,7 +569,7 @@ function MunicipalHolidayImpact({ preview }: { preview: MunicipalHolidayPreview 
       </p>
       {preview.drafts.length > 0 && <PlanList label="Rascunhos a conferir" plans={preview.drafts} />}
       {preview.publications.length > 0 && <PlanList label="Publicações preservadas" plans={preview.publications} />}
-      <p className={styles.muted}>Nada foi aplicado às grades. Depois de salvar, abra o rascunho para conferir as marcações e possíveis conflitos.</p>
+      <p className={textStyles.muted}>Nada foi aplicado às grades. Depois de salvar, abra o rascunho para conferir as marcações e possíveis conflitos.</p>
     </>
   );
 }
@@ -581,10 +577,10 @@ function MunicipalHolidayImpact({ preview }: { preview: MunicipalHolidayPreview 
 function PlanList({ label, plans }: { label: string; plans: MunicipalHolidayPreview["drafts"] }) {
   return (
     <details>
-      <summary className={styles.disclosureTrigger}>
+      <summary className={disclosureStyles.disclosureTrigger}>
         {label} · {plans.length}
       </summary>
-      <ul className={`${styles.stackSmall} ${holidayLayout.impactList}`}>
+      <ul className={`${layoutStyles.stackSmall} ${holidayLayout.impactList}`}>
         {plans.map(plan => (
           <li key={`${plan.branchCode}:${plan.startDate}:${plan.endDate}`}>
             {plan.branchCode} · {plan.branchName} ({displayDate(plan.startDate)} a {displayDate(plan.endDate)}): {plan.dates.map(displayDate).join(", ")}

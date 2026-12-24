@@ -12,10 +12,13 @@ import { useEscalaClientAccess } from "../access-context";
 import { approvedPoliciesFor } from "../workspace/operational-client";
 import { createPlanDefaults } from "../plan/create-plan-defaults";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "../plan/planning-period-fields";
 import type { CreateMonth } from "../workspace/workspace-team-actions";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 const emptyEnrollment = { modelId: "", name: "", registration: "", sex: "", activeFrom: "" };
 
@@ -79,7 +82,7 @@ export function CreateApprovedPlan({
   const ready = !disabled && !policies.loading && Boolean(branchCode && period);
   const form = (
     <form
-      className={styles.stackSmall}
+      className={layoutStyles.stackSmall}
       onSubmit={event => {
         event.preventDefault();
         if (!ready) return;
@@ -90,10 +93,10 @@ export function CreateApprovedPlan({
         });
       }}
     >
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Escolha o período da filial. A configuração aprovada dessa faixa tem prioridade. Se precisar, o sistema confere a configuração do planejamento anterior.
       </p>
-      <fieldset disabled={disabled} className={styles.formGrid}>
+      <fieldset disabled={disabled} className={layoutStyles.formGrid}>
         <Field label="Filial autorizada">
           {id => (
             <select
@@ -144,28 +147,28 @@ export function CreateApprovedPlan({
       </fieldset>
       {policies.loading && <p role="status">Consultando configurações aprovadas…</p>}
       {policies.error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {policies.error}
         </p>
       )}
       {!policies.loading && !policies.error && branchCode && !selection && (
         <p role="status">A configuração anterior da filial será verificada ao abrir o rascunho.</p>
       )}
-      <div className={styles.actions}>
-        <button type="submit" className={primaryClass} disabled={!ready}>
+      <div className={layoutStyles.actions}>
+        <Button type="submit" variant="primary" disabled={!ready}>
           {selection ? "Criar com esta equipe" : "Criar ou abrir rascunho"}
-        </button>
-        <button type="button" className={buttonClass} disabled={disabled || policies.loading || !branchCode} onClick={policies.refresh}>
+        </Button>
+        <Button type="button" disabled={disabled || policies.loading || !branchCode} onClick={policies.refresh}>
           Consultar novamente
-        </button>
+        </Button>
       </div>
     </form>
   );
   return embedded ? (
     form
   ) : (
-    <details className={styles.disclosure}>
-      <summary className={styles.disclosureTrigger}>Criar planejamento</summary>
+    <details className={disclosureStyles.disclosure}>
+      <summary className={disclosureStyles.disclosureTrigger}>Criar planejamento</summary>
       {form}
     </details>
   );
@@ -214,14 +217,14 @@ export function ApprovedEmployeeForm({
     }
   });
   return (
-    <details className={styles.disclosure}>
-      <summary className={styles.disclosureTrigger}>Adicionar colaborador por modelo aprovado</summary>
-      <form className={styles.stackSmall} onSubmit={submit}>
-        <p className={styles.muted}>
+    <details className={disclosureStyles.disclosure}>
+      <summary className={disclosureStyles.disclosureTrigger}>Adicionar colaborador por modelo aprovado</summary>
+      <form className={layoutStyles.stackSmall} onSubmit={submit}>
+        <p className={textStyles.muted}>
           O cadastro usa a jornada e as regras do modelo aprovado. A próxima importação completa da equipe pode atualizar ou retirar este cadastro do
           planejamento.
         </p>
-        <fieldset disabled={disabled || submitting || policies.loading || !approval} className={styles.formGrid}>
+        <fieldset disabled={disabled || submitting || policies.loading || !approval} className={layoutStyles.formGrid}>
           <Field label="Nome completo">{id => <input id={id} {...register("name")} className={controlClass} required maxLength={160} />}</Field>
           <Field
             label="Matrícula"
@@ -257,32 +260,32 @@ export function ApprovedEmployeeForm({
         </fieldset>
         {policies.loading && <p role="status">Consultando modelos aprovados…</p>}
         {policies.error && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {policies.error}
           </p>
         )}
         {!policies.loading && !policies.error && !approval && (
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Este planejamento precisa estar vinculado a uma configuração aprovada e vigente. Peça ao administrador para conferir a liberação.
           </p>
         )}
-        {approval && !approval.regimeModels.length && <p className={styles.muted}>O administrador ainda não liberou modelos de cadastro nesta versão.</p>}
+        {approval && !approval.regimeModels.length && <p className={textStyles.muted}>O administrador ainda não liberou modelos de cadastro nesta versão.</p>}
         {submitError && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {submitError}
           </p>
         )}
-        <div className={styles.actions}>
-          <button type="submit" className={primaryClass} disabled={disabled || submitting || !ready}>
+        <div className={layoutStyles.actions}>
+          <Button type="submit" variant="primary" disabled={disabled || submitting || !ready}>
             {submitting ? "Confirmando cadastro…" : "Cadastrar e salvar colaborador"}
-          </button>
-          <button type="button" className={buttonClass} disabled={disabled || submitting || policies.loading || !approvalId} onClick={policies.refresh}>
+          </Button>
+          <Button type="button" disabled={disabled || submitting || policies.loading || !approvalId} onClick={policies.refresh}>
             Consultar modelos novamente
-          </button>
+          </Button>
           {Boolean(name || registration || sex || activeFrom || modelId) && (
-            <button type="button" className={buttonClass} disabled={disabled || submitting} onClick={reset}>
+            <Button type="button" disabled={disabled || submitting} onClick={reset}>
               Descartar preenchimento do novo cadastro
-            </button>
+            </Button>
           )}
         </div>
       </form>

@@ -4,9 +4,10 @@ import { Copy } from "lucide-react";
 import { useState } from "react";
 import type { ScheduleWorkbookConflict, ScheduleWorkbookDiagnostics } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
-import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { clock } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export const periodLabel = {
   BEFORE: "Antes do intervalo",
@@ -65,12 +66,12 @@ export function CopyWorkbookErrors({ heading, diagnostics }: { heading: string; 
     }
   }
   return (
-    <div className={styles.actions}>
-      <button type="button" className={buttonClass} onClick={() => void copy()}>
+    <div className={layoutStyles.actions}>
+      <Button type="button" onClick={() => void copy()}>
         <Copy size={18} aria-hidden="true" />
         Copiar erros
-      </button>
-      <span role="status" className={styles.muted}>
+      </Button>
+      <span role="status" className={textStyles.muted}>
         {result === "copied" ? "Erros copiados." : result === "failed" ? "Não foi possível copiar. Selecione o texto abaixo e copie." : ""}
       </span>
     </div>

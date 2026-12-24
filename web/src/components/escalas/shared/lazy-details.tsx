@@ -1,13 +1,13 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
 
 /** Seção recolhida que só monta o conteúdo quando é aberta pela primeira vez. */
 export function LazyDetails({
   summary,
   className,
-  summaryClassName = styles.disclosureTrigger,
+  summaryClassName = disclosureStyles.disclosureTrigger,
   children,
 }: {
   summary: ReactNode;

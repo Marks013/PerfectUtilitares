@@ -4,12 +4,15 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { TurnoCatalogEntryDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "@/lib/escalas/shift-catalog/domain";
-import { controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { controlClass, Field, panelClass } from "../controls";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { catalogPost } from "./client";
 import { durationLabel, ShiftRegistry } from "./shift-registry";
 import { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const emptyMarks = ["", "", "", ""] as const;
 const labels = ["Entrada", "Saída para o intervalo", "Retorno do intervalo", "Saída final"] as const;
@@ -60,17 +63,17 @@ export function CatalogManagement() {
   return (
     <>
       {task.error && (
-        <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>
+        <div ref={task.errorRef} role="alert" tabIndex={-1} className={textStyles.errorText}>
           {task.error}
         </div>
       )}
       <ShiftRegistry key={listVersion} task={task} />
       <details className={panelClass}>
-        <summary className={styles.disclosureTrigger}>Cadastrar novo horário de Escalas</summary>
-        <p className={styles.muted}>Cada horário é cadastrado uma só vez no sistema. O código é automático e compartilhado por todas as empresas.</p>
-        <form className={styles.stackSmall} onSubmit={handleSubmit(create)}>
-          <fieldset className={styles.stackSmall} disabled={busy}>
-            <legend className={styles.sectionTitle}>Novo horário</legend>
+        <summary className={disclosureStyles.disclosureTrigger}>Cadastrar novo horário de Escalas</summary>
+        <p className={textStyles.muted}>Cada horário é cadastrado uma só vez no sistema. O código é automático e compartilhado por todas as empresas.</p>
+        <form className={layoutStyles.stackSmall} onSubmit={handleSubmit(create)}>
+          <fieldset className={layoutStyles.stackSmall} disabled={busy}>
+            <legend className={textStyles.sectionTitle}>Novo horário</legend>
             <Field label="Preencher pelo nome do horário" hint="Opcional. Digite ou cole, por exemplo: 08:00 12:00 14:00 18:24.">
               {id => (
                 <input
@@ -87,7 +90,7 @@ export function CatalogManagement() {
                 />
               )}
             </Field>
-            <div className={styles.formGrid}>
+            <div className={layoutStyles.formGrid}>
               {labels.map((label, index) => (
                 <Field key={label} label={index === 1 && simple ? "Saída ou início do intervalo" : label}>
                   {id => (
@@ -106,7 +109,7 @@ export function CatalogManagement() {
                 </Field>
               ))}
             </div>
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               {simple
                 ? "Sem intervalo? Preencha somente Entrada e Saída."
                 : entered && left && returned && ended
@@ -121,18 +124,18 @@ export function CatalogManagement() {
               </p>
             )}
             {overLimit && (
-              <p role="alert" className={styles.errorText}>
+              <p role="alert" className={textStyles.errorText}>
                 Reduza o período que passa de {TURNO_WORK_BLOCK_LIMIT_CLOCK}.
               </p>
             )}
             {shortMeal && (
-              <p role="alert" className={styles.errorText}>
+              <p role="alert" className={textStyles.errorText}>
                 {shortMeal}
               </p>
             )}
-            <button type="submit" className={primaryClass} disabled={!markings || overLimit || Boolean(shortMeal)}>
+            <Button type="submit" variant="primary" disabled={!markings || overLimit || Boolean(shortMeal)}>
               Cadastrar horário
-            </button>
+            </Button>
           </fieldset>
         </form>
         {notice && <p role="status">{notice}</p>}

@@ -1,0 +1,227 @@
+/* Validação de jornada: formulário e diagnóstico. */
+
+.mode button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  padding: 0.5rem 0.85rem;
+  color: var(--app-fg);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.mode button:hover {
+  border-color: var(--app-border-strong);
+  background: var(--app-surface-strong);
+}
+
+.studio {
+  display: grid; gap: 1.25rem;
+}
+
+.command {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: clamp(0.85rem, 2vw, 1.25rem);
+}
+
+.commandIntro {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.commandIntro h1,
+.resultPanelHeader h2 {
+  margin: 0;
+  color: var(--app-fg);
+  letter-spacing: 0;
+}
+
+.commandIntro h1 {
+  font-size: clamp(1.65rem, 3vw, 2.65rem);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.validatorPanel,
+.resultPanel {
+  min-width: 0;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-md);
+  background: var(--app-card);
+}
+
+.validatorPanel,
+.resultPanel {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: clamp(0.85rem, 2vw, 1.45rem);
+}
+
+.mode {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.6rem;
+}
+
+.mode button {
+  border-color: var(--app-border-strong);
+  background: var(--app-surface);
+  text-align: center;
+}
+
+.mode button[aria-pressed="true"] {
+  border-color: var(--app-teal);
+  background: color-mix(in srgb, var(--app-teal) 17%, var(--app-card));
+}
+
+.formatToggle {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.7rem;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.formatToggle input {
+  appearance: none;
+  width: 2.65rem;
+  height: 1.5rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 2rem;
+  background: radial-gradient(circle at 0.74rem 50%, var(--app-fg) 0.44rem, transparent 0.48rem), var(--app-input);
+  cursor: pointer;
+}
+
+.formatToggle input:checked {
+  border-color: var(--app-teal);
+  background: radial-gradient(circle at calc(100% - 0.74rem) 50%, var(--app-action-text) 0.44rem, transparent 0.48rem), var(--app-action-blue);
+}
+
+@media (forced-colors: active) {
+  .formatToggle input {
+    appearance: auto;
+  }
+}
+
+.validatorActions {
+  display: grid;
+  gap: 0.55rem;
+  border-top: 1px solid var(--app-border);
+  padding-top: 1rem;
+}
+
+.resultPanelHeader,
+.fieldHint {
+  display: flex;
+  align-items: center;
+}
+
+.resultPanelHeader {
+  gap: 0.9rem;
+}
+
+.resultEmpty p {
+  margin: 0.2rem 0 0;
+  color: var(--app-muted);
+  line-height: 1.5;
+}
+
+.timeInput {
+  width: 100%;
+  border: 1px solid color-mix(in srgb, var(--app-fg) 13%, transparent);
+  background: color-mix(in srgb, var(--app-input) 86%, transparent);
+  color: var(--app-fg);
+  outline: none;
+  transition:
+  border-color 180ms ease,
+  box-shadow 180ms ease,
+  background-color 180ms ease;
+}
+
+.timeInput {
+  min-height: 3.35rem;
+  border-radius: 1.05rem;
+  padding: 0.9rem 1rem;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.timeInput:focus {
+  border-color: color-mix(in srgb, var(--app-teal) 68%, var(--app-border));
+  background: var(--app-input);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--app-teal) 16%, transparent);
+}
+
+.fieldHint,
+.fieldError,
+.fieldSuccess {
+  margin: -0.25rem 0 0;
+  font-size: 0.8rem;
+}
+
+.fieldHint {
+  gap: 0.35rem;
+  color: var(--app-muted);
+}
+
+.fieldError {
+  color: var(--app-danger);
+}
+
+.fieldSuccess {
+  color: var(--app-lime);
+}
+
+.resultPanelHeader {
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.resultPanelHeader h2 {
+  font-size: clamp(1.35rem, 2.2vw, 2rem);
+  font-weight: 800;
+}
+
+.resultStack {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.resultEmpty {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  min-height: 13rem;
+  justify-content: center;
+  padding: 1rem;
+  color: var(--app-muted);
+  text-align: center;
+}
+
+.resultEmpty strong {
+  color: var(--app-fg);
+}
+
+@media (max-width: 760px) {
+  .command {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .mode button {
+    padding-inline: 0.5rem;
+  }
+}

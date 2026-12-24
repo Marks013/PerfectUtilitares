@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { useBranchWorkforce } from "./use-branch-workforce";
 import { WorkforceJourney } from "./workforce-journey";
 import { PersonAbsences, PersonDismissal, PersonForm } from "./workforce-person-forms";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 import { WorkforceTrainingPreview, type WorkforceTrainingStatus } from "./workforce-training-preview";
+import { Button } from "@/components/ui/button";
 
 export type BaseTeam = ReturnType<typeof useBranchWorkforce> & {
   branchCode: string;
@@ -38,29 +40,29 @@ export function WorkforceRecord({
     if (found && section === "record") heading.current?.focus();
   }, [found, section]);
   return (
-    <div className={styles.stackSmall} aria-busy={busy || loading}>
+    <div className={layoutStyles.stackSmall} aria-busy={busy || loading}>
       {(busy || loading) && <p role="status">{busy ? "Processando alteração na base de pessoal…" : "Carregando a base de pessoal…"}</p>}
       {error && (
         <>
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error}
           </p>
-          <div className={styles.actions}>
-            <button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>
+          <div className={layoutStyles.actions}>
+            <Button type="button" disabled={loading || busy} onClick={() => void refresh()}>
               Atualizar base da filial
-            </button>
+            </Button>
           </div>
         </>
       )}
       {notice && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {notice}
         </p>
       )}
-      {snapshot && !person && <p className={styles.muted}>Este cadastro não está na Base de pessoal desta filial.</p>}
+      {snapshot && !person && <p className={textStyles.muted}>Este cadastro não está na Base de pessoal desta filial.</p>}
       {person && section === "record" && (
-        <section className={styles.stackSmall} aria-labelledby={title}>
-          <h3 id={title} ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>
+        <section className={layoutStyles.stackSmall} aria-labelledby={title}>
+          <h3 id={title} ref={heading} tabIndex={-1} className={`${textStyles.sectionTitle} ${feedbackStyles.feedbackFocus}`}>
             Ficha de {person.employee.name}
           </h3>
           <PersonForm

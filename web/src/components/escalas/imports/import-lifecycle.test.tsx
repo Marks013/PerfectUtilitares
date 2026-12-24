@@ -12,6 +12,9 @@ import { ImportReplacement, type ImportReplacementProps } from "./import-replace
 import { requestImportReplacement, type ImportReplacementResult, type ReplaceImport } from "./import-replacement-client";
 import { ScheduleWorkbookImport } from "./schedule-workbook-import";
 import { newEmployee, newInput } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
+
+const isButton = (type: unknown) => type === "button" || type === Button;
 
 // Exercise the real component handlers with stateful hooks; browser coverage remains in E2E.
 const createHooks = vi.hoisted(() => () => ({
@@ -108,7 +111,7 @@ function text(node: ReactNode): string {
   return isValidElement<{ children?: ReactNode }>(node) ? text(node.props.children) : "";
 }
 function button(prefix: string) {
-  return nodes(tree).find(node => node.type === "button" && text(node).startsWith(prefix))?.props;
+  return nodes(tree).find(node => isButton(node.type) && text(node).startsWith(prefix))?.props;
 }
 const checkPreview = () => button("Conferir substituição") ?? button("Conferir dados preenchidos");
 const apply = () => button("Confirmar e salvar substituição");
@@ -392,7 +395,7 @@ it("liga a pendência de código FPRE136 à conferência de novo, sem habilitar 
   await select();
   await click(checkPreview());
   const controls = nodes(tree);
-  const recheck = controls.find(node => node.type === "button" && text(node) === "Conferir arquivo novamente");
+  const recheck = controls.find(node => isButton(node.type) && text(node) === "Conferir arquivo novamente");
   const blocker = controls.find(node => node.type === Fpre136MissingJourneys);
   expect(recheck?.props).toMatchObject({ disabled: false, ref: expect.any(Object) });
   expect(blocker?.props).toMatchObject({

@@ -1,4 +1,5 @@
 import { TriangleAlert } from "lucide-react";
+import noticeStyles from "./styles/image-pages-notice.module.css";
 
 type ExportOutput = {
   id: string;
@@ -20,7 +21,7 @@ export function PdfImagePagesNotice({ outputs }: { outputs: ExportOutput[] }) {
   if (!affected.length) return null;
 
   return (
-    <div className="pdf-output-notice" role="status">
+    <div className={noticeStyles.outputNotice} role="status">
       <TriangleAlert className="size-4" aria-hidden="true" />
       <div>
         <p>Algumas páginas foram mantidas como imagem porque o texto não pôde ser reconhecido. Confira:</p>

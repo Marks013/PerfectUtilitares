@@ -1,17 +1,19 @@
 import { weeklyLoadText } from "@/lib/escalas/hours/journey";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass } from "../controls";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { PersonCard } from "./person-card";
 import { savedEmployeeClocks, SavedEmployeeClocks } from "./saved-employee-clocks";
 import { exclusionNote } from "./team-table-model";
+import { Button } from "@/components/ui/button";
 
 /** Consulta de uma pessoa do rascunho: origem do horário, horário salvo, pendências e a ficha completa. */
 export function PersonSummary({ input, employee }: { input: EscalaInput; employee: EscalaEmployee }) {
   return (
-    <div className={styles.stackSmall}>
-      <p className={styles.muted}>
+    <div className={layoutStyles.stackSmall}>
+      <p className={textStyles.muted}>
         {employee.scheduleMode === "MISSING"
           ? "Sem horário fixo · folgas planejadas"
           : employee.scheduleMode === "UNTIMED"
@@ -20,7 +22,7 @@ export function PersonSummary({ input, employee }: { input: EscalaInput; employe
         {employee.maxConsecutiveSundays > 1 && employee.sundayRestRule !== "COMMERCE" && " · domingos: enquadramento pendente"}
       </p>
       {!isEscalaPlanningParticipant(employee) && (
-        <div className={styles.feedback}>
+        <div className={feedbackStyles.feedback}>
           <p>
             <strong>Fora do planejamento.</strong> {exclusionNote(employee).reason}
           </p>
@@ -30,7 +32,7 @@ export function PersonSummary({ input, employee }: { input: EscalaInput; employe
         </div>
       )}
       {employee.sourceSchedule && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Referência FPRE136 (original importado): {employee.sourceSchedule.code} · {employee.sourceSchedule.description}
           {" · Dias úteis: "}
           {employee.sourceSchedule.weekday || "não informado"}
@@ -41,7 +43,7 @@ export function PersonSummary({ input, employee }: { input: EscalaInput; employe
       {Boolean(employee.manualShiftOverrides?.length) && (
         <div>
           <SavedEmployeeClocks {...savedEmployeeClocks(employee, new Map(input.shifts.map(shift => [shift.id, shift])), input)} />
-          <p className={styles.muted}>O horário salvo vale se houver trabalho na data.</p>
+          <p className={textStyles.muted}>O horário salvo vale se houver trabalho na data.</p>
         </div>
       )}
       <PersonCard input={input} person={employee} />
@@ -61,18 +63,12 @@ export function HolidayRestToggle({
 }) {
   const standing = employee.holidayRestStanding === true;
   return (
-    <div className={styles.actions}>
-      <button
-        type="button"
-        className={buttonClass}
-        disabled={disabled}
-        aria-pressed={standing}
-        onClick={() => onChange({ employeeId: employee.id, enabled: !standing })}
-      >
+    <div className={layoutStyles.actions}>
+      <Button type="button" disabled={disabled} aria-pressed={standing} onClick={() => onChange({ employeeId: employee.id, enabled: !standing })}>
         {standing ? "Retirar folga permanente em feriado" : "Liberar folga permanente em feriado"}
         <span className="sr-only"> de {employee.name}</span>
-      </button>
-      <p className={styles.muted}>Segue para os próximos meses até você desmarcar.</p>
+      </Button>
+      <p className={textStyles.muted}>Segue para os próximos meses até você desmarcar.</p>
     </div>
   );
 }

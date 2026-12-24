@@ -4,8 +4,9 @@ import { useState } from "react";
 import { prepareRoster } from "@/lib/escalas/generation/preparation";
 import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
-import { buttonClass, Check, controlClass, Field } from "../controls";
+import { Check, controlClass, Field } from "../controls";
 import { errorMessage, weeklyHoursOptions } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 /** A escolha do lote vale enquanto a jornada semanal da filial for a mesma; mudando a jornada, volta a segui-la. */
 export function useBatchWeeklyHours(defaultHours: WeeklyHours) {
@@ -69,9 +70,8 @@ export function BulkControls({ input, disabled, onChange }: { input: EscalaInput
         {input.employees.filter(person => person.planningEnabled !== false).length} incluídos na geração ·{" "}
         {input.employees.filter(person => person.planningEnabled === false).length} fora da geração
       </p>
-      <button
+      <Button
         type="button"
-        className={buttonClass}
         disabled={disabled || !input.employees.length}
         onClick={() => {
           setError("");
@@ -83,7 +83,7 @@ export function BulkControls({ input, disabled, onChange }: { input: EscalaInput
         }}
       >
         Aplicar configuração à equipe
-      </button>
+      </Button>
       {error && (
         <p role="alert" className="text-sm text-app-danger-text">
           {error}

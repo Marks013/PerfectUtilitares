@@ -1,6 +1,7 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
+import type { ReactNode } from "react";
+import { SideSheet } from "@/components/ui/dialog";
 import styles from "./side-panel.module.css";
 
 /** Painel lateral das telas de administração: abre por cima da lista e devolve o foco ao fechar. */
@@ -18,48 +19,25 @@ export function SidePanel({
   /** Impede fechar enquanto há gravação ou edição pendente, para o resultado não se perder. */
   locked?: boolean;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const opener = useRef<Element | null>(null);
-  const titleId = useId();
-  useLayoutEffect(() => {
-    opener.current ??= document.activeElement;
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
-  useEffect(
-    () => () => {
-      const target = opener.current;
-      if (!dialog.current?.open && target instanceof HTMLElement && target.isConnected) target.focus();
-    },
-    [],
-  );
   return (
-    <dialog
-      ref={dialog}
-      className={styles.panel}
-      aria-labelledby={titleId}
-      onCancel={event => {
-        event.preventDefault();
+    <SideSheet
+      title={title}
+      subtitle={subtitle}
+      restoreFocus
+      onEscape={() => {
         if (!locked) onClose();
       }}
-      onClose={event => {
-        if (event.target !== event.currentTarget) return;
-        if (locked) event.currentTarget.showModal();
+      onClose={element => {
+        if (locked) element.showModal();
         else onClose();
       }}
-    >
-      <header className={styles.header}>
-        <div>
-          <h2 id={titleId} className={styles.title}>
-            {title}
-          </h2>
-          {subtitle && <p>{subtitle}</p>}
-        </div>
+      action={
         <button type="button" className={styles.close} disabled={locked} onClick={onClose}>
           Fechar
         </button>
-      </header>
+      }
+    >
       <div className={styles.body}>{children}</div>
-    </dialog>
+    </SideSheet>
   );
 }

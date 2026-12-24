@@ -1,7 +1,8 @@
 import type { RefObject } from "react";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import { panelClass } from "../controls";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { RosterCellAbsence } from "../absences/roster-cell-absence";
 import { HolidayWorkHours } from "../holidays/holiday-work-hours";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
@@ -10,6 +11,7 @@ import { CellEditor, SwapEditor } from "./roster-editor";
 import type { RosterDay } from "./roster-model";
 import type { RosterProps } from "./roster-types";
 import type { RosterHolidayWork } from "./use-roster-holiday-work";
+import { Button } from "@/components/ui/button";
 
 /** Painel aberto abaixo da grade para o dia escolhido: feriado fechado ou edição da marcação. */
 export function RosterDayPanel({
@@ -84,43 +86,42 @@ export function RosterDayPanel({
   apply: (next: EscalaInput) => void;
 }) {
   return selected && selectedEmployee && workspaceId && revision && holidayEditorKey ? (
-    <div className={`${panelClass} ${styles.stackSmall}`}>
-      <h3 className={styles.sectionTitle} ref={holidayHeading} tabIndex={-1}>
+    <div className={`${panelClass} ${layoutStyles.stackSmall}`}>
+      <h3 className={textStyles.sectionTitle} ref={holidayHeading} tabIndex={-1}>
         Feriado fechado · {selectedEmployee.name} · {displayDate(selected.date)}
       </h3>
       {selectedHolidayRest && (
-        <div className={styles.stackSmall}>
-          <p className={styles.muted}>
+        <div className={layoutStyles.stackSmall}>
+          <p className={textStyles.muted}>
             {selectedAssignment?.holidayRestApproved
               ? "Folga aceita neste feriado para esta pessoa."
               : "Você pode aceitar a folga neste feriado apenas para esta pessoa. A loja continua fechada e nenhuma hora trabalhada será lançada."}
           </p>
           {holidayEntry(selected.employeeId, selected.date) ? (
-            <p role="status" className={styles.muted}>
+            <p role="status" className={textStyles.muted}>
               Remova o lançamento de trabalho deste feriado antes de aceitar a folga.
             </p>
           ) : (
             (holidayHoursEditDisabled || workforceSyncRequired) && (
-              <p role="status" className={styles.muted}>
+              <p role="status" className={textStyles.muted}>
                 Confira a revisão salva e conclua as alterações pendentes antes de mudar a exceção de folga.
               </p>
             )
           )}
-          <button
+          <Button
             type="button"
-            className={buttonClass}
             disabled={disabled || holidayHoursEditDisabled || workforceSyncRequired || Boolean(holidayEntry(selected.employeeId, selected.date))}
             onClick={() =>
               changeClosedHolidayRest?.({ employeeId: selected.employeeId, date: selected.date, approved: !selectedAssignment?.holidayRestApproved })
             }
           >
             {selectedAssignment?.holidayRestApproved ? "Retirar exceção de folga" : "Aceitar folga neste feriado"}
-          </button>
+          </Button>
         </div>
       )}
       {selectedHolidayWork &&
         (!published && holidayHoursEditDisabled ? (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             Salve as alterações da grade antes de lançar as horas do feriado.
           </p>
         ) : (
@@ -144,13 +145,13 @@ export function RosterDayPanel({
             }}
           />
         ))}
-      <button type="button" className={buttonClass} onClick={closeEditor}>
+      <Button type="button" onClick={closeEditor}>
         Voltar à grade
-      </button>
+      </Button>
     </div>
   ) : (
     selected && selectedEmployee && (
-      <div className={styles.stackSmall}>
+      <div className={layoutStyles.stackSmall}>
         <CellEditor
           key={`${selected.employeeId}:${selected.date}:${selectedAssignment?.locked}`}
           employee={selectedEmployee}

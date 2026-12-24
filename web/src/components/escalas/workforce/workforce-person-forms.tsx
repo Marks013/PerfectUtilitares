@@ -7,10 +7,13 @@ import type { EscalaJourneyChoice } from "@/lib/escalas/hours/journey";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "../absences/absence-date-fields";
 import { AbsenceReasonField } from "../absences/absence-reason-field";
-import { buttonClass, Check, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { Check, controlClass, Field } from "../controls";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { JourneyOptions } from "./workforce-journey";
 import type { WorkforceAbsence, WorkforceChange, WorkforceEmployeeSex, WorkforcePerson } from "./workforce-panel-client";
+import { Button } from "@/components/ui/button";
 
 export type Mutate = (command: WorkforceChange) => Promise<boolean>;
 const labelDate = (iso: string) => iso.split("-").reverse().join("/");
@@ -73,9 +76,9 @@ export function PersonForm({
     }
   });
   return (
-    <form onSubmit={submit} className={styles.stackSmall}>
-      {!current && <p className={styles.muted}>Depois de cadastrar, a ficha abre para você conferir os dados e definir o horário padrão.</p>}
-      <div className={styles.formGrid}>
+    <form onSubmit={submit} className={layoutStyles.stackSmall}>
+      {!current && <p className={textStyles.muted}>Depois de cadastrar, a ficha abre para você conferir os dados e definir o horário padrão.</p>}
+      <div className={layoutStyles.formGrid}>
         <Field label="Matrícula" hint={current ? "A matrícula identifica o colaborador e não pode ser alterada." : undefined}>
           {id => (
             <input
@@ -132,10 +135,10 @@ export function PersonForm({
           </Field>
         )}
       </div>
-      <div className={styles.actions}>
-        <button type="submit" className={primaryClass} disabled={disabled}>
+      <div className={layoutStyles.actions}>
+        <Button type="submit" variant="primary" disabled={disabled}>
           {current ? "Salvar dados do colaborador" : "Cadastrar colaborador"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -156,23 +159,22 @@ export function PersonAbsences({
   const [editing, setEditing] = useState<WorkforceAbsence>();
   const [removal, setRemoval] = useState<WorkforceAbsence>();
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       {absences.length ? (
-        <ul className={styles.stackSmall}>
+        <ul className={layoutStyles.stackSmall}>
           {[...absences]
             .sort((a, b) => b.startDate.localeCompare(a.startDate))
             .map(absence => (
-              <li className={styles.feedback} key={absence.startDate}>
+              <li className={feedbackStyles.feedback} key={absence.startDate}>
                 <p>
                   <strong>{labelDate(absence.startDate)}</strong> {absence.endDate ? `a ${labelDate(absence.endDate)}` : "· Retorno indefinido"} ·{" "}
                   {absence.source === "MANUAL" ? "Manual" : "Importado"}
                   {absence.reason && <> · {escalaAbsenceReasonLabels[absence.reason]}</>}
                 </p>
                 {!absence.endDate && <ReturnForm absence={absence} disabled={disabled} mutate={mutate} />}
-                <div className={styles.actions}>
-                  <button
+                <div className={layoutStyles.actions}>
+                  <Button
                     type="button"
-                    className={buttonClass}
                     disabled={disabled}
                     onClick={() => {
                       setEditing(absence);
@@ -180,10 +182,9 @@ export function PersonAbsences({
                     }}
                   >
                     Editar intervalo
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className={buttonClass}
                     disabled={disabled}
                     onClick={() => {
                       setRemoval(absence);
@@ -191,33 +192,33 @@ export function PersonAbsences({
                     }}
                   >
                     Excluir intervalo
-                  </button>
+                  </Button>
                 </div>
                 {removal?.startDate === absence.startDate && (
-                  <div className={styles.actions}>
+                  <div className={layoutStyles.actions}>
                     <p>
                       Excluir este afastamento de {name}, iniciado em {labelDate(absence.startDate)}?
                     </p>
-                    <button type="button" className={buttonClass} disabled={disabled} onClick={() => setRemoval(undefined)}>
+                    <Button type="button" disabled={disabled} onClick={() => setRemoval(undefined)}>
                       Cancelar exclusão
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
-                      className={primaryClass}
+                      variant="primary"
                       disabled={disabled}
                       onClick={async () => {
                         if (await mutate({ action: "REMOVE_ABSENCE", registration, startDate: absence.startDate })) setRemoval(undefined);
                       }}
                     >
                       Confirmar exclusão
-                    </button>
+                    </Button>
                   </div>
                 )}
               </li>
             ))}
         </ul>
       ) : (
-        <p className={styles.muted}>Nenhum afastamento registrado.</p>
+        <p className={textStyles.muted}>Nenhum afastamento registrado.</p>
       )}
       <AbsenceForm
         key={editing?.startDate ?? "new"}
@@ -241,7 +242,7 @@ export function PersonDismissal({ person, disabled, mutate }: { person: Workforc
   return person.dismissedFrom ? (
     <p>Primeiro dia sem vínculo: {labelDate(person.dismissedFrom)}.</p>
   ) : (
-    <form className={styles.stackSmall} onSubmit={submit}>
+    <form className={layoutStyles.stackSmall} onSubmit={submit}>
       <Field label="Primeiro dia sem vínculo" hint="O histórico e as publicações anteriores ficam preservados.">
         {id => (
           <input
@@ -261,9 +262,9 @@ export function PersonDismissal({ person, disabled, mutate }: { person: Workforc
         onChange={checked => setValue("confirmed", checked)}
         disabled={disabled}
       />
-      <button type="submit" className={primaryClass} disabled={disabled || !confirmed}>
+      <Button type="submit" variant="primary" disabled={disabled || !confirmed}>
         Confirmar desligamento
-      </button>
+      </Button>
     </form>
   );
 }
@@ -309,9 +310,9 @@ function AbsenceForm({
     }
   });
   return (
-    <form className={styles.stackSmall} onSubmit={submit}>
-      <h3 className={styles.sectionTitle}>{absence ? `Editar afastamento de ${labelDate(absence.startDate)}` : "Novo afastamento"}</h3>
-      <div className={styles.formGrid}>
+    <form className={layoutStyles.stackSmall} onSubmit={submit}>
+      <h3 className={textStyles.sectionTitle}>{absence ? `Editar afastamento de ${labelDate(absence.startDate)}` : "Novo afastamento"}</h3>
+      <div className={layoutStyles.formGrid}>
         <AbsenceDateFields
           start={start}
           end={end}
@@ -325,14 +326,14 @@ function AbsenceForm({
       </div>
       <AbsenceReasonField value={reason} onChange={value => setValue("reason", value)} disabled={disabled} />
       <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={open} onChange={value => setValue("open", value)} disabled={disabled} />
-      <div className={styles.actions}>
-        <button type="submit" className={primaryClass} disabled={disabled || incomplete}>
+      <div className={layoutStyles.actions}>
+        <Button type="submit" variant="primary" disabled={disabled || incomplete}>
           Salvar afastamento
-        </button>
+        </Button>
         {absence && (
-          <button type="button" className={buttonClass} disabled={disabled} onClick={onCancel}>
+          <Button type="button" disabled={disabled} onClick={onCancel}>
             Cancelar edição
-          </button>
+          </Button>
         )}
       </div>
     </form>
@@ -345,15 +346,15 @@ function ReturnForm({ absence, disabled, mutate }: { absence: WorkforceAbsence; 
     if (!disabled && returnDate) await mutate({ action: "SET_RETURN_DATE", registration: absence.registration, startDate: absence.startDate, returnDate });
   });
   return (
-    <form className={styles.stackSmall} onSubmit={submit}>
+    <form className={layoutStyles.stackSmall} onSubmit={submit}>
       <Field label={`Data de retorno · afastamento de ${labelDate(absence.startDate)}`} hint="Informe o primeiro dia disponível para trabalhar.">
         {id => (
           <input id={id} {...register("returnDate")} type="date" className={controlClass} min={addDays(absence.startDate, 1)} required disabled={disabled} />
         )}
       </Field>
-      <button type="submit" className={buttonClass} disabled={disabled}>
+      <Button type="submit" disabled={disabled}>
         Registrar retorno
-      </button>
+      </Button>
     </form>
   );
 }

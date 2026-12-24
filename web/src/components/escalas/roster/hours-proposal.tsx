@@ -3,7 +3,9 @@
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/imports/fpre136-clock-policy";
 import { useState } from "react";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { escalaCatalogActions } from "@/lib/escalas/access/access-contracts";
 import { useEscalaClientAccess } from "../access-context";
 import { sortEmployees } from "@/lib/escalas/presentation/order";
@@ -13,8 +15,9 @@ import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesEntryOnlyClock
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/roster/schedule-adaptation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { changeContinuousWorkLimit, clock, errorMessage } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 export function ContinuousWorkOption({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
   if (usesEntryOnlyClockProfile(input)) return null;
@@ -27,7 +30,7 @@ export function ContinuousWorkOption({ input, disabled, onChange }: { input: Esc
       return shift && requiresWorkBlockBalance(shift);
     });
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       <div>
         <Check
           label={`Equilibrar os dois períodos de trabalho em até ${TURNO_WORK_BLOCK_LIMIT_CLOCK} cada`}
@@ -35,13 +38,13 @@ export function ContinuousWorkOption({ input, disabled, onChange }: { input: Esc
           disabled={disabled}
           onChange={checked => onChange(changeContinuousWorkLimit(input, checked))}
         />
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Nas propostas automáticas com dois períodos de trabalho, redistribui o tempo antes e depois do intervalo, mantendo a duração total da jornada e a
           pausa.
         </p>
       </div>
       {longLocked && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           Este horário está bloqueado e foi mantido. Desbloqueie o dia se quiser ajustar os períodos de trabalho.
         </p>
       )}
@@ -147,7 +150,7 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
   }
   return (
     <details className={panelClass} aria-labelledby="escala-adjust-hours-title">
-      <summary id="escala-adjust-hours-title" className={styles.disclosureTrigger}>
+      <summary id="escala-adjust-hours-title" className={disclosureStyles.disclosureTrigger}>
         {fixedWeekend ? "Conferir horários da equipe" : `Ajustes da proposta de ${input.defaultWeeklyHours}h`}
       </summary>
       {fixedWeekend ? (
@@ -158,16 +161,16 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
               {FIXED_WEEKEND_STANDARD_MARKS[3]}.
             </p>
           )}
-          <p className={styles.muted}>Use a geração de propostas para ajustar só a entrada e manter a saída e o intervalo.</p>
+          <p className={textStyles.muted}>Use a geração de propostas para ajustar só a entrada e manter a saída e o intervalo.</p>
         </>
       ) : (
         <>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Escolha como ajustar a entrada ou a saída neste planejamento. Para editar o horário padrão de uma pessoa, abra a ficha dela em Equipe. Dias
             bloqueados são preservados.
           </p>
           {mixed ? (
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Com setores em jornada mista, use{" "}
               {input.generationMode === "HOURS_ONLY" ? "Gerar referências de horários ou Gerar proposta de horários" : "Gerar escala e horários"} para preparar
               as duas durações. Para voltar ao ajuste uniforme manual, desmarque os setores.
@@ -183,9 +186,9 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                   </select>
                 )}
               </Field>
-              <button type="button" className={primaryClass} onClick={() => apply(anchor)}>
+              <Button type="button" variant="primary" onClick={() => apply(anchor)}>
                 Ajustar horários no rascunho
-              </button>
+              </Button>
             </fieldset>
           ) : (
             <p className="text-sm">Pessoas sem horário fixo participam normalmente das folgas. A contagem por hora considera somente horários informados.</p>
@@ -210,9 +213,8 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                   </li>
                 ))}
               </ul>
-              <button
+              <Button
                 type="button"
-                className={buttonClass}
                 disabled={disabled || anchor === "departure"}
                 onClick={() => {
                   setAnchor("departure");
@@ -220,7 +222,7 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
                 }}
               >
                 Experimentar manter a saída
-              </button>
+              </Button>
             </div>
           )}
         </>

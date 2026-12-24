@@ -17,6 +17,8 @@ import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundar
 import { triggerDownload } from "../download-blob";
 import { readApiError } from "./pdf-client";
 import { usePdfRun } from "./use-pdf-run";
+import imagesStyles from "./styles/images-to-pdf.module.css";
+import shellStyles from "./styles/shell.module.css";
 
 type ImageItem = {
   id: string;
@@ -46,8 +48,14 @@ function SortableImage({ item, index, locked, onRemove }: { item: ImageItem; ind
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: locked });
 
   return (
-    <article ref={setNodeRef} className="pdf-image-card" data-dragging={isDragging} style={{ transform: CSS.Transform.toString(transform), transition }}>
-      <div className="pdf-image-card__toolbar">
+    <article
+      ref={setNodeRef}
+      className={imagesStyles.imageCard}
+      data-testid="pdf-image-card"
+      data-dragging={isDragging}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+    >
+      <div className={imagesStyles.imageCardToolbar}>
         <button type="button" disabled={locked} title="Mover imagem" {...attributes} {...listeners}>
           <GripVertical className="size-4" aria-hidden="true" />
         </button>
@@ -251,24 +259,24 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
   }
 
   return (
-    <div className="pdf-workspace">
-      <header className="pdf-workspace__header">
-        <div className="pdf-workspace__title">
-          <Link href="/pdf" className="pdf-icon-button" title="Voltar">
+    <div className={shellStyles.workspace} data-testid="pdf-workspace">
+      <header className={shellStyles.workspaceHeader}>
+        <div className={shellStyles.workspaceTitle}>
+          <Link href="/pdf" className={shellStyles.iconButton} title="Voltar">
             <ArrowLeft className="size-5" aria-hidden="true" />
             <span className="sr-only">Voltar às ferramentas</span>
           </Link>
           <div>
-            <p className="pdf-eyebrow">JPG para PDF</p>
+            <p className={shellStyles.eyebrow}>JPG para PDF</p>
             <h1>Monte um documento com suas imagens</h1>
           </div>
         </div>
       </header>
 
-      <section className="pdf-image-settings">
-        <div className="pdf-image-settings__group">
+      <section className={imagesStyles.imageSettings}>
+        <div className={imagesStyles.imageSettingsGroup}>
           <strong>Tamanho da página</strong>
-          <div className="pdf-segmented-control">
+          <div className={imagesStyles.segmentedControl}>
             <button
               type="button"
               data-active={pageSize === "A4"}
@@ -289,9 +297,9 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
             </button>
           </div>
         </div>
-        <div className="pdf-image-settings__group">
+        <div className={imagesStyles.imageSettingsGroup}>
           <strong>Resolução das imagens</strong>
-          <div className="pdf-segmented-control">
+          <div className={imagesStyles.segmentedControl}>
             <button
               type="button"
               data-active={imageMode === "PRESERVE"}
@@ -331,7 +339,8 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
 
       <div
         {...getRootProps({
-          className: "pdf-dropzone pdf-dropzone--large",
+          className: `${shellStyles.dropzone} ${shellStyles.dropzoneLarge}`,
+          "data-testid": "pdf-dropzone",
           "data-active": isDragActive,
         })}
       >
@@ -344,7 +353,7 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
       </div>
 
       {error ? (
-        <div className="pdf-alert pdf-alert--danger" role="alert">
+        <div className={`${shellStyles.alert} ${shellStyles.alertDanger}`} data-testid="pdf-alert" role="alert">
           {error}
           <button type="button" onClick={() => setError(null)} title="Fechar">
             <X className="size-4" aria-hidden="true" />
@@ -354,18 +363,18 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
 
       {items.length ? (
         <>
-          <div className="pdf-image-actions">
+          <div className={imagesStyles.imageActions}>
             <span>
               {items.length} página{items.length === 1 ? "" : "s"}
             </span>
-            <button type="button" className="pdf-primary-button" disabled={locked} onClick={createPdf}>
+            <button type="button" className={imagesStyles.primaryButton} disabled={locked} onClick={createPdf}>
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
               {busy ? "Criando PDF" : "Criar PDF"}
             </button>
           </div>
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={items.map(item => item.id)} strategy={rectSortingStrategy}>
-              <section className="pdf-image-grid">
+              <section className={imagesStyles.imageGrid}>
                 {items.map((item, index) => (
                   <SortableImage key={item.id} item={item} index={index} locked={locked} onRemove={removeItem} />
                 ))}
@@ -376,7 +385,7 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
       ) : null}
 
       {busy ? (
-        <section className="pdf-processing-panel" aria-live="polite">
+        <section className={shellStyles.processingPanel} data-testid="pdf-processing-panel" aria-live="polite">
           <div>
             <Loader2 className="size-5 animate-spin" aria-hidden="true" />
             <span>
@@ -384,7 +393,7 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
               <small>Mantenha esta página aberta até concluir.</small>
             </span>
           </div>
-          <div className="pdf-progress-track">
+          <div className={shellStyles.progressTrack}>
             <span style={{ width: `${progress}%` }} />
           </div>
           <b>{progress}%</b>
@@ -392,8 +401,8 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
       ) : null}
 
       {output && jobId ? (
-        <section className="pdf-output-panel">
-          <div className="pdf-output-panel__heading">
+        <section className={shellStyles.outputPanel} data-testid="pdf-output-panel">
+          <div className={shellStyles.outputPanelHeading}>
             <span>
               <Check className="size-5" aria-hidden="true" />
             </span>
@@ -402,7 +411,7 @@ function ImagesToPdfWorkspaceSession({ reportActivity }: { reportActivity: PdfWo
               <small>{output.originalName}</small>
             </div>
           </div>
-          <a href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className="pdf-secondary-button">
+          <a href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className={shellStyles.secondaryButton}>
             <Download className="size-4" aria-hidden="true" />
             Baixar novamente
           </a>

@@ -4,9 +4,12 @@ import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { buttonClass, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import { panelClass } from "../controls";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { requestWorkspaceJson } from "../workspace/workspace-client";
+import { Button } from "@/components/ui/button";
 
 export type RevisionEntry = {
   revision: number;
@@ -70,29 +73,29 @@ export function RevisionHistory({
         if (event.currentTarget.open) void load();
       }}
     >
-      <summary className={styles.disclosureTrigger}>Histórico de revisões (administrador)</summary>
-      <div className={styles.stackSmall}>
-        <p className={styles.muted}>
+      <summary className={disclosureStyles.disclosureTrigger}>Histórico de revisões (administrador)</summary>
+      <div className={layoutStyles.stackSmall}>
+        <p className={textStyles.muted}>
           Escolha uma revisão para voltar o rascunho até ela. Nada é apagado: a revisão atual fica guardada. Salvamentos automáticos próximos ficam agrupados em
           uma revisão.
         </p>
-        {workspace.status === "PUBLISHED" && <p className={styles.muted}>Reabra a publicação como rascunho para restaurar uma revisão.</p>}
-        {disabledReason && workspace.status === "DRAFT" && <p className={styles.muted}>{disabledReason}</p>}
+        {workspace.status === "PUBLISHED" && <p className={textStyles.muted}>Reabra a publicação como rascunho para restaurar uma revisão.</p>}
+        {disabledReason && workspace.status === "DRAFT" && <p className={textStyles.muted}>{disabledReason}</p>}
         {loading && <p role="status">Carregando histórico…</p>}
         {!loading && loadedFor && loadedFor !== key && (
-          <button type="button" className={buttonClass} onClick={() => void load()}>
+          <Button type="button" onClick={() => void load()}>
             Atualizar histórico
-          </button>
+          </Button>
         )}
         {error && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error}
           </p>
         )}
         {entries && loadedFor === key && (
-          <ol className={styles.stackSmall} aria-label="Revisões salvas">
+          <ol className={layoutStyles.stackSmall} aria-label="Revisões salvas">
             {entries.map(entry => (
-              <li key={entry.revision} className={styles.actions}>
+              <li key={entry.revision} className={layoutStyles.actions}>
                 <span>
                   <strong>Revisão {entry.revision}</strong> · {entry.action}
                   {entry.status === "PUBLISHED" ? " · publicada" : ""}
@@ -101,9 +104,9 @@ export function RevisionHistory({
                   {entry.current ? " · atual" : ""}
                 </span>
                 {!entry.current && workspace.status === "DRAFT" && (
-                  <button type="button" className={buttonClass} disabled={Boolean(disabledReason)} onClick={() => void restore(entry)}>
+                  <Button type="button" disabled={Boolean(disabledReason)} onClick={() => void restore(entry)}>
                     Restaurar<span className="sr-only"> revisão {entry.revision}</span>
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}

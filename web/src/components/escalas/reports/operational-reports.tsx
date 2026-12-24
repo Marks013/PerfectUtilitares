@@ -21,9 +21,14 @@ import {
 import { operationalReportContext } from "@/lib/escalas/reports/operational-report-context";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { downloadBlob } from "../../download-blob";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { Check, controlClass, Field, panelClass } from "../controls";
+import reportsStyles from "./reports.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
+import { Button } from "@/components/ui/button";
 
 const mapWithTimeline: readonly OperationalReportSection[] = [...OPERATIONAL_REPORT_PRESETS.map.sections, "presence"];
 const reportDateLabel = (day: string) => day.split("-").reverse().join("/");
@@ -196,61 +201,55 @@ export function OperationalReports({
   return (
     <section className={panelClass} aria-labelledby="operational-reports-title">
       <details>
-        <summary className={styles.reportSummary}>
-          <h4 id="operational-reports-title" className={styles.reportTitle}>
+        <summary className={reportsStyles.reportSummary}>
+          <h4 id="operational-reports-title" className={reportsStyles.reportTitle}>
             Relatórios e gráficos PDF
           </h4>
-          <span className={styles.muted}>Mapa de cobertura, planejamento mensal, conferir um dia e jornadas.</span>
+          <span className={textStyles.muted}>Mapa de cobertura, planejamento mensal, conferir um dia e jornadas.</span>
         </summary>
-        <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-          <p className={styles.muted}>
+        <div className={`${disclosureStyles.disclosureBody} ${layoutStyles.stackSmall}`}>
+          <p className={textStyles.muted}>
             Filial {input.branchCode} · {payroll ? "competência 21 a 20" : "mês"} {month || "não informado"} · revisão salva {workspace.revision}.
             {firstDate &&
               lastDate &&
               ` Dias disponíveis no relatório: ${reportDateLabel(firstDate)}${firstDate !== lastDate ? ` a ${reportDateLabel(lastDate)}` : ""}.`}
           </p>
           {!hasRoster && month && (
-            <p role="status" className={styles.muted}>
+            <p role="status" className={textStyles.muted}>
               Sem grade calculada: estão disponíveis apenas jornadas e variantes.
             </p>
           )}
           {!month && (
-            <p role="alert" className={styles.errorText}>
+            <p role="alert" className={textStyles.errorText}>
               Este planejamento não informa o mês visível. Atualize o planejamento antes de gerar o relatório.
             </p>
           )}
           {needsSync
             ? !(canUpdateTeam && workforceUpdateInWorkspace) && (
-                <p role="status" className={styles.muted}>
+                <p role="status" className={textStyles.muted}>
                   {canUpdateTeam ? <a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar relatórios.</a> : WORKFORCE_UPDATE_REQUIRES_ACCESS}
                 </p>
               )
             : blockedReason && (
-                <p role="status" className={styles.muted}>
+                <p role="status" className={textStyles.muted}>
                   {blockedReason}
                 </p>
               )}
-          <fieldset disabled={disabled || needsSync || stage === "processing"} className={styles.stackSmall}>
-            <fieldset className={styles.reportChoices}>
+          <fieldset disabled={disabled || needsSync || stage === "processing"} className={layoutStyles.stackSmall}>
+            <fieldset className={reportsStyles.reportChoices}>
               <legend className="sr-only">Modelos de relatório</legend>
               {(Object.keys(OPERATIONAL_REPORT_PRESETS) as (keyof typeof OPERATIONAL_REPORT_PRESETS)[])
                 .filter(key => OPERATIONAL_REPORT_PRESETS[key].sections.every(section => available.includes(section)))
                 .map(key => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={buttonClass}
-                    aria-pressed={chosenPreset === OPERATIONAL_REPORT_PRESETS[key]}
-                    onClick={() => preset(key)}
-                  >
+                  <Button key={key} type="button" aria-pressed={chosenPreset === OPERATIONAL_REPORT_PRESETS[key]} onClick={() => preset(key)}>
                     {OPERATIONAL_REPORT_PRESETS[key].label}
-                  </button>
+                  </Button>
                 ))}
             </fieldset>
             <div>
-              <h5 className={chosenPreset ? "sr-only" : styles.reportTitle}>{chosenPreset?.label ?? "Relatório personalizado"}</h5>
+              <h5 className={chosenPreset ? "sr-only" : reportsStyles.reportTitle}>{chosenPreset?.label ?? "Relatório personalizado"}</h5>
               {isMap && (
-                <p className={styles.muted}>
+                <p className={textStyles.muted}>
                   Períodos de trabalho, pausas, picos e faixas frágeis do dia. Pausa não conta como presença. Mínimo cadastrado e referência estimada aparecem
                   separados.
                 </p>
@@ -281,15 +280,15 @@ export function OperationalReports({
               </Field>
             )}
             {isMap && sectors.length > 0 && (
-              <fieldset className={styles.stackSmall} aria-describedby={`${mapSectorId}-hint`}>
+              <fieldset className={layoutStyles.stackSmall} aria-describedby={`${mapSectorId}-hint`}>
                 <legend>Setores do mapa</legend>
-                <p id={`${mapSectorId}-hint`} className={styles.muted}>
+                <p id={`${mapSectorId}-hint`} className={textStyles.muted}>
                   Cada setor começa em uma nova página do mesmo PDF.
                 </p>
-                <div className={styles.actions}>
-                  <label className={styles.check}>
+                <div className={layoutStyles.actions}>
+                  <label className={formStyles.check}>
                     <input
-                      className={styles.checkInput}
+                      className={formStyles.checkInput}
                       type="radio"
                       name={mapSectorId}
                       checked={mapSectors === null}
@@ -297,9 +296,9 @@ export function OperationalReports({
                     />{" "}
                     Todos os setores
                   </label>
-                  <label className={styles.check}>
+                  <label className={formStyles.check}>
                     <input
-                      className={styles.checkInput}
+                      className={formStyles.checkInput}
                       type="radio"
                       name={mapSectorId}
                       checked={mapSectors !== null}
@@ -310,7 +309,7 @@ export function OperationalReports({
                 </div>
                 {mapSectors !== null && (
                   <>
-                    <div className={styles.actions}>
+                    <div className={layoutStyles.actions}>
                       {sectors.map(sector => (
                         <Check
                           key={sector}
@@ -323,7 +322,7 @@ export function OperationalReports({
                         />
                       ))}
                     </div>
-                    <p role="status" className={styles.muted}>
+                    <p role="status" className={textStyles.muted}>
                       {!selectedMapSectors.length
                         ? "Marque ao menos um setor."
                         : selectedMapSectors.length === 1
@@ -341,10 +340,10 @@ export function OperationalReports({
                 onChange={enabled => toggleSection("presence", enabled)}
               />
             )}
-            <details className={styles.disclosure}>
-              <summary className={styles.disclosureTrigger}>Escolher seções do PDF</summary>
-              <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-                <fieldset className={styles.reportSections}>
+            <details className={disclosureStyles.disclosure}>
+              <summary className={disclosureStyles.disclosureTrigger}>Escolher seções do PDF</summary>
+              <div className={`${disclosureStyles.disclosureBody} ${layoutStyles.stackSmall}`}>
+                <fieldset className={reportsStyles.reportSections}>
                   <legend>Seções do PDF</legend>
                   {available
                     .filter(section => !isMap || section !== "presence")
@@ -360,18 +359,18 @@ export function OperationalReports({
               </div>
             </details>
             {!isMap && sectors.length > 0 && (
-              <details className={styles.disclosure}>
-                <summary className={styles.disclosureTrigger}>
+              <details className={disclosureStyles.disclosure}>
+                <summary className={disclosureStyles.disclosureTrigger}>
                   Filtrar setores
                   {selectedValidSectors.length ? ` (${selectedValidSectors.length} selecionado${selectedValidSectors.length === 1 ? "" : "s"})` : " (opcional)"}
                 </summary>
-                <fieldset className={`${styles.disclosureBody} ${styles.stackSmall}`}>
+                <fieldset className={`${disclosureStyles.disclosureBody} ${layoutStyles.stackSmall}`}>
                   <legend className="sr-only">Setores do relatório</legend>
-                  <p className={styles.muted}>Sem seleção, inclui todos os setores.</p>
+                  <p className={textStyles.muted}>Sem seleção, inclui todos os setores.</p>
                   {sectors.map(sector => (
-                    <label key={sector} className={styles.check}>
+                    <label key={sector} className={formStyles.check}>
                       <input
-                        className={styles.checkInput}
+                        className={formStyles.checkInput}
                         type="checkbox"
                         checked={selectedValidSectors.includes(sector)}
                         onChange={event => {
@@ -385,23 +384,23 @@ export function OperationalReports({
                 </fieldset>
               </details>
             )}
-            <p id={sectionStatusId} role="status" className={selected.length ? styles.muted : styles.errorText}>
+            <p id={sectionStatusId} role="status" className={selected.length ? textStyles.muted : textStyles.errorText}>
               {sectionStatus}
             </p>
-            <div className={styles.actions}>
-              <button
+            <div className={layoutStyles.actions}>
+              <Button
                 type="button"
-                className={primaryClass}
+                variant="primary"
                 disabled={!month || !selected.length || (usesDate && !selectedDate) || mapSectorsMissing}
                 onClick={download}
                 aria-describedby={sectionStatusId}
               >
                 {isMap ? "Gerar PDF do mapa" : "Gerar PDF operacional"}
-              </button>
+              </Button>
             </div>
           </fieldset>
           {stage !== "ready" && (
-            <p role={stage === "error" ? "alert" : "status"} className={stage === "error" || stage === "warning" ? styles.errorText : styles.muted}>
+            <p role={stage === "error" ? "alert" : "status"} className={stage === "error" || stage === "warning" ? textStyles.errorText : textStyles.muted}>
               <strong>{labels[stage]}.</strong> {message}
             </p>
           )}

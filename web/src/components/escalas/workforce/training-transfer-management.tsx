@@ -2,8 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { controlClass, Field } from "../controls";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import {
   cancelTrainingTransfer,
   lookupTrainingTransfer,
@@ -16,6 +18,7 @@ import {
   type TrainingTransferPreview,
 } from "./workforce-training-preview-client";
 import { startTrainingRequest, TrainingCancellationActions, TrainingPreviewSummary, type WorkforceTrainingStatus } from "./workforce-training-preview";
+import { Button } from "@/components/ui/button";
 
 type Mode = "shift" | "rest";
 type Phase = "lookup" | "preview" | "update" | "cancel";
@@ -177,40 +180,32 @@ export function TrainingTransferManagement({
   }
 
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       {!details && (
-        <button
-          className={buttonClass}
-          type="button"
-          ref={opener}
-          aria-expanded={false}
-          aria-label={`Gerenciar treinamento de ${employeeName}`}
-          disabled={blocked}
-          onClick={open}
-        >
+        <Button type="button" ref={opener} aria-expanded={false} aria-label={`Gerenciar treinamento de ${employeeName}`} disabled={blocked} onClick={open}>
           Gerenciar realocação
-        </button>
+        </Button>
       )}
       {(busy === "lookup" || busy === "preview") && <p role="status">{busy === "lookup" ? "Carregando a realocação…" : "Conferindo as alterações…"}</p>}
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
       {notice && !onStatus && <p role="status">{notice}</p>}
       {details && (
-        <section className={styles.stackSmall} aria-labelledby={panelId} aria-busy={Boolean(busy)}>
-          <h5 className={styles.fieldLabel} id={panelId} ref={heading} tabIndex={-1}>
+        <section className={layoutStyles.stackSmall} aria-labelledby={panelId} aria-busy={Boolean(busy)}>
+          <h5 className={formStyles.fieldLabel} id={panelId} ref={heading} tabIndex={-1}>
             Gerenciar realocação de {employeeName}
           </h5>
           <TrainingPreviewSummary preview={details} />
           {needsReload && (
-            <button type="button" className={buttonClass} disabled={blocked} onClick={open}>
+            <Button type="button" disabled={blocked} onClick={open}>
               Consultar a realocação novamente
-            </button>
+            </Button>
           )}
           {!needsReload && !details.conflicts.length && !confirmCancel && canEdit && (
-            <form className={styles.stackSmall} onSubmit={handleSubmit(preview)}>
+            <form className={layoutStyles.stackSmall} onSubmit={handleSubmit(preview)}>
               <Field label="O que deseja ajustar?">
                 {id => (
                   <select
@@ -300,15 +295,15 @@ export function TrainingTransferManagement({
                   </select>
                 )}
               </Field>
-              <button type="submit" className={buttonClass} disabled={blocked || !changes.length}>
+              <Button type="submit" disabled={blocked || !changes.length}>
                 Conferir alterações
-              </button>
+              </Button>
             </form>
           )}
           {!needsReload && !details.conflicts.length && !canEdit && <p>Não há horários ou trocas de folga disponíveis nesta realocação.</p>}
           {reviewed && (
-            <section className={styles.stackSmall} aria-label="Conferência das alterações">
-              <h5 ref={reviewHeading} tabIndex={-1} className={styles.fieldLabel}>
+            <section className={layoutStyles.stackSmall} aria-label="Conferência das alterações">
+              <h5 ref={reviewHeading} tabIndex={-1} className={formStyles.fieldLabel}>
                 Conferência das alterações
               </h5>
               <ul className="list-disc pl-5">
@@ -325,9 +320,9 @@ export function TrainingTransferManagement({
               {!reviewed.preview.conflicts.length && reviewed.preview.updateToken && (
                 <>
                   <p>Ao confirmar, os rascunhos da origem e do destino serão atualizados juntos. Nenhuma escala será publicada.</p>
-                  <button type="button" className={primaryClass} disabled={blocked} onClick={apply}>
+                  <Button type="button" variant="primary" disabled={blocked} onClick={apply}>
                     Confirmar alterações
-                  </button>
+                  </Button>
                 </>
               )}
             </section>
@@ -344,9 +339,9 @@ export function TrainingTransferManagement({
               disabled={blocked}
             />
           )}
-          <button type="button" className={buttonClass} disabled={blocked} onClick={close}>
+          <Button type="button" disabled={blocked} onClick={close}>
             Fechar gestão de realocação
-          </button>
+          </Button>
         </section>
       )}
     </div>

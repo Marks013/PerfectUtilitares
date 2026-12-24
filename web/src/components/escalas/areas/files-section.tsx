@@ -4,7 +4,8 @@ import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { FilesArea, type FilesTab } from "../reports/files-area";
 import filesStyles from "../reports/files-area.module.css";
 import { hasHourReferences } from "../rules/generation-mode-option";
@@ -68,11 +69,11 @@ export function FilesSection(props: {
       hidden={area !== "files"}
       inert={area !== "files"}
       id="escala-area-files"
-      className={`${styles.stackSmall} ${filesStyles.section}`}
+      className={`${layoutStyles.stackSmall} ${filesStyles.section}`}
       aria-labelledby="escala-files-title"
     >
       <AreaContent active={area === "files"}>
-        <h2 id="escala-files-title" className={styles.sectionTitle}>
+        <h2 id="escala-files-title" className={textStyles.sectionTitle}>
           Arquivos da escala
         </h2>
         <FilesArea
@@ -102,8 +103,8 @@ export function FilesSection(props: {
                 />
               )}
               {(can("export.schedule.pdf") || (!approvalRevoked && (canReadReports || can("export.schedule.xlsx")))) && (
-                <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
-                  <h3 id="escala-reports-title" className={styles.sectionTitle}>
+                <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={layoutStyles.stackSmall}>
+                  <h3 id="escala-reports-title" className={textStyles.sectionTitle}>
                     Relatórios
                   </h3>
                   <div className={filesStyles.reports}>

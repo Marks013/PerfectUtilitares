@@ -1,0 +1,185 @@
+/* Botões, campos e avisos compartilhados da Jornada. */
+
+.historyTitle,
+.primaryButton,
+.secondaryButton,
+.dangerButton,
+.ghostButton {
+  display: flex;
+  align-items: center;
+}
+
+.historyTitle h2 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: 1rem;
+  font-weight: 850;
+}
+
+.field {
+  display: grid;
+  gap: 0.45rem;
+  color: var(--app-fg);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.compactInput {
+  width: 100%;
+  border: 1px solid color-mix(in srgb, var(--app-fg) 13%, transparent);
+  background: color-mix(in srgb, var(--app-input) 86%, transparent);
+  color: var(--app-fg);
+  outline: none;
+  transition:
+  border-color 180ms ease,
+  box-shadow 180ms ease,
+  background-color 180ms ease;
+}
+
+.compactInput {
+  min-height: 2.55rem;
+  border-radius: 0.85rem;
+  padding: 0.65rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+.compactInput:focus {
+  border-color: color-mix(in srgb, var(--app-teal) 68%, var(--app-border));
+  background: var(--app-input);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--app-teal) 16%, transparent);
+}
+
+.primaryButton,
+.secondaryButton,
+.dangerButton,
+.ghostButton {
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.95rem;
+  font-weight: 850;
+  transition:
+  border-color 180ms ease,
+  background-color 180ms ease,
+  transform 180ms ease;
+}
+
+.primaryButton {
+  min-height: var(--app-control-height);
+  border: 1px solid transparent;
+  border-radius: var(--app-control-radius);
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+  font-size: 0.95rem;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--app-action-blue-hover);
+}
+
+.secondaryButton,
+.dangerButton,
+.ghostButton {
+  border: 1px solid color-mix(in srgb, var(--app-fg) 14%, transparent);
+  background: color-mix(in srgb, var(--app-card) 66%, transparent);
+  color: var(--app-fg);
+}
+
+.secondaryButton {
+  min-height: 2.85rem;
+  padding: 0 1rem;
+}
+
+.dangerButton {
+  min-height: 2.85rem;
+  border-color: color-mix(in srgb, var(--app-danger) 46%, transparent);
+  background: color-mix(in srgb, var(--app-danger-soft) 72%, transparent);
+  color: var(--app-danger);
+  min-width: 12rem;
+  padding: 0 1rem;
+  white-space: nowrap;
+}
+
+.secondaryButton svg,
+.dangerButton svg,
+.ghostButton svg {
+  flex: 0 0 auto;
+}
+
+.ghostButton {
+  min-height: 2.35rem;
+  padding: 0 0.85rem;
+  font-size: 0.78rem;
+}
+
+.secondaryButton:hover:not(:disabled),
+.dangerButton:hover:not(:disabled),
+.ghostButton:hover:not(:disabled) {
+  border-color: var(--app-border-strong);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.dangerButton:disabled,
+.ghostButton:disabled {
+  opacity: 0.55;
+  transform: none;
+}
+
+.status {
+  border: 1px solid color-mix(in srgb, var(--app-fg) 13%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--app-surface) 72%, transparent);
+  color: var(--app-muted);
+  padding: 0.48rem 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.statusValid {
+  border-color: color-mix(in srgb, var(--app-lime) 46%, transparent);
+  color: var(--app-lime);
+}
+
+.statusInvalid {
+  border-color: color-mix(in srgb, var(--app-danger) 48%, transparent);
+  color: var(--app-danger);
+}
+
+.alert {
+  border-radius: 1rem;
+  padding: 0.85rem 1rem;
+  font-size: 0.9rem;
+}
+
+.alertDanger {
+  border: 1px solid var(--app-danger-border);
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
+}
+
+.alertSuccess {
+  border: 1px solid var(--app-success-border);
+  background: var(--app-success-soft);
+  color: var(--app-lime);
+}
+
+.alert a {
+  color: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.18rem;
+}
+
+.historyTitle {
+  gap: 0.5rem;
+}
+
+@media (max-width: 540px) {
+  .secondaryButton,
+  .dangerButton,
+  .ghostButton {
+    width: 100%;
+  }
+}

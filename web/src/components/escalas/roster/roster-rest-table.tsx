@@ -8,7 +8,8 @@ import { rosterCellColors } from "@/lib/escalas/presentation/roster-colors";
 import type { manualCalendarProtection } from "@/lib/escalas/roster/manual-roster-edit";
 import { assignmentPresentation, type buildEscalaSchedule, type escalaShiftCodes } from "@/lib/escalas/presentation/presentation";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";
-import styles from "../escalas.module.css";
+import tableStyles from "./roster-table.module.css";
+import textStyles from "../styles/text.module.css";
 import { clock, displayDate, WEEKDAYS } from "../workspace/workspace-model";
 import { canSelectRosterBulkDay } from "./roster-bulk-model";
 import { RosterClockSummary } from "./roster-clock-summary";
@@ -71,24 +72,24 @@ export function RosterRestTable({
   let lastSector = "";
   return (
     <>
-      <h3 className={styles.sectionTitle}>Escala de folgas</h3>
-      <p className={styles.muted}>Na grade, use as setas para mudar de dia ou pessoa e Enter para abrir o dia.</p>
+      <h3 className={textStyles.sectionTitle}>Escala de folgas</h3>
+      <p className={textStyles.muted}>Na grade, use as setas para mudar de dia ou pessoa e Enter para abrir o dia.</p>
       <section
         ref={calendar.ref}
-        className={styles.rosterScroll}
+        className={tableStyles.rosterScroll}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: The monthly table must remain keyboard-scrollable in read-only mode.
         tabIndex={0}
         aria-label="Grade mensal da equipe, com rolagem horizontal e vertical"
       >
-        <table className={styles.rosterTable}>
+        <table className={`${tableStyles.rosterTable} ui-roster-table`}>
           <caption className="sr-only">Filial {input.branchCode}. Período exibido. Legenda da grade abaixo da tabela.</caption>
-          <thead className={styles.tableHead}>
-            <tr className={styles.headerRow}>
-              <th scope="col" className={styles.nameHeading}>
+          <thead className={tableStyles.tableHead}>
+            <tr className={tableStyles.headerRow}>
+              <th scope="col" className={tableStyles.nameHeading}>
                 Colaborador
               </th>
               {restDates.map(date => (
-                <th key={date} scope="col" className={styles.dayHeading} data-sunday={dayOfWeek(date) === 6}>
+                <th key={date} scope="col" className={tableStyles.dayHeading} data-sunday={dayOfWeek(date) === 6}>
                   <span className="block">{date.slice(8)}</span>
                   <span className="block text-xs font-normal">{WEEKDAYS[dayOfWeek(date)]}</span>
                   {holidayLabel(input, date) && (
@@ -113,18 +114,18 @@ export function RosterRestTable({
                 ...(heading
                   ? [
                       <tr key={`sector-${employee.sector}`}>
-                        <th scope="rowgroup" colSpan={restDates.length + 1} className={styles.sectorHeading}>
-                          <span className={styles.sectorName}>{employee.sector || "Sem setor informado"}</span>
+                        <th scope="rowgroup" colSpan={restDates.length + 1} className={tableStyles.sectorHeading}>
+                          <span className={tableStyles.sectorName}>{employee.sector || "Sem setor informado"}</span>
                         </th>
                       </tr>,
                     ]
                   : []),
                 <tr key={employee.id}>
-                  <th scope="row" className={styles.nameCell}>
-                    <span className={styles.personIdentity} title={employee.name}>
+                  <th scope="row" className={tableStyles.nameCell}>
+                    <span className={tableStyles.personIdentity} title={employee.name}>
                       {employee.registration} - {employee.name}
                     </span>
-                    <details className={styles.rosterFacts}>
+                    <details className={tableStyles.rosterFacts}>
                       <summary aria-label={`Horários e opções de ${employee.name}`}>Horários e opções</summary>
                       <strong className="block whitespace-normal">{employee.name}</strong>
                       <span className="block text-xs font-normal text-app-muted">{employee.role}</span>
@@ -167,7 +168,7 @@ export function RosterRestTable({
                       {canConsultVacation && (
                         <button
                           type="button"
-                          className={styles.vacationAction}
+                          className={tableStyles.vacationAction}
                           aria-haspopup="dialog"
                           aria-label={`Consultar início de férias de ${employee.name}`}
                           onClick={event => {
@@ -185,8 +186,8 @@ export function RosterRestTable({
                     const training = trainingDays.get(`${employee.id}:${date}`);
                     if (training && (training.day.kind === "WORK" || training.day.kind === "DUTY"))
                       return (
-                        <td key={date} className={styles.dayCell}>
-                          <span className={styles.inactiveCell} title={`Treinamento na filial ${training.branchCode} · ${training.day.clockLabel ?? ""}`}>
+                        <td key={date} className={tableStyles.dayCell}>
+                          <span className={tableStyles.inactiveCell} title={`Treinamento na filial ${training.branchCode} · ${training.day.clockLabel ?? ""}`}>
                             <span aria-hidden="true">TR</span>
                             <span className="sr-only">
                               {employee.name}, {displayDate(date)}: treinamento na filial {training.branchCode}.
@@ -237,9 +238,9 @@ export function RosterRestTable({
                     const displayedDescription = holiday && !approvedHolidayRest ? "feriado fechado" : description;
                     const colors = rosterCellColors(holiday && !approvedHolidayRest ? "FE" : label.code, approvedHolidayRest);
                     return (
-                      <td key={date} className={styles.dayCell}>
+                      <td key={date} className={tableStyles.dayCell}>
                         {employee.planningEnabled === false || inactive || training || (assignment?.kind === "HOLIDAY" && !holiday && !holidayRest) ? (
-                          <span className={styles.inactiveCell} style={colors} title={label.description}>
+                          <span className={tableStyles.inactiveCell} style={colors} title={label.description}>
                             <span aria-hidden="true">{code}</span>
                             <span className="sr-only">
                               {employee.name}, {displayDate(date)}: {label.description}
@@ -257,7 +258,7 @@ export function RosterRestTable({
                               if (bulk) toggleBulkDay(employee, date, assignment);
                               else openEditor({ employeeId: employee.id, date }, event.currentTarget);
                             }}
-                            className={styles.cellButton}
+                            className={tableStyles.cellButton}
                             style={colors}
                             data-kind={assignment?.kind ?? "PENDING"}
                             data-code={holiday ? displayedCode : label.code}

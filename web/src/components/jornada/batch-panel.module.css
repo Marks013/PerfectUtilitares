@@ -1,0 +1,213 @@
+/* Validação em lote. */
+
+.batchPanel {
+  min-width: 0;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-md);
+  background: var(--app-card);
+}
+
+.batchSummary,
+.toggle,
+.batchRepeated {
+  display: flex;
+  align-items: center;
+}
+
+.toggle {
+  gap: 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--app-surface) 72%, transparent);
+  padding: 0.8rem;
+  color: var(--app-fg);
+}
+
+.toggle input {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  border-radius: 0.3rem;
+}
+
+.toggle span {
+  display: grid;
+  gap: 0.12rem;
+}
+
+.toggle strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.88rem;
+}
+
+.toggle small {
+  color: var(--app-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.batchPanel {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 2.2vw, 1.4rem);
+}
+
+.batchPanel:not([open]) {
+  gap: 0;
+  padding: 0.95rem clamp(1rem, 2.2vw, 1.25rem);
+}
+
+.batchSummary {
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.batchSummary::-webkit-details-marker {
+  display: none;
+}
+
+.batchSummary p {
+  margin: 0.2rem 0 0;
+  color: var(--app-muted);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.batchPanel[open] .batchSummary {
+  padding-bottom: 0.2rem;
+}
+
+.batchSummary .summaryStatus::after {
+  content: " abrir";
+  color: var(--app-subtle);
+  font-weight: 800;
+}
+
+.batchPanel[open] .batchSummary .summaryStatus::after {
+  content: " aberto";
+}
+
+.batchGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(18rem, 1.05fr);
+  gap: 1rem;
+}
+
+.batchImport,
+.batchHelp,
+.batchOptions,
+.batchResults {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.batchInstructions p {
+  margin: 0.85rem 0 0;
+  color: var(--app-fg);
+  font-size: 0.95rem;
+  font-weight: 850;
+  line-height: 1.35;
+}
+
+.batchInstructions ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.7rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--app-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.batchStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.batchStats div {
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--app-surface) 74%, transparent);
+  padding: 0.8rem;
+}
+
+.batchStats dt {
+  color: var(--app-subtle);
+  font-size: 0.68rem;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.batchStats dd {
+  margin: 0.2rem 0 0;
+  color: var(--app-fg);
+  font-size: 1.45rem;
+  font-weight: 950;
+}
+
+.batchTableWrap {
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
+  border-radius: 1rem;
+}
+
+.batchTable {
+  width: 100%;
+  min-width: 46rem;
+  border-collapse: collapse;
+  color: var(--app-fg);
+  font-size: 0.84rem;
+}
+
+.batchTable th,
+.batchTable td {
+  border-bottom: 1px solid color-mix(in srgb, var(--app-fg) 9%, transparent);
+  padding: 0.7rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.batchTable th {
+  background: color-mix(in srgb, var(--app-surface-strong) 78%, transparent);
+  color: var(--app-muted);
+  font-size: 0.7rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.batchTable tr:last-child td {
+  border-bottom: 0;
+}
+
+.batchRepeated {
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.batchRepeated span,
+.batchRepeated strong {
+  border: 1px solid color-mix(in srgb, var(--app-teal) 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--app-teal) 10%, transparent);
+  color: var(--app-fg);
+  padding: 0.4rem 0.62rem;
+  font-size: 0.74rem;
+  font-weight: 850;
+}
+
+.batchRepeated strong {
+  border-color: color-mix(in srgb, var(--app-lime) 35%, transparent);
+  background: color-mix(in srgb, var(--app-lime) 12%, transparent);
+}
+
+@media (max-width: 760px) {
+  .batchGrid,
+  .batchStats {
+    grid-template-columns: 1fr;
+  }
+}

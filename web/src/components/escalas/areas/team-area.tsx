@@ -5,11 +5,12 @@ import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas
 import { AbsenceImport } from "../absences/absence-import";
 import { AbsencesSyncPanel } from "../absences/absences-sync-panel";
 import { ApprovedEmployeeForm } from "../review/approved-forms";
-import { primaryClass } from "../controls";
 import { ImportEmployees } from "../rules/coverage-import";
 import { Employees } from "../team/employees";
 import { TeamEmployees } from "../team/employees-with-base";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { ManualAbsences } from "../absences/manual-absences";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 import type { ReviewTarget } from "../review/validation-guidance";
@@ -17,6 +18,7 @@ import { AreaContent } from "../shared/view-activity";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { pruneMixed42Sectors } from "../workspace/workspace-model";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function TeamArea(props: {
   model: EscalasModel;
@@ -71,13 +73,13 @@ export function TeamArea(props: {
     resolve,
   } = props;
   return (
-    <section hidden={area !== "team"} inert={area !== "team"} id="escala-area-team" aria-labelledby="escala-team-title" className={styles.stackSmall}>
+    <section hidden={area !== "team"} inert={area !== "team"} id="escala-area-team" aria-labelledby="escala-team-title" className={layoutStyles.stackSmall}>
       <AreaContent active={area === "team"}>
         <div id="escala-team" tabIndex={-1}>
-          <h2 id="escala-team-title" className={styles.sectionTitle}>
+          <h2 id="escala-team-title" className={textStyles.sectionTitle}>
             Equipe da filial
           </h2>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {included
               ? `${included} ${included === 1 ? "colaborador incluído" : "colaboradores incluídos"}. Confira os dados antes de montar a escala.`
               : emptyTeamHelp}
@@ -85,9 +87,9 @@ export function TeamArea(props: {
         </div>
         {!input.employees.length && importButton}
         {importTeam && !globalTeam && workspace.status === "DRAFT" && (
-          <details className={styles.disclosure} open={(!canImportCompany && !included) || undefined}>
-            <summary className={styles.disclosureTrigger}>Substituir arquivos apenas deste rascunho</summary>
-            <div className={styles.stackSmall}>
+          <details className={disclosureStyles.disclosure} open={(!canImportCompany && !included) || undefined}>
+            <summary className={disclosureStyles.disclosureTrigger}>Substituir arquivos apenas deste rascunho</summary>
+            <div className={layoutStyles.stackSmall}>
               <ImportEmployees
                 workspace={workspace}
                 disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)}
@@ -122,10 +124,10 @@ export function TeamArea(props: {
             />
           )}
         {input.employees.length > 0 && (
-          <div id="escala-team-restrictions" className={styles.stackSmall}>
+          <div id="escala-team-restrictions" className={layoutStyles.stackSmall}>
             <div id="escala-team-review" tabIndex={-1} className="scroll-mt-24 rounded-md p-2 focus:outline-2 focus:outline-app-action-blue">
               {reviewContext?.target === "team" && (
-                <p className={styles.muted}>
+                <p className={textStyles.muted}>
                   Confira as folgas fixas e os horários permitidos do colaborador indicado. Dias bloqueados e ausências aparecem na área Escala. Nada será
                   alterado apenas por abrir esta conferência.
                 </p>
@@ -168,10 +170,10 @@ export function TeamArea(props: {
           <ApprovedEmployeeForm key={workspace.id} workspace={workspace} disabled={!editTeam || Boolean(model.generated)} add={model.addEmployee} />
         )}
         {included > 0 && (
-          <div className={styles.inlineActions}>
-            <button type="button" className={primaryClass} onClick={() => resolve("generate")}>
+          <div className={layoutStyles.inlineActions}>
+            <Button type="button" variant="primary" onClick={() => resolve("generate")}>
               Continuar para montar escala
-            </button>
+            </Button>
           </div>
         )}
       </AreaContent>

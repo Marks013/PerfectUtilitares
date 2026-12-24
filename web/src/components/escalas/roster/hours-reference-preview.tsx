@@ -7,7 +7,8 @@ import { sortEmployees } from "@/lib/escalas/presentation/order";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { panelClass } from "../controls";
 import { savedEmployeeClocks, SavedEmployeeClocks } from "../team/saved-employee-clocks";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import textStyles from "../styles/text.module.css";
 
 function savedClockGroups(input: EscalaInput) {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -47,10 +48,10 @@ export function HoursReferencePreview({ input }: { input: EscalaInput }) {
   const groups = useMemo(() => savedClockGroups(input), [input]);
   return (
     <section className={panelClass} aria-labelledby="escala-hour-references-title">
-      <h2 id="escala-hour-references-title" className={styles.sectionTitle}>
+      <h2 id="escala-hour-references-title" className={textStyles.sectionTitle}>
         {HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}
       </h2>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Nas datas de vigência, o horário salvo vale se houver trabalho. Nenhum dia de trabalho ou folga foi criado. A cobertura diária depende da grade.
       </p>
       <ul className="space-y-3">
@@ -67,7 +68,7 @@ export function HoursReferencePreview({ input }: { input: EscalaInput }) {
             {group.status && <p>{group.status}</p>}
             <SavedEmployeeClocks {...group.clocks} />
             <details>
-              <summary className={styles.disclosureTrigger}>{group.people.length} colaborador(es)</summary>
+              <summary className={disclosureStyles.disclosureTrigger}>{group.people.length} colaborador(es)</summary>
               <ul>
                 {group.people.map(person => (
                   <li key={person.id}>

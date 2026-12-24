@@ -6,6 +6,7 @@ import { getFormErrorMessages, makeSlug } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 import { dangerNotice } from "@/components/ui/classes";
+import { LabelField } from "@/components/ui/field";
 
 export function ManagedTenantsForm({ model }: { model: Pick<UsersManagerState, "submitTenant" | "tenantForm" | "tenantMutation" | "tenants"> }) {
   const { submitTenant, tenantForm, tenantMutation, tenants } = model;
@@ -16,8 +17,7 @@ export function ManagedTenantsForm({ model }: { model: Pick<UsersManagerState, "
         <h2 className="text-base font-semibold app-text">Empresas</h2>
       </div>
       <form onSubmit={submitTenant} className="mt-4 space-y-3">
-        <label className="block text-sm font-medium app-text">
-          Nome
+        <LabelField label="Nome">
           <input
             {...tenantForm.register("name", {
               onBlur: event => {
@@ -30,11 +30,10 @@ export function ManagedTenantsForm({ model }: { model: Pick<UsersManagerState, "
             })}
             className={styles.control}
           />
-        </label>
-        <label className="block text-sm font-medium app-text">
-          Apelido curto
+        </LabelField>
+        <LabelField label="Apelido curto">
           <input {...tenantForm.register("slug")} className={styles.control} />
-        </label>
+        </LabelField>
         {getFormErrorMessages(tenantForm.formState.errors).length ? (
           <div role="alert" className={dangerNotice}>
             <p className="font-medium">Revise os dados da empresa:</p>

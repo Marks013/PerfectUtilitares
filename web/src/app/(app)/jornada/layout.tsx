@@ -1,9 +1,7 @@
-import "@/app/styles/jornada-core.css";
-import "@/app/styles/jornada-history.css";
-import "@/app/styles/jornada-responsive.css";
 import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { JornadaNavTabs } from "@/components/app-jornada-nav";
+import layoutStyles from "../../../components/jornada/layout.module.css";
 
 export default async function JornadaLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -11,8 +9,8 @@ export default async function JornadaLayout({ children }: { children: React.Reac
 
   return (
     <Providers>
-      <div className="jornada-module">
-        <header className="jornada-module-heading">
+      <div className={layoutStyles.module}>
+        <header className={layoutStyles.moduleHeading}>
           <strong>Jornada</strong>
           {isAdmin ? <span>Administrador</span> : null}
         </header>
@@ -26,7 +24,7 @@ export default async function JornadaLayout({ children }: { children: React.Reac
             ]}
           />
         )}
-        <div className="jornada-module-page">{children}</div>
+        <div className={layoutStyles.modulePage}>{children}</div>
       </div>
     </Providers>
   );

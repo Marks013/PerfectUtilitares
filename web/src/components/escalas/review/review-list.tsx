@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { indexEmployees, searchEmployees } from "../team/employee-search";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import type { EscalaRecoveryContext } from "../workspace/recovery-navigation";
 import { copyToClipboard } from "./review-clipboard";
 import { datesText, groupReviewRows, listTable, listText, type ReviewGrouping, type ReviewRow, rowContext, rowText } from "./review-model";
 import type { ReviewTarget } from "./validation-guidance";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import local from "./review-list.module.css";
+import { Button } from "@/components/ui/button";
 
 export type ResolveReview = (target: ReviewTarget, context?: EscalaRecoveryContext) => void;
 type Actions = {
@@ -27,27 +29,27 @@ function RowActions({ row, onResolve, onOpenRoster, onCopy }: Actions & { row: R
   const who = person ? ` · ${person.name}` : "";
   return (
     <div className={local.rowActions}>
-      <button type="button" className={buttonClass} onClick={() => onCopy(rowText(row), "Linha copiada.")}>
+      <Button type="button" onClick={() => onCopy(rowText(row), "Linha copiada.")}>
         Copiar
         <span className="sr-only">
           {who} · {problem.title}
         </span>
-      </button>
+      </Button>
       {person?.onRoster && onOpenRoster && (
-        <button type="button" className={buttonClass} onClick={() => onOpenRoster("roster", rowContext(row))}>
+        <Button type="button" onClick={() => onOpenRoster("roster", rowContext(row))}>
           Abrir na grade<span className="sr-only">{who}</span>
-        </button>
+        </Button>
       )}
       {person && problem.target === "team" && onResolve && (
-        <button type="button" className={buttonClass} onClick={() => onResolve("team", rowContext(row))}>
+        <Button type="button" onClick={() => onResolve("team", rowContext(row))}>
           {problem.action}
           <span className="sr-only">{who}</span>
-        </button>
+        </Button>
       )}
       {person && !person.onRoster && problem.target !== "team" && onResolve && (
-        <button type="button" className={buttonClass} onClick={() => onResolve("team", rowContext(row))}>
+        <Button type="button" onClick={() => onResolve("team", rowContext(row))}>
           Abrir cadastro<span className="sr-only">{who}</span>
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -59,14 +61,14 @@ function GroupAction({ row, onResolve, onOpenRoster, canManageRules }: Actions &
   // Com pessoa, grade e cadastro já têm botão na própria linha.
   if (!target || (row.person && (target === "roster" || target === "team"))) return null;
   if ((target === "rules" || target === "intervals") && !canManageRules)
-    return <p className={styles.muted}>A administração da filial pode conferir esta configuração.</p>;
+    return <p className={textStyles.muted}>A administração da filial pode conferir esta configuração.</p>;
   const run = target === "roster" ? onOpenRoster : onResolve;
   if (!run) return null;
   const { employeeId: _, ...context } = rowContext(row);
   return (
-    <button type="button" className={buttonClass} onClick={() => run(target, context)}>
+    <Button type="button" onClick={() => run(target, context)}>
       {action}
-    </button>
+    </Button>
   );
 }
 
@@ -100,9 +102,9 @@ function ReviewGroup({
             <span className={local.count}>{rows.length}</span>
           </button>
         </h3>
-        <button type="button" className={buttonClass} onClick={() => actions.onCopy(listText(rows, grouping), "Grupo copiado.")}>
+        <Button type="button" onClick={() => actions.onCopy(listText(rows, grouping), "Grupo copiado.")}>
           Copiar grupo<span className="sr-only"> · {title}</span>
-        </button>
+        </Button>
       </div>
       {open && (
         <div className={local.groupBody}>
@@ -110,7 +112,7 @@ function ReviewGroup({
             <>
               {sameMessage && <p>{first.problem.message}</p>}
               {first.problem.instruction && (
-                <p className={styles.muted}>
+                <p className={textStyles.muted}>
                   <strong>{severity === "ERROR" ? "Como corrigir:" : "Orientação:"}</strong> {first.problem.instruction}
                 </p>
               )}
@@ -123,7 +125,7 @@ function ReviewGroup({
                 <li key={row.problem.message + row.dates.join()}>
                   {!sameMessage && <p>{row.problem.message}</p>}
                   {row.dates.length > 0 && (
-                    <p className={styles.muted}>
+                    <p className={textStyles.muted}>
                       <strong>Período afetado:</strong> {datesText(row.dates)}
                     </p>
                   )}
@@ -225,14 +227,13 @@ export function ReviewList({
   const shownPeople = new Set(shown.flatMap(row => (row.person ? [row.person.id] : []))).size;
 
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       <div className={local.copyBar}>
-        <button type="button" className={primaryClass} disabled={!shown.length} onClick={() => void copy(listText(shown, grouping), "Lista copiada.")}>
+        <Button type="button" variant="primary" disabled={!shown.length} onClick={() => void copy(listText(shown, grouping), "Lista copiada.")}>
           Copiar lista
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={buttonClass}
           disabled={!shown.length}
           onClick={() => {
             const table = listTable(shown);
@@ -240,8 +241,8 @@ export function ReviewList({
           }}
         >
           Copiar para o Excel
-        </button>
-        <span role="status" className={styles.muted}>
+        </Button>
+        <span role="status" className={textStyles.muted}>
           {notice}
         </span>
       </div>
@@ -274,13 +275,13 @@ export function ReviewList({
               ["person", "Por pessoa"],
             ] as const
           ).map(([id, label]) => (
-            <button key={id} type="button" className={buttonClass} aria-pressed={grouping === id} onClick={() => setGrouping(id)}>
+            <Button key={id} type="button" aria-pressed={grouping === id} onClick={() => setGrouping(id)}>
               {label}
-            </button>
+            </Button>
           ))}
         </fieldset>
       </div>
-      <p role="status" className={styles.muted}>
+      <p role="status" className={textStyles.muted}>
         {shown.length
           ? `${shown.length} ${shown.length === 1 ? "ocorrência" : "ocorrências"}${shownPeople ? `, ${shownPeople} ${shownPeople === 1 ? "pessoa" : "pessoas"}` : ""}. Os botões de copiar levam só o que está na lista.`
           : rows.length

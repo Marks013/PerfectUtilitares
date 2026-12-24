@@ -8,7 +8,11 @@ import {
   type ScheduleWorkbookAbsenceRequest,
 } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import { controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import workbookStyles from "./workbook-import.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { displayDate } from "../workspace/workspace-model";
 
 export type AbsenceDraft = {
@@ -68,12 +72,12 @@ export function WorkbookAbsenceReview({
     focusWorkbookHeading(heading.current);
   }, []);
   return (
-    <section className={styles.workbookPreview} aria-labelledby={headingId}>
+    <section className={workbookStyles.workbookPreview} aria-labelledby={headingId}>
       <div>
-        <h3 id={headingId} ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>
+        <h3 id={headingId} ref={heading} tabIndex={-1} className={`${textStyles.sectionTitle} ${feedbackStyles.feedbackFocus}`}>
           Novos afastamentos na planilha
         </h3>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {reviewed
             ? "Os dados conferidos serão salvos ao aplicar. Se mudar algum campo, confira a planilha novamente."
             : "Preencha o motivo e a previsão de retorno de cada afastamento. A prévia será atualizada quando os dados estiverem completos."}
@@ -117,7 +121,7 @@ export function WorkbookAbsenceReview({
           )}
         </Field>
       )}
-      <ul className={styles.workbookIssues}>
+      <ul className={workbookStyles.workbookIssues}>
         {requests.map(item => {
           const draft = drafts[absenceKey(item)] ?? absenceDefaults(item);
           const firstReturn = addDays(item.lastMarkedDate, 1);
@@ -127,11 +131,11 @@ export function WorkbookAbsenceReview({
               : `de ${displayDate(item.startDate)} a ${displayDate(item.lastMarkedDate)}`;
           return (
             <li key={absenceKey(item)}>
-              <fieldset className={styles.formGrid} disabled={disabled}>
-                <legend className={styles.fieldLabel}>
+              <fieldset className={layoutStyles.formGrid} disabled={disabled}>
+                <legend className={formStyles.fieldLabel}>
                   Linha {item.line} · {item.registration} - {item.name}
                 </legend>
-                <p className={styles.muted}>Afastamento marcado {period}.</p>
+                <p className={textStyles.muted}>Afastamento marcado {period}.</p>
                 <Field label="Início do afastamento" hint={`Até ${displayDate(item.startDate)}, primeira data marcada na planilha.`}>
                   {(fieldId, accessibility) => (
                     <input

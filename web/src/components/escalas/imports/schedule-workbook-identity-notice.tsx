@@ -1,6 +1,9 @@
 import type { ScheduleWorkbookPreview } from "@/lib/escalas/workbook/schedule-workbook-contracts";
 import { Check } from "../controls";
-import styles from "../escalas.module.css";
+import workbookStyles from "./workbook-import.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 
 const shown = (value: string) => value || "sem informação";
 
@@ -21,9 +24,9 @@ export function WorkbookIdentityReview({
 }) {
   const { people, canConfirm } = identity;
   return (
-    <div className={styles.stackSmall}>
-      <p className={styles.fieldLabel}>Cargo ou setor diferentes do cadastro ({people.length})</p>
-      <ul className={styles.workbookList}>
+    <div className={layoutStyles.stackSmall}>
+      <p className={formStyles.fieldLabel}>Cargo ou setor diferentes do cadastro ({people.length})</p>
+      <ul className={workbookStyles.workbookList}>
         {people.map(({ line, registration, name, before, after }) => (
           <li key={registration}>
             Linha {line}, {name} (matrícula {registration}):
@@ -36,12 +39,14 @@ export function WorkbookIdentityReview({
       {canConfirm ? (
         <Check label="Atualizar cargo e setor no cadastro com os valores da planilha" checked={confirmed} disabled={disabled} onChange={onChange} />
       ) : (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Peça a um administrador para atualizar o cadastro. Sem essa confirmação, a planilha é aplicada e o cargo e o setor continuam como estão.
         </p>
       )}
       {canConfirm && (
-        <p className={styles.muted}>Sem marcar, a planilha é aplicada e o cadastro não muda. Transferência de filial não é feita por aqui: use o FPRE136.</p>
+        <p className={textStyles.muted}>
+          Sem marcar, a planilha é aplicada e o cadastro não muda. Transferência de filial não é feita por aqui: use o FPRE136.
+        </p>
       )}
     </div>
   );

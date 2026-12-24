@@ -12,13 +12,16 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context
 import { absencePeriods } from "./absence-import";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
 import { AbsenceReasonField } from "./absence-reason-field";
-import { buttonClass, Check, primaryClass } from "../controls";
+import { Check } from "../controls";
 import { absencePropagationNotice } from "./absence-propagation-notice";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { canSelectRosterBulkDay } from "../roster/roster-bulk-model";
 import { changeWorkforce, readWorkforce, type WorkforceChange } from "../workforce/workforce-panel-client";
 import { displayDate } from "../workspace/workspace-model";
 import type { AbsenceCommand } from "../workspace/workspace-team-actions";
+import { Button } from "@/components/ui/button";
 
 type Period = { startDate: string; endDate: string | null; reason?: EscalaAbsenceReason };
 type ClosedPeriod = { startDate: string; endDate: string };
@@ -89,10 +92,10 @@ export function RosterCellAbsence({
   if (global ? !onGlobalChange : !onLocalChange) return null;
   const isAbsence = assignment?.kind === "ABSENCE";
   return (
-    <details className={styles.disclosure} onToggle={event => setExpanded(event.currentTarget.open)}>
-      <summary className={styles.disclosureTrigger}>{isAbsence ? "Conferir ou corrigir afastamento" : "Lançar afastamento"}</summary>
+    <details className={disclosureStyles.disclosure} onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary className={disclosureStyles.disclosureTrigger}>{isAbsence ? "Conferir ou corrigir afastamento" : "Lançar afastamento"}</summary>
       {expanded && (
-        <div className={styles.disclosureBody}>
+        <div className={disclosureStyles.disclosureBody}>
           {global && onGlobalChange ? (
             <BranchAbsence branchCode={input.branchCode} person={person} date={date} existing={isAbsence} onChanged={onGlobalChange} />
           ) : (
@@ -235,7 +238,7 @@ function DraftAbsence({
         ).find(range => range.startDate <= date && date <= range.endDate)
       : undefined;
   if (assignment?.kind === "ABSENCE" && (!period || (!administrator && source !== "MANUAL"))) {
-    return <p className={styles.muted}>Afastamento importado ou protegido. Consulte a administração para corrigir o período.</p>;
+    return <p className={textStyles.muted}>Afastamento importado ou protegido. Consulte a administração para corrigir o período.</p>;
   }
   const min = person.activeFrom > dates[0] ? person.activeFrom : dates[0];
   const last = dates.at(-1);
@@ -297,17 +300,17 @@ function BranchAbsence({
 
   if (base.isError && !base.isFetching)
     return (
-      <div className={styles.stackSmall}>
+      <div className={layoutStyles.stackSmall}>
         <p role="alert">{clientErrorMessage(base.error, "Não foi possível consultar os afastamentos da filial.")}</p>
-        <button type="button" className={buttonClass} onClick={() => void base.refetch()}>
+        <Button type="button" onClick={() => void base.refetch()}>
           Tentar novamente
-        </button>
+        </Button>
       </div>
     );
   const snapshot = base.data;
   if (!snapshot)
     return (
-      <p role="status" className={styles.muted}>
+      <p role="status" className={textStyles.muted}>
         Consultando os afastamentos da filial…
       </p>
     );
@@ -315,14 +318,14 @@ function BranchAbsence({
   const member = snapshot.people.find(entry => entry.employee.registration === registration && entry.branchCode === branchCode);
   if (!member)
     return (
-      <p role="status" className={styles.muted}>
+      <p role="status" className={textStyles.muted}>
         A matrícula não consta mais nesta filial. Atualize a equipe para continuar.
       </p>
     );
   const covering = snapshot.absences.filter(item => item.registration === registration && item.startDate <= date && (!item.endDate || date <= item.endDate));
   if (!bulk && (covering.length > 1 || (existing && covering.length === 0))) {
     return (
-      <p role="status" className={styles.muted}>
+      <p role="status" className={textStyles.muted}>
         O afastamento exibido não corresponde a um único período da base. Confira os registros na área da equipe antes de editar.
       </p>
     );
@@ -462,24 +465,24 @@ function ConfirmBulkAbsence({
     });
   });
   return (
-    <form className={styles.stackSmall} aria-label="Confirmar afastamento em lote" onSubmit={confirm}>
+    <form className={layoutStyles.stackSmall} aria-label="Confirmar afastamento em lote" onSubmit={confirm}>
       <p>
         <strong>{person.name}</strong>: {days} dias, de {displayDate(period.startDate)} a {displayDate(period.endDate)}.
       </p>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         {managed
           ? "O afastamento será lançado na Base Global da filial e refletirá nos rascunhos vinculados. Escalas publicadas ficam preservadas."
           : "O afastamento será lançado somente neste rascunho. Escalas publicadas ficam preservadas."}
       </p>
       {managed && <AbsenceReasonField value={reason} onChange={value => setValue("reason", value)} disabled={pending} />}
-      <div className={styles.actions}>
-        <button type="submit" className={primaryClass} disabled={pending}>
+      <div className={layoutStyles.actions}>
+        <Button type="submit" variant="primary" disabled={pending}>
           Confirmar afastamento
-        </button>
+        </Button>
       </div>
       {pending && <p role="status">Salvando afastamento…</p>}
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
@@ -581,16 +584,16 @@ function AbsencePeriodForm({
   });
 
   return (
-    <form className={styles.stackSmall} aria-label="Afastamento deste colaborador" onSubmit={submit}>
-      <p className={styles.muted}>{hint}</p>
+    <form className={layoutStyles.stackSmall} aria-label="Afastamento deste colaborador" onSubmit={submit}>
+      <p className={textStyles.muted}>{hint}</p>
       {removeOnly && initial ? (
         <p>
           Período anterior neste rascunho: {displayDate(initial.startDate)} a {initial.endDate ? displayDate(initial.endDate) : "sem fim informado"}.
         </p>
       ) : (
-        <fieldset disabled={pending || confirm} className={styles.stackSmall}>
+        <fieldset disabled={pending || confirm} className={layoutStyles.stackSmall}>
           <legend className="sr-only">Datas do afastamento</legend>
-          <div className={styles.formGrid}>
+          <div className={layoutStyles.formGrid}>
             <AbsenceDateFields
               start={start}
               end={end}
@@ -608,16 +611,15 @@ function AbsencePeriodForm({
         </fieldset>
       )}
       {!confirm && (
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           {!removeOnly && (
-            <button type="submit" className={primaryClass} disabled={pending}>
+            <Button type="submit" variant="primary" disabled={pending}>
               Salvar afastamento
-            </button>
+            </Button>
           )}
           {remove && (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               disabled={pending}
               onClick={() => {
                 setConfirm(true);
@@ -626,27 +628,27 @@ function AbsencePeriodForm({
               }}
             >
               Excluir afastamento
-            </button>
+            </Button>
           )}
         </div>
       )}
       {confirm && remove && (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           <p>Excluir este período de afastamento? Revise os dias liberados antes de publicar.</p>
-          <div className={styles.actions}>
-            <button type="button" className={buttonClass} disabled={pending} onClick={() => setConfirm(false)}>
+          <div className={layoutStyles.actions}>
+            <Button type="button" disabled={pending} onClick={() => setConfirm(false)}>
               Manter afastamento
-            </button>
-            <button type="button" className={primaryClass} disabled={pending} onClick={() => perform(remove, "Afastamento excluído.")}>
+            </Button>
+            <Button type="button" variant="primary" disabled={pending} onClick={() => perform(remove, "Afastamento excluído.")}>
               Confirmar exclusão
-            </button>
+            </Button>
           </div>
         </div>
       )}
       {pending && <p role="status">Salvando…</p>}
       {message && <p role="status">{message}</p>}
       {error && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}

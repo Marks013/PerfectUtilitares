@@ -1,7 +1,8 @@
-import { Check, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { Check } from "../controls";
+import layoutStyles from "../styles/layout.module.css";
 import type { WorkforceImportPurpose } from "./workforce-panel-client";
 import type { ImportFields, ImportReview } from "./company-import-model";
+import { Button } from "@/components/ui/button";
 
 type ConfirmationProps = {
   purpose: WorkforceImportPurpose;
@@ -32,10 +33,10 @@ export function CompanyImportConfirmation({
   onApply,
 }: ConfirmationProps) {
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={onConfirmed} disabled={disabled} />
       {Boolean(currentReview?.preview.roleSectorChanges?.length) && (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           <p>Mudaram de cargo ou setor (valem a partir desta importação):</p>
           <ul>
             {currentReview?.preview.roleSectorChanges?.map(change => (
@@ -57,7 +58,7 @@ export function CompanyImportConfirmation({
         </p>
       )}
       {requiresRemovals && Boolean(currentReview?.preview.removedPeople?.length) && (
-        <div className={styles.stackSmall}>
+        <div className={layoutStyles.stackSmall}>
           <p>
             Estas pessoas não estão no arquivo novo. Elas serão desligadas e saem das próximas escalas; o histórico é mantido. Ajuste o último dia de cada uma,
             se precisar.
@@ -89,10 +90,10 @@ export function CompanyImportConfirmation({
           disabled={disabled}
         />
       )}
-      <div className={styles.actions}>
-        <button type="button" className={primaryClass} disabled={disabled || !confirmed || (requiresRemovals && !confirmedRemovals)} onClick={onApply}>
+      <div className={layoutStyles.actions}>
+        <Button type="button" variant="primary" disabled={disabled || !confirmed || (requiresRemovals && !confirmedRemovals)} onClick={onApply}>
           {purpose === "EMPLOYEES" ? "Importar todas as filiais do arquivo" : "Confirmar importação"}
-        </button>
+        </Button>
       </div>
     </div>
   );

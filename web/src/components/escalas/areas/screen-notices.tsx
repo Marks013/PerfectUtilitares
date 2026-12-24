@@ -1,16 +1,19 @@
-import { buttonClass, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import { panelClass } from "../controls";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "../workspace/workspace-feedback-model";
+import { Button } from "@/components/ui/button";
 
 export function TrainingStatusNotice({ status, onClose }: { status: WorkforceTrainingStatus; onClose: () => void }) {
   return (
-    <div className={styles.feedback} role={status.phase === "error" ? "alert" : "status"}>
+    <div className={feedbackStyles.feedback} role={status.phase === "error" ? "alert" : "status"}>
       <p>{status.message}</p>
       {status.phase !== "pending" && (
-        <button type="button" className={buttonClass} onClick={onClose}>
+        <Button type="button" onClick={onClose}>
           Fechar aviso de treinamento
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -18,25 +21,25 @@ export function TrainingStatusNotice({ status, onClose }: { status: WorkforceTra
 
 export function AutomaticPreviewActions({ busy, onShow, onDismiss }: { busy: boolean; onShow: () => void; onDismiss: () => void }) {
   return (
-    <section aria-label="Prévia automática do planejamento" className={styles.nextStep}>
-      <button type="button" className={buttonClass} onClick={onShow}>
+    <section aria-label="Prévia automática do planejamento" className={layoutStyles.nextStep}>
+      <Button type="button" onClick={onShow}>
         Ver prévia na Grade
-      </button>
-      <button type="button" className={buttonClass} disabled={busy} onClick={onDismiss}>
+      </Button>
+      <Button type="button" disabled={busy} onClick={onDismiss}>
         Descartar sugestão
-      </button>
+      </Button>
     </section>
   );
 }
 
 export function WorkforceSyncReminder({ canSaveDraft, onOpen }: { canSaveDraft: boolean; onOpen: () => void }) {
   return (
-    <div className={styles.nextStep}>
+    <div className={layoutStyles.nextStep}>
       <p>{canSaveDraft ? "A equipe deste rascunho precisa de atualização." : WORKFORCE_UPDATE_REQUIRES_ACCESS}</p>
       {canSaveDraft && (
-        <button type="button" className={buttonClass} onClick={onOpen}>
+        <Button type="button" onClick={onOpen}>
           Conferir atualização da equipe
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -45,14 +48,14 @@ export function WorkforceSyncReminder({ canSaveDraft, onOpen }: { canSaveDraft: 
 export function CalendarUpgradePanel({ needsCivilMonth, disabled, onUpgrade }: { needsCivilMonth: boolean; disabled: boolean; onUpgrade: () => void }) {
   return (
     <section className={panelClass} aria-label={needsCivilMonth ? "Limitar escala ao mês" : "Atualizar semana do planejamento"}>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         {needsCivilMonth
           ? "Crie um rascunho do dia 1º ao último dia do mês. A escala original, os afastamentos e os bloqueios serão preservados."
           : "Para usar domingo como primeiro dia da semana, crie um novo rascunho a partir deste. O original, seus afastamentos e bloqueios serão preservados."}
       </p>
-      <button type="button" className={buttonClass} disabled={disabled} onClick={onUpgrade}>
+      <Button type="button" disabled={disabled} onClick={onUpgrade}>
         {needsCivilMonth ? "Criar rascunho só deste mês" : "Usar semana de domingo a sábado"}
-      </button>
+      </Button>
     </section>
   );
 }

@@ -16,13 +16,17 @@ import {
   turnoClockMealIssue,
   turnoClockWorkMinutes,
 } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { controlClass, Field } from "../controls";
+import disclosureStyles from "../styles/disclosure.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { catalogError, catalogRequest } from "../shift-catalog/client";
 import catalogStyles from "../shift-catalog/flow.module.css";
 import { revealCatalogError } from "../shift-catalog/use-catalog-task";
 import type { WorkforceAbsence, WorkforceBranchShift, WorkforceChange, WorkforcePerson } from "./workforce-panel-client";
 import { clock } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 function shiftLabel(shift: WorkforceBranchShift) {
   const periods = shift.segments.filter(segment => segment.kind === "WORK");
@@ -179,19 +183,21 @@ export function WorkforceShifts({
   }
 
   return (
-    <section className={`${styles.disclosure} ${styles.stackSmall}`} aria-label="Horários do colaborador">
-      <h4 className={styles.fieldLabel}>Horários do colaborador</h4>
-      <dl className={styles.formGrid}>
+    <section className={`${disclosureStyles.disclosure} ${layoutStyles.stackSmall}`} aria-label="Horários do colaborador">
+      <h4 className={formStyles.fieldLabel}>Horários do colaborador</h4>
+      <dl className={layoutStyles.formGrid}>
         {employee.sourceSchedule && (
           <div>
-            <dt className={styles.fieldLabel}>Referência do RH (FPRE136)</dt>
-            <dd className={styles.muted}>Dias úteis · {untimed(employee) ? "Sem controle de horário" : importedClockLabel(employee.sourceSchedule.weekday)}</dd>
-            <dd className={styles.muted}>Sábado · {importedClockLabel(employee.sourceSchedule.saturday)}</dd>
+            <dt className={formStyles.fieldLabel}>Referência do RH (FPRE136)</dt>
+            <dd className={textStyles.muted}>
+              Dias úteis · {untimed(employee) ? "Sem controle de horário" : importedClockLabel(employee.sourceSchedule.weekday)}
+            </dd>
+            <dd className={textStyles.muted}>Sábado · {importedClockLabel(employee.sourceSchedule.saturday)}</dd>
           </div>
         )}
         <div>
-          <dt className={styles.fieldLabel}>Horário padrão do colaborador</dt>
-          <dd className={styles.muted}>
+          <dt className={formStyles.fieldLabel}>Horário padrão do colaborador</dt>
+          <dd className={textStyles.muted}>
             {untimed(employee)
               ? "Sem controle de horário"
               : fixed
@@ -202,16 +208,16 @@ export function WorkforceShifts({
           </dd>
         </div>
       </dl>
-      <p className={styles.muted}>Confira a proposta do mês em Montar escala.</p>
-      {(unavailable || !canEdit) && <p className={styles.muted}>{unavailable ?? "Seu acesso permite consultar o horário padrão."}</p>}
+      <p className={textStyles.muted}>Confira a proposta do mês em Montar escala.</p>
+      {(unavailable || !canEdit) && <p className={textStyles.muted}>{unavailable ?? "Seu acesso permite consultar o horário padrão."}</p>}
       {mayEdit && (
         <details open={expanded || undefined}>
-          <summary className={styles.disclosureTrigger}>{fixed ? "Alterar horário padrão" : "Definir horário padrão"}</summary>
-          <div className={styles.stackSmall}>
-            <p className={styles.muted}>
+          <summary className={disclosureStyles.disclosureTrigger}>{fixed ? "Alterar horário padrão" : "Definir horário padrão"}</summary>
+          <div className={layoutStyles.stackSmall}>
+            <p className={textStyles.muted}>
               Escolha um horário do catálogo para este colaborador. Sincronize os rascunhos em “Atualizar somente o necessário” para usar o novo padrão.
             </p>
-            <form className={styles.stackSmall} onSubmit={consult}>
+            <form className={layoutStyles.stackSmall} onSubmit={consult}>
               <Field label="Buscar no catálogo global" hint="Busque pelo código ou pelas marcações. Em branco, lista os turnos ativos.">
                 {(id, accessibility) => (
                   <input
@@ -232,13 +238,13 @@ export function WorkforceShifts({
                   />
                 )}
               </Field>
-              <button type="submit" className={buttonClass} disabled={busy}>
+              <Button type="submit" disabled={busy}>
                 Buscar horários
-              </button>
+              </Button>
             </form>
             {catalog.isFetching && <p role="status">Consultando catálogo global…</p>}
             {error && (
-              <div ref={errorRef} role="alert" tabIndex={-1} className={styles.errorText}>
+              <div ref={errorRef} role="alert" tabIndex={-1} className={textStyles.errorText}>
                 {error}
               </div>
             )}
@@ -251,13 +257,13 @@ export function WorkforceShifts({
             )}
             {!!compatible.length && (
               <fieldset className={catalogStyles.filterOptions} disabled={busy}>
-                <legend className={styles.fieldLabel}>Novo horário padrão</legend>
+                <legend className={formStyles.fieldLabel}>Novo horário padrão</legend>
                 <ul className={catalogStyles.rows}>
                   {compatible.map(shift => (
                     <li key={shift.code}>
-                      <label className={styles.check}>
+                      <label className={formStyles.check}>
                         <input
-                          className={styles.checkInput}
+                          className={formStyles.checkInput}
                           type="radio"
                           name={`workforce-clock-${branchCode}-${employee.registration}`}
                           value={shift.code}
@@ -279,7 +285,7 @@ export function WorkforceShifts({
             )}
             {!!unavailableOptions.length && (
               <details>
-                <summary className={styles.disclosureTrigger}>Ver horários incompatíveis ({unavailableOptions.length})</summary>
+                <summary className={disclosureStyles.disclosureTrigger}>Ver horários incompatíveis ({unavailableOptions.length})</summary>
                 <ul>
                   {unavailableOptions.map(shift => (
                     <li key={shift.code}>
@@ -290,29 +296,29 @@ export function WorkforceShifts({
               </details>
             )}
             {catalog.hasNextPage && (
-              <button type="button" className={buttonClass} disabled={busy} onClick={() => void catalog.fetchNextPage()}>
+              <Button type="button" disabled={busy} onClick={() => void catalog.fetchNextPage()}>
                 Carregar mais horários
-              </button>
+              </Button>
             )}
             {review && chosen ? (
-              <div className={styles.stackSmall}>
+              <div className={layoutStyles.stackSmall}>
                 <p role="status">
                   Salvar {chosen.code} · {catalogClockLabel(chosen.markings)} como horário padrão de {employee.name}?
                 </p>
-                <div className={styles.actions}>
-                  <button type="button" className={primaryClass} disabled={!mayConfirm} onClick={() => void confirm()}>
+                <div className={layoutStyles.actions}>
+                  <Button type="button" variant="primary" disabled={!mayConfirm} onClick={() => void confirm()}>
                     Confirmar horário padrão
-                  </button>
-                  <button type="button" className={buttonClass} disabled={disabled} onClick={() => setReview(false)}>
+                  </Button>
+                  <Button type="button" disabled={disabled} onClick={() => setReview(false)}>
                     Cancelar alteração
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
               chosen && (
-                <button type="button" className={buttonClass} disabled={!mayConfirm} onClick={() => setReview(true)}>
+                <Button type="button" disabled={!mayConfirm} onClick={() => setReview(true)}>
                   Conferir horário padrão
-                </button>
+                </Button>
               )
             )}
           </div>
@@ -342,12 +348,12 @@ export function WorkforceNewBranchShift({ disabled, mutate }: { disabled: boolea
   }
 
   return (
-    <details className={styles.disclosure}>
-      <summary className={styles.disclosureTrigger}>Cadastrar horário no catálogo global</summary>
-      <div className={styles.stackSmall}>
-        <p className={styles.muted}>O turno recebe um código único e fica disponível para todas as filiais. O cadastro não atribui o horário a ninguém.</p>
+    <details className={disclosureStyles.disclosure}>
+      <summary className={disclosureStyles.disclosureTrigger}>Cadastrar horário no catálogo global</summary>
+      <div className={layoutStyles.stackSmall}>
+        <p className={textStyles.muted}>O turno recebe um código único e fica disponível para todas as filiais. O cadastro não atribui o horário a ninguém.</p>
         <form
-          className={styles.stackSmall}
+          className={layoutStyles.stackSmall}
           onSubmit={handleSubmit(() => {
             if (!disabled) setReview(true);
           })}
@@ -365,31 +371,31 @@ export function WorkforceNewBranchShift({ disabled, mutate }: { disabled: boolea
             )}
           </Field>
           {review && !marks && (
-            <p role="alert" className={styles.errorText}>
+            <p role="alert" className={textStyles.errorText}>
               Informe as marcações em ordem, no formato HH:MM.
             </p>
           )}
           {issue && (
-            <p role="alert" className={styles.errorText}>
+            <p role="alert" className={textStyles.errorText}>
               {issue}.
             </p>
           )}
           {review && marks && !issue ? (
-            <div className={styles.stackSmall}>
+            <div className={layoutStyles.stackSmall}>
               <p role="status">Cadastrar {catalogClockLabel(marks)}?</p>
-              <div className={styles.actions}>
-                <button type="button" className={primaryClass} disabled={disabled} onClick={() => void save()}>
+              <div className={layoutStyles.actions}>
+                <Button type="button" variant="primary" disabled={disabled} onClick={() => void save()}>
                   Confirmar cadastro do horário
-                </button>
-                <button type="button" className={buttonClass} disabled={disabled} onClick={() => setReview(false)}>
+                </Button>
+                <Button type="button" disabled={disabled} onClick={() => setReview(false)}>
                   Voltar
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
-            <button type="submit" className={buttonClass} disabled={disabled || !trimmed}>
+            <Button type="submit" disabled={disabled || !trimmed}>
               Conferir novo horário
-            </button>
+            </Button>
           )}
         </form>
       </div>

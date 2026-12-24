@@ -4,13 +4,15 @@ import { useForm, useWatch } from "react-hook-form";
 import type { EscalaClockOrigin } from "@/lib/escalas/access/access-contracts";
 import type { EscalaPeriodMode } from "@/lib/escalas/calendar/planning-calendar";
 import { useEscalaClientAccess } from "../access-context";
-import { controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import { createPlanDefaults } from "./create-plan-defaults";
-import styles from "../escalas.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { ClockOriginField, PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { errorMessage } from "../workspace/workspace-model";
 import type { CreateMonth } from "../workspace/workspace-team-actions";
+import { Button } from "@/components/ui/button";
 
 type PlanForm = { code: string; name: string | null; month: string | null; periodMode: EscalaPeriodMode; clockOrigin: EscalaClockOrigin };
 
@@ -57,9 +59,9 @@ export function CreatePlan({
     }
   }
   return (
-    <form className={styles.stackSmall} onSubmit={handleSubmit(create)}>
-      <fieldset disabled={disabled} className={styles.stackSmall}>
-        <div className={styles.formGrid}>
+    <form className={layoutStyles.stackSmall} onSubmit={handleSubmit(create)}>
+      <fieldset disabled={disabled} className={layoutStyles.stackSmall}>
+        <div className={layoutStyles.formGrid}>
           <Field label="Código da filial">
             {id => (
               <input
@@ -82,13 +84,13 @@ export function CreatePlan({
           <ClockOriginField value={clockOrigin} onChange={value => setValue("clockOrigin", value)} />
         </div>
         {errors.root && (
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {errors.root.message}
           </p>
         )}
-        <button type="submit" className={primaryClass} disabled={!period}>
+        <Button type="submit" variant="primary" disabled={!period}>
           Iniciar planejamento
-        </button>
+        </Button>
       </fieldset>
     </form>
   );

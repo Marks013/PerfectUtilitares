@@ -36,6 +36,8 @@ import {
   type PdfOutput,
   QUALITY_OPTIONS,
 } from "./pdf-compress-workspace-model";
+import compressStyles from "./styles/compress.module.css";
+import shellStyles from "./styles/shell.module.css";
 
 type Model = ReturnType<typeof usePdfCompressWorkspaceController>;
 const DPI_OPTIONS = [72, 96, 120, 150, 200, 220, 300] as const;
@@ -108,15 +110,15 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
   const partialResult = work.phase === "PARTIAL";
   const batchResult = partialResult || outputs.length > 1;
   return (
-    <div className="pdf-workspace pdf-compression-workspace">
-      <header className="pdf-workspace__header">
-        <div className="pdf-workspace__title">
-          <Link href="/pdf" className="pdf-icon-button" title="Voltar">
+    <div className={`${shellStyles.workspace} ${compressStyles.compressionWorkspace}`} data-testid="pdf-compression-workspace">
+      <header className={shellStyles.workspaceHeader}>
+        <div className={shellStyles.workspaceTitle}>
+          <Link href="/pdf" className={shellStyles.iconButton} title="Voltar">
             <ArrowLeft className="size-5" aria-hidden="true" />
             <span className="sr-only">Voltar às ferramentas</span>
           </Link>
           <div>
-            <p className="pdf-eyebrow">Comprimir PDF</p>
+            <p className={shellStyles.eyebrow}>Comprimir PDF</p>
             <h1>Reduza arquivos sem perder legibilidade</h1>
           </div>
         </div>
@@ -124,7 +126,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
 
       <div
         {...getRootProps({
-          className: "pdf-dropzone pdf-dropzone--large",
+          className: `${shellStyles.dropzone} ${shellStyles.dropzoneLarge}`,
+          "data-testid": "pdf-dropzone",
           "data-active": isDragActive,
         })}
       >
@@ -137,8 +140,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       </div>
 
       {files.length > 0 && (
-        <section className="pdf-compress-settings">
-          <div className="pdf-compress-settings__heading">
+        <section className={compressStyles.compressSettings} data-testid="pdf-compress-settings">
+          <div className={compressStyles.compressSettingsHeading}>
             <div>
               <strong>Configuração da compactação</strong>
               <small>
@@ -149,15 +152,15 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     : "Confira o arquivo enviado e tente novamente."}
               </small>
             </div>
-            <span className="pdf-compress-settings__status">
+            <span data-testid="pdf-compress-settings__status">
               <PresetStatusIcon className="size-3.5" aria-hidden="true" />
               {presetLabel}
             </span>
           </div>
 
           {analysisSummary && !analyzing ? (
-            <div className="pdf-compression-detected" aria-live="polite">
-              <div className="pdf-compression-detected__heading">
+            <div className={compressStyles.compressionDetected} aria-live="polite">
+              <div className={compressStyles.compressionDetectedHeading}>
                 <FileSearch className="size-5" aria-hidden="true" />
                 <span>
                   <strong>Detectado nos arquivos</strong>
@@ -187,7 +190,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               </dl>
             </div>
           ) : analyzing ? (
-            <div className="pdf-compression-empty" aria-live="polite">
+            <div className={compressStyles.compressionEmpty} aria-live="polite">
               <Loader2 className="size-5 animate-spin" aria-hidden="true" />
               <span>
                 <strong>Lendo o conteúdo dos PDFs</strong>
@@ -195,7 +198,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               </span>
             </div>
           ) : (
-            <div className="pdf-compression-empty">
+            <div className={compressStyles.compressionEmpty}>
               <FileSearch className="size-5" aria-hidden="true" />
               <span>
                 <strong>Nenhuma configuração aplicada</strong>
@@ -205,7 +208,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
           )}
 
           {!analyzing && settings && (
-            <fieldset className="pdf-quality-control">
+            <fieldset className={compressStyles.qualityControl} data-testid="pdf-quality-control">
               <legend className="sr-only">Perfil de compactação</legend>
               <label data-active={settings.preset === "AUTOMATIC"} data-disabled={busy || !analyses.length}>
                 <input
@@ -217,7 +220,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                   disabled={busy || !analyses.length}
                   onChange={() => applyDocumentRecommendation(analyses)}
                 />
-                <span className="pdf-quality-control__title">
+                <span className={compressStyles.qualityControlTitle}>
                   <Sparkles className="size-4" aria-hidden="true" />
                   <strong>Automático</strong>
                 </span>
@@ -236,7 +239,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                       disabled={busy}
                       onChange={() => applyPreset(option.value)}
                     />
-                    <span className="pdf-quality-control__title">
+                    <span className={compressStyles.qualityControlTitle}>
                       <OptionIcon className="size-4" aria-hidden="true" />
                       <strong>{option.label}</strong>
                     </span>
@@ -245,8 +248,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 );
               })}
               {settings.preset === null ? (
-                <div className="pdf-quality-control__custom" aria-live="polite">
-                  <span className="pdf-quality-control__title">
+                <div className={compressStyles.qualityControlCustom} aria-live="polite">
+                  <span className={compressStyles.qualityControlTitle}>
                     <SlidersHorizontal className="size-4" aria-hidden="true" />
                     <strong>Personalizado</strong>
                   </span>
@@ -258,7 +261,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
 
           {!analyzing && settings ? (
             <>
-              <details className="pdf-compression-advanced">
+              <details className={compressStyles.compressionAdvanced} data-testid="pdf-compression-advanced">
                 <summary>
                   <span>
                     <SlidersHorizontal className="size-4" aria-hidden="true" />
@@ -267,18 +270,18 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                       <small>DPI, tonalidade, qualidade e método</small>
                     </span>
                   </span>
-                  <span className="pdf-compression-advanced__state" data-custom={settings.preset === null}>
+                  <span className={compressStyles.compressionAdvancedState} data-custom={settings.preset === null}>
                     {settings.preset === null ? "Personalizado" : "Opcional"}
                     <ChevronDown className="size-4" aria-hidden="true" />
                   </span>
                 </summary>
-                <div className="pdf-compression-options">
-                  <fieldset className="pdf-compression-option pdf-compression-option--wide">
+                <div className={compressStyles.compressionOptions}>
+                  <fieldset className={`${compressStyles.compressionOption} ${compressStyles.compressionOptionWide}`}>
                     <legend>
                       <Minimize2 className="size-4" aria-hidden="true" />
                       Tipo de compactação
                     </legend>
-                    <div className="pdf-compression-methods">
+                    <div className={compressStyles.compressionMethods}>
                       {METHOD_OPTIONS.map(option => {
                         const MethodIcon = option.value === "AUTO" ? Sparkles : option.value === "LOSSLESS" ? ShieldCheck : ScanLine;
                         return (
@@ -292,7 +295,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                               disabled={busy}
                               onChange={() => updateSettings({ method: option.value })}
                             />
-                            <span className="pdf-compression-methods__title">
+                            <span className={compressStyles.compressionMethodsTitle}>
                               <MethodIcon className="size-4" aria-hidden="true" />
                               <strong>{option.label}</strong>
                             </span>
@@ -303,12 +306,15 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     </div>
                   </fieldset>
 
-                  <fieldset className="pdf-compression-option pdf-compression-option--wide" disabled={busy || settings.method === "LOSSLESS"}>
+                  <fieldset
+                    className={`${compressStyles.compressionOption} ${compressStyles.compressionOptionWide}`}
+                    disabled={busy || settings.method === "LOSSLESS"}
+                  >
                     <legend>
                       <Palette className="size-4" aria-hidden="true" />
                       Tratamento de cor
                     </legend>
-                    <div className="pdf-color-mode-control">
+                    <div className={compressStyles.colorModeControl}>
                       {COLOR_OPTIONS.map(option => (
                         <label key={option.value} data-active={settings.colorMode === option.value}>
                           <input
@@ -320,7 +326,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                             onChange={() => updateSettings({ colorMode: option.value })}
                           />
                           <span
-                            className="pdf-color-swatch"
+                            className={compressStyles.colorSwatch}
                             data-color={option.value === "KEEP_DETECTED" ? "detected" : option.value.toLowerCase()}
                             aria-hidden="true"
                           />
@@ -333,7 +339,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     </div>
                   </fieldset>
 
-                  <label className="pdf-compression-option">
+                  <label className={compressStyles.compressionOption}>
                     <span>
                       <ScanLine className="size-4" aria-hidden="true" />
                       Resolução
@@ -359,7 +365,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                   </label>
 
                   {settings.colorMode === "MONOCHROME" ? (
-                    <label className="pdf-compression-option">
+                    <label className={compressStyles.compressionOption}>
                       <span>
                         <Gauge className="size-4" aria-hidden="true" />
                         Corte do preto
@@ -381,7 +387,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                       <small>Valores maiores deixam mais áreas em preto.</small>
                     </label>
                   ) : (
-                    <label className="pdf-compression-option">
+                    <label className={compressStyles.compressionOption}>
                       <span>
                         <Gauge className="size-4" aria-hidden="true" />
                         Qualidade JPEG
@@ -406,7 +412,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 </div>
               </details>
 
-              <div className="pdf-compression-summary" data-method={settings.method}>
+              <div className={compressStyles.compressionSummary} data-testid="pdf-compression-summary" data-method={settings.method}>
                 <strong>
                   {settings.method === "LOSSLESS"
                     ? "Conteúdo original preservado"
@@ -434,7 +440,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       )}
 
       {warning ? (
-        <div className="pdf-alert" role="status">
+        <div className={`${shellStyles.alert} ${compressStyles.alert}`} data-testid="pdf-alert" role="status">
           {warning}
           <button type="button" onClick={() => setWarning(null)} aria-label="Fechar aviso">
             <X className="size-4" aria-hidden="true" />
@@ -442,7 +448,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
         </div>
       ) : null}
       {error ? (
-        <div className="pdf-alert pdf-alert--danger" role="alert">
+        <div className={`${shellStyles.alert} ${compressStyles.alert} ${shellStyles.alertDanger}`} data-testid="pdf-alert" role="alert">
           {error}
           <button type="button" onClick={() => setError(null)} aria-label="Fechar erro">
             <X className="size-4" aria-hidden="true" />
@@ -451,7 +457,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {files.length ? (
-        <section className="pdf-compress-files">
+        <section className={compressStyles.compressFiles} data-testid="pdf-compress-files">
           <header>
             <div>
               <strong>
@@ -459,18 +465,24 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               </strong>
               <small>{formatBytes(inputBytes)} no total</small>
             </div>
-            <button type="button" className="pdf-primary-button" disabled={busy || analyzing || !settings} onClick={processFiles}>
+            <button
+              type="button"
+              className={compressStyles.primaryButton}
+              data-testid="pdf-primary-button"
+              disabled={busy || analyzing || !settings}
+              onClick={processFiles}
+            >
               {busy || analyzing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Minimize2 className="size-4" aria-hidden="true" />}
               {analyzing ? "Analisando" : busy ? "Compactando arquivos" : outputs.length ? "Comprimir novamente" : "Comprimir arquivos"}
             </button>
           </header>
 
-          <div className="pdf-compress-file-list">
+          <div className={compressStyles.compressFileList}>
             {files.map(file => {
               const key = getFileKey(file);
               const analysis = analysesByFile.get(key);
               return (
-                <div key={key} className="pdf-compress-file-row">
+                <div key={key} className={compressStyles.compressFileRow} data-testid="pdf-compress-file-row">
                   <FileText className="size-5" aria-hidden="true" />
                   <span>
                     <strong>{file.name}</strong>
@@ -494,7 +506,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {busy ? (
-        <section className="pdf-processing-panel" aria-live="polite">
+        <section className={shellStyles.processingPanel} data-testid="pdf-processing-panel" aria-live="polite">
           <div>
             <Loader2 className="size-5 animate-spin" aria-hidden="true" />
             <span>
@@ -502,7 +514,14 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               <small>Mantenha esta página aberta até concluir.</small>
             </span>
           </div>
-          <div className="pdf-progress-track" role="progressbar" aria-label={work.detail} aria-valuemin={0} aria-valuemax={100} aria-valuenow={work.progress}>
+          <div
+            className={shellStyles.progressTrack}
+            role="progressbar"
+            aria-label={work.detail}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={work.progress}
+          >
             <span style={{ width: `${work.progress}%` }} />
           </div>
           <b>{work.progress}%</b>
@@ -510,8 +529,12 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {outputs.length && jobId ? (
-        <section className="pdf-output-panel pdf-compression-result" aria-labelledby="pdf-compression-result-title">
-          <div className="pdf-output-panel__heading" role="status" data-partial={partialResult}>
+        <section
+          className={`${shellStyles.outputPanel} ${compressStyles.outputPanel} ${compressStyles.compressionResult}`}
+          data-testid="pdf-output-panel"
+          aria-labelledby="pdf-compression-result-title"
+        >
+          <div className={shellStyles.outputPanelHeading} role="status" data-partial={partialResult}>
             <span>{partialResult ? <X className="size-5" aria-hidden="true" /> : <Check className="size-5" aria-hidden="true" />}</span>
             <div>
               <h2 id="pdf-compression-result-title">
@@ -544,7 +567,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               {outputs.length === 1 ? "O original está disponível abaixo." : "Os originais estão disponíveis abaixo."} Confira o motivo em cada arquivo.
             </p>
           ) : null}
-          <div className="pdf-output-list">
+          <div className={shellStyles.outputList}>
             {outputs.map(output => {
               const originalSize = Number(output.metadata?.compression?.sourceSizeBytes ?? 0);
               const outputSize = Number(output.sizeBytes);
@@ -553,7 +576,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               const hint = unchangedResultHint(output, settings);
               return (
                 <div key={output.id} className="min-w-0">
-                  <a href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className="pdf-output-row">
+                  <a href={`/api/pdf/jobs/${jobId}/outputs/${output.id}`} className={`${shellStyles.outputRow} ${compressStyles.outputRow}`}>
                     <span>
                       <strong>{output.originalName}</strong>
                       <small>
@@ -570,7 +593,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     <Download className="size-4" aria-hidden="true" />
                   </a>
                   {compression?.outcome === "UNCHANGED" && (compression.planReason || hint) && (
-                    <p className="pdf-compression-result__advice">
+                    <p className={compressStyles.compressionResultAdvice}>
                       {compression.planReason}
                       {compression.planReason && hint ? " " : null}
                       {hint}
@@ -620,7 +643,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             })}
           </div>
           {outputs.length > 1 ? (
-            <a href={`/api/pdf/jobs/${jobId}/outputs/zip`} className="pdf-secondary-button">
+            <a href={`/api/pdf/jobs/${jobId}/outputs/zip`} className={shellStyles.secondaryButton}>
               <Archive className="size-4" aria-hidden="true" />
               Baixar todos em ZIP
             </a>

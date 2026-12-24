@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { buttonClass, controlClass, Field } from "../controls";
-import styles from "../escalas.module.css";
+import { controlClass, Field } from "../controls";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { useAdminPlans } from "./use-admin-plans";
+import { Button } from "@/components/ui/button";
 
 const TYPING_PAUSE_MS = 400;
 
@@ -27,27 +30,27 @@ export function BranchTeam() {
   const first = branches[0]?.[0] ?? "";
   const consulted = settled ?? first;
   return (
-    <div className={styles.stackSmall}>
+    <div className={layoutStyles.stackSmall}>
       {training && (
-        <div className={styles.feedback} role={training.phase === "error" ? "alert" : "status"}>
+        <div className={feedbackStyles.feedback} role={training.phase === "error" ? "alert" : "status"}>
           <p>{training.message}</p>
           {training.phase !== "pending" && (
-            <button type="button" className={buttonClass} onClick={() => setTraining(undefined)}>
+            <Button type="button" onClick={() => setTraining(undefined)}>
               Fechar aviso de treinamento
-            </button>
+            </Button>
           )}
         </div>
       )}
       {!plans && !error && <p role="status">Carregando filiais…</p>}
       {error && (
         <>
-          <p role="alert" className={styles.errorText}>
+          <p role="alert" className={textStyles.errorText}>
             {error} Você ainda pode digitar o código da filial.
           </p>
-          <div className={styles.actions}>
-            <button type="button" className={buttonClass} onClick={retry}>
+          <div className={layoutStyles.actions}>
+            <Button type="button" onClick={retry}>
               Carregar filiais novamente
-            </button>
+            </Button>
           </div>
         </>
       )}

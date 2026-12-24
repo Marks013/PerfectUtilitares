@@ -1,0 +1,441 @@
+/* Organizador de páginas: barra de ferramentas, grade, cartões e menu. */
+
+.workspaceStatus {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  color: var(--app-muted);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.organizerHeader,
+.organizerHeaderActions,
+.organizerFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.organizerHeader {
+  justify-content: space-between;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.organizerHeader h1 {
+  color: var(--app-fg);
+  font-size: clamp(1.7rem, 3vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.12;
+}
+
+.organizerHeaderActions :is(button, a),
+.organizerFinish {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  background: var(--app-surface);
+  padding: 0.4rem 0.8rem;
+  color: var(--app-fg);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.organizerHeaderActions :is(button, a):hover:not(:disabled),
+.organizerFinish:hover:not(:disabled) {
+  border-color: var(--app-teal);
+}
+
+.organizerFooter {
+  justify-content: space-between;
+  border-top: 1px solid var(--app-border);
+  padding-top: 0.85rem;
+}
+
+.organizerFinish {
+  margin-inline-start: auto;
+  border-color: transparent;
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+}
+
+.organizer :is(button, a):focus-visible {
+  outline: 2px solid var(--app-teal);
+  outline-offset: 3px;
+}
+
+.organizerHeaderActions button:disabled,
+.organizerFinish:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.organizerHint {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 0.875rem;
+}
+
+.organizerUpload {
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  padding: 0.8rem;
+}
+
+.organizer[data-drag-active="true"] {
+  border-color: var(--app-teal);
+  box-shadow: inset 0 0 0 2px var(--app-teal);
+}
+
+.workspaceToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  min-width: 0;
+  border-bottom: 1px solid var(--app-border);
+  padding-bottom: 0.85rem;
+}
+
+.toolbarGroup,
+.workspaceToolbar button,
+.uploadProgress {
+  display: flex;
+  align-items: center;
+}
+
+.toolbarGroup {
+  gap: 0.4rem;
+}
+
+.toolbarGroupSelection {
+  flex-wrap: wrap;
+}
+
+.organizerSelection {
+  margin: 0 0 0 auto;
+  padding: 0.4rem;
+  color: var(--app-muted);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.workspaceToolbar button {
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  background: var(--app-surface);
+  padding: 0 0.7rem;
+  color: var(--app-fg);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.workspaceToolbar button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--app-teal) 45%, var(--app-border));
+  background: var(--app-surface-strong);
+}
+
+.workspaceToolbar button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.workspaceToolbar .dangerButton {
+  border-color: var(--app-danger-border);
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
+}
+
+.uploadProgress {
+  width: min(100%, 42rem);
+  gap: 0.75rem;
+}
+
+.uploadProgress > div {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 0.35rem;
+}
+
+.uploadProgress strong {
+  overflow: hidden;
+  color: var(--app-fg);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pageGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.pageCard {
+  position: relative;
+  min-width: 0;
+  overflow: visible;
+  border: 1px solid var(--app-border);
+  border-radius: 0.65rem;
+  background: var(--app-card);
+  cursor: default;
+  user-select: none;
+  transition:
+  border-color 150ms ease,
+  box-shadow 150ms ease,
+  opacity 150ms ease;
+}
+
+.pageCard[data-selected="true"] {
+  border-color: var(--app-teal);
+  box-shadow: inset 0 0 0 1px var(--app-teal);
+}
+
+.pageCard[data-dragging="true"] {
+  z-index: 5;
+  opacity: 0.32;
+}
+
+.pageCardToolbar,
+.pageCardFooter {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.4rem;
+}
+
+.pageCardToolbar {
+  position: relative;
+  z-index: 2;
+  justify-content: flex-end;
+  padding-inline-start: 2.75rem;
+  pointer-events: none;
+  color: var(--app-muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+
+.pageCardSelect {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.pageCardSelect:focus-visible {
+  outline: 3px solid var(--app-action-blue);
+  outline-offset: -3px;
+}
+
+.pageCardSelect:disabled {
+  cursor: default;
+}
+
+.pageCardDrag,
+.pageCardMenuButton {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 6px;
+  color: var(--app-muted);
+  pointer-events: auto;
+}
+
+.pageCardDrag {
+  cursor: grab;
+  touch-action: none;
+}
+
+.pageCardDrag:active {
+  cursor: grabbing;
+}
+
+.pageCardDrag:hover,
+.pageCardMenuButton:hover {
+  background: var(--app-surface-strong);
+  color: var(--app-fg);
+}
+
+.pageCardFooter span {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  color: var(--app-muted);
+  font-size: 0.66rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pageCardFooter small {
+  flex: 0 0 auto;
+  color: var(--app-action-blue);
+  font-size: 0.64rem;
+  font-weight: 850;
+}
+
+.pageCardCheck {
+  position: absolute;
+  top: 0.8rem;
+  left: 0.65rem;
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 1px solid var(--app-muted);
+  border-radius: 0.3rem;
+  background: var(--app-card);
+}
+
+.pageCard[data-selected="true"] .pageCardCheck {
+  border-color: var(--app-teal);
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+}
+
+.pageCard .cardThumbnail {
+  margin-inline: clamp(0.45rem, 1.3vw, 1.2rem);
+  border: 0;
+}
+
+.pageCardFooter {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  padding: 0.65rem 0.5rem;
+  color: var(--app-fg);
+  font-size: 0.86rem;
+}
+
+.pageCardFooter span {
+  max-width: 100%;
+  color: var(--app-muted);
+}
+
+.pageMenu {
+  position: absolute;
+  z-index: 30;
+  top: 2.35rem;
+  right: 0.35rem;
+  display: grid;
+  min-width: 9rem;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-card-raised);
+  padding: 0.3rem;
+  box-shadow: var(--app-shadow);
+}
+
+.pageMenu button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.2rem;
+  border-radius: 6px;
+  padding: 0 0.55rem;
+  color: var(--app-fg);
+  font-size: 0.74rem;
+  font-weight: 750;
+}
+
+.pageMenu button:hover {
+  background: var(--app-surface-strong);
+}
+
+.pageMenu .pageMenuDanger {
+  color: var(--app-danger);
+}
+
+.pageDragOverlay {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 18rem;
+  border: 1px solid var(--app-teal);
+  border-radius: 8px;
+  background: var(--app-card-raised);
+  padding: 0.7rem;
+  color: var(--app-fg);
+  box-shadow: var(--app-shadow);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.emptyWorkspace {
+  display: grid;
+  place-items: center;
+  min-height: 25rem;
+  border: 1px dashed var(--app-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--app-surface) 75%, transparent);
+  padding: 2rem;
+  color: var(--app-muted);
+  text-align: center;
+}
+
+.emptyWorkspace > div {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--app-teal) 14%, var(--app-surface));
+  color: var(--app-action-blue);
+}
+
+.emptyWorkspace h2 {
+  margin: 0.85rem 0 0;
+  color: var(--app-fg);
+  font-size: 1.15rem;
+}
+
+.emptyWorkspace p {
+  max-width: 30rem;
+  margin: 0.35rem 0 0;
+  line-height: 1.5;
+}
+
+@media (max-width: 800px) {
+  .pageGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .organizerSelection {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .pageGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+    padding: 0;
+  }
+
+  .organizerFinish {
+    width: 100%;
+  }
+
+  .pageCardToolbar {
+    gap: 0;
+  }
+}

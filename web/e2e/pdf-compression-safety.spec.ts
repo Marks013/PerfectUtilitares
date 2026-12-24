@@ -34,10 +34,10 @@ test("compression prevents duplicate starts and preserves a real processed docum
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/pdf/comprimir");
     await page.locator('input[type="file"]').setInputFiles({ name: "auditoria-sintetica.pdf", mimeType: "application/pdf", buffer: input });
-    const submit = page.locator(".pdf-compress-files .pdf-primary-button");
+    const submit = page.locator('[data-testid="pdf-compress-files"] [data-testid="pdf-primary-button"]');
     await expect(submit).toBeEnabled({ timeout: 30_000 });
     await page.getByText("Equilibrado", { exact: true }).click();
-    await page.locator(".pdf-compression-advanced > summary").click();
+    await page.locator('[data-testid="pdf-compression-advanced"] > summary').click();
     await page.getByText("Tons de cinza", { exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
@@ -51,7 +51,7 @@ test("compression prevents duplicate starts and preserves a real processed docum
     expect(creation.status()).toBe(201);
     jobId = (await creation.json()).job.id;
     const started = Date.now();
-    await expect(page.locator(".pdf-output-panel")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-testid="pdf-output-panel"]')).toBeVisible({ timeout: 60_000 });
     const result = await page.request.get(`/api/pdf/jobs/${jobId}`);
     expect(result.ok()).toBe(true);
     const job = (await result.json()).job;
@@ -77,7 +77,7 @@ test("compression prevents duplicate starts and preserves a real processed docum
     for (const width of [1_280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-      await expect(page.locator(".pdf-output-panel")).toBeVisible();
+      await expect(page.locator('[data-testid="pdf-output-panel"]')).toBeVisible();
     }
     console.log(JSON.stringify({ pdfSynthetic: true, inputBytes: input.length, outputBytes: bytes.length, elapsedMs: Date.now() - started, createRequests }));
   } finally {

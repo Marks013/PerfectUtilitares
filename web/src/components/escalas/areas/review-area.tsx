@@ -4,10 +4,12 @@ import { isHoursReferenceOnly } from "@/lib/escalas/hours/hours-reference";
 import type { EscalaDisplayOrder } from "@/lib/escalas/presentation/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { isEscalaAdministrator, useEscalaClientAccess } from "../access-context";
-import { buttonClass, panelClass } from "../controls";
+import { panelClass } from "../controls";
 import { CoverageTimeline } from "../roster/coverage-timeline";
 import { DraftHolidayUpdate } from "../holidays/draft-holiday-update";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { hasHourReferences } from "../rules/generation-mode-option";
 import { RevisionHistory } from "../shared/lazy-panels";
 import type { EscalaRecoveryContext, EscalaRecoveryRequest } from "../workspace/recovery-navigation";
@@ -16,6 +18,7 @@ import { Publication, ValidationResults, type ReviewSection } from "../review/re
 import type { ReviewTarget } from "../review/validation-guidance";
 import { AreaContent } from "../shared/view-activity";
 import type { Area, Can, EscalasModel } from "./types";
+import { Button } from "@/components/ui/button";
 
 export function ReviewArea(props: {
   model: EscalasModel;
@@ -70,12 +73,12 @@ export function ReviewArea(props: {
   const reviewActive = area === "review" || area === "coverage";
   const referencesOnly = isHoursReferenceOnly(input);
   return (
-    <section hidden={!reviewActive} inert={!reviewActive} id="escala-area-review" className={styles.stackSmall} aria-labelledby="escala-review-title">
+    <section hidden={!reviewActive} inert={!reviewActive} id="escala-area-review" className={layoutStyles.stackSmall} aria-labelledby="escala-review-title">
       <AreaContent active={reviewActive}>
-        <h2 id="escala-review-title" className={styles.sectionTitle}>
+        <h2 id="escala-review-title" className={textStyles.sectionTitle}>
           Conferência da escala
         </h2>
-        <div className={styles.sectionList}>
+        <div className={layoutStyles.sectionList}>
           <ValidationResults
             active={reviewActive}
             section={reviewSection}
@@ -101,9 +104,9 @@ export function ReviewArea(props: {
               candidatePending={Boolean(model.generated)}
             />
           )}
-          <h3 className={styles.sectionTitle}>Consultas e ferramentas</h3>
+          <h3 className={textStyles.sectionTitle}>Consultas e ferramentas</h3>
           <details className={panelClass}>
-            <summary className={styles.disclosureTrigger}>Distribuição das folgas</summary>
+            <summary className={disclosureStyles.disclosureTrigger}>Distribuição das folgas</summary>
             <RestDistributionSummary input={input} />
           </details>
           {canReadReports && !referencesOnly && (
@@ -115,14 +118,14 @@ export function ReviewArea(props: {
                 if (event.currentTarget.open) onCoverageVisited();
               }}
             >
-              <summary className={styles.disclosureTrigger}>Pessoas por horário</summary>
+              <summary className={disclosureStyles.disclosureTrigger}>Pessoas por horário</summary>
               {(coverageVisited || area === "coverage") && (
                 <CoverageTimeline key={workspace.id} input={input} review={reviewContext?.target === "coverage" ? reviewContext : undefined} />
               )}
               {manageSettings && model.canEdit && (
-                <button type="button" className={buttonClass} onClick={() => resolve("coverage", { coverageView: "minima" })}>
+                <Button type="button" onClick={() => resolve("coverage", { coverageView: "minima" })}>
                   Ajustar mínimos e prioridades
-                </button>
+                </Button>
               )}
             </details>
           )}

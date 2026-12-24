@@ -1,5 +1,7 @@
-.pdf-compress-settings,
-.pdf-compress-files {
+/* Compressão: ajustes, arquivos e resultado. */
+
+.compressSettings,
+.compressFiles {
   display: grid;
   gap: 0.85rem;
   border: 1px solid var(--app-border);
@@ -8,24 +10,24 @@
   padding: 0.9rem;
 }
 
-.pdf-compress-files > header > div {
+.compressFiles > header > div {
   display: grid;
   gap: 0.2rem;
 }
 
-.pdf-compress-settings strong,
-.pdf-compress-files strong {
+.compressSettings strong,
+.compressFiles strong {
   color: var(--app-fg);
   font-size: 0.8rem;
 }
 
-.pdf-compress-settings small,
-.pdf-compress-files small {
+.compressSettings small,
+.compressFiles small {
   color: var(--app-subtle);
   font-size: 0.7rem;
 }
 
-.pdf-quality-control {
+.qualityControl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   min-inline-size: 0;
@@ -35,8 +37,8 @@
   padding: 0;
 }
 
-.pdf-quality-control label,
-.pdf-quality-control__custom {
+.qualityControl label,
+.qualityControlCustom {
   display: grid;
   min-width: 0;
   gap: 0.18rem;
@@ -48,15 +50,15 @@
   cursor: pointer;
 }
 
-.pdf-quality-control__custom {
+.qualityControlCustom {
   border-color: var(--app-teal);
   background: color-mix(in srgb, var(--app-teal) 11%, var(--app-card));
   box-shadow: inset 0 0 0 1px var(--app-teal);
   cursor: default;
 }
 
-.pdf-quality-control__title,
-.pdf-compression-methods__title {
+.qualityControlTitle,
+.compressionMethodsTitle {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -64,25 +66,25 @@
   color: var(--app-action-blue);
 }
 
-.pdf-quality-control label[data-active="true"] {
+.qualityControl label[data-active="true"] {
   border-color: var(--app-teal);
   background: color-mix(in srgb, var(--app-teal) 11%, var(--app-card));
   box-shadow: inset 0 0 0 1px var(--app-teal);
 }
 
-.pdf-quality-control label[data-disabled="true"] {
+.qualityControl label[data-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
-.pdf-quality-control label:focus-within,
-.pdf-compression-methods label:focus-within,
-.pdf-color-mode-control label:focus-within {
+.qualityControl label:focus-within,
+.compressionMethods label:focus-within,
+.colorModeControl label:focus-within {
   outline: 2px solid var(--app-action-blue);
   outline-offset: 2px;
 }
 
-.pdf-compress-settings > .pdf-compress-settings__heading {
+.compressSettings > .compressSettingsHeading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -90,14 +92,14 @@
   gap: 0.45rem 1rem;
 }
 
-.pdf-compress-settings__heading > div {
+.compressSettingsHeading > div {
   display: grid;
   flex: 1 1 13rem;
   min-inline-size: 0;
   gap: 0.2rem;
 }
 
-.pdf-compress-settings__heading > span {
+.compressSettingsHeading > span {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -111,14 +113,14 @@
   font-weight: 850;
 }
 
-.pdf-compression-advanced {
+.compressionAdvanced {
   overflow: clip;
   border: 1px solid var(--app-border);
   border-radius: 7px;
   background: color-mix(in srgb, var(--app-canvas) 42%, transparent);
 }
 
-.pdf-compression-advanced > summary {
+.compressionAdvanced > summary {
   display: flex;
   min-height: 3.4rem;
   align-items: center;
@@ -129,16 +131,16 @@
   list-style: none;
 }
 
-.pdf-compression-advanced > summary::-webkit-details-marker {
+.compressionAdvanced > summary::-webkit-details-marker {
   display: none;
 }
 
-.pdf-compression-advanced > summary:focus-visible {
+.compressionAdvanced > summary:focus-visible {
   outline: 2px solid var(--app-action-blue);
   outline-offset: -3px;
 }
 
-.pdf-compression-advanced > summary > span:first-child {
+.compressionAdvanced > summary > span:first-child {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -146,13 +148,13 @@
   color: var(--app-action-blue);
 }
 
-.pdf-compression-advanced > summary > span:first-child > span {
+.compressionAdvanced > summary > span:first-child > span {
   display: grid;
   min-width: 0;
   gap: 0.1rem;
 }
 
-.pdf-compression-advanced__state {
+.compressionAdvancedState {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -162,37 +164,37 @@
   font-weight: 800;
 }
 
-.pdf-compression-advanced__state[data-custom="true"] {
+.compressionAdvancedState[data-custom="true"] {
   color: var(--app-action-blue);
 }
 
-.pdf-compression-advanced__state svg {
+.compressionAdvancedState svg {
   transition: transform 180ms ease;
 }
 
-.pdf-compression-advanced[open] .pdf-compression-advanced__state svg {
+.compressionAdvanced[open] .compressionAdvancedState svg {
   transform: rotate(180deg);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pdf-compression-advanced__state svg {
+  .compressionAdvancedState svg {
     transition: none;
   }
 
-  .pdf-compression-workspace .animate-spin {
+  .compressionWorkspace :global(.animate-spin) {
     animation: none;
   }
 }
 
-.pdf-compression-detected {
+.compressionDetected {
   display: grid;
   gap: 0.7rem;
   border-block: 1px solid var(--app-border);
   padding-block: 0.8rem;
 }
 
-.pdf-compression-detected__heading,
-.pdf-compression-empty {
+.compressionDetectedHeading,
+.compressionEmpty {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -200,21 +202,21 @@
   color: var(--app-action-blue);
 }
 
-.pdf-compression-detected__heading > span,
-.pdf-compression-empty > span {
+.compressionDetectedHeading > span,
+.compressionEmpty > span {
   display: grid;
   min-width: 0;
   gap: 0.15rem;
 }
 
-.pdf-compression-detected dl {
+.compressionDetected dl {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.65rem;
   margin: 0;
 }
 
-.pdf-compression-detected dl > div {
+.compressionDetected dl > div {
   display: grid;
   min-width: 0;
   gap: 0.15rem;
@@ -222,26 +224,26 @@
   padding-left: 0.6rem;
 }
 
-.pdf-compression-detected dt {
+.compressionDetected dt {
   color: var(--app-subtle);
   font-size: 0.65rem;
   font-weight: 750;
 }
 
-.pdf-compression-detected dd {
+.compressionDetected dd {
   overflow-wrap: anywhere;
   color: var(--app-fg);
   font-size: 0.75rem;
   font-weight: 850;
 }
 
-.pdf-compression-empty {
+.compressionEmpty {
   min-height: 4rem;
   border-block: 1px solid var(--app-border);
   padding-block: 0.8rem;
 }
 
-.pdf-compression-options {
+.compressionOptions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.75rem;
@@ -249,7 +251,7 @@
   padding: 0.85rem;
 }
 
-.pdf-compression-option {
+.compressionOption {
   display: grid;
   min-width: 0;
   gap: 0.55rem;
@@ -260,16 +262,16 @@
   padding: 0.75rem;
 }
 
-.pdf-compression-option--wide {
+.compressionOptionWide {
   grid-column: 1 / -1;
 }
 
-.pdf-compression-option:disabled {
+.compressionOption:disabled {
   opacity: 0.48;
 }
 
-.pdf-compression-option legend,
-.pdf-compression-option > span {
+.compressionOption legend,
+.compressionOption > span {
   display: flex;
   width: 100%;
   align-items: center;
@@ -279,21 +281,21 @@
   font-weight: 800;
 }
 
-.pdf-compression-option > span b {
+.compressionOption > span b {
   margin-left: auto;
   color: var(--app-action-blue);
   font-size: 0.7rem;
 }
 
-.pdf-compression-methods,
-.pdf-color-mode-control {
+.compressionMethods,
+.colorModeControl {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.4rem;
 }
 
-.pdf-compression-methods label,
-.pdf-color-mode-control label {
+.compressionMethods label,
+.colorModeControl label {
   display: grid;
   min-width: 0;
   gap: 0.16rem;
@@ -306,52 +308,52 @@
   cursor: pointer;
 }
 
-.pdf-compression-methods label[data-active="true"],
-.pdf-color-mode-control label[data-active="true"] {
+.compressionMethods label[data-active="true"],
+.colorModeControl label[data-active="true"] {
   border-color: var(--app-teal);
   background: color-mix(in srgb, var(--app-teal) 11%, var(--app-card));
   box-shadow: inset 0 0 0 1px var(--app-teal);
 }
 
-.pdf-color-mode-control label {
+.colorModeControl label {
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.55rem;
 }
 
-.pdf-color-mode-control label > span:last-child {
+.colorModeControl label > span:last-child {
   display: grid;
   min-width: 0;
   gap: 0.1rem;
 }
 
-.pdf-color-swatch {
+.colorSwatch {
   width: 1.45rem;
   height: 1.45rem;
   border: 1px solid color-mix(in srgb, var(--app-fg) 24%, transparent);
   border-radius: 5px;
 }
 
-.pdf-color-swatch[data-color="color"] {
+.colorSwatch[data-color="color"] {
   background: conic-gradient(
-    from 40deg,
-    #ef4444,
-    #eab308,
-    #22c55e,
-    #0ea5e9,
-    #8b5cf6,
-    #ef4444
+  from 40deg,
+  #ef4444,
+  #eab308,
+  #22c55e,
+  #0ea5e9,
+  #8b5cf6,
+  #ef4444
   );
 }
 
-.pdf-color-swatch[data-color="grayscale"] {
+.colorSwatch[data-color="grayscale"] {
   background: linear-gradient(135deg, #101010, #f0f0f0);
 }
 
-.pdf-color-swatch[data-color="monochrome"] {
+.colorSwatch[data-color="monochrome"] {
   background: linear-gradient(135deg, #050505 50%, #fff 50%);
 }
 
-.pdf-compression-option select {
+.compressionOption select {
   width: 100%;
   min-height: 2.35rem;
   border: 1px solid var(--app-border);
@@ -364,17 +366,17 @@
   outline: none;
 }
 
-.pdf-compression-option select:focus {
+.compressionOption select:focus {
   border-color: var(--app-teal);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-teal) 18%, transparent);
 }
 
-.pdf-compression-option input[type="range"] {
+.compressionOption input[type="range"] {
   width: 100%;
   accent-color: var(--app-teal);
 }
 
-.pdf-compression-summary {
+.compressionSummary {
   display: grid;
   gap: 0.2rem;
   border: 1px solid var(--app-border);
@@ -383,11 +385,11 @@
   padding: 0.65rem 0.75rem;
 }
 
-.pdf-compression-summary[data-method="LOSSLESS"] {
+.compressionSummary[data-method="LOSSLESS"] {
   background: color-mix(in srgb, var(--app-action-blue) 8%, transparent);
 }
 
-.pdf-compression-result h2 {
+.compressionResult h2 {
   margin: 0;
   color: var(--app-fg);
   font-size: 0.85rem;
@@ -395,26 +397,140 @@
   overflow-wrap: anywhere;
 }
 
-.pdf-compression-result [data-partial="true"] > span {
+.compressionResult [data-partial="true"] > span {
   background: var(--app-danger-soft);
   color: var(--app-danger);
 }
 
-.pdf-compression-result__advice {
+.compressionResultAdvice {
   margin-block: 0.35rem 0;
   color: var(--app-muted);
   font-size: 0.8rem;
   overflow-wrap: anywhere;
 }
 
-.pdf-compression-workspace :is(.pdf-compress-file-row, .pdf-output-row) strong {
+.compressionWorkspace :is(.compressFileRow, .outputRow) strong {
   overflow: visible;
   overflow-wrap: anywhere;
   white-space: normal;
   line-height: 1.35;
 }
 
-.pdf-compression-workspace :is(.pdf-output-row, .pdf-output-panel summary, .pdf-alert button, .pdf-compress-file-row button):focus-visible {
+.compressionWorkspace :is(.outputRow, .outputPanel summary, .alert button, .compressFileRow button):focus-visible {
   outline: 2px solid var(--app-action-blue);
   outline-offset: 2px;
+}
+
+.compressFiles > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.compressFiles .primaryButton {
+  display: inline-flex;
+  flex: 0 0 auto;
+  min-height: var(--app-control-height);
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: var(--app-control-radius);
+  background: var(--app-action-blue);
+  padding: 0 0.85rem;
+  color: var(--app-action-text);
+  font-size: 0.875rem;
+  font-weight: var(--app-control-weight);
+}
+
+.compressFiles .primaryButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.compressFileList {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.compressFileRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  align-items: center;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  background: var(--app-card);
+  padding: 0.6rem 0.7rem;
+  color: var(--app-action-blue);
+}
+
+.compressFileRow > span {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.compressFileRow > span strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compressFileRow > button {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--app-muted);
+}
+
+.compressFileRow > button:hover:not(:disabled) {
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
+}
+
+@media (max-width: 700px) {
+  .qualityControl {
+    grid-template-columns: 1fr;
+  }
+
+  .compressionDetected dl {
+    grid-template-columns: 1fr;
+  }
+
+  .compressSettings > .compressSettingsHeading {
+    align-items: flex-start;
+  }
+
+  .compressionAdvanced > summary {
+    align-items: flex-start;
+  }
+
+  .compressionAdvancedState {
+    padding-top: 0.15rem;
+  }
+
+  .compressionOptions {
+    grid-template-columns: 1fr;
+  }
+
+  .compressionOptionWide {
+    grid-column: auto;
+  }
+
+  .compressionMethods,
+  .colorModeControl {
+    grid-template-columns: 1fr;
+  }
+
+  .compressFiles > header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .compressFiles .primaryButton {
+    width: 100%;
+  }
 }

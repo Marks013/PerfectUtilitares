@@ -4,11 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { controlClass, Field } from "../controls";
+import holidayHoursStyles from "./holiday-work-hours.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { requestWorkspaceJson } from "../workspace/workspace-client";
 import { EscalaRequestError } from "../workspace/workspace-feedback-model";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/escalas/holiday-work-hours";
 const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -269,32 +272,32 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
   });
 
   return (
-    <section aria-labelledby={titleId} aria-busy={busy} className={styles.stackSmall}>
+    <section aria-labelledby={titleId} aria-busy={busy} className={layoutStyles.stackSmall}>
       <div>
         <h3 id={titleId}>Trabalho no feriado</h3>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {displayDate(date)}
           {day && ` · ${day.label}`}
           {person && ` · ${person.name}`}
         </p>
         {category && (
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Categoria do lançamento: <strong>{category === "ENC" ? "ENC" : "Colaborador"}</strong>
           </p>
         )}
-        <p className={styles.muted}>O registro aparece no relatório de 21 a 20 e não altera o funcionamento da loja nem a escala.</p>
+        <p className={textStyles.muted}>O registro aparece no relatório de 21 a 20 e não altera o funcionamento da loja nem a escala.</p>
       </div>
       {!data && busy && <p role="status">Conferindo lançamento…</p>}
       {error && (
-        <p ref={requestError} tabIndex={-1} role="alert" className={styles.errorText}>
+        <p ref={requestError} tabIndex={-1} role="alert" className={textStyles.errorText}>
           {error}
         </p>
       )}
       {((!data && !busy) || mustReload) && (
-        <div className={styles.actions}>
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => void reload()}>
+        <div className={layoutStyles.actions}>
+          <Button type="button" disabled={busy} onClick={() => void reload()}>
             Conferir registro atual
-          </button>
+          </Button>
         </div>
       )}
       {day?.entryAllowed === false && <p>O cadastro deste feriado não permite lançamentos.</p>}
@@ -307,11 +310,13 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
             Total registrado: <strong>{duration(entry.workedMinutes)}</strong>
           </p>
         ))}
-      {(person || entry) && !data?.canEdit && <p className={styles.muted}>Disponível somente para consulta nesta revisão.</p>}
+      {(person || entry) && !data?.canEdit && <p className={textStyles.muted}>Disponível somente para consulta nesta revisão.</p>}
       {notice && <p role="status">{notice}</p>}
       {canWrite && (
-        <form className={styles.stackSmall} onSubmit={submit} noValidate>
-          {categoryChanged && <p className={styles.muted}>A categoria do colaborador mudou. Remova o lançamento anterior para registrar na categoria atual.</p>}
+        <form className={layoutStyles.stackSmall} onSubmit={submit} noValidate>
+          {categoryChanged && (
+            <p className={textStyles.muted}>A categoria do colaborador mudou. Remova o lançamento anterior para registrar na categoria atual.</p>
+          )}
           {canRecord && person?.category === "ENC" ? (
             <>
               <Field label="Como informar">
@@ -327,7 +332,7 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
                   {(id, aria) => <input id={id} className={controlClass} maxLength={5} required disabled={busy || remove} {...register("total")} {...aria} />}
                 </Field>
               ) : (
-                <div className={styles.rosterToolbar}>
+                <div className={holidayHoursStyles.rosterToolbar}>
                   {labels.map((label, index) => (
                     <Field key={label} label={label} error={index === 0 ? errors.punches?.[0]?.message : undefined}>
                       {(id, aria) => (
@@ -347,31 +352,31 @@ function HolidayHoursEditor({ workspaceId, revision, employeeId, date, onSaved }
               )}
             </>
           ) : (
-            !entry && <p className={styles.muted}>Para o colaborador, marque apenas que houve trabalho neste feriado.</p>
+            !entry && <p className={textStyles.muted}>Para o colaborador, marque apenas que houve trabalho neste feriado.</p>
           )}
           {remove ? (
-            <div className={styles.stackSmall}>
+            <div className={layoutStyles.stackSmall}>
               <p>Remover somente este lançamento de trabalho no feriado? As marcações da escala continuam como estão.</p>
-              <div className={styles.actions}>
-                <button type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => void save(null)}>
+              <div className={layoutStyles.actions}>
+                <Button type="button" disabled={busy || mustReload} onClick={() => void save(null)}>
                   Confirmar remoção
-                </button>
-                <button ref={keepButton} type="button" className={buttonClass} disabled={busy} onClick={() => setRemove(false)}>
+                </Button>
+                <Button ref={keepButton} type="button" disabled={busy} onClick={() => setRemove(false)}>
                   Manter lançamento
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
-            <div className={styles.actions}>
+            <div className={layoutStyles.actions}>
               {canRecord && (
-                <button ref={saveButton} type="submit" className={primaryClass} disabled={busy || mustReload}>
+                <Button ref={saveButton} type="submit" variant="primary" disabled={busy || mustReload}>
                   {busy ? "Salvando…" : person?.category === "ENC" ? "Salvar horas" : "Marcar trabalho"}
-                </button>
+                </Button>
               )}
               {entry && (
-                <button ref={removeButton} type="button" className={buttonClass} disabled={busy || mustReload} onClick={() => setRemove(true)}>
+                <Button ref={removeButton} type="button" disabled={busy || mustReload} onClick={() => setRemove(true)}>
                   Remover lançamento
-                </button>
+                </Button>
               )}
             </div>
           )}

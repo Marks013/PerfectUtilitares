@@ -1,0 +1,38 @@
+/* Navegação do módulo Jornada. */
+
+.navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  border-bottom: 1px solid var(--app-border);
+  padding: 0.5rem 0;
+}
+
+.navigation a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  padding: 0.5rem 0.85rem;
+  color: var(--app-fg);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.navigation a[aria-current="page"] {
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+}
+
+.navigation a:not([aria-current]):hover {
+  border-color: var(--app-border-strong);
+  background: var(--app-surface-strong);
+}
+
+@media (max-width: 540px) {
+  .navigation a {
+    padding-inline: 0.5rem;
+  }
+}

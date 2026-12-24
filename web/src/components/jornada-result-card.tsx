@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { type JornadaResult, splitMessage } from "./jornada-validation-form-model";
+import resultStyles from "./jornada/result-card.module.css";
 
 function ResultDetails({ result, intervalLabel = "Intervalo" }: { result: JornadaResult; intervalLabel?: string }) {
   const details = [
@@ -12,7 +13,7 @@ function ResultDetails({ result, intervalLabel = "Intervalo" }: { result: Jornad
   if (details.length === 0) return null;
 
   return (
-    <dl className="jornada-result-details">
+    <dl className={resultStyles.resultDetails}>
       {details.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
@@ -30,10 +31,10 @@ export function ResultCard({ title, result, intervalLabel }: { title: string; re
   const secondary = messages.slice(1);
 
   return (
-    <div className="jornada-result-card" data-valid={result.valido}>
-      <h3 className="jornada-result-card__heading">{title}</h3>
-      <div className="jornada-result-card__message">
-        <p className="jornada-result-card__notice">
+    <div className={resultStyles.resultCard} data-valid={result.valido}>
+      <h3 className={resultStyles.resultCardHeading}>{title}</h3>
+      <div className={resultStyles.resultCardMessage}>
+        <p className={resultStyles.resultCardNotice}>
           <Icon className="size-5 shrink-0" aria-hidden="true" />
           <span>{primary}</span>
         </p>

@@ -29,19 +29,19 @@ export function UnimedCalculationResultPanel({ result, isCalculating, children }
                   <dt className="text-app-muted">
                     Proporcional de {formatCompetencyResult(result.currentCompetency)} ({result.refundDays} dias)
                   </dt>
-                  <dd className="font-black text-app-fg">{formatMoneyResult(result.currentCompetencyRefund)}</dd>
+                  <dd className="shrink-0 font-black whitespace-nowrap text-app-fg">{formatMoneyResult(result.currentCompetencyRefund)}</dd>
                 </div>
                 {result.cutoffApplied && result.nextCompetency ? (
                   <div className="flex justify-between gap-3">
                     <dt className="text-app-muted">
                       Mensalidade de {formatCompetencyResult(result.nextCompetency)} ({result.nextCompetencyDays} dias)
                     </dt>
-                    <dd className="font-black text-app-fg">{formatMoneyResult(result.nextCompetencyRefund)}</dd>
+                    <dd className="shrink-0 font-black whitespace-nowrap text-app-fg">{formatMoneyResult(result.nextCompetencyRefund)}</dd>
                   </div>
                 ) : null}
                 <div className="flex justify-between gap-3 border-t border-app-border pt-2">
                   <dt className="font-black text-app-fg">Total estornado em fatura ({result.totalRefundDays} dias)</dt>
-                  <dd className="font-black text-app-fg">{formatMoneyResult(result.invoiceRefund)}</dd>
+                  <dd className="shrink-0 font-black whitespace-nowrap text-app-fg">{formatMoneyResult(result.invoiceRefund)}</dd>
                 </div>
               </dl>
             </div>

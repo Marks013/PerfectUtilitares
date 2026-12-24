@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { JornadaHistoryTable } from "@/components/jornada-history-table";
 import { all, db, or } from "@/lib/db";
 import { textFieldClass } from "@/components/ui/classes";
+import { LabelField } from "@/components/ui/field";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -61,18 +62,16 @@ export default async function HistoricoPage({ searchParams }: HistoricoPageProps
       </div>
 
       <form className="grid gap-3 app-radius-lg border app-border app-bg-card p-4 app-shadow md:grid-cols-[1fr_180px_auto]">
-        <label className="block text-sm font-medium app-text">
-          Busca
+        <LabelField label="Busca">
           <input name="q" defaultValue={busca} className={textFieldClass} placeholder="Horário, código ou mensagem" />
-        </label>
-        <label className="block text-sm font-medium app-text">
-          Status
+        </LabelField>
+        <LabelField label="Status">
           <select name="status" defaultValue={status} className={textFieldClass}>
             <option value="todos">Todos</option>
             <option value="validas">Válidas</option>
             <option value="invalidas">Inválidas</option>
           </select>
-        </label>
+        </LabelField>
         <button type="submit" className="self-end app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action">
           Filtrar
         </button>

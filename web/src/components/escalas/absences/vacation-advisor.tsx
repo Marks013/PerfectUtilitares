@@ -4,9 +4,10 @@ import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 
 import { dateRange, dayOfWeek, monthBounds, operationalDates } from "@/lib/escalas/dates";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buildVacationAdvice, type VacationAdviceDay, vacationStartRestrictions } from "@/lib/escalas/reports/vacation-advice";
-import { buttonClass } from "../controls";
 import styles from "./vacation-advisor.module.css";
 import { displayDate, WEEKDAYS } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 
 const monthFormat = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
 const weekdayFormat = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "UTC" });
@@ -84,11 +85,9 @@ export function VacationAdvisor({
     if (day) count[day.status]++;
   }
 
+  // O diálogo abre no efeito de layout; depois dele o foco vai para o título do calendário.
   useEffect(() => {
-    if (dialog.current && !dialog.current.open) {
-      dialog.current.showModal();
-      calendarTitle.current?.focus({ preventScroll: true });
-    }
+    calendarTitle.current?.focus({ preventScroll: true });
   }, []);
 
   function moveDay(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -104,7 +103,7 @@ export function VacationAdvisor({
   }
 
   return (
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onClose={onClose}>
+    <Dialog ref={dialog} openOnMount className={styles.dialog} aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onClose={onClose}>
       <header className={styles.header}>
         <div>
           <h2 id={`${id}-title`}>Consultar início de férias</h2>
@@ -112,9 +111,9 @@ export function VacationAdvisor({
             {employee.registration} - {employee.name}
           </p>
         </div>
-        <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>
+        <Button type="button" onClick={() => dialog.current?.close()}>
           Fechar
-        </button>
+        </Button>
       </header>
       <p id={`${id}-description`} className={styles.help}>
         {vacationStartRestrictions} Selecione uma data para ver os motivos. A consulta não avalia a cobertura da equipe nem aprova férias.
@@ -122,21 +121,15 @@ export function VacationAdvisor({
 
       <section className={styles.results} aria-labelledby={`${id}-calendar`}>
         <div className={styles.monthNav}>
-          <button type="button" className={buttonClass} disabled={monthIndex <= 0} aria-label="Mês anterior" onClick={() => setMonth(months[monthIndex - 1])}>
+          <Button type="button" disabled={monthIndex <= 0} aria-label="Mês anterior" onClick={() => setMonth(months[monthIndex - 1])}>
             ‹
-          </button>
+          </Button>
           <h3 id={`${id}-calendar`} ref={calendarTitle} tabIndex={-1}>
             {bounds ? monthFormat.format(new Date(`${bounds.startDate}T00:00:00Z`)) : "Calendário da escala"}
           </h3>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={monthIndex + 1 >= months.length}
-            aria-label="Próximo mês"
-            onClick={() => setMonth(months[monthIndex + 1])}
-          >
+          <Button type="button" disabled={monthIndex + 1 >= months.length} aria-label="Próximo mês" onClick={() => setMonth(months[monthIndex + 1])}>
             ›
-          </button>
+          </Button>
         </div>
         {advice.length === 0 ? (
           <p className={styles.help} role="status">
@@ -229,6 +222,6 @@ export function VacationAdvisor({
           </>
         )}
       </section>
-    </dialog>
+    </Dialog>
   );
 }

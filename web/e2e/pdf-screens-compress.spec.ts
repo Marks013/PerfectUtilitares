@@ -5,8 +5,8 @@ import {
 } from "./pdf-screens-support";
 
 const input = (page: Page) => page.getByLabel("Selecionar arquivos PDF");
-const submit = (page: Page) => page.locator(".pdf-compress-files .pdf-primary-button");
-const alert = (page: Page) => page.locator(".pdf-compression-workspace").getByRole("alert");
+const submit = (page: Page) => page.locator('[data-testid="pdf-compress-files"] [data-testid="pdf-primary-button"]');
+const alert = (page: Page) => page.locator('[data-testid="pdf-compression-workspace"]').getByRole("alert");
 const compressed = (id: string, outcome: "COMPRESSED" | "UNCHANGED") => outputArtifact(id, `${id}.pdf`, {
   sizeBytes: "1024",
   metadata: { compression: { outcome, sourceSizeBytes: "2048" } },
@@ -38,16 +38,16 @@ test("Comprimir: valida, envia os ajustes escolhidos, mostra o avanço e baixa o
   await expect(submit(page)).toBeEnabled({ timeout: 30_000 });
   await input(page).setInputFiles(await Promise.all(Array.from({ length: 21 }, (_, i) => pdfUpload(`x${i}.pdf`))));
   await expect(alert(page)).toContainText("Comprima até 20 PDFs por vez.");
-  await expect(page.locator(".pdf-compress-file-row")).toHaveCount(1);
+  await expect(page.locator('[data-testid="pdf-compress-file-row"]')).toHaveCount(1);
   await alert(page).getByRole("button", { name: "Fechar erro" }).click();
-  await expect(page.locator(".pdf-compress-settings__status")).toHaveText("Automático");
+  await expect(page.locator('[data-testid="pdf-compress-settings__status"]')).toHaveText("Automático");
   await page.getByText("Equilibrado", { exact: true }).click();
-  await page.locator(".pdf-compression-advanced > summary").click();
+  await page.locator('[data-testid="pdf-compression-advanced"] > summary').click();
   await page.getByText("Preto e branco", { exact: true }).click();
   await page.getByRole("combobox").selectOption("96");
   await page.getByRole("slider", { name: /Corte do preto/ }).fill("128");
-  await expect(page.locator(".pdf-compress-settings__status")).toHaveText("Personalizado");
-  await expect(page.locator(".pdf-compression-summary")).toContainText("Imagens: alvo de 96 DPI. Tratamento solicitado: Preto e branco.");
+  await expect(page.locator('[data-testid="pdf-compress-settings__status"]')).toHaveText("Personalizado");
+  await expect(page.locator('[data-testid="pdf-compression-summary"]')).toContainText("Imagens: alvo de 96 DPI. Tratamento solicitado: Preto e branco.");
 
   await submit(page).click();
   const bar = page.getByRole("progressbar");
@@ -59,7 +59,7 @@ test("Comprimir: valida, envia os ajustes escolhidos, mostra o avanço e baixa o
   await expect(bar).toHaveAttribute("aria-valuenow", "60");
   finish.open();
   await expect(page.getByRole("heading", { name: "Compactação concluída com sucesso" })).toBeVisible();
-  await expect(page.locator(".pdf-output-panel")).toContainText("50% menor");
+  await expect(page.locator('[data-testid="pdf-output-panel"]')).toContainText("50% menor");
   await expect(submit(page)).toHaveText("Comprimir novamente");
   await expect.poll(() => downloads).toEqual(["/api/pdf/jobs/cmp/outputs/result"]);
 
@@ -75,7 +75,7 @@ test("Comprimir: valida, envia os ajustes escolhidos, mostra o avanço e baixa o
 
   // A changed setting discards the finished result.
   await page.getByText("Impressão", { exact: true }).click();
-  await expect(page.locator(".pdf-output-panel")).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-output-panel"]')).toHaveCount(0);
   await expect(submit(page)).toHaveText("Comprimir arquivos");
 });
 
@@ -127,8 +127,8 @@ test("Comprimir: avisa a falha do processamento, mantém originais sem baixar e 
   await expect(page.getByRole("link", { name: "Baixar todos em ZIP" })).toHaveAttribute("href", "/api/pdf/jobs/j2/outputs/zip");
   await expect(alert(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Remover um.pdf" }).click();
-  await expect(page.locator(".pdf-output-panel")).toHaveCount(0);
-  await expect(page.locator(".pdf-compress-file-row")).toHaveCount(1);
+  await expect(page.locator('[data-testid="pdf-output-panel"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-compress-file-row"]')).toHaveCount(1);
   expect(downloads).toEqual([]);
 });
 
@@ -154,7 +154,7 @@ test("Comprimir: limpar com o envio pendente descarta o rascunho e ignora a resp
   await input(page).setInputFiles(await pdfUpload("novo.pdf"));
   await expect(submit(page)).toBeEnabled({ timeout: 30_000 });
   await page.waitForTimeout(500);
-  await expect(page.locator(".pdf-processing-panel")).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-processing-panel"]')).toHaveCount(0);
   await expect(alert(page)).toHaveCount(0);
   expect(api.sent("POST", "/old/queue")).toHaveLength(0);
   expect(downloads).toEqual([]);
@@ -183,12 +183,12 @@ test("Comprimir: um envio que cai encerra o lote, e a nova tentativa mantém o a
   siblings.open();
   await expect(submit(page)).toBeEnabled();
   await page.waitForTimeout(500);
-  await expect(page.locator(".pdf-processing-panel")).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-processing-panel"]')).toHaveCount(0);
   expect(api.sent("POST", "/j1/files")).toHaveLength(3);
   expect(api.sent("POST", "/j1/queue")).toHaveLength(0);
   await expect.poll(() => api.sent("DELETE", "/j1").length).toBe(1);
 
-  await page.locator(".pdf-compression-advanced > summary").click();
+  await page.locator('[data-testid="pdf-compression-advanced"] > summary').click();
   await page.getByRole("combobox").selectOption("96");
   await submit(page).click();
   await expect(page.getByRole("heading", { name: "Nenhuma redução segura foi obtida" })).toBeVisible();
@@ -198,15 +198,15 @@ test("Comprimir: um envio que cai encerra o lote, e a nova tentativa mantém o a
   // A refused drop keeps the finished result.
   await input(page).setInputFiles(textUpload("nota.txt"));
   await expect(alert(page)).toContainText("Selecione somente arquivos PDF válidos.");
-  await expect(page.locator(".pdf-output-panel")).toBeVisible();
+  await expect(page.locator('[data-testid="pdf-output-panel"]')).toBeVisible();
 });
 
 test("Comprimir: sem a pré-análise no navegador, começa pelo perfil equilibrado", async ({ page }) => {
   await openPdfScreen(page, "/pdf/comprimir");
   await input(page).setInputFiles({ name: "ilegivel.pdf", mimeType: "application/pdf", buffer: Buffer.from("nada") });
   await expect(submit(page)).toBeEnabled({ timeout: 30_000 });
-  await expect(page.locator(".pdf-compress-settings__status")).toHaveText("Equilibrado");
-  await expect(page.locator(".pdf-alert").first()).toContainText(
+  await expect(page.locator('[data-testid="pdf-compress-settings__status"]')).toHaveText("Equilibrado");
+  await expect(page.locator('[data-testid="pdf-alert"]').first()).toContainText(
     "1 arquivo(s) não puderam ser pré-analisados no navegador. A análise final será feita no servidor.",
   );
 });
@@ -214,7 +214,7 @@ test("Comprimir: sem a pré-análise no navegador, começa pelo perfil equilibra
 test("Comprimir: retirar o arquivo ilegível também retira o aviso sobre ele", async ({ page }) => {
   await openPdfScreen(page, "/pdf/comprimir");
   await input(page).setInputFiles({ name: "ilegivel.pdf", mimeType: "application/pdf", buffer: Buffer.from("nada") });
-  await expect(page.locator(".pdf-alert")).toContainText("1 arquivo(s) não puderam ser pré-analisados");
+  await expect(page.locator('[data-testid="pdf-alert"]')).toContainText("1 arquivo(s) não puderam ser pré-analisados");
   await page.getByRole("button", { name: "Remover ilegivel.pdf" }).click();
-  await expect(page.locator(".pdf-alert")).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-alert"]')).toHaveCount(0);
 });

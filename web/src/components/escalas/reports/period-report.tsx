@@ -9,13 +9,16 @@ import type { EscalaExportMode } from "@/lib/escalas/presentation/presentation";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { downloadBlob } from "../../download-blob";
 import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "../access-context";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { Check, controlClass, Field, panelClass } from "../controls";
 import { parseSavedWorkspace } from "../plan/draft-persistence";
 import { periodReportCandidates, periodReportDaySectors, periodReportPlanLabel, periodReportPreview } from "./period-report-model";
 import type { WorkspaceSummary } from "../workspace/use-escalas-workspace";
 import { displayDate, responseMessage } from "../workspace/workspace-model";
 import { EscalaRequestError, responseCode } from "../workspace/workspace-feedback-model";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 type Format = "pdf" | "xlsx";
 type Kind = "schedule" | "operational";
@@ -239,13 +242,13 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const retry = () => setSelection(previous => ({ ...previous, attempt: previous.attempt + 1 }));
   return (
     <details className={panelClass}>
-      <summary className={styles.disclosureTrigger}>Relatório de 21 a 20</summary>
-      <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-        <p className={styles.muted}>
+      <summary className={disclosureStyles.disclosureTrigger}>Relatório de 21 a 20</summary>
+      <div className={`${disclosureStyles.disclosureBody} ${layoutStyles.stackSmall}`}>
+        <p className={textStyles.muted}>
           Filial {branch} · planejamento aberto na revisão {workspace.revision}.
         </p>
         {disabled && (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             Conclua a operação atual e salve o planejamento para emitir o relatório.
           </p>
         )}
@@ -269,7 +272,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
             )}
           </Field>
         )}
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {operational
             ? "Operacional: escolha as seções do PDF, como resumo, calendário e cobertura."
             : "Escala: consulte folgas e horários nos formatos liberados para seu acesso."}
@@ -298,14 +301,14 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
           )}
         </Field>
         {pairLoading && (
-          <p role="status" className={styles.muted}>
+          <p role="status" className={textStyles.muted}>
             Conferindo as revisões salvas dos dois planejamentos.
           </p>
         )}
         {pairError && (
-          <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>
+          <Button type="button" disabled={disabled} onClick={retry}>
             Atualizar planejamentos
-          </button>
+          </Button>
         )}
         {preview && (
           <>
@@ -314,22 +317,22 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                 {displayDate(preview.startDate)} a {displayDate(preview.endDate)}
               </strong>
             </p>
-            <ul className={styles.stackSmall}>
+            <ul className={layoutStyles.stackSmall}>
               {preview.sources.map(({ source }) => (
                 <li key={source.id}>{periodReportPlanLabel(source)}</li>
               ))}
             </ul>
             {gap && (
-              <p role={wholePeriod ? "alert" : "status"} className={wholePeriod ? styles.errorText : styles.muted}>
+              <p role={wholePeriod ? "alert" : "status"} className={wholePeriod ? textStyles.errorText : textStyles.muted}>
                 {periodReportPlanLabel(gap.source)} sem dados operacionais em {gap.missing.map(displayDate).join(", ")}.
               </p>
             )}
             {needsSync && (
-              <p role="alert" className={styles.errorText}>
+              <p role="alert" className={textStyles.errorText}>
                 Atualize a equipe do planejamento em rascunho antes de gerar o relatório.
               </p>
             )}
-            <fieldset disabled={disabled || needsSync} className={styles.stackSmall}>
+            <fieldset disabled={disabled || needsSync} className={layoutStyles.stackSmall}>
               {pdf && (
                 <Field label="Colaboradores" hint={encOnly ? "Somente ENC é emitido em PDF. A cobertura por horário exige turnos com jornada." : undefined}>
                   {id => (
@@ -351,7 +354,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
               )}
               {operational ? (
                 <>
-                  <fieldset className={styles.stackSmall}>
+                  <fieldset className={layoutStyles.stackSmall}>
                     <legend>Seções do PDF do período</legend>
                     {preview.sections.map(section => (
                       <Check
@@ -365,7 +368,7 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                       />
                     ))}
                     {sectionNotice && (
-                      <p role="status" className={styles.muted}>
+                      <p role="status" className={textStyles.muted}>
                         {sectionNotice}
                       </p>
                     )}
@@ -420,11 +423,11 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                 </Field>
               )}
               {availableSectors.length > 0 && (
-                <details className={styles.disclosure}>
-                  <summary className={styles.disclosureTrigger}>Filtrar setores{sectors.length > 0 ? ` (${sectors.length})` : ""}</summary>
-                  <fieldset className={`${styles.disclosureBody} ${styles.stackSmall}`}>
+                <details className={disclosureStyles.disclosure}>
+                  <summary className={disclosureStyles.disclosureTrigger}>Filtrar setores{sectors.length > 0 ? ` (${sectors.length})` : ""}</summary>
+                  <fieldset className={`${disclosureStyles.disclosureBody} ${layoutStyles.stackSmall}`}>
                     <legend className="sr-only">Setores do relatório do período</legend>
-                    <p className={styles.muted}>
+                    <p className={textStyles.muted}>
                       {dailyOnly ? "Sem seleção, inclui todos os setores disponíveis no dia." : "Sem seleção, inclui todos os setores disponíveis."}
                     </p>
                     {availableSectors.map(sector => (
@@ -448,69 +451,58 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
                 </details>
               )}
               {noEnc ? (
-                <p role="status" className={styles.muted}>
+                <p role="status" className={textStyles.muted}>
                   O período não tem colaboradores ENC. Escolha todos os colaboradores para continuar.
                 </p>
               ) : noDailySectors ? (
-                <p role="status" className={styles.muted}>
+                <p role="status" className={textStyles.muted}>
                   Não há setores com dados neste dia. Escolha outra data.
                 </p>
               ) : (
                 staleFilter && (
                   <>
-                    <p role="status" className={styles.muted}>
+                    <p role="status" className={textStyles.muted}>
                       {sectors.length
                         ? `Não há dados para ${unavailableSectors.join(", ")} com as opções atuais. Confira os setores antes de gerar.`
                         : "O filtro não encontra setores neste relatório."}
                     </p>
-                    <button
+                    <Button
                       type="button"
-                      className={buttonClass}
                       onClick={() => {
                         setSectorFilter(sectors);
                         setFeedback(null);
                       }}
                     >
                       {sectors.length ? "Manter apenas os setores disponíveis" : "Limpar filtro de setores"}
-                    </button>
+                    </Button>
                   </>
                 )
               )}
-              <div className={styles.actions}>
+              <div className={layoutStyles.actions}>
                 {pdf && (
-                  <button
-                    type="button"
-                    className={primaryClass}
-                    disabled={blocked || loading || status?.state === "stale"}
-                    onClick={() => void download("pdf")}
-                  >
+                  <Button type="button" variant="primary" disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("pdf")}>
                     Gerar PDF de 21 a 20
-                  </button>
+                  </Button>
                 )}
                 {xlsx && !encOnly && (
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={blocked || loading || status?.state === "stale"}
-                    onClick={() => void download("xlsx")}
-                  >
+                  <Button type="button" disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("xlsx")}>
                     Gerar XLSX de 21 a 20
-                  </button>
+                  </Button>
                 )}
               </div>
             </fieldset>
             {status && (
               <p
                 role={status.state === "error" || status.state === "stale" ? "alert" : "status"}
-                className={status.state === "error" || status.state === "stale" ? styles.errorText : styles.muted}
+                className={status.state === "error" || status.state === "stale" ? textStyles.errorText : textStyles.muted}
               >
                 {status.message}
               </p>
             )}
             {status?.state === "stale" && (
-              <button type="button" className={buttonClass} disabled={disabled} onClick={retry}>
+              <Button type="button" disabled={disabled} onClick={retry}>
                 Atualizar planejamentos
-              </button>
+              </Button>
             )}
           </>
         )}

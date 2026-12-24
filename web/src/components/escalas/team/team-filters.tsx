@@ -1,7 +1,8 @@
 import type { Ref } from "react";
-import { buttonClass, controlClass, Field } from "../controls";
+import { controlClass, Field } from "../controls";
 import { matchesTeamFilter, type TeamFilter, type TeamRow } from "./team-table-model";
 import styles from "./team-table.module.css";
+import { Button } from "@/components/ui/button";
 
 const LABELS: Record<TeamFilter, string> = { all: "Todos", away: "Afastados", out: "Fora desta escala", dismissed: "Demitidos" };
 
@@ -49,23 +50,22 @@ export function TeamFilters({
         </Field>
       </div>
       {search && (
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           onClick={() => {
             onSearch("");
             searchRef.current?.focus();
           }}
         >
           Limpar busca de colaboradores
-        </button>
+        </Button>
       )}
       <fieldset className={styles.filters}>
         <legend className="sr-only">Filtrar a equipe</legend>
         {filters.map(id => (
-          <button key={id} type="button" className={buttonClass} aria-pressed={filter === id} onClick={() => onFilter(id)}>
+          <Button key={id} type="button" aria-pressed={filter === id} onClick={() => onFilter(id)}>
             {LABELS[id]} {found.filter(row => matchesTeamFilter(row, id)).length}
-          </button>
+          </Button>
         ))}
       </fieldset>
     </>

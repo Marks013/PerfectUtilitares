@@ -4,12 +4,14 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, primaryClass } from "../controls";
 import { parseSavedWorkspace } from "../plan/draft-persistence";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { requestWorkspaceJson } from "../workspace/workspace-client";
 import { EscalaRequestError } from "../workspace/workspace-feedback-model";
 import { displayDate } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/escalas/feriados/rascunho";
 const holidayState = z.enum(["NONE", "OPEN", "CLOSED"]);
@@ -138,37 +140,37 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
   }
 
   return (
-    <section className={styles.secondaryPanel} aria-label="Feriados do rascunho" aria-busy={Boolean(pending)}>
-      <div className={styles.stackSmall}>
+    <section className={disclosureStyles.secondaryPanel} aria-label="Feriados do rascunho" aria-busy={Boolean(pending)}>
+      <div className={layoutStyles.stackSmall}>
         <div>
-          <h3 className={styles.sectionTitle}>Feriados do rascunho</h3>
-          <p className={styles.muted}>Compare o calendário da filial com a revisão salva. Conferir não muda a escala.</p>
+          <h3 className={textStyles.sectionTitle}>Feriados do rascunho</h3>
+          <p className={textStyles.muted}>Compare o calendário da filial com a revisão salva. Conferir não muda a escala.</p>
         </div>
-        <div className={styles.actions}>
-          <button type="button" className={buttonClass} disabled={Boolean(pending)} onClick={consult}>
+        <div className={layoutStyles.actions}>
+          <Button type="button" disabled={Boolean(pending)} onClick={consult}>
             {pending === "PREVIEW" ? "Conferindo feriados…" : "Conferir feriados"}
-          </button>
+          </Button>
         </div>
         {error && (
-          <p className={styles.errorText} ref={errorMessage} tabIndex={-1} role="alert">
+          <p className={textStyles.errorText} ref={errorMessage} tabIndex={-1} role="alert">
             {error}
           </p>
         )}
         {preview && (
-          <div className={styles.stackSmall}>
-            <h4 className={styles.sectionTitle} ref={previewHeading} tabIndex={-1}>
+          <div className={layoutStyles.stackSmall}>
+            <h4 className={textStyles.sectionTitle} ref={previewHeading} tabIndex={-1}>
               Prévia dos feriados · {municipalityLabel[preview.municipality]}
             </h4>
             {preview.dates.length > 0 ? (
               <>
-                <p className={styles.muted}>
+                <p className={textStyles.muted}>
                   {preview.conflicts.length
                     ? "A grade fica como está até os conflitos serem resolvidos."
                     : preview.changedAssignments === 0
                       ? "Só o calendário muda. As marcações da grade ficam como estão."
                       : `${preview.changedAssignments === 1 ? "1 marcação vazia pode ser preenchida" : `${preview.changedAssignments} marcações vazias podem ser preenchidas`}. As demais ficam como estão.`}
                 </p>
-                <ul className={styles.stackSmall}>
+                <ul className={layoutStyles.stackSmall}>
                   {preview.dates.map(day => {
                     const name = calendarNames.get(day.date);
                     return (
@@ -187,7 +189,7 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
               <p role="status">O rascunho já segue o calendário deste período.</p>
             )}
             {preview.conflicts.length > 0 && (
-              <div className={styles.stackSmall}>
+              <div className={layoutStyles.stackSmall}>
                 <p>
                   <strong>Resolva estes pontos antes de aplicar:</strong>
                 </p>
@@ -202,7 +204,7 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
             )}
             {preview.calendar && (
               <details>
-                <summary className={styles.disclosureTrigger}>Ver feriados do período</summary>
+                <summary className={disclosureStyles.disclosureTrigger}>Ver feriados do período</summary>
                 {preview.calendar.length ? (
                   <ul>
                     {preview.calendar.map(day => (
@@ -212,20 +214,20 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
                     ))}
                   </ul>
                 ) : (
-                  <p className={styles.muted}>Nenhum feriado no calendário deste período.</p>
+                  <p className={textStyles.muted}>Nenhum feriado no calendário deste período.</p>
                 )}
               </details>
             )}
             {preview.dates.length > 0 &&
               !preview.conflicts.length &&
               (applyDisabledReason ? (
-                <p className={styles.muted}>{applyDisabledReason}</p>
+                <p className={textStyles.muted}>{applyDisabledReason}</p>
               ) : (
                 preview.impactToken && (
-                  <div className={styles.actions}>
-                    <button type="button" className={primaryClass} disabled={Boolean(pending)} onClick={apply}>
+                  <div className={layoutStyles.actions}>
+                    <Button type="button" variant="primary" disabled={Boolean(pending)} onClick={apply}>
                       {pending === "APPLY" ? "Atualizando feriados…" : "Atualizar só os feriados"}
-                    </button>
+                    </Button>
                   </div>
                 )
               ))}

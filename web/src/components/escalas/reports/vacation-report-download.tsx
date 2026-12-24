@@ -3,9 +3,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { downloadBlob } from "../../download-blob";
-import { buttonClass, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import { panelClass } from "../controls";
+import reportsStyles from "./reports.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { responseMessage } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 type VacationReportContext = {
   workspace: EscalaWorkspace;
@@ -97,35 +100,34 @@ export function VacationReportDownload(report: VacationReportContext) {
   const disabled = Boolean(report.blockedReason) || exporting;
 
   return (
-    <section className={`${panelClass} ${styles.stackSmall}`} aria-labelledby={heading}>
-      <div className={styles.reportRow}>
+    <section className={`${panelClass} ${layoutStyles.stackSmall}`} aria-labelledby={heading}>
+      <div className={reportsStyles.reportRow}>
         <div>
-          <h4 id={heading} className={styles.reportTitle}>
+          <h4 id={heading} className={reportsStyles.reportTitle}>
             Possíveis datas para iniciar férias
           </h4>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             Lista datas sugeridas e resume restrições e pendências por colaborador e setor, na revisão salva {report.workspace.revision}. Não avalia a cobertura
             da equipe.
           </p>
         </div>
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           disabled={disabled}
           onClick={() => {
             if (!disabled) void download();
           }}
         >
           {exporting ? "Preparando PDF da equipe…" : "Baixar PDF da equipe"}
-        </button>
+        </Button>
       </div>
       {report.blockedReason && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {report.blockedReason}
         </p>
       )}
       {feedback && (
-        <p role={feedback.error ? "alert" : "status"} className={feedback.error ? styles.errorText : styles.muted}>
+        <p role={feedback.error ? "alert" : "status"} className={feedback.error ? textStyles.errorText : textStyles.muted}>
           {feedback.text}
         </p>
       )}

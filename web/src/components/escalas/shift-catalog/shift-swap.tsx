@@ -11,11 +11,14 @@ import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-cont
 import { isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holidays/holiday-rest";
 import { canStartShiftOnClosedSunday } from "@/lib/escalas/roster/manual-roster-edit";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { controlClass, Field, panelClass } from "../controls";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import { employeeClockGroups } from "../team/employee-clock-choices";
 import { rosterShiftOptions, rosterWorkShift } from "../roster/roster-model";
-import styles from "../escalas.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import local from "./flow.module.css";
 import { catalogError, catalogPost, catalogRequest } from "./client";
 import { CatalogScope, revealCatalogError } from "./use-catalog-task";
@@ -40,6 +43,7 @@ import {
   type SwapValues,
 } from "./shift-swap-model";
 import { ShiftSwapReview } from "./shift-swap-review";
+import { Button } from "@/components/ui/button";
 
 type Props = {
   workspace: EscalaWorkspace;
@@ -400,18 +404,17 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const details = currentPreview ? shiftTimeDetails(currentPreview.target.markings) : null;
   return (
     <section className={panelClass} aria-label={`Atribuir turno cadastrado a ${employee.name}`}>
-      <div className={styles.header}>
+      <div className={layoutStyles.header}>
         <div>
-          <h3 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>
+          <h3 ref={heading} tabIndex={-1} className={`${textStyles.sectionTitle} ${feedbackStyles.feedbackFocus}`}>
             Alterar horário
           </h3>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {employee.registration} - {employee.name}
           </p>
         </div>
-        <button
+        <Button
           type="button"
-          className={buttonClass}
           disabled={Boolean(busy)}
           onClick={() => {
             restoreFocus();
@@ -419,25 +422,31 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
           }}
         >
           Fechar
-        </button>
+        </Button>
       </div>
       {error && (
-        <div ref={errorRef} role="alert" tabIndex={-1} aria-label="Problemas na atribuição de turno" className={`${styles.errorText} ${styles.feedbackFocus}`}>
+        <div
+          ref={errorRef}
+          role="alert"
+          tabIndex={-1}
+          aria-label="Problemas na atribuição de turno"
+          className={`${textStyles.errorText} ${feedbackStyles.feedbackFocus}`}
+        >
           <p>
             <strong>Confira a atribuição de turno</strong>
           </p>
           <p>{error}</p>
         </div>
       )}
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         <strong>{savedDay ? "Horário salvo na data inicial:" : "Horário de referência na data inicial:"}</strong>{" "}
         {original.map(group => group.title).join(" · ") || "Sem horário informado"}
       </p>
       {savedRanges.length > 0 && (
-        <div hidden={showReview} className={styles.stackSmall}>
+        <div hidden={showReview} className={layoutStyles.stackSmall}>
           <div>
             <h4>Alterações manuais salvas</h4>
-            <p className={styles.muted}>
+            <p className={textStyles.muted}>
               Remova uma vigência para voltar ao horário de referência, sem cadastrar ou atribuir outro código. Confira o efeito antes de salvar.
             </p>
           </div>
@@ -448,9 +457,8 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
                   {rangeLabel(range)} · {shiftTimeLabel(range.markings)}
                   {range.continues && " · Vigência contínua"}
                 </p>
-                <button
+                <Button
                   type="button"
-                  className={buttonClass}
                   disabled={!editable || Boolean(busy)}
                   onClick={event => {
                     restoreOpener.current = event.currentTarget;
@@ -458,13 +466,13 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
                   }}
                 >
                   Conferir remoção de {rangeLabel(range)}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
         </div>
       )}
-      <div className={styles.stackSmall} hidden={!enabled || showReview}>
+      <div className={layoutStyles.stackSmall} hidden={!enabled || showReview}>
         <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>
           {id => (
             <input
@@ -504,7 +512,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
             )}
           </Field>
         )}
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {closedStart
             ? "A folga de domingo será mantida. O novo horário terá vigência desde essa data, mas só será aplicado nos dias trabalhados e editáveis."
             : "Escolha no catálogo global. Uma folga pode ser a data de início e fica preservada. O novo horário permanece até a próxima alteração, respeitando o fim do vínculo."}
@@ -537,16 +545,16 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
         )}
         {entries.length > 0 && (
           <fieldset className={local.filterOptions}>
-            <legend className={styles.fieldLabel}>Novo turno</legend>
+            <legend className={formStyles.fieldLabel}>Novo turno</legend>
             <ul className={local.rows}>
               {entries.map(entry => {
                 const unavailable = entry.unavailableReason;
                 return (
                   <li key={choiceKey(entry)}>
-                    <label className={styles.check}>
+                    <label className={formStyles.check}>
                       <input
                         type="radio"
-                        className={styles.checkInput}
+                        className={formStyles.checkInput}
                         name={`permitted-${employee.id}`}
                         disabled={!enabled || Boolean(busy) || Boolean(unavailable)}
                         checked={selection === choiceKey(entry)}
@@ -558,7 +566,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
                       <span>
                         {entry.validatorCodeText ?? entry.code} · {shiftTimeLabel(entry.markings)}
                         {entry.fromValidator && " · Código da folha"}
-                        {unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}
+                        {unavailable && <span className={`block ${textStyles.muted}`}>{unavailable}</span>}
                       </span>
                     </label>
                   </li>
@@ -568,15 +576,14 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
           </fieldset>
         )}
         {cursor && (
-          <button type="button" className={buttonClass} disabled={!enabled || Boolean(busy)} onClick={loadMore}>
+          <Button type="button" disabled={!enabled || Boolean(busy)} onClick={loadMore}>
             Carregar mais turnos
-          </button>
+          </Button>
         )}
-        <div className={styles.actions}>
+        <div className={layoutStyles.actions}>
           {error && !loaded && (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               disabled={!enabled || Boolean(busy)}
               onClick={() => {
                 if (!validateFields()) return;
@@ -585,11 +592,11 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
               }}
             >
               Consultar turnos permitidos novamente
-            </button>
+            </Button>
           )}
-          <button type="button" className={primaryClass} disabled={!enabled || Boolean(busy) || !chosen} onClick={requestPreview}>
+          <Button type="button" variant="primary" disabled={!enabled || Boolean(busy) || !chosen} onClick={requestPreview}>
             Conferir troca de turno
-          </button>
+          </Button>
         </div>
       </div>
       {showReview && (
@@ -611,13 +618,13 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       {busy && (
         <p role="status">
           {busy}{" "}
-          <button type="button" className={buttonClass} onClick={cancelWait}>
+          <Button type="button" onClick={cancelWait}>
             Cancelar espera
-          </button>
+          </Button>
         </p>
       )}
       {!enabled && (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           {disabled ? "Salve o rascunho antes de trocar o turno." : "A troca exige um rascunho editável e um colaborador com horário informado no período."}
         </p>
       )}

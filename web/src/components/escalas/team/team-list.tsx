@@ -4,14 +4,17 @@ import { type ReactNode, useState } from "react";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/roster/eligibility";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { controlClass, Field } from "../controls";
 import { useBatchWeeklyHours } from "../roster/bulk-controls";
-import styles from "../escalas.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { batchFixedRest, batchPlanning, type BatchRestChoice, type BatchResult, batchSummary, batchWeeklyHours } from "./team-batch";
 import { TeamTable } from "./team-table";
 import type { TeamRow } from "./team-table-model";
 import table from "./team-table.module.css";
 import { weeklyHoursOptions } from "../workspace/workspace-model";
+import { Button } from "@/components/ui/button";
 
 const DAYS = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
 const restChoice = (value: string): BatchRestChoice => (value === "keep" || value === "rotation" ? value : Number(value));
@@ -72,19 +75,19 @@ export function TeamList({
     clear();
   }
   const toggle = (value: "rest" | "hours", label: string) => (
-    <button type="button" className={buttonClass} aria-expanded={panel === value} onClick={() => setPanel(current => (current === value ? null : value))}>
+    <Button type="button" aria-expanded={panel === value} onClick={() => setPanel(current => (current === value ? null : value))}>
       {label}
-    </button>
+    </Button>
   );
 
   return (
     <>
       {enabled && selectable.length > 0 && (
         <div className={table.batch}>
-          <label className={styles.check}>
+          <label className={formStyles.check}>
             <input
               type="checkbox"
-              className={styles.checkInput}
+              className={formStyles.checkInput}
               checked={selected.length === selectable.length}
               onChange={event =>
                 mark(
@@ -96,7 +99,7 @@ export function TeamList({
             <span>Selecionar os {selectable.length} listados</span>
           </label>
           {selected.length > 0 && (
-            <section className={styles.stackSmall} aria-label="Ações para as pessoas selecionadas">
+            <section className={layoutStyles.stackSmall} aria-label="Ações para as pessoas selecionadas">
               <p>
                 <strong>
                   {selected.length} {selected.length === 1 ? "pessoa selecionada" : "pessoas selecionadas"}
@@ -107,30 +110,30 @@ export function TeamList({
                 {canAdmin && toggle("hours", "Carga semanal")}
                 {holiday && selected.some(isEscalaPlanningParticipant) && (
                   <>
-                    <button type="button" className={buttonClass} disabled={holiday.disabled} onClick={() => applyHoliday(true)}>
+                    <Button type="button" disabled={holiday.disabled} onClick={() => applyHoliday(true)}>
                       Liberar folga em feriado
-                    </button>
-                    <button type="button" className={buttonClass} disabled={holiday.disabled} onClick={() => applyHoliday(false)}>
+                    </Button>
+                    <Button type="button" disabled={holiday.disabled} onClick={() => applyHoliday(false)}>
                       Retirar liberação de feriado
-                    </button>
+                    </Button>
                   </>
                 )}
                 {canAdmin && selected.some(person => person.planningEnabled !== false) && (
-                  <button type="button" className={buttonClass} onClick={() => apply("Fora desta escala", batchPlanning(input, ids, false))}>
+                  <Button type="button" onClick={() => apply("Fora desta escala", batchPlanning(input, ids, false))}>
                     Tirar desta escala
-                  </button>
+                  </Button>
                 )}
                 {canAdmin && selected.some(person => person.planningEnabled === false) && (
-                  <button type="button" className={buttonClass} onClick={() => apply("Incluídas nesta escala", batchPlanning(input, ids, true))}>
+                  <Button type="button" onClick={() => apply("Incluídas nesta escala", batchPlanning(input, ids, true))}>
                     Incluir nesta escala
-                  </button>
+                  </Button>
                 )}
-                <button type="button" className={buttonClass} onClick={clear}>
+                <Button type="button" onClick={clear}>
                   Limpar seleção
-                </button>
+                </Button>
               </div>
               {panel === "rest" && canRest && (
-                <div className={styles.formGrid}>
+                <div className={layoutStyles.formGrid}>
                   {(["Primeira folga", "Segunda folga"] as const).map((label, index) => (
                     <Field key={label} label={label}>
                       {id => (
@@ -154,19 +157,19 @@ export function TeamList({
                     </Field>
                   ))}
                   <div className={table.actions}>
-                    <button
+                    <Button
                       type="button"
-                      className={primaryClass}
+                      variant="primary"
                       disabled={choices.every(choice => choice === "keep")}
                       onClick={() => apply("Folgas fixas aplicadas", batchFixedRest(input, ids, choices))}
                     >
                       Aplicar folgas
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
               {panel === "hours" && canAdmin && (
-                <div className={styles.formGrid}>
+                <div className={layoutStyles.formGrid}>
                   <Field label="Carga semanal">
                     {id => (
                       <select id={id} className={controlClass} value={hours} onChange={event => setHours(Number(event.target.value) as WeeklyHours)}>
@@ -179,9 +182,9 @@ export function TeamList({
                     )}
                   </Field>
                   <div className={table.actions}>
-                    <button type="button" className={primaryClass} onClick={() => apply("Carga semanal aplicada", batchWeeklyHours(input, ids, hours))}>
+                    <Button type="button" variant="primary" onClick={() => apply("Carga semanal aplicada", batchWeeklyHours(input, ids, hours))}>
                       Aplicar carga
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -190,7 +193,7 @@ export function TeamList({
         </div>
       )}
       {notice && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           {notice}
         </p>
       )}

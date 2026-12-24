@@ -17,7 +17,7 @@ import { userStatusClass, userStatusLabel, type UsersManagerProps } from "./user
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
-import { secondaryButtonClass } from "@/components/ui/classes";
+import { Button } from "@/components/ui/button";
 
 export function ManagedUsersList({
   model,
@@ -48,9 +48,9 @@ export function ManagedUsersList({
           Buscar por nome ou e-mail
           <input type="search" name="q" defaultValue={page.q} maxLength={120} className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3" />
         </label>
-        <button type="submit" className={secondaryButtonClass}>
+        <Button type="submit" variant="secondary">
           Buscar
-        </button>
+        </Button>
         {page.q ? (
           <Link href="/admin/usuarios#lista-usuarios" className="inline-flex min-h-11 items-center px-3 text-sm app-text">
             Limpar busca
@@ -68,7 +68,7 @@ export function ManagedUsersList({
       ) : users.length === 0 ? (
         <p className="px-4 py-3 text-sm app-text-muted">Nenhum usuário encontrado.</p>
       ) : null}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto max-lg:last:rounded-b-[inherit]">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="app-bg-surface app-text-muted">
             <tr>
@@ -76,7 +76,7 @@ export function ManagedUsersList({
               <th className="px-4 py-3">Empresa</th>
               <th className="px-4 py-3">Perfil</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Ações</th>
+              <th className="px-4 py-3 text-right max-lg:sticky max-lg:right-0 max-lg:bg-app-surface">Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -99,8 +99,8 @@ export function ManagedUsersList({
                     {user.id === currentUserId ? " · atual" : ""}
                   </span>
                 </td>
-                <td className="px-4 py-3">
-                  <div className="flex justify-end gap-2">
+                <td className="px-4 py-3 max-lg:sticky max-lg:right-0 max-lg:bg-app-card">
+                  <div className="flex justify-end gap-2 max-sm:flex-col">
                     <button
                       type="button"
                       onClick={() => editUser(user)}

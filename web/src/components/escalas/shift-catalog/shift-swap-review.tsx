@@ -1,10 +1,12 @@
 import type { RefObject } from "react";
 import type { TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
-import { buttonClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
 import { displayDate } from "../workspace/workspace-model";
 import { ShiftSwapReviewFeedback, shiftTimeLabel } from "./shift-swap-feedback";
 import { rangeLabel, type shiftTimeDetails, type SwapReview } from "./shift-swap-model";
+import { Button } from "@/components/ui/button";
 
 /** Conferência da troca ou da remoção de uma alteração manual, antes de salvar. */
 export function ShiftSwapReview({
@@ -29,8 +31,8 @@ export function ShiftSwapReview({
   onBack: () => void;
 }) {
   return (
-    <div className={styles.stackSmall}>
-      <h4 ref={reviewHeading} tabIndex={-1} className={styles.feedbackFocus}>
+    <div className={layoutStyles.stackSmall}>
+      <h4 ref={reviewHeading} tabIndex={-1} className={feedbackStyles.feedbackFocus}>
         {restoreReview ? "Conferir remoção da alteração manual" : "Conferir troca de turno"}
       </h4>
       <p>
@@ -65,7 +67,7 @@ export function ShiftSwapReview({
       )}
       {currentPreview.affected.length > 0 && (
         <details>
-          <summary className={styles.disclosureTrigger}>Dias afetados</summary>
+          <summary className={disclosureStyles.disclosureTrigger}>Dias afetados</summary>
           <ul>
             {currentPreview.affected.map(day => (
               <li key={day.date}>
@@ -77,7 +79,7 @@ export function ShiftSwapReview({
       )}
       {currentPreview.preserved.length > 0 && (
         <details>
-          <summary className={styles.disclosureTrigger}>Dias preservados</summary>
+          <summary className={disclosureStyles.disclosureTrigger}>Dias preservados</summary>
           <ul>
             {currentPreview.preserved.map(day => (
               <li key={`${day.date}:${day.reason}`}>
@@ -99,13 +101,13 @@ export function ShiftSwapReview({
           </ul>
         </details>
       )}
-      <div className={styles.actions}>
-        <button type="button" className={primaryClass} disabled={Boolean(busy) || !currentPreview.canApply} onClick={onApply}>
+      <div className={layoutStyles.actions}>
+        <Button type="button" variant="primary" disabled={Boolean(busy) || !currentPreview.canApply} onClick={onApply}>
           {restoreReview ? "Confirmar remoção da alteração manual" : "Salvar troca de turno"}
-        </button>
-        <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={onBack}>
+        </Button>
+        <Button type="button" disabled={Boolean(busy)} onClick={onBack}>
           Voltar à escolha
-        </button>
+        </Button>
       </div>
     </div>
   );

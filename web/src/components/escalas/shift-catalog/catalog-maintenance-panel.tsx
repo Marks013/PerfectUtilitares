@@ -8,11 +8,15 @@ import {
   type CatalogMaintenanceResult,
 } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
-import { buttonClass, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { panelClass } from "../controls";
+import disclosureStyles from "../styles/disclosure.module.css";
+import formStyles from "@/components/ui/field.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { catalogPost, catalogRequest } from "./client";
 import local from "./flow.module.css";
 import type { useCatalogTask } from "./use-catalog-task";
+import { Button } from "@/components/ui/button";
 
 const actionLabel: Record<CatalogMaintenanceOperation, string> = {
   KEEP_ORDER: "Preencher lacunas mantendo a ordem",
@@ -149,7 +153,7 @@ export function CatalogMaintenancePanel({
 
   return (
     <details className={panelClass}>
-      <summary className={styles.disclosureTrigger}>Preparar códigos e horários</summary>
+      <summary className={disclosureStyles.disclosureTrigger}>Preparar códigos e horários</summary>
       {sealed ? (
         <p role="status">
           <strong>Códigos definitivos.</strong> A renumeração e a limpeza em lote estão encerradas; um horário sem uso ainda pode ser editado ou excluído na
@@ -157,32 +161,32 @@ export function CatalogMaintenancePanel({
         </p>
       ) : (
         <>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             A preparação vale apenas para o catálogo global de Escalas, a partir do código 1500. Ela termina quando essa numeração é fixada. Códigos da folha e
             referências de publicações não mudam. Nenhuma exclusão ou renumeração acontece antes da confirmação.
           </p>
           {!ready ? (
-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void checkStatus()}>
+            <Button type="button" disabled={busy} onClick={() => void checkStatus()}>
               Consultar situação dos códigos
-            </button>
+            </Button>
           ) : (
-            <div className={styles.actions}>
+            <div className={layoutStyles.actions}>
               {CATALOG_MAINTENANCE_OPERATIONS.map(operation => (
-                <button key={operation} type="button" className={buttonClass} disabled={busy} onClick={() => void buildPreview(operation)}>
+                <Button key={operation} type="button" disabled={busy} onClick={() => void buildPreview(operation)}>
                   {actionLabel[operation]}
-                </button>
+                </Button>
               ))}
             </div>
           )}
           {preview && (
-            <div className={styles.stackSmall}>
-              <h3 className={styles.sectionTitle}>{removal ? "Horários indicados para exclusão" : "Prévia de códigos: de / para"}</h3>
+            <div className={layoutStyles.stackSmall}>
+              <h3 className={textStyles.sectionTitle}>{removal ? "Horários indicados para exclusão" : "Prévia de códigos: de / para"}</h3>
               <p role="status">
                 {preview.changes.length} {preview.changes.length === 1 ? "alteração indicada" : "alterações indicadas"}. {preview.protectedCount}{" "}
                 {preview.protectedCount === 1 ? "horário protegido" : "horários protegidos"}.
               </p>
               {preview.blockedReason && (
-                <p role="alert" className={styles.errorText}>
+                <p role="alert" className={textStyles.errorText}>
                   {preview.blockedReason}
                 </p>
               )}
@@ -213,10 +217,10 @@ export function CatalogMaintenancePanel({
                       ? "Não foi encontrado uso no PerfectUtilitares. Isso não confirma se os horários são usados em outro sistema."
                       : "Os códigos da prévia podem mudar. Confira se algum deles já foi usado em outro sistema antes de confirmar."}
                   </p>
-                  <label className={styles.check}>
+                  <label className={formStyles.check}>
                     <input
                       type="checkbox"
-                      className={styles.checkInput}
+                      className={formStyles.checkInput}
                       checked={confirmed}
                       disabled={busy}
                       onChange={event => setConfirmed(event.target.checked)}
@@ -227,13 +231,13 @@ export function CatalogMaintenancePanel({
                         : "Conferi a quantidade e autorizo as alterações de código indicadas."}
                     </span>
                   </label>
-                  <div className={styles.actions}>
-                    <button type="button" className={primaryClass} disabled={busy || !confirmed} onClick={() => void apply()}>
+                  <div className={layoutStyles.actions}>
+                    <Button type="button" variant="primary" disabled={busy || !confirmed} onClick={() => void apply()}>
                       {removal ? "Confirmar exclusão" : "Confirmar alteração de códigos"}
-                    </button>
-                    <button type="button" className={buttonClass} disabled={busy} onClick={reset}>
+                    </Button>
+                    <Button type="button" disabled={busy} onClick={reset}>
                       Cancelar prévia
-                    </button>
+                    </Button>
                   </div>
                 </>
               )}

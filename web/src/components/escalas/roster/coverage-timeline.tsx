@@ -8,7 +8,10 @@ import { buildCoveragePresence, coverageTimeline } from "@/lib/escalas/staffing/
 import { buildEscalaSchedule, escalaDateLabel, escalaDuration } from "@/lib/escalas/presentation/presentation";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { controlClass, Field, panelClass } from "../controls";
-import styles from "../escalas.module.css";
+import timelineStyles from "./coverage-timeline.module.css";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import type { EscalaRecoveryRequest } from "../workspace/recovery-navigation";
 
 export function CoverageTimeline({ input, review }: { input: EscalaInput; review?: EscalaRecoveryRequest }) {
@@ -55,19 +58,19 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
   return (
     <section id="escala-coverage-timeline" tabIndex={-1} className={panelClass} aria-labelledby="escala-presence-title">
       <div>
-        <h2 id="escala-presence-title" className={styles.sectionTitle}>
+        <h2 id="escala-presence-title" className={textStyles.sectionTitle}>
           Colaboradores por horário
         </h2>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Presença efetiva na proposta. Intervalos, folgas, afastamentos e pessoas sem horário fixo não entram na contagem por hora.
         </p>
       </div>
       {input.needsRegeneration && (
-        <p role="status" className={styles.muted}>
+        <p role="status" className={textStyles.muted}>
           Grade anterior: gere e aplique a nova proposta para atualizar esta visão.
         </p>
       )}
-      <div className={styles.formGrid}>
+      <div className={layoutStyles.formGrid}>
         <Field label="Data da cobertura">
           {id => (
             <select
@@ -106,13 +109,13 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
         </Field>
       </div>
       {!timeline.length ? (
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Nenhum horário processado ou referência de cobertura nesta data e setor. Gere a proposta ou confira os horários da equipe.
         </p>
       ) : (
         <>
-          <figure className={styles.timelineFrame}>
-            <div className={styles.timelineAxis}>
+          <figure className={timelineStyles.timelineFrame}>
+            <div className={timelineStyles.timelineAxis}>
               <span>Pessoas: 0–{maximum}</span>
             </div>
             <svg
@@ -120,7 +123,7 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
               preserveAspectRatio="none"
               role="img"
               aria-labelledby="escala-coverage-chart-title escala-coverage-chart-desc"
-              className={styles.timelinePlot}
+              className={timelineStyles.timelinePlot}
             >
               <title id="escala-coverage-chart-title">{`Presença por horário em ${sector}, ${escalaDateLabel(date)}`}</title>
               <desc id="escala-coverage-chart-desc">
@@ -134,19 +137,19 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
                   y={y(slice.present)}
                   width={Math.max(0, x(slice.end) - x(slice.start))}
                   height={148 - y(slice.present)}
-                  className={styles.timelineBar}
+                  className={timelineStyles.timelineBar}
                 >
                   <title>{`${escalaDuration(slice.start)}–${escalaDuration(slice.end)}: ${slice.present} pessoa(s), mínimo ${slice.minimum}, estimativa ${slice.estimate}`}</title>
                 </rect>
               ))}
-              {timeline.some(slice => slice.minimum > 0) && <path d={line("minimum")} className={styles.timelineMinimum} />}
-              {timeline.some(slice => slice.estimate > 0) && <path d={line("estimate")} className={styles.timelineEstimate} />}
+              {timeline.some(slice => slice.minimum > 0) && <path d={line("minimum")} className={timelineStyles.timelineMinimum} />}
+              {timeline.some(slice => slice.estimate > 0) && <path d={line("estimate")} className={timelineStyles.timelineEstimate} />}
             </svg>
-            <div className={styles.timelineAxis}>
+            <div className={timelineStyles.timelineAxis}>
               <span>{escalaDuration(start)}</span>
               <span>{escalaDuration(end)}</span>
             </div>
-            <figcaption className={styles.timelineLegend}>
+            <figcaption className={timelineStyles.timelineLegend}>
               <span>Barras: pessoas trabalhando</span>
               <span>Linha contínua: mínimo informado</span>
               <span>Linha tracejada: estimativa automática, não garantia</span>
@@ -166,8 +169,8 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
             )}
           </Field>
           {selected && (
-            <div className={styles.stackSmall}>
-              <h3 className={styles.sectionTitle}>
+            <div className={layoutStyles.stackSmall}>
+              <h3 className={textStyles.sectionTitle}>
                 <span role="status" aria-atomic="true">
                   <span className="sr-only">
                     {sector} · {escalaDateLabel(date)} ·{" "}
@@ -176,9 +179,9 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
                 </span>
               </h3>
               {!selected.people.length ? (
-                <p className={styles.muted}>Nenhum colaborador com trabalho efetivo nesta faixa.</p>
+                <p className={textStyles.muted}>Nenhum colaborador com trabalho efetivo nesta faixa.</p>
               ) : (
-                <ul className={styles.stackSmall}>
+                <ul className={layoutStyles.stackSmall}>
                   {selected.people.map(person => (
                     <li key={person.id}>
                       <strong>
@@ -197,8 +200,8 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
               )}
             </div>
           )}
-          <details className={styles.disclosure}>
-            <summary className={styles.disclosureTrigger}>Consultar todas as faixas e transições</summary>
+          <details className={disclosureStyles.disclosure}>
+            <summary className={disclosureStyles.disclosureTrigger}>Consultar todas as faixas e transições</summary>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Presença exata por faixa de horário</caption>

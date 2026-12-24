@@ -1,0 +1,22 @@
+/* Escalas: turnos e equipe de cada turno. */
+@layer components {
+  .shiftSummary { min-inline-size: 0; display: grid; gap: .75rem; }
+  .shiftList, .teamList { min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+  .shiftRow { min-inline-size: 0; display: grid; gap: .75rem; border-block-start: 1px solid var(--app-border); padding-block: 1rem; }
+  .shiftIdentity { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .75rem; }
+  .shiftIdentity > strong { font-variant-numeric: tabular-nums; color: var(--app-action-blue); }
+  .shiftFacts { min-inline-size: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; margin: 0; font-size: .875rem; line-height: 1.55; }
+  .shiftFacts > div { min-inline-size: 0; }
+  .shiftFacts dt { font-weight: 650; }
+  .shiftFacts dd { margin: .125rem 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .shiftFacts > div:first-child, .shiftFacts > div:last-child { grid-column: 1 / -1; }
+  .shiftSecondary { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .75rem; }
+  .shiftSecondary > details { min-inline-size: 0; flex: 1 1 18rem; }
+  .referenceList { display: grid; gap: .75rem; list-style: none; padding: .5rem 0; font-size: .8125rem; line-height: 1.55; }
+  .referenceList li { min-inline-size: 0; display: grid; overflow-wrap: anywhere; }
+  .teamIdentity { min-inline-size: 0; display: grid; justify-items: start; gap: .25rem; font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
+  @media (min-width: 64rem) {
+    .shiftFacts { grid-template-columns: minmax(12rem, 2fr) minmax(10rem, 1.5fr) minmax(7rem, 1fr) minmax(6rem, 1fr) minmax(9rem, 1.5fr); }
+    .shiftFacts > div:first-child, .shiftFacts > div:last-child { grid-column: auto; }
+  }
+}

@@ -1,0 +1,11 @@
+/* Escalas: blocos recolhíveis. */
+@layer components {
+  .secondaryPanel { min-inline-size: 0; padding: .5rem .75rem; border: 1px solid var(--app-border); border-radius: .75rem; background: var(--app-surface); }
+  .secondaryPanel[open] { padding-block-end: .875rem; }
+  .secondaryPanel[open] > summary { margin-block-end: .5rem; }
+  .disclosure { min-inline-size: 0; border-block-start: 1px solid var(--app-border); padding-block-start: .5rem; }
+  .disclosureTrigger { min-block-size: 2.75rem; padding-block: .625rem; cursor: pointer; font-size: .875rem; font-weight: 650; line-height: 1.5; }
+  .disclosureBody { padding-block-start: .75rem; }
+}
+/* Foundation resets font and focus outside layers; these scoped rules preserve their accessible intent. */
+.disclosureTrigger:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 3px; }

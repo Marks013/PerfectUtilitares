@@ -9,8 +9,11 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "../access-context";
 import { useApprovedPolicies } from "./approved-forms";
 import { accessRequest } from "../workspace/operational-client";
-import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import { Check, controlClass, Field, panelClass } from "../controls";
+import disclosureStyles from "../styles/disclosure.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
+import { Button } from "@/components/ui/button";
 
 type ApprovalFields = { models: Record<string, string>; includeProtectedDays: boolean; reviewed: boolean; selected: string };
 
@@ -100,18 +103,18 @@ export function ApprovalAdministration({
   }
   return (
     <section className={panelClass} aria-labelledby="escala-approval-title">
-      <h2 id="escala-approval-title" className={styles.sectionTitle}>
+      <h2 id="escala-approval-title" className={textStyles.sectionTitle}>
         Aprovar configuração e modelos para a filial
       </h2>
-      <p className={styles.muted}>
+      <p className={textStyles.muted}>
         Filial {input.branchCode} · {input.visibleMonth ?? input.startDate} · revisão {workspace.revision}. A filial poderá trabalhar com os parâmetros de
         jornada desta revisão. O sistema registra a conta administrativa que libera o uso. A conferência formal e o nome de quem a realizou são opcionais para
         esta liberação.
       </p>
-      <fieldset disabled={disabled || busy} className={styles.stackSmall}>
+      <fieldset disabled={disabled || busy} className={layoutStyles.stackSmall}>
         <p>Escolha os cadastros que servirão de modelo. Cada novo colaborador herda o regime do exemplar; não herda seu histórico pessoal.</p>
         {input.employees.map(person => (
-          <div key={person.id} className={styles.stackSmall}>
+          <div key={person.id} className={layoutStyles.stackSmall}>
             <Check
               label={`Liberar modelo a partir de ${person.name} · ${person.registration}`}
               checked={person.id in models}
@@ -148,14 +151,14 @@ export function ApprovalAdministration({
           checked={reviewed}
           onChange={value => form.setValue("reviewed", value)}
         />
-        <button
+        <Button
           type="button"
-          className={primaryClass}
+          variant="primary"
           disabled={!reviewed || Object.keys(models).length === 0 || Object.values(models).some(label => !label.trim())}
           onClick={() => run("approve")}
         >
           Liberar esta configuração para a filial
-        </button>
+        </Button>
         <Field label="Versão aprovada deste período">
           {id => (
             <select id={id} className={controlClass} value={selectedPolicy?.id ?? ""} onChange={event => form.setValue("selected", event.target.value)}>
@@ -168,40 +171,39 @@ export function ApprovalAdministration({
             </select>
           )}
         </Field>
-        <p className={styles.muted}>
+        <p className={textStyles.muted}>
           Vincular cria uma nova revisão preservando o histórico. Não substitui a edição aberta pelo cadastro inicial da aprovação. Gere novamente após a
           vinculação.
         </p>
-        {workspace.status === "PUBLISHED" && <p className={styles.muted}>Reabra a publicação como rascunho para vincular outra versão.</p>}
-        <button
+        {workspace.status === "PUBLISHED" && <p className={textStyles.muted}>Reabra a publicação como rascunho para vincular outra versão.</p>}
+        <Button
           type="button"
-          className={buttonClass}
           disabled={!selectedPolicy || workspace.status !== "DRAFT"}
           onClick={() => {
             if (selectedPolicy) rebase(selectedPolicy.id);
           }}
         >
           Vincular versão ao planejamento atual
-        </button>
+        </Button>
         <details>
-          <summary className={styles.disclosureTrigger}>Revogar uma versão aprovada</summary>
+          <summary className={disclosureStyles.disclosureTrigger}>Revogar uma versão aprovada</summary>
           <p>Revogar bloqueia novos usos operacionais desta versão, sem apagar o histórico. Selecione a versão acima e confira o número antes de continuar.</p>
-          <button type="button" className={buttonClass} disabled={!selectedPolicy} onClick={() => run("revoke")}>
+          <Button type="button" disabled={!selectedPolicy} onClick={() => run("revoke")}>
             Revogar versão {selectedPolicy?.version ?? "selecionada"}
-          </button>
+          </Button>
         </details>
       </fieldset>
-      {disabled && <p className={styles.muted}>Salve as alterações e resolva a proposta pendente antes de aprovar ou vincular uma versão.</p>}
+      {disabled && <p className={textStyles.muted}>Salve as alterações e resolva a proposta pendente antes de aprovar ou vincular uma versão.</p>}
       {policies.loading && <p role="status">Consultando versões aprovadas…</p>}
       {(error || policies.error) && (
-        <p role="alert" className={styles.errorText}>
+        <p role="alert" className={textStyles.errorText}>
           {error || policies.error}
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      <button type="button" className={buttonClass} disabled={busy || policies.loading} onClick={policies.refresh}>
+      <Button type="button" disabled={busy || policies.loading} onClick={policies.refresh}>
         Consultar versões novamente
-      </button>
+      </Button>
     </section>
   );
 }

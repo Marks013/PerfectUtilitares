@@ -66,12 +66,12 @@ test("JPG para PDF: limpar revoga previews e permite novas imagens", async ({ pa
   const buffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: "white" } }).png().toBuffer();
   await open(page, "jpg-para-pdf");
   await page.locator('input[type="file"]').setInputFiles({ name: "primeira.png", mimeType: "image/png", buffer });
-  await expect(page.locator(".pdf-image-card")).toHaveCount(1);
-  const preview = await page.locator(".pdf-image-card img").getAttribute("src");
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(1);
+  const preview = await page.locator('[data-testid="pdf-image-card"] img').getAttribute("src");
   await reset(page, false);
-  await expect(page.locator(".pdf-image-card")).toHaveCount(1);
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(1);
   await reset(page);
-  await expect(page.locator(".pdf-image-card")).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(0);
   expect(await page.evaluate(async (url) => {
     try { await fetch(url!); return true; } catch { return false; }
   }, preview)).toBe(false);

@@ -1,11 +1,14 @@
 import type { RefObject } from "react";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buttonClass, primaryClass } from "../controls";
-import styles from "../escalas.module.css";
+import editorStyles from "./roster-editor.module.css";
+import feedbackStyles from "../styles/feedback.module.css";
+import layoutStyles from "../styles/layout.module.css";
+import textStyles from "../styles/text.module.css";
 import { RosterBulkAbsence } from "../absences/roster-cell-absence";
 import { displayDate } from "../workspace/workspace-model";
 import type { rosterBulkActions } from "./roster-bulk-actions";
 import type { BulkSelection, RosterProps } from "./roster-types";
+import { Button } from "@/components/ui/button";
 
 export function RosterBulkPanel({
   input,
@@ -51,36 +54,22 @@ export function RosterBulkPanel({
   bulkReviewHeading: RefObject<HTMLHeadingElement | null>;
 }) {
   return (
-    <section className={styles.stackSmall} aria-label="Marcação em lote pela grade" aria-busy={bulkBusy}>
-      <div className={styles.actions}>
+    <section className={layoutStyles.stackSmall} aria-label="Marcação em lote pela grade" aria-busy={bulkBusy}>
+      <div className={layoutStyles.actions}>
         {canEditRosterDays && (
-          <button
-            ref={bulkWorkToggle}
-            type="button"
-            className={buttonClass}
-            disabled={bulkBusy}
-            aria-pressed={bulk?.mode === "WORK"}
-            onClick={() => startBulk("WORK")}
-          >
+          <Button ref={bulkWorkToggle} type="button" disabled={bulkBusy} aria-pressed={bulk?.mode === "WORK"} onClick={() => startBulk("WORK")}>
             Selecionar dias de trabalho
-          </button>
+          </Button>
         )}
         {canBulkAbsence && (
-          <button
-            ref={bulkAbsenceToggle}
-            type="button"
-            className={buttonClass}
-            disabled={bulkBusy}
-            aria-pressed={bulk?.mode === "ABSENCE"}
-            onClick={() => startBulk("ABSENCE")}
-          >
+          <Button ref={bulkAbsenceToggle} type="button" disabled={bulkBusy} aria-pressed={bulk?.mode === "ABSENCE"} onClick={() => startBulk("ABSENCE")}>
             Selecionar dias de afastamento
-          </button>
+          </Button>
         )}
       </div>
       {bulk && (
         <>
-          <p className={styles.muted}>
+          <p className={textStyles.muted}>
             {bulk.mode === "WORK"
               ? "Escolha dias sem marcação ou com folga ainda não fixada para usar o horário vigente do colaborador. Dias protegidos ficam fora da alteração."
               : "Clique no primeiro e no último dia do afastamento do mesmo colaborador: os dias entre eles, inclusive folgas e feriados, entram no período."}
@@ -91,39 +80,39 @@ export function RosterBulkPanel({
               : "Selecione pelo menos dois dias para um colaborador na grade."}
           </p>
           {bulk.error && (
-            <p role="alert" className={styles.errorText}>
+            <p role="alert" className={textStyles.errorText}>
               {bulk.error}
             </p>
           )}
           {!bulk.review && (
-            <div className={styles.actions}>
-              <button ref={bulkReviewButton} type="button" className={primaryClass} disabled={bulk.dates.length < 2} onClick={reviewBulk}>
+            <div className={layoutStyles.actions}>
+              <Button ref={bulkReviewButton} type="button" variant="primary" disabled={bulk.dates.length < 2} onClick={reviewBulk}>
                 Conferir dias selecionados
-              </button>
+              </Button>
               {bulk.dates.length > 0 && (
-                <button type="button" className={buttonClass} onClick={() => resetBulk(true)}>
+                <Button type="button" onClick={() => resetBulk(true)}>
                   Limpar dias selecionados
-                </button>
+                </Button>
               )}
-              <button type="button" className={buttonClass} onClick={() => resetBulk(false)}>
+              <Button type="button" onClick={() => resetBulk(false)}>
                 Cancelar seleção
-              </button>
+              </Button>
             </div>
           )}
           {bulk.review && (
-            <h3 ref={bulkReviewHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>
+            <h3 ref={bulkReviewHeading} tabIndex={-1} className={`${textStyles.sectionTitle} ${feedbackStyles.feedbackFocus}`}>
               Confira os dias antes de aplicar
             </h3>
           )}
           {bulk.review && bulk.work && (
-            <div className={styles.stackSmall}>
+            <div className={layoutStyles.stackSmall}>
               {bulk.work.impact.newErrors.length ? (
                 <>
-                  <p role="alert" className={styles.errorText}>
+                  <p role="alert" className={textStyles.errorText}>
                     Não foi possível aplicar estes dias. Confira as pendências da escala antes de tentar novamente.
                   </p>
                   {bulkOperationalErrors.length > 0 && (
-                    <ul className={styles.editorIssues}>
+                    <ul className={editorStyles.editorIssues}>
                       {bulkOperationalErrors.map(issue => (
                         <li key={JSON.stringify([issue.code, issue.employeeId, issue.date, issue.periodStart, issue.message])}>
                           {issue.date ? `${displayDate(issue.date)} · ` : ""}
@@ -136,9 +125,9 @@ export function RosterBulkPanel({
               ) : (
                 <>
                   <p>O rascunho receberá {bulk.work.impact.changedDays} marcações. Os demais dias não serão alterados.</p>
-                  <button
+                  <Button
                     type="button"
-                    className={primaryClass}
+                    variant="primary"
                     onClick={() => {
                       if (!bulk.work || bulk.work.impact.newErrors.length || !canEditRosterDays) return;
                       apply(bulk.work.input);
@@ -146,7 +135,7 @@ export function RosterBulkPanel({
                     }}
                   >
                     Aplicar trabalho nos dias selecionados
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -172,9 +161,8 @@ export function RosterBulkPanel({
             />
           )}
           {bulk.review && (
-            <button
+            <Button
               type="button"
-              className={buttonClass}
               disabled={bulkBusy}
               onClick={() => {
                 if (bulkBusy) return;
@@ -183,7 +171,7 @@ export function RosterBulkPanel({
               }}
             >
               Voltar à seleção
-            </button>
+            </Button>
           )}
         </>
       )}
