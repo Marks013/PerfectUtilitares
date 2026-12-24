@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { buttonClass, controlClass, Field } from "../controls";
 import styles from "../escalas.module.css";
 import { EscalaWorkforcePanel } from "../workforce/workforce-panel";
 import type { WorkforceTrainingStatus } from "../workforce/workforce-training-preview";
 import { useAdminPlans } from "./use-admin-plans";
+
+const TYPING_PAUSE_MS = 400;
 
 /** A Base Global de qualquer filial, sem precisar abrir um planejamento. */
 export function BranchTeam() {
@@ -13,9 +15,17 @@ export function BranchTeam() {
   const branches = [...new Map((plans ?? []).map(plan => [plan.input.branchCode, plan.input.branchName])).entries()].sort(([left], [right]) =>
     left.localeCompare(right),
   );
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string>();
+  const [settled, setSettled] = useState<string>();
+  // A base só é consultada depois de uma pausa na digitação, e não a cada letra.
+  useEffect(() => {
+    if (typed === undefined) return;
+    const timer = window.setTimeout(() => setSettled(typed), TYPING_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [typed]);
   const [training, setTraining] = useState<WorkforceTrainingStatus>();
-  const branch = chosen ?? branches[0]?.[0] ?? "";
+  const first = branches[0]?.[0] ?? "";
+  const consulted = settled ?? first;
   return (
     <div className={styles.stackSmall}>
       {training && (
@@ -48,8 +58,8 @@ export function BranchTeam() {
             id={id}
             className={controlClass}
             list="escala-admin-branches"
-            value={branch}
-            onChange={event => setChosen(event.target.value)}
+            value={typed ?? first}
+            onChange={event => setTyped(event.target.value)}
           />
         )}
       </Field>
@@ -60,10 +70,10 @@ export function BranchTeam() {
           </option>
         ))}
       </datalist>
-      {Boolean(branch.trim()) && (
+      {Boolean(consulted.trim()) && (
         <EscalaWorkforcePanel
-          key={branch}
-          branchCode={branch}
+          key={consulted}
+          branchCode={consulted}
           canAddBranchShifts
           onTrainingStatus={setTraining}
           trainingWritePending={training?.phase === "pending"}

@@ -163,6 +163,7 @@ export function UnimedConfigurationManager() {
     update,
     values: form,
   } = useUnimedConfigurationManagerController();
+  const [excelToken, setExcelToken] = useState<string | null>(null);
 
   const notice = feedback
     ? {
@@ -268,7 +269,7 @@ export function UnimedConfigurationManager() {
           update={update}
         />
 
-        <UnimedExcelDevices />
+        <UnimedExcelDevices token={excelToken} onToken={setExcelToken} />
 
         <div className="sticky bottom-4 z-20 flex flex-col gap-3 rounded-2xl border border-app-border bg-app-shell p-4 shadow-[var(--app-shell-shadow)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-5 text-app-muted">Salvar cria ou atualiza versão da vigência informada.</p>

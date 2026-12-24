@@ -161,24 +161,53 @@ export function AccountProfilePanel({ name, email, role }: { name: string; email
 
         <label className={styles.field}>
           Senha atual
-          <input type="password" autoComplete="current-password" maxLength={BCRYPT_PASSWORD_MAX_LENGTH} {...passwordForm.register("currentPassword")} />
+          <input
+            type="password"
+            autoComplete="current-password"
+            maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
+            {...passwordForm.register("currentPassword")}
+            aria-invalid={Boolean(passwordForm.formState.errors.currentPassword)}
+            aria-describedby={passwordForm.formState.errors.currentPassword ? "account-current-password-error" : undefined}
+          />
         </label>
         {passwordForm.formState.errors.currentPassword ? (
-          <p className="mt-1 text-xs app-text-danger">{passwordForm.formState.errors.currentPassword.message}</p>
+          <p id="account-current-password-error" role="alert" className="mt-1 text-xs app-text-danger">
+            {passwordForm.formState.errors.currentPassword.message}
+          </p>
         ) : null}
 
         <label className={styles.field}>
           Nova senha
-          <input type="password" autoComplete="new-password" maxLength={BCRYPT_PASSWORD_MAX_LENGTH} {...passwordForm.register("newPassword")} />
+          <input
+            type="password"
+            autoComplete="new-password"
+            maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
+            {...passwordForm.register("newPassword")}
+            aria-invalid={Boolean(passwordForm.formState.errors.newPassword)}
+            aria-describedby={passwordForm.formState.errors.newPassword ? "account-new-password-error" : undefined}
+          />
         </label>
-        {passwordForm.formState.errors.newPassword ? <p className="mt-1 text-xs app-text-danger">{passwordForm.formState.errors.newPassword.message}</p> : null}
+        {passwordForm.formState.errors.newPassword ? (
+          <p id="account-new-password-error" role="alert" className="mt-1 text-xs app-text-danger">
+            {passwordForm.formState.errors.newPassword.message}
+          </p>
+        ) : null}
 
         <label className={styles.field}>
           Confirmar nova senha
-          <input type="password" autoComplete="new-password" maxLength={BCRYPT_PASSWORD_MAX_LENGTH} {...passwordForm.register("confirmPassword")} />
+          <input
+            type="password"
+            autoComplete="new-password"
+            maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
+            {...passwordForm.register("confirmPassword")}
+            aria-invalid={Boolean(passwordForm.formState.errors.confirmPassword)}
+            aria-describedby={passwordForm.formState.errors.confirmPassword ? "account-confirm-password-error" : undefined}
+          />
         </label>
         {passwordForm.formState.errors.confirmPassword ? (
-          <p className="mt-1 text-xs app-text-danger">{passwordForm.formState.errors.confirmPassword.message}</p>
+          <p id="account-confirm-password-error" role="alert" className="mt-1 text-xs app-text-danger">
+            {passwordForm.formState.errors.confirmPassword.message}
+          </p>
         ) : null}
 
         {passwordMutation.isError ? (

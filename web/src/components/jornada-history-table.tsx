@@ -93,7 +93,8 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
       {error ? <div className={dangerNotice}>{error}</div> : null}
       {notice ? <div className="app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">{notice}</div> : null}
 
-      <div className="overflow-hidden app-radius-lg border app-border app-bg-card app-shadow">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a tabela rola no celular e precisa receber o foco do teclado. */}
+      <section aria-label="Histórico de validações" tabIndex={0} className="overflow-hidden app-radius-lg border app-border app-bg-card app-shadow">
         <table className="w-full text-left text-sm">
           <thead className="app-bg-surface app-text-muted">
             <tr>
@@ -126,7 +127,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
             ) : null}
           </tbody>
         </table>
-      </div>
+      </section>
     </div>
   );
 }

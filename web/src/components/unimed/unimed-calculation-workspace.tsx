@@ -228,6 +228,7 @@ export function UnimedCalculationWorkspace(props: Parameters<typeof useUnimedCal
     reasons,
     resetWorkspace,
     result,
+    searchVersion,
     selectBeneficiary,
     selectedBeneficiary,
     selectedReason,
@@ -254,6 +255,7 @@ export function UnimedCalculationWorkspace(props: Parameters<typeof useUnimedCal
       >
         <div className={styles.inputPanel}>
           <UnimedCalculationIdentificationSection
+            key={searchVersion}
             form={form}
             errors={errors}
             selectedBeneficiary={selectedBeneficiary}

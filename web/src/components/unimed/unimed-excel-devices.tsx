@@ -43,9 +43,9 @@ async function deviceRequest<T>(url: string, init?: RequestInit): Promise<T> {
   throw new Error(body?.error?.message ?? "Não foi possível concluir esta ação.");
 }
 
-export function UnimedExcelDevices() {
+/** O código recém-emitido fica com quem chama: recarregar as configurações desmonta este painel. */
+export function UnimedExcelDevices({ token, onToken: setToken }: { token: string | null; onToken: (token: string | null) => void }) {
   const queryClient = useQueryClient();
-  const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const { register, handleSubmit, control } = useForm({
@@ -113,8 +113,13 @@ export function UnimedExcelDevices() {
 
   async function copyToken() {
     if (!token) return;
-    await navigator.clipboard.writeText(token);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setFeedback({ tone: "error", message: "Não foi possível copiar. Selecione o código e copie manualmente." });
+    }
   }
 
   return (

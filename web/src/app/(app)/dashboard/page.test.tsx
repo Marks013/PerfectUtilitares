@@ -59,9 +59,10 @@ describe("dashboard module discovery", () => {
   it("explains the restricted Escalas entry and preserves one link per public tool", async () => {
     mocks.auth.mockResolvedValue(null);
     const guest = renderToStaticMarkup(await DashboardPage());
-    const entries = [...guest.matchAll(/<a[^>]*aria-describedby="(dashboard-tool[^"]+)"[^>]*href="([^"]+)"/g)];
-    expect(entries.map(([, , href]) => href)).toEqual(["/fotos", "/pdf", "/jornada/validar", "/escala"]);
-    expect(guest).toMatch(/<span id="dashboard-tool-escala-description"[^>]*>[^<]+<span[^>]*>Acesso restrito<\/span>/);
-    for (const [, id] of entries) expect(guest).toContain(`id="${id}"`);
+    const entries = [...guest.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].filter(([, , content]) => content.includes("<strong>"));
+    expect(entries.map(([, href]) => href)).toEqual(["/fotos", "/pdf", "/jornada/validar", "/escala"]);
+    expect(entries.at(-1)?.[2]).toContain("Acesso restrito");
+    // Sem aria-label, o nome falado do cartão é o próprio texto visível.
+    for (const [link] of entries) expect(link).not.toMatch(/<a[^>]*aria-label/);
   });
 });

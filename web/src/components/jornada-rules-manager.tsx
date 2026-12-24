@@ -289,7 +289,8 @@ export function JornadaRulesManager({ initialRules, canManage }: { initialRules:
         </form>
       </section>
 
-      <section className="overflow-x-auto app-radius-lg border app-border app-bg-card app-shadow">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a tabela rola no celular e precisa receber o foco do teclado. */}
+      <section aria-label="Regras de jornada" tabIndex={0} className="overflow-x-auto app-radius-lg border app-border app-bg-card app-shadow">
         <table className="w-full text-left text-sm">
           <thead className="app-bg-surface app-text-muted">
             <tr>

@@ -271,7 +271,7 @@ export function ReajusteSalarialWorkspaceView({
                   type="checkbox"
                   checked={model.includeEvents}
                   onChange={event => model.setIncludeEvents(event.target.checked)}
-                  aria-controls="advance-optional-events"
+                  aria-controls={model.includeEvents ? "advance-optional-events" : undefined}
                   className="mt-0.5 size-4 shrink-0 accent-app-teal"
                 />
                 Incluir diferenças de bônus e domingos

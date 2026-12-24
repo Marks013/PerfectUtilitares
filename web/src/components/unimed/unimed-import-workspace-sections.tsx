@@ -31,6 +31,7 @@ function FileGroup({
   onFiles,
   onRemove,
   icon: Icon,
+  disabled,
 }: {
   id: string;
   title: string;
@@ -41,6 +42,7 @@ function FileGroup({
   onFiles: (files: File[]) => void;
   onRemove: (key: string) => void;
   icon: typeof FileText;
+  disabled: boolean;
 }) {
   return (
     <section className="rounded-2xl border border-app-border bg-app-surface p-4 sm:p-5">
@@ -59,6 +61,7 @@ function FileGroup({
         type="file"
         accept={accept}
         multiple={multiple}
+        disabled={disabled}
         className="sr-only"
         onChange={event => {
           onFiles(Array.from(event.target.files ?? []));
@@ -86,6 +89,7 @@ function FileGroup({
               <button
                 type="button"
                 onClick={() => onRemove(fileKey(file))}
+                disabled={disabled}
                 className="grid size-8 shrink-0 place-items-center app-radius-lg text-app-danger-text transition hover:bg-app-danger-soft"
                 aria-label={`Remover ${file.name}`}
               >
@@ -144,6 +148,7 @@ export function UnimedImportSourceFiles({ addressFiles, beneficiaryFiles, invoic
       </div>
       <div className={`grid gap-4 lg:grid-cols-2 ${isBusy ? "pointer-events-none opacity-60" : ""}`}>
         <FileGroup
+          disabled={isBusy}
           id="unimed-beneficiary-files"
           title="Beneficiários"
           description="Cadastro: deve conter CODIGO, NOME, DATA DE NASCIMENTO, DATA DE INCLUSAO e CNPJ."
@@ -160,6 +165,7 @@ export function UnimedImportSourceFiles({ addressFiles, beneficiaryFiles, invoic
           icon={UsersRound}
         />
         <FileGroup
+          disabled={isBusy}
           id="unimed-invoice-files"
           title="Faturas"
           description="Coparticipação: deve conter CONTRATO, CARTAO, BENEFICIARIO, ITEM e VALOR."
@@ -177,6 +183,7 @@ export function UnimedImportSourceFiles({ addressFiles, beneficiaryFiles, invoic
         />
         <div className="lg:col-span-2">
           <FileGroup
+            disabled={isBusy}
             id="unimed-address-file"
             title="Endereços"
             description="Uma única planilha XLSX com a base de endereços."
@@ -214,6 +221,7 @@ export function UnimedImportPayrollLoan({ files, isBusy, isImporting, onImport, 
       </div>
       <div className={isBusy ? "pointer-events-none opacity-60" : ""}>
         <FileGroup
+          disabled={isBusy}
           id="unimed-payroll-loan-file"
           title="Planilha de consignados"
           description="Uma planilha XLSX, com até 10 MB. O vínculo prioriza o CPF e usa a matrícula somente como alternativa segura."

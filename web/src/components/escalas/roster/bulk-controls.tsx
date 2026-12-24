@@ -7,8 +7,15 @@ import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field } from "../controls";
 import { errorMessage, weeklyHoursOptions } from "../workspace/workspace-model";
 
+/** A escolha do lote vale enquanto a jornada semanal da filial for a mesma; mudando a jornada, volta a segui-la. */
+export function useBatchWeeklyHours(defaultHours: WeeklyHours) {
+  const [choice, setChoice] = useState<{ base: WeeklyHours; hours: WeeklyHours }>();
+  const hours = choice?.base === defaultHours ? choice.hours : defaultHours;
+  return [hours, (next: WeeklyHours) => setChoice({ base: defaultHours, hours: next })] as const;
+}
+
 export function BulkControls({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
-  const [hours, setHours] = useState<WeeklyHours>(input.defaultWeeklyHours);
+  const [hours, setHours] = useBatchWeeklyHours(input.defaultWeeklyHours);
   const [useDefault, setUseDefault] = useState(false);
   const [error, setError] = useState("");
   const fixedWeekend = usesFixedWeekendProfile(input);

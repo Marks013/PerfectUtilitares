@@ -5,6 +5,7 @@ import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, primaryClass } from "../controls";
+import { useBatchWeeklyHours } from "../roster/bulk-controls";
 import styles from "../escalas.module.css";
 import { batchFixedRest, batchPlanning, type BatchRestChoice, type BatchResult, batchSummary, batchWeeklyHours } from "./team-batch";
 import { TeamTable } from "./team-table";
@@ -36,7 +37,7 @@ export function TeamList({
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set());
   const [panel, setPanel] = useState<"rest" | "hours" | null>(null);
   const [choices, setChoices] = useState<[BatchRestChoice, BatchRestChoice]>(["keep", "keep"]);
-  const [hours, setHours] = useState<WeeklyHours>(input.defaultWeeklyHours);
+  const [hours, setHours] = useBatchWeeklyHours(input.defaultWeeklyHours);
   const [notice, setNotice] = useState("");
   const canRest = canEdit && input.generationMode !== "HOURS_ONLY" && !usesFixedWeekendProfile(input);
   const canAdmin = canEdit && administrative;

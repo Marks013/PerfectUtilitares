@@ -36,7 +36,11 @@ export function usePhotoSettings(userId: string) {
         }
       }
     } catch {
-      window.localStorage.removeItem(photoSettingsStorageKey);
+      try {
+        window.localStorage.removeItem(photoSettingsStorageKey);
+      } catch {
+        // Armazenamento bloqueado pelo navegador: os ajustes padrão continuam valendo.
+      }
     } finally {
       restoredSettings.current = true;
     }
@@ -56,7 +60,11 @@ export function usePhotoSettings(userId: string) {
         convertToJpg: false,
       });
       if (parsed.success) {
-        window.localStorage.setItem(photoSettingsStorageKey, JSON.stringify(parsed.data));
+        try {
+          window.localStorage.setItem(photoSettingsStorageKey, JSON.stringify(parsed.data));
+        } catch {
+          // Sem armazenamento, o ajuste vale só enquanto a tela estiver aberta.
+        }
       }
     });
 

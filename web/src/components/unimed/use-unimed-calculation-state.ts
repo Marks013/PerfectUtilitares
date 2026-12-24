@@ -56,6 +56,8 @@ export function useUnimedCalculationState({ reasons, calculation, document, emai
   const [selectedBeneficiary, setSelectedBeneficiary] = useState<UnimedBeneficiary | null>(null);
   const [dataCompetency, setDataCompetency] = useState<UnimedPricingContext["dataCompetency"]>(null);
   const lastAutomaticCalculationFingerprint = useRef<string | null>(null);
+  // Muda a cada "Limpar formulário" para a busca de beneficiário recomeçar vazia.
+  const [searchVersion, setSearchVersion] = useState(0);
 
   const selectedReason = useMemo(() => reasons.find(reason => reason.code === Number(form.reasonCode)), [form.reasonCode, reasons]);
   const automaticCalculationFingerprint = useMemo(
@@ -138,6 +140,7 @@ export function useUnimedCalculationState({ reasons, calculation, document, emai
     setApiError(null);
     setSelectedBeneficiary(null);
     setDataCompetency(null);
+    setSearchVersion(current => current + 1);
     document.invalidate();
     email.setDialogOpen(false);
   }
@@ -171,5 +174,6 @@ export function useUnimedCalculationState({ reasons, calculation, document, emai
     blurMoney,
     blurDependentMoney,
     resetWorkspace,
+    searchVersion,
   };
 }
