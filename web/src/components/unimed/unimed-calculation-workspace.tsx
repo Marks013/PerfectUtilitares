@@ -73,6 +73,7 @@ import {
   showUnimedDocumentPreview,
   unimedDocumentFileName,
 } from "./unimed-document-preview";
+import { postUnimedEmail } from "./unimed-email-request";
 
 function reserveDocumentPreviewWindow() {
   let previewWindow: Window | null = null;
@@ -351,25 +352,8 @@ export function useUnimedCalculationWorkspaceController({
 
     setIsSendingEmail(true);
     setEmailError(null);
-    const idempotencyKey =
-      emailRequest.current?.beneficiaryId === selectedBeneficiary.id
-        ? emailRequest.current.idempotencyKey
-        : globalThis.crypto.randomUUID();
-    emailRequest.current = {
-      beneficiaryId: selectedBeneficiary.id,
-      idempotencyKey,
-    };
-
     try {
-      const response = await fetch("/api/unimed/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          beneficiaryId: selectedBeneficiary.id,
-          idempotencyKey,
-          confirmed: true,
-        }),
-      });
+      const response = await postUnimedEmail(emailRequest, selectedBeneficiary.id);
 
       if (!response.ok) {
         setEmailError(await readUnimedEmailFailure(response));
