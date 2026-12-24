@@ -47,7 +47,7 @@ export function createWorkspaceDraftSaver({
 > & { setSaveState: (state: SaveState) => void }) {
   return new DraftSaveQueue({
     send: (base, draft) =>
-      requestWorkspaceJson<EscalaWorkspace>("/api/escalas", {
+      requestWorkspaceJson<EscalaWorkspace>("/api/escalas/rascunho", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "SAVE", id: base.id, expectedRevision: base.revision, input: draft }),

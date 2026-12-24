@@ -135,6 +135,7 @@ async function harness({ approvalFailure, failures = new Map() } = {}) {
       if (id === "./fixtures") return { expect, test: { info: () => ({ testId: "pure-cleanup", project: { use: { baseURL: origin } } }) } };
       if (id === "./admin-session") return { loginAsAdmin: async () => {} };
       if (id === "./escalas-selection") return {};
+      if (id === "../src/lib/escalas/command-url") return { escalaCommandUrl: () => "/api/escalas/criacao" };
       throw new Error(`Forbidden import in pure fixture test: ${id}`);
     },
   });

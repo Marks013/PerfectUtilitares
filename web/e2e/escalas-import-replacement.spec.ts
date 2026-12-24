@@ -45,7 +45,7 @@ async function createAB(page: Page, period?: Pick<EscalaInput, "startDate" | "en
   input.employees[1].sex = "F";
   input.employees[1].historyKnown = true;
   input.employees[1].history = [{ employeeId: "B", date: addDays(input.startDate, -1), kind: "OFF" }];
-  const created = await createdWorkspace(await page.request.post("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } }));
+  const created = await createdWorkspace(await page.request.post("/api/escalas/criacao", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } }));
   await page.goto("/escala"); await selectEscalasWorkspace(page, created);
   await discardOpeningPreview(page);
   return created;
@@ -163,7 +163,7 @@ test("partial absence file is blocked; scoped replacement preserves technical bo
   // January 1 is a protected holiday; use the final technical day outside the CSV instead.
   const trailingBorder = { employeeId: "B", date: legacyDecemberPeriod.endDate, kind: "ABSENCE", locked: true } as const;
   try {
-    owned = await responseWorkspace(await page.request.post("/api/escalas", { headers: { origin }, data: { action: "SAVE", id: owned.id, expectedRevision: owned.revision,
+    owned = await responseWorkspace(await page.request.post("/api/escalas/rascunho", { headers: { origin }, data: { action: "SAVE", id: owned.id, expectedRevision: owned.revision,
       input: { ...owned.input, assignments: [leadingBorder, { employeeId: "A", date: "2026-12-02", kind: "ABSENCE", locked: true }, trailingBorder] } } }));
     await page.reload(); await selectEscalasWorkspace(page, owned);
     const scope = { startDate: "2026-12-01", endDate: "2026-12-31" };
@@ -193,7 +193,7 @@ test("real revision conflict clears the preview and never retries APPLY automati
   try {
     const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "equipe.csv", mimeType: "text/csv", buffer: employeeCsv(["0002", "0003"]) });
     page.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/escalas/import") requests++; });
-    const external = await responseWorkspace(await page.request.post("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { action: "SAVE", id: created.id, expectedRevision: created.revision, input: { ...created.input, branchName: "Revisão externa sintética" } } }));
+    const external = await responseWorkspace(await page.request.post("/api/escalas/rascunho", { headers: { origin: new URL(page.url()).origin }, data: { action: "SAVE", id: created.id, expectedRevision: created.revision, input: { ...created.input, branchName: "Revisão externa sintética" } } }));
     await reviewed.panel.getByRole("checkbox", { name: /^Confirmo substituir/ }).check();
     const receiving = page.waitForResponse(response => isImportResponse(response, "APPLY_REPLACE"));
     await reviewed.panel.getByRole("button", { name: "Confirmar e salvar substituição de equipe", exact: true }).click();

@@ -5,6 +5,7 @@ import type {
   EscalaSessionResponse,
 } from "@/lib/escalas/access/access-contracts";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { escalaCommandUrl } from "@/lib/escalas/command-url";
 import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
@@ -109,7 +110,13 @@ export async function operationalCommand(
   send: typeof fetch = fetch,
 ): Promise<EscalaWorkspace & EscalaApprovedCreationMetadata> {
   return readResponse<EscalaWorkspace & EscalaApprovedCreationMetadata>(
-    await send("/api/escalas", { method: "POST", cache: "no-store", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) }),
+    await send(escalaCommandUrl(command.action), {
+      method: "POST",
+      cache: "no-store",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(command),
+    }),
     signal,
   );
 }

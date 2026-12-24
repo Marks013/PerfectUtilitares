@@ -13,12 +13,12 @@ import {
 } from "@/test/escalas-command.mock";
 import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
 import { getEscala, saveEscala } from "@/lib/escalas/service";
-import { POST } from "../route";
+import { POST } from "./route";
 
 vi.mock("@/lib/escalas/service", { spy: true });
 vi.mock("@/lib/escalas/reopen-publication", { spy: true });
 
-const path = "/api/escalas";
+const path = "/api/escalas/publicacao";
 const post = (body: unknown) => POST(commandRequest(path, body));
 const target = { id: "w1", expectedRevision: 1 };
 const commands = {

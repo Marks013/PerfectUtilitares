@@ -9,6 +9,7 @@ import type { TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/esc
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 import { downloadBytes, employeeCsv, ensureSyntheticFpre136Clock, nominalEntry, operationalCapabilities, ownedAccountScope, prepareBasicExport, readWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
 import { discardOpeningPreview, fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { escalaCommandUrl } from "../src/lib/escalas/command-url";
 
 type OwnedScope = Awaited<ReturnType<typeof ownedAccountScope>>;
 type NominalInfrastructure = { foreign: OwnedScope; second: BrowserContext; other: Page };
@@ -156,7 +157,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
   test.setTimeout(360_000);
   const { foreign, second, other } = nominalInfrastructure;
   const headers = scope.headers;
-  const post = (data: Record<string, unknown>) => page.request.post("/api/escalas", { headers, data });
+  const post = (data: Record<string, unknown>) => page.request.post(escalaCommandUrl(data.action), { headers, data });
   let heldRelease = () => {};
   try {
     const input = nominalInput("AUTHORIZED");
@@ -373,7 +374,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     const started = await post({ action: "START_GENERATION", id: workspace.id, expectedRevision: workspace.revision }); expect(started.status()).toBe(201);
     const { operationId } = await started.json() as { operationId: string };
     for (const action of ["GENERATION_STATUS", "CANCEL_GENERATION"]) {
-      expect((await other.request.post("/api/escalas", { headers, data: { action, operationId } })).status()).toBe(404);
+      expect((await other.request.post("/api/escalas/geracao", { headers, data: { action, operationId } })).status()).toBe(404);
     }
     expect(await (await post({ action: "GENERATION_STATUS", operationId })).json()).toMatchObject({ state: "CREATED" });
     expect((await post({ action: "START_GENERATION", id: workspace.id, expectedRevision: workspace.revision })).status()).toBe(429);
@@ -404,7 +405,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     for (let calculation = 0; calculation < 2; calculation++) {
       await openEscalasArea(page, "generate");
       const generating = page.waitForResponse(response => response.request().method() === "POST"
-        && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === "GENERATE"
+        && new URL(response.url()).pathname === "/api/escalas/geracao" && response.request().postDataJSON()?.action === "GENERATE"
         && response.request().postDataJSON()?.id === workspace.id, { timeout: 60_000 });
       await page.getByRole("button", { name: "Gerar nova proposta", exact: true }).click();
       const response = await generating;
@@ -415,7 +416,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
       expect(proposal.proposalInput.assignments).toEqual(expect.arrayContaining(input.assignments));
       expect(proposal.proposalInput.assignments.some((day: { kind: string }) => day.kind === "OFF")).toBe(true);
       const applying = page.waitForResponse(response => response.request().method() === "POST"
-        && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === "APPLY_PROPOSAL"
+        && new URL(response.url()).pathname === "/api/escalas/rascunho" && response.request().postDataJSON()?.action === "APPLY_PROPOSAL"
         && response.request().postDataJSON()?.id === workspace.id);
       await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
         .getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
@@ -430,7 +431,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
         await expect(editor.getByRole("checkbox", { name: "Preservar esta decisão nas próximas gerações", exact: true, includeHidden: true })).toHaveCount(0);
         await editor.getByRole("button", { name: "Marcar folga", exact: true }).click();
         const saving = page.waitForResponse(response => response.request().method() === "POST"
-          && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === "SAVE"
+          && new URL(response.url()).pathname === "/api/escalas/rascunho" && response.request().postDataJSON()?.action === "SAVE"
           && response.request().postDataJSON()?.id === workspace.id);
         await editor.getByRole("button", { name: /^(Confirmar alteração|Aplicar com conflitos ao rascunho)$/ }).click();
         const saved = await saving; expect(saved.status()).toBe(200); workspace = await saved.json() as EscalaWorkspace;
@@ -622,7 +623,7 @@ test("nominal operator records and removes only an authorized draft's manual abs
       await page.getByText("Afastamentos do planejamento", { exact: true }).click();
     };
     const waitForAction = (action: string) => page.waitForResponse(response => response.request().method() === "POST"
-      && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === action);
+      && new URL(response.url()).pathname === escalaCommandUrl(action) && response.request().postDataJSON()?.action === action);
     const range = { employeeId: "person", startDate: "2026-12-10", endDate: "2026-12-11" };
     const days = ["2026-12-10", "2026-12-11"];
     const manualDays = (draft: EscalaWorkspace) => draft.input.assignments
@@ -643,11 +644,11 @@ test("nominal operator records and removes only an authorized draft's manual abs
     expect(added).toMatchObject({ id: workspace.id, revision: workspace.revision + 1, status: "DRAFT", input: { needsRegeneration: true } });
     expect(manualDays(added)).toEqual(days);
 
-    const denied = await page.request.post("/api/escalas", { headers: scope.headers, data: {
+    const denied = await page.request.post("/api/escalas/equipe", { headers: scope.headers, data: {
       action: "ADD_ABSENCE", id: otherBranch.id, expectedRevision: otherBranch.revision, ...range,
     } });
     expect(denied.status()).toBe(403);
-    const stale = await page.request.post("/api/escalas", { headers: scope.headers, data: {
+    const stale = await page.request.post("/api/escalas/equipe", { headers: scope.headers, data: {
       action: "REMOVE_ABSENCE", id: added.id, expectedRevision: workspace.revision, ...range,
     } });
     expect(stale.status()).toBe(409);
@@ -708,7 +709,7 @@ test("nominal operator configures branch generation and saves independent fixed 
     const generationMode = page.getByRole("group", { name: "O que gerar?", exact: true });
     await expect(generationMode.getByRole("radio", { name: "Folgas e horários", exact: true })).toBeChecked();
     const configuring = page.waitForResponse(response => response.request().method() === "POST"
-      && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === "SAVE"
+      && new URL(response.url()).pathname === "/api/escalas/rascunho" && response.request().postDataJSON()?.action === "SAVE"
       && response.request().postDataJSON()?.id === initial.id);
     await generationMode.getByRole("radio", { name: "Só folgas", exact: true }).check();
     const workspace = await responseWorkspace(await configuring, 200);
@@ -726,7 +727,7 @@ test("nominal operator configures branch generation and saves independent fixed 
     };
     const saveRest = async (form: ReturnType<Page["getByRole"]>) => {
       const saving = page.waitForResponse(response => response.request().method() === "POST"
-        && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === "SAVE");
+        && new URL(response.url()).pathname === "/api/escalas/rascunho" && response.request().postDataJSON()?.action === "SAVE");
       await form.getByRole("button", { name: "Aplicar cadastro à proposta", exact: true }).click();
       const response = await saving;
       expect(response.status()).toBe(200);

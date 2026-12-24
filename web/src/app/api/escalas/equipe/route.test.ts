@@ -11,11 +11,11 @@ import {
   resetCommandTest,
 } from "@/test/escalas-command.mock";
 import { addEscalaEmployee, changeEscalaAbsence, removeEscalaEmployee } from "@/lib/escalas/service";
-import { POST } from "../route";
+import { POST } from "./route";
 
 vi.mock("@/lib/escalas/service", { spy: true });
 
-const path = "/api/escalas";
+const path = "/api/escalas/equipe";
 const post = (body: unknown) => POST(commandRequest(path, body));
 const workspace = { id: "w1", revision: 2, status: "DRAFT" };
 const target = { id: "w1", expectedRevision: 1 };

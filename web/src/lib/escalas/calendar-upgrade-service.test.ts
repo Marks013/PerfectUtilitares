@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { POST } from "@/app/api/escalas/route";
+import { POST } from "@/app/api/escalas/geracao/route";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 import { dbFake } from "@/test/db-fake";
 import { EscalaError } from "./access/access";
@@ -229,7 +229,7 @@ describe("December origin ruler", () => {
 
   function generateViaRoute(id: string, expectedRevision: number) {
     return POST(
-      new Request("http://localhost/api/escalas", {
+      new Request("http://localhost/api/escalas/geracao", {
         method: "POST",
         headers: {
           origin: "http://localhost",

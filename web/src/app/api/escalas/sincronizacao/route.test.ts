@@ -12,12 +12,12 @@ import {
 } from "@/test/escalas-command.mock";
 import { keepEscalaWorkforceDraft } from "@/lib/escalas/workforce/global-workforce-keep";
 import { previewEscalaWorkforceDraft, syncEscalaWorkforceDraft } from "@/lib/escalas/workforce/global-workforce-sync";
-import { POST } from "../route";
+import { POST } from "./route";
 
 vi.mock("@/lib/escalas/workforce/global-workforce-keep", { spy: true });
 vi.mock("@/lib/escalas/workforce/global-workforce-sync", { spy: true });
 
-const path = "/api/escalas";
+const path = "/api/escalas/sincronizacao";
 const post = (body: unknown) => POST(commandRequest(path, body));
 const target = { id: "w1", expectedRevision: 1 };
 const commands = {

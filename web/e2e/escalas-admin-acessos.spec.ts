@@ -11,7 +11,7 @@ test("administration opens the branch team and manages an operator from creation
   // Only a branch that already has a planning can be granted to an operator.
   const branch = `AC-${Date.now().toString(36)}`.toUpperCase();
   const headers = { origin: new URL(page.url()).origin };
-  const workspace = await responseWorkspace(await page.request.post("/api/escalas",
+  const workspace = await responseWorkspace(await page.request.post("/api/escalas/criacao",
     { headers, data: { action: "CREATE", input: newInput(branch, "Acessos sintéticos", "2026-12", 42) } }), 201);
 
   // The branch base reads through the same query layer as the planning screens.

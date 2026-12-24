@@ -8,7 +8,8 @@ import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOve
 import { EscalaSolverError } from "@/lib/escalas/solver/solver-client";
 import { RestOnlyClockRequired } from "@/lib/escalas/rest/rest-only-clock-error";
 import { WorkforceDraftConflict } from "@/lib/escalas/workforce/workforce-conflict";
-import { DELETE, GET, PATCH, POST } from "./route";
+import { DELETE, GET, PATCH } from "./route";
+import { postEscalaCommand as POST } from "@/test/escalas-command-post";
 import { newEmployee, newInput } from "@/components/escalas/workspace/workspace-model";
 
 const candidateDb = vi.hoisted(() => ({
@@ -1312,7 +1313,7 @@ describe("/api/escalas", () => {
     expect(generation.status).toBe(429);
     expect(generation.headers.get("Retry-After")).toBe("73");
     expect(mocks.generate).not.toHaveBeenCalled();
-    expect(PATCH().headers.get("allow")).toBe("GET, POST, DELETE");
+    expect(PATCH().headers.get("allow")).toBe("GET, DELETE");
   });
 });
 

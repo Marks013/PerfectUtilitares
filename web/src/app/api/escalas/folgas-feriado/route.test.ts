@@ -12,12 +12,12 @@ import {
 } from "@/test/escalas-command.mock";
 import { changeClosedHolidayRest } from "@/lib/escalas/holidays/holiday-rest-approval.server";
 import { setStandingHolidayRest, setStandingHolidayRestAll } from "@/lib/escalas/holidays/holiday-rest-standing.server";
-import { POST } from "../route";
+import { POST } from "./route";
 
 vi.mock("@/lib/escalas/holidays/holiday-rest-approval.server", { spy: true });
 vi.mock("@/lib/escalas/holidays/holiday-rest-standing.server", { spy: true });
 
-const path = "/api/escalas";
+const path = "/api/escalas/folgas-feriado";
 const post = (body: unknown) => POST(commandRequest(path, body));
 const result = { workspace: { id: "w1", revision: 2 } };
 const target = { id: "w1", expectedRevision: 1 };

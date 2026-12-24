@@ -19,12 +19,12 @@ import {
   solveOwner,
   startGenerationOperation,
 } from "@/lib/escalas/solver/solve-operations";
-import { POST } from "../route";
+import { POST } from "./route";
 
 vi.mock("@/lib/escalas/service", { spy: true });
 vi.mock("@/lib/escalas/solver/solve-operations", { spy: true });
 
-const path = "/api/escalas";
+const path = "/api/escalas/geracao";
 const post = (body: unknown) => POST(commandRequest(path, body));
 const operationId = "4ea6210f-fb9a-449f-b6f4-413b3c79ec05";
 const target = { id: "w1", expectedRevision: 1 };
