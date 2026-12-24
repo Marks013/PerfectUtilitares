@@ -2,11 +2,13 @@
 
 import { useState, type SubmitEvent } from "react";
 import { addDays } from "@/lib/escalas/dates";
+import type { EscalaJourneyChoice } from "@/lib/escalas/journey";
 import { escalaAbsenceReasonLabels, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
 import { AbsenceReasonField } from "./absence-reason-field";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import { JourneyOptions } from "./workforce-journey";
 import type { WorkforceAbsence, WorkforceChange, WorkforceEmployeeSex, WorkforcePerson } from "./workforce-panel-client";
 
 export type Mutate = (command: WorkforceChange) => Promise<boolean>;
@@ -35,7 +37,8 @@ export function PersonForm({ person, disabled, mutate, canEditSex = false, onCre
       if (await mutate({ action: "UPDATE_PERSON", registration, name, sector, role,
         ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) })) form.reset();
     }
-    else if (activeFrom && sex && await mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex })) {
+    else if (activeFrom && sex && await mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex,
+      journey: value(data, "journey") as EscalaJourneyChoice })) {
       form.reset();
       onCreated?.(registration);
     }
@@ -57,6 +60,7 @@ export function PersonForm({ person, disabled, mutate, canEditSex = false, onCre
         {id => <input id={id} name="activeFrom" className={controlClass} type="date" min="1900-01-01" max="2099-12-31"
           required={!current || Boolean(current.activeFrom)} defaultValue={current?.activeFrom ?? ""} disabled={disabled} />}
       </Field>
+      {!current && <Field label="Jornada">{id => <select id={id} name="journey" className={controlClass} defaultValue="42H" disabled={disabled}><JourneyOptions /></select>}</Field>}
     </div>
     <div className={styles.actions}><button type="submit" className={primaryClass} disabled={disabled}>{current ? "Salvar dados do colaborador" : "Cadastrar colaborador"}</button></div>
   </form>;

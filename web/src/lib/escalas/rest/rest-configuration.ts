@@ -37,7 +37,7 @@ export function workerRestPolicy(input: Pick<EscalaInput, "branchCode" | "branch
 export const FIXED_WEEKEND_STANDARD_MARKS = ["07:36", "11:30", "13:30", "18:00"] as const;
 
 export function usesFixedWeekendStandardClock(input: Pick<EscalaInput, "branchCode" | "branchName">, person: EscalaEmployee): boolean {
-  if (!hasFixedWeekendBranch(input) || person.weeklyHoursMode !== "BRANCH" || hasFpre136FortyHourWeek(person)) return false;
+  if (!hasFixedWeekendBranch(input) || person.weeklyHoursMode !== "BRANCH" || person.journey || hasFpre136FortyHourWeek(person)) return false;
   const mode = effectiveScheduleMode(person);
   return mode === "TIMED" || mode === undefined && Boolean((person.manualShiftBaseIds ?? person.shiftIds).length);
 }

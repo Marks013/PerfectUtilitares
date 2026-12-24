@@ -13,6 +13,7 @@ import { fphi105IgnoredRows, parseFphi105Report } from "../imports/fphi105";
 import { parseFpre129Report } from "../imports/fpre129";
 import { reviewFpre136JourneyCodes } from "../imports/fpre136-journey-codes";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
+import { applyJourney, escalaJourneys } from "../journey";
 import {
   applyEscalaWorkforceFphi105,
   applyEscalaWorkforceFpre129,
@@ -39,6 +40,7 @@ const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
 const date = z.string().refine(isDate);
 const sex = z.enum(["M", "F"]);
+const journeyChoice = z.enum(["42H", ...escalaJourneys]);
 const clock = z.string().length(5).refine(value => clockMinutes(value) !== null);
 const maxRevision = 2_147_483_647;
 const expectedRevision = z.number().int().positive().max(maxRevision);
@@ -51,7 +53,8 @@ const fields = {
 };
 const commandSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("CREATE_PERSON"), ...fields, registration: z.string().trim().regex(/^\d{1,60}$/),
-    name: z.string().trim().min(1).max(160), sector: z.string().trim().max(160), role: z.string().trim().max(160), activeFrom: date, sex }),
+    name: z.string().trim().min(1).max(160), sector: z.string().trim().max(160), role: z.string().trim().max(160), activeFrom: date, sex,
+    journey: journeyChoice.optional() }),
   z.strictObject({
     action: z.literal("UPDATE_PERSON"),
     ...fields,
@@ -60,6 +63,7 @@ const commandSchema = z.discriminatedUnion("action", [
     role: z.string().trim().max(160).optional(),
     activeFrom: date.optional(),
     sex: sex.optional(),
+    journey: journeyChoice.optional(),
   }),
   z.strictObject({
     action: z.literal("SET_ABSENCE"),
@@ -292,10 +296,11 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
   keepOrigin: boolean): EscalaWorkforceSnapshot {
   switch (command.action) {
     case "UPDATE_PERSON": {
-      const { name, sector, role, activeFrom, sex } = command;
-      const employee = { ...person.employee, name: name ?? person.employee.name, sector: sector ?? person.employee.sector,
+      const { name, sector, role, activeFrom, sex, journey } = command;
+      const current = journey ? applyJourney(person.employee, journey, branchHours) : person.employee;
+      const employee = { ...current, name: name ?? person.employee.name, sector: sector ?? person.employee.sector,
         role: role ?? person.employee.role, activeFrom: activeFrom ?? person.employee.activeFrom, sex: sex ?? person.employee.sex };
-      if (employee.name === person.employee.name && employee.sector === person.employee.sector &&
+      if (current === person.employee && employee.name === person.employee.name && employee.sector === person.employee.sector &&
           employee.role === person.employee.role && employee.activeFrom === person.employee.activeFrom && employee.sex === person.employee.sex) return snapshot;
       return { ...snapshot, people: snapshot.people.map((item) => item === person ? { ...item, employee } : item) };
     }
@@ -312,8 +317,11 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
   }
 }
 
+/** Carga padrão de quem é cadastrado à mão na base. */
+const branchHours = 42;
+
 function addWorkforcePerson(snapshot: EscalaWorkforceSnapshot, command: Extract<ManualCommand, { action: "CREATE_PERSON" }>): EscalaWorkforceSnapshot {
-  const { branchCode, registration, name, sector, role, activeFrom, sex } = command;
+  const { branchCode, registration, name, sector, role, activeFrom, sex, journey } = command;
   const identity = (value: string) => value.replace(/^0+(?=\d)/, "");
   if (snapshot.people.some(person => identity(person.employee.registration) === identity(registration))) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_DUPLICATE_REGISTRATION", "A matrícula informada já consta na base global.");
@@ -321,11 +329,13 @@ function addWorkforcePerson(snapshot: EscalaWorkforceSnapshot, command: Extract<
   if (!snapshot.catalogs.some(catalog => catalog.branchCode === branchCode)) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_BRANCH", "A filial não está cadastrada na base global.");
   }
-  return { ...snapshot, people: [...snapshot.people, { branchCode, dismissedFrom: null, employee: {
+  const employee: EscalaWorkforceSnapshot["people"][number]["employee"] = {
     id: `global-${createHash("sha256").update(registration).digest("hex").slice(0, 24)}`, registration, name, sector, role, activeFrom, sex,
-    weeklyHours: 42, weeklyHoursMode: "BRANCH", shiftIds: [], scheduleMode: "MISSING", offMode: "VARIABLE", fixedOffDays: [],
+    weeklyHours: branchHours, weeklyHoursMode: "BRANCH", shiftIds: [], scheduleMode: "MISSING", offMode: "VARIABLE", fixedOffDays: [],
     offPattern: "ANY", maxConsecutiveSundays: 1, preferredOffDays: [], sundayRestRule: "PROTECTIVE", historyKnown: false, history: [],
-  } }] };
+  };
+  return { ...snapshot, people: [...snapshot.people, { branchCode, dismissedFrom: null,
+    employee: applyJourney(employee, journey ?? "42H", branchHours) }] };
 }
 
 /** Internal command boundary: scope comes from the stored identity, not from a client-supplied snapshot. */

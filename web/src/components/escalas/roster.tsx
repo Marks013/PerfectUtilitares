@@ -1,5 +1,6 @@
 "use client";
 
+import { payrollJourneyLabel } from "@/lib/escalas/journey";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { defaultEscalaExportMode } from "@/lib/escalas/clock-suggestion";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
@@ -531,7 +532,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 <details className={styles.rosterFacts}><summary aria-label={`Horários e opções de ${employee.name}`}>Horários e opções</summary>
                 <strong className="block whitespace-normal">{employee.name}</strong>
                 <span className="block text-xs font-normal text-app-muted">{employee.role}</span>
-                <span className="block text-xs font-normal text-app-muted">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido` : `${employee.weeklyHours}h por semana`}</span>
+                <span className="block text-xs font-normal text-app-muted">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido${employee.journey ? "" : ` · ${payrollJourneyLabel(employee) ?? "jornada parcial"}`}` : `${employee.weeklyHours}h por semana`}</span>
                 <RosterClockSummary person={scheduleByEmployee.get(employee.id)} />
                 {employee.sourceSchedule && <details className="font-normal"><summary className="min-h-11 cursor-pointer py-1 text-xs">Horário importado</summary><p className="max-w-64 whitespace-normal text-xs">{employee.sourceSchedule.code} · {employee.sourceSchedule.description}<br />{employee.sourceSchedule.weekday}</p></details>}
                 {summary && <span className="block text-xs font-normal">{summary.workDays} dias trabalhados · {summary.offDays} folgas

@@ -1,6 +1,7 @@
 import { canonicalBranchCode } from "../branch-code";
 import { CsvImportDiagnosticsError } from "../imports/csv-import-diagnostics";
 import { EscalaError } from "../errors";
+import { applyJourney } from "../journey";
 import { hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaImportPreview } from "../imports/import";
@@ -70,6 +71,9 @@ function updateExisting(
   const sameLoad = employee.weeklyHoursMode === "INDIVIDUAL"
     || employee.weeklyHours === source.weeklyHours
     || hasFpre136FortyHourWeek(employee) && hasFpre136FortyHourWeek(source);
+  // The newest information prevails: a different payroll clock replaces the journey chosen by hand.
+  const journeyReplaced = Boolean(employee.journey) && stableEscalaJson(employee.sourceSchedule) !== stableEscalaJson(source.sourceSchedule);
+  const current = journeyReplaced ? applyJourney(employee, "42H", source.weeklyHours) : employee;
   const retainChosenClock = branchCode === previous.branchCode && fixed
     && employee.shiftIds.length === 1 && employee.shiftIds[0] === fixed
     && employee.originalShiftIds?.length === 1 && employee.originalShiftIds[0] === fixed
@@ -84,13 +88,13 @@ function updateExisting(
     ...(previousBranchCodes?.length ? { previousBranchCodes } : {}),
     dismissedFrom: previous.dismissedFrom,
     employee: {
-      ...employee,
+      ...current,
       name: source.name,
       sector: source.sector,
       role: source.role,
       activeFrom: employee.activeFrom || source.activeFrom,
       sex: employee.sex ?? source.sex,
-      ...(employee.weeklyHoursMode === "INDIVIDUAL" ? {} : { weeklyHours: source.weeklyHours, weeklyHoursMode: "BRANCH" as const }),
+      ...(current.weeklyHoursMode === "INDIVIDUAL" ? {} : { weeklyHours: source.weeklyHours, weeklyHoursMode: "BRANCH" as const }),
       leadership: branchCode === previous.branchCode && employee.leadership?.source === "MANUAL" ? employee.leadership : source.leadership,
       // An identical official clock is not a request to undo an explicit local choice.
       shiftIds: retainChosenClock ? employee.shiftIds : source.shiftIds,
