@@ -47,6 +47,8 @@ export type ConfigurationForm = {
   emailSubjectTemplate: string;
 };
 
+export type ConfigurationUpdate = (change: (current: ConfigurationForm) => ConfigurationForm) => void;
+
 export type PriceHistoryPeriod = {
   status: "ACTIVE" | "PREVIOUS";
   validFrom: string;

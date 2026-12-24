@@ -1,10 +1,11 @@
 "use client";
 
 import { Plus, Trash2, UsersRound } from "lucide-react";
-import type { useUnimedConfigurationManagerController } from "./unimed-configuration-manager";
 import {
   type AgeBracketForm,
   ConfigSection,
+  type ConfigurationForm,
+  type ConfigurationUpdate,
   DecimalInput,
   FieldLabel,
   newAgeBracket,
@@ -13,11 +14,9 @@ import {
   TextInput,
 } from "./unimed-configuration-manager-model";
 
-type Model = ReturnType<typeof useUnimedConfigurationManagerController>;
+type PlansProps = Pick<ConfigurationForm, "ageBrackets" | "planPrices"> & { error: string | undefined; update: ConfigurationUpdate };
 
-export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
-  const { fieldErrors, update, values: form } = model;
-
+export function UnimedConfigurationPlansSection({ ageBrackets, planPrices, error, update }: PlansProps) {
   // `planPrices[i]` is the price of `ageBrackets[i]`: they are loaded, added and removed together.
   // Matching by code would mix up brackets that still have no code.
   function updateAge(index: number, field: keyof Omit<AgeBracketForm, "localId">, value: string) {
@@ -61,7 +60,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
       icon={UsersRound}
       title="Faixas etárias e valores"
       description="Uma única tabela de preço atende todos os códigos de plano."
-      className={fieldErrors["config-age-brackets-section"] ? "!border-app-coral ring-2 ring-app-danger-soft" : ""}
+      className={error ? "!border-app-coral ring-2 ring-app-danger-soft" : ""}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <button
@@ -73,18 +72,18 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
           Adicionar faixa
         </button>
       </div>
-      {fieldErrors["config-age-brackets-section"] ? (
+      {error ? (
         <p className="mb-4 text-xs font-bold text-app-danger-text" role="alert">
-          {fieldErrors["config-age-brackets-section"]}
+          {error}
         </p>
       ) : null}
-      {form.ageBrackets.length === 0 ? (
+      {ageBrackets.length === 0 ? (
         <p className="rounded-xl border border-dashed border-app-border-strong bg-app-surface p-5 text-center text-sm text-app-muted">
           Nenhuma faixa cadastrada. Valores permanecem vazios até inclusão.
         </p>
       ) : (
         <div className="space-y-3">
-          {form.ageBrackets.map((bracket, index) => (
+          {ageBrackets.map((bracket, index) => (
             <div
               key={bracket.localId}
               className="grid gap-3 rounded-2xl border border-app-border bg-app-surface p-4 sm:grid-cols-2 xl:grid-cols-[0.7fr_1.2fr_0.55fr_0.55fr_0.55fr_0.8fr_0.8fr_auto]"
@@ -97,7 +96,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                 <FieldLabel htmlFor={`age-company-${bracket.localId}`}>Valor fatura</FieldLabel>
                 <DecimalInput
                   id={`age-company-${bracket.localId}`}
-                  value={form.planPrices[index]?.companyAmount ?? ""}
+                  value={planPrices[index]?.companyAmount ?? ""}
                   onChange={value => updatePrice(index, "companyAmount", value)}
                 />
               </div>
@@ -105,7 +104,7 @@ export function UnimedConfigurationPlansSection({ model }: { model: Model }) {
                 <FieldLabel htmlFor={`age-employee-${bracket.localId}`}>Valor titular</FieldLabel>
                 <DecimalInput
                   id={`age-employee-${bracket.localId}`}
-                  value={form.planPrices[index]?.employeeAmount ?? ""}
+                  value={planPrices[index]?.employeeAmount ?? ""}
                   onChange={value => updatePrice(index, "employeeAmount", value)}
                 />
               </div>
