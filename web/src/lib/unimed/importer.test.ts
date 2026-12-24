@@ -37,7 +37,8 @@ describe("Unimed importer", () => {
     const header = "CONTRATO;MATRICULA;CPF;CARTAO;BENEFICIARIO;TITULAR;CATEGORIA;ITEM;VALOR;PLANO";
     const rows = Array.from({ length: UNIMED_IMPORT_LIMITS.maxRecords + 1 }, () => "x");
     expect(() => parseInvoiceCsvFiles([csvFile("MATRIZ.csv", [header, ...rows])])).toThrow(/excede o limite de 250\.000 linhas/);
-  });
+    // Monta 250 mil linhas: leva alguns segundos com a máquina carregada.
+  }, 30_000);
 
   it.each([
     ["beneficiaries", parseBeneficiaryCsvFiles, "CODIGO;NOME;MATRICULA;CATEGORIA;CPF;DATA DE NASCIMENTO;PLANO;DATA DE INCLUSAO;CNPJ"],
