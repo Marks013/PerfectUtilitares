@@ -14,6 +14,9 @@ import { discardPdfDraft, uploadPdfInput } from "./pdf-upload-abort";
 import { triggerDownload } from "../download-blob";
 import { readApiError, formatBytes } from "./pdf-client";
 import { usePdfRun } from "./use-pdf-run";
+import actionStyles from "./styles/actions.module.css";
+import converterStyles from "./styles/office-convert.module.css";
+import shellStyles from "./styles/shell.module.css";
 
 type OfficeOperation = "PDF_TO_WORD" | "PDF_TO_EXCEL" | "WORD_TO_PDF" | "EXCEL_TO_PDF";
 
@@ -330,14 +333,14 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
   const InputIcon = operation === "EXCEL_TO_PDF" ? FileSpreadsheet : FileText;
 
   return (
-    <div className="pdf-workspace pdf-convert-workspace">
-      <header className="pdf-workspace__header">
+    <div className={shellStyles.workspace} data-testid="pdf-workspace">
+      <header className={shellStyles.workspaceHeader}>
         <div>
-          <Link href="/pdf" className="pdf-back-link">
+          <Link href="/pdf">
             <ArrowLeft className="size-4" aria-hidden="true" />
             Ferramentas PDF
           </Link>
-          <p className="pdf-eyebrow">Conversor de documentos</p>
+          <p className={shellStyles.eyebrow}>Conversor de documentos</p>
           <h1>{converter.title}</h1>
         </div>
         <p>{converter.description}</p>
@@ -350,7 +353,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
         </p>
       ) : null}
 
-      <div {...getRootProps()} className="pdf-dropzone pdf-convert-dropzone" data-active={isDragActive}>
+      <div {...getRootProps()} className={`${shellStyles.dropzone} ${shellStyles.dropzoneConvert}`} data-testid="pdf-dropzone" data-active={isDragActive}>
         <input {...getInputProps({ "aria-label": `Selecionar arquivos ${converter.inputLabel}` })} />
         <Upload className="size-7" aria-hidden="true" />
         <strong>Solte {converter.inputLabel === "PDF" ? "os PDFs" : "os arquivos"} aqui</strong>
@@ -360,7 +363,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
       </div>
 
       {files.length ? (
-        <section className="pdf-convert-files">
+        <section className={converterStyles.convertFiles} data-testid="pdf-convert-files">
           <header>
             <div>
               <h2>Arquivos selecionados</h2>
@@ -376,7 +379,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
           <div>
             {files.map(file => (
               <article key={fileKey(file)}>
-                <span className="pdf-convert-file__icon">
+                <span className={converterStyles.convertFileIcon}>
                   <InputIcon className="size-5" aria-hidden="true" />
                 </span>
                 <span>
@@ -404,7 +407,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
       ) : null}
 
       {locked || phase === "SUCCEEDED" ? (
-        <section className="pdf-convert-progress" aria-live="polite">
+        <section className={converterStyles.convertProgress} data-testid="pdf-convert-progress" aria-live="polite">
           <div>
             {phase === "SUCCEEDED" ? <Check className="size-5" aria-hidden="true" /> : <Loader2 className="size-5 animate-spin" aria-hidden="true" />}
             <span>
@@ -412,7 +415,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
               <small>{progress}%</small>
             </span>
           </div>
-          <div className="pdf-progress">
+          <div className={actionStyles.progress}>
             <span style={{ width: `${progress}%` }} />
           </div>
           {connectionIssue ? <p>{connectionIssue}</p> : null}
@@ -420,8 +423,8 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
       ) : null}
 
       {outputs.length && jobId ? (
-        <section className="pdf-output-panel">
-          <div className="pdf-output-panel__heading">
+        <section className={shellStyles.outputPanel} data-testid="pdf-output-panel">
+          <div className={shellStyles.outputPanelHeading}>
             <Check className="size-5" aria-hidden="true" />
             <div>
               <strong>Arquivos prontos</strong>
@@ -429,7 +432,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
             </div>
           </div>
           <PdfImagePagesNotice outputs={outputs} />
-          <div className="pdf-output-list">
+          <div className={shellStyles.outputList}>
             {outputs.map(output => (
               <button key={output.id} type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/${output.id}`)}>
                 <Download className="size-4" aria-hidden="true" />
@@ -439,7 +442,7 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
             ))}
           </div>
           {outputs.length > 1 ? (
-            <button type="button" className="pdf-zip-button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/zip`)}>
+            <button type="button" onClick={() => triggerDownload(`/api/pdf/jobs/${jobId}/outputs/zip`)}>
               <Archive className="size-4" aria-hidden="true" />
               Baixar ZIP
             </button>
@@ -448,26 +451,27 @@ function PdfOfficeConvertWorkspaceSession({ operation, reportActivity }: { opera
       ) : null}
 
       {error ? (
-        <div className="pdf-workspace__error" role="alert">
+        <div className={actionStyles.workspaceError} data-testid="pdf-workspace__error" role="alert">
           {error}
           {phase === "PAUSED" ? <p>O processamento original pode continuar no servidor. Retome-o para evitar repetir o trabalho.</p> : null}
         </div>
       ) : null}
 
-      <footer className="pdf-workspace__footer">
+      <footer className={actionStyles.workspaceFooter}>
         <div>
           <span>{files.length ? `${files.length} arquivo${files.length === 1 ? "" : "s"} para converter` : `Adicione arquivos ${converter.extension}`}</span>
         </div>
         <div>
           {phase === "SUCCEEDED" || phase === "FAILED" || phase === "PAUSED" ? (
-            <button type="button" className="pdf-secondary-action" onClick={reset}>
+            <button type="button" className={actionStyles.secondaryAction} onClick={reset}>
               <RefreshCw className="size-4" aria-hidden="true" />
               Nova conversão
             </button>
           ) : null}
           <button
             type="button"
-            className="pdf-primary-action"
+            className={actionStyles.primaryAction}
+            data-testid="pdf-primary-action"
             disabled={(!files.length && phase !== "PAUSED") || locked || phase === "SUCCEEDED"}
             onClick={convert}
           >

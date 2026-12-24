@@ -60,10 +60,10 @@ test("juntar keeps thumbnails near the viewport and allows deleting and undoing 
   await page.getByLabel("Selecionar arquivos PDF").setInputFiles(files);
 
   const grid = page.getByRole("region", { name: "Páginas do documento" });
-  const articles = grid.locator(".pdf-page-card");
+  const articles = grid.locator('[data-testid="pdf-page-card"]');
   await expect(articles).toHaveCount(PAGE_COUNT, { timeout: 25_000 });
-  const first = articles.first().locator(".pdf-page-thumbnail");
-  const last = articles.last().locator(".pdf-page-thumbnail");
+  const first = articles.first().locator('[data-testid="pdf-page-thumbnail"]');
+  const last = articles.last().locator('[data-testid="pdf-page-thumbnail"]');
   await articles.first().scrollIntoViewIfNeeded();
   await expect(first).toHaveAttribute("data-preview", "ready");
   await expect(last.locator("canvas")).toHaveCount(0);
@@ -80,7 +80,7 @@ test("juntar keeps thumbnails near the viewport and allows deleting and undoing 
   await articles.last().scrollIntoViewIfNeeded();
   await expect(last).toHaveAttribute("data-preview", "ready");
   await expect(first.locator("canvas")).toHaveCount(0);
-  await expect.poll(() => grid.locator(".pdf-page-thumbnail canvas").count()).toBeLessThan(PAGE_COUNT / 2);
+  await expect.poll(() => grid.locator('[data-testid="pdf-page-thumbnail"] canvas').count()).toBeLessThan(PAGE_COUNT / 2);
   expect(downloads).toEqual([]);
 });
 
@@ -97,8 +97,8 @@ test("editar displays the final page after successive selections", async ({ page
   await waitForHydration(page.locator('input[type="file"]'));
   await page.locator('input[type="file"]').setInputFiles(file);
 
-  const pages = page.locator(".pdf-editor-page");
-  const editor = page.locator(".pdf-editor-canvas");
+  const pages = page.locator('[data-testid="pdf-editor-page"]');
+  const editor = page.locator('[data-testid="pdf-editor-canvas"]');
   const preview = editor.locator("canvas");
   await expect(pages).toHaveCount(PAGE_COUNT);
   await expect(editor).toHaveAttribute("data-preview", "ready");
@@ -155,10 +155,10 @@ test("reopening organization keeps the crop and requests only inputs still in us
   }));
   await page.goto("/pdf/organizar?job=preview-test");
 
-  const thumbnails = page.getByRole("region", { name: "Páginas do documento" }).locator(".pdf-page-thumbnail");
+  const thumbnails = page.getByRole("region", { name: "Páginas do documento" }).locator('[data-testid="pdf-page-thumbnail"]');
   await expect(thumbnails).toHaveCount(2);
   await expect(thumbnails.first()).toHaveAttribute("data-preview", "ready");
-  await expect(thumbnails.first().locator(".pdf-page-thumbnail__crop")).toBeVisible();
-  await expect(thumbnails.last().locator(".pdf-page-thumbnail__crop")).toHaveCount(0);
+  await expect(thumbnails.first().locator('[data-testid="pdf-page-thumbnail__crop"]')).toBeVisible();
+  await expect(thumbnails.last().locator('[data-testid="pdf-page-thumbnail__crop"]')).toHaveCount(0);
   expect(downloads).toEqual(["1"]);
 });

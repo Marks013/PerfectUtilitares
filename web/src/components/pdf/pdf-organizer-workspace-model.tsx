@@ -10,6 +10,7 @@ import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { sourceMarginsToDisplay } from "@/lib/pdf/geometry";
 import { PdfWorkspaceError } from "./pdf-job-polling";
 import { readApiError } from "./pdf-client";
+import organizerStyles from "./styles/organizer.module.css";
 type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -265,7 +266,8 @@ export function SortablePage({
   return (
     <article
       ref={setNodeRef}
-      className="pdf-page-card"
+      className={organizerStyles.pageCard}
+      data-testid="pdf-page-card"
       data-selected={selected}
       data-dragging={isDragging}
       style={{
@@ -273,10 +275,10 @@ export function SortablePage({
         transition,
       }}
     >
-      <div className="pdf-page-card__toolbar">
+      <div className={organizerStyles.pageCardToolbar}>
         <button
           type="button"
-          className="pdf-page-card__drag"
+          className={organizerStyles.pageCardDrag}
           title="Arrastar página"
           aria-label={`Mover página ${index + 1}`}
           disabled={locked}
@@ -287,7 +289,7 @@ export function SortablePage({
         </button>
         <button
           type="button"
-          className="pdf-page-card__menu-button"
+          className={organizerStyles.pageCardMenuButton}
           ref={actionsButton}
           title="Ações da página"
           aria-label={`Ações da página ${index + 1}`}
@@ -306,20 +308,26 @@ export function SortablePage({
 
       <button
         type="button"
-        className="pdf-page-card__select"
+        className={organizerStyles.pageCardSelect}
         aria-label={`Selecionar página ${index + 1}: ${page.fileName}`}
         aria-description={`Página original ${page.sourcePage}`}
         aria-pressed={selected}
         disabled={locked}
         onClick={event => onSelect(event, page.id)}
       >
-        <span className="pdf-page-card__check" aria-hidden="true">
+        <span className={organizerStyles.pageCardCheck} aria-hidden="true">
           {selected ? <Check className="size-4" /> : null}
         </span>
       </button>
-      <PdfPageThumbnail document={document} pageNumber={page.sourcePage} rotation={page.rotation} cropMargins={page.cropMargins} />
+      <PdfPageThumbnail
+        document={document}
+        pageNumber={page.sourcePage}
+        rotation={page.rotation}
+        cropMargins={page.cropMargins}
+        className={organizerStyles.cardThumbnail}
+      />
 
-      <footer className="pdf-page-card__footer">
+      <footer className={organizerStyles.pageCardFooter}>
         <strong>Página {index + 1}</strong>
         {page.sourcePage !== index + 1 ? <small>Original: {page.sourcePage}</small> : null}
         <span title={page.fileName}>{page.fileName}</span>
@@ -327,7 +335,7 @@ export function SortablePage({
       </footer>
 
       {menuOpen && !locked ? (
-        <div id={menuId} className="pdf-page-menu">
+        <div id={menuId} className={organizerStyles.pageMenu}>
           {choosingPosition ? (
             <MoveToPositionForm
               current={index + 1}
@@ -357,7 +365,7 @@ export function SortablePage({
                 <Copy className="size-4" aria-hidden="true" />
                 Duplicar
               </button>
-              <button type="button" className="pdf-page-menu__danger" onClick={() => onDelete(page.id)}>
+              <button type="button" className={organizerStyles.pageMenuDanger} onClick={() => onDelete(page.id)}>
                 <Trash2 className="size-4" aria-hidden="true" />
                 Excluir
               </button>

@@ -5,6 +5,8 @@ import { dangerNotice, textFieldClass } from "@/components/ui/classes";
 import { maxPhotoBorderWidth, PHOTO_DEFAULTS, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
 import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
 import { downloadResult, getPhotoFormErrorMessages, PhotoWorkspaceError } from "./photo-3x4-workspace-model";
+import buttonsStyles from "./photo-3x4/buttons.module.css";
+import outputStyles from "./photo-3x4/output-panel.module.css";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 type Props = Pick<
@@ -59,7 +61,7 @@ export function PhotoOutputPanel({
   const processingErrorMessage =
     processingError instanceof PhotoWorkspaceError ? processingError.message : "Não foi possível preparar o download. Confira sua conexão e tente novamente.";
   return (
-    <aside className="photo-controls-panel">
+    <aside className={outputStyles.controlsPanel}>
       <h2>Saída</h2>
       <div className="mt-4 grid gap-4">
         <label className="block text-sm font-medium app-text">
@@ -99,7 +101,7 @@ export function PhotoOutputPanel({
           <span className="mt-1 block text-xs app-text-muted">{Number(contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}</span>
         </label>
 
-        <label className="photo-border-control">
+        <label className={outputStyles.borderControl}>
           <input type="checkbox" {...form.register("addBorder")} />
           Adicionar borda
         </label>
@@ -113,7 +115,7 @@ export function PhotoOutputPanel({
                 min={1}
                 max={maxBorderWidth}
                 aria-invalid={Boolean(borderError)}
-                aria-describedby={borderError ? "photo-border-width-error" : undefined}
+                aria-describedby={borderError ? "" : undefined}
                 {...form.register("borderWidth", { valueAsNumber: true })}
                 className={textFieldClass}
               />
@@ -151,28 +153,28 @@ export function PhotoOutputPanel({
         </div>
       ) : null}
 
-      <div className="photo-actions">
-        <button type="button" onClick={downloadCurrentPhoto} disabled={!hasFiles || isBusy} className="photo-primary-button">
+      <div className={outputStyles.actions}>
+        <button type="button" onClick={downloadCurrentPhoto} disabled={!hasFiles || isBusy} className={buttonsStyles.primaryButton}>
           {isProcessingPhoto ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Scissors className="size-4" aria-hidden="true" />}
           {isProcessingPhoto ? "Processando..." : "Baixar foto atual"}
         </button>
 
         {isBatch ? (
-          <button type="button" onClick={processZip} disabled={!hasFiles || isBusy} className="photo-secondary-button">
+          <button type="button" onClick={processZip} disabled={!hasFiles || isBusy} className={buttonsStyles.secondaryButton}>
             {isProcessingZip ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Archive className="size-4" aria-hidden="true" />}
             Baixar ZIP
           </button>
         ) : null}
 
         {singleResult ? (
-          <button type="button" onClick={() => downloadResult(singleResult)} className="photo-secondary-button">
+          <button type="button" onClick={() => downloadResult(singleResult)} className={buttonsStyles.secondaryButton}>
             <Download className="size-4" aria-hidden="true" />
             Baixar foto novamente
           </button>
         ) : null}
 
         {zipResult ? (
-          <button type="button" onClick={() => downloadResult(zipResult)} className="photo-secondary-button">
+          <button type="button" onClick={() => downloadResult(zipResult)} className={buttonsStyles.secondaryButton}>
             <Download className="size-4" aria-hidden="true" />
             Baixar ZIP novamente
           </button>
@@ -183,7 +185,7 @@ export function PhotoOutputPanel({
           {processingErrorMessage}
         </p>
       ) : null}
-      <details className="photo-output-details">
+      <details className={outputStyles.outputDetails}>
         <summary>Dimensões e ajustes</summary>
         <div className="grid gap-3">
           <button

@@ -107,10 +107,10 @@ test("crop explains a missing adjustment instead of returning the original", asy
     if (request.url().endsWith("/queue")) queueCalls += 1;
   });
   await page.getByRole("button", { name: "Salvar PDF recortado", exact: true }).click();
-  await expect(page.locator(".pdf-workspace").getByRole("alert")).toContainText("Ajuste a área de recorte antes de salvar o PDF.");
+  await expect(page.locator('[data-testid="pdf-workspace"]').getByRole("alert")).toContainText("Ajuste a área de recorte antes de salvar o PDF.");
   expect(queueCalls).toBe(0);
   await clearWorkspace(page, true);
-  await expect(page.locator(".pdf-workspace").getByRole("alert")).toHaveCount(0);
+  await expect(page.locator('[data-testid="pdf-workspace"]').getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("Adicione o PDF que será recortado", { exact: true })).toBeVisible();
 });
 

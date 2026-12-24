@@ -41,10 +41,10 @@ test("Jornada clears inputs, batch and pending results without deleting history"
   release();
   await expect(page.locator('input[name="horarios"]')).toHaveValue("");
   await expect(page.getByText("Resposta antiga")).toHaveCount(0);
-  await page.locator(".jornada-batch-summary").click();
+  await page.locator('[data-testid="jornada-batch-summary"]').click();
   await page.locator('input[type="file"]').setInputFiles(spreadsheet);
   await page.getByRole("button", { name: "Limpar dados", exact: true }).click();
-  await page.locator(".jornada-batch-summary").click();
+  await page.locator('[data-testid="jornada-batch-summary"]').click();
   await expect(page.locator('input[type="file"]')).toHaveValue("");
   await page.locator('input[type="file"]').setInputFiles(spreadsheet);
   expect(await page.locator('input[type="file"]').inputValue()).toContain("reset.xlsx");

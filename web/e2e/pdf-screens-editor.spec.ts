@@ -5,11 +5,11 @@ import {
 } from "./pdf-screens-support";
 
 const input = (page: Page) => page.getByLabel("Selecionar um arquivo PDF");
-const overlay = (page: Page) => page.locator(".pdf-editor-canvas__overlay");
+const overlay = (page: Page) => page.locator('[data-testid="pdf-editor-canvas__overlay"]');
 const save = (page: Page) => page.getByRole("button", { name: "Salvar PDF", exact: true });
-const state = (page: Page) => page.locator(".pdf-save-state");
-const alert = (page: Page) => page.locator(".pdf-workspace__error");
-const ready = (page: Page) => expect(page.locator('.pdf-editor-canvas[data-preview="ready"]')).toBeVisible({ timeout: 30_000 });
+const state = (page: Page) => page.locator('[data-testid="pdf-save-state"]');
+const alert = (page: Page) => page.locator('[data-testid="pdf-workspace__error"]');
+const ready = (page: Page) => expect(page.locator('[data-testid="pdf-editor-canvas"][data-preview="ready"]')).toBeVisible({ timeout: 30_000 });
 
 /** A draft that keeps what is saved, like the server does. */
 function draft(id: string) {
@@ -57,14 +57,14 @@ test("Editor: valida o arquivo, envia, salva os elementos, conclui e baixa", asy
   await expect(alert(page)).toHaveText("Selecione um arquivo PDF válido.");
   await input(page).setInputFiles(await pdfUpload("contrato.pdf", 2));
   await expect(page.getByText("Enviando PDF")).toBeVisible();
-  await expect(page.locator(".pdf-editor-dropzone small")).toHaveText("50%");
+  await expect(page.locator('[data-testid="pdf-editor-dropzone"] small')).toHaveText("50%");
   await expect(alert(page)).toHaveCount(0);
   upload.open();
   await ready(page);
-  await expect(page.locator(".pdf-editor-pages__title")).toContainText("2 páginas");
+  await expect(page.locator('[data-testid="pdf-editor-pages__title"]')).toContainText("2 páginas");
   await expect(state(page)).toHaveText("Alterações salvas");
 
-  await page.locator('.pdf-editor-properties input[type="color"]').fill("#ff0000");
+  await page.locator('[data-testid="pdf-editor-properties"] input[type="color"]').fill("#ff0000");
   await page.getByRole("textbox", { name: "Texto" }).fill("  Aprovado  ");
   await page.getByRole("slider", { name: /Tamanho/ }).fill("24");
   await overlay(page).click({ position: { x: 40, y: 40 } });
@@ -159,8 +159,8 @@ test("Anotar: reabre o rascunho salvo e recusa um trabalho expirado", async ({ p
   await expect(input(page)).toBeDisabled();
   held.open();
   await ready(page);
-  await expect(page.locator(".pdf-editor-annotation--text")).toHaveText("Guardado");
-  await expect(page.locator(".pdf-editor-pages__title")).toContainText("salvo.pdf");
+  await expect(page.locator('[data-testid="pdf-editor-annotation--text"]')).toHaveText("Guardado");
+  await expect(page.locator('[data-testid="pdf-editor-pages__title"]')).toContainText("salvo.pdf");
   await expect(state(page)).toHaveText("Alterações salvas");
   await expect(page.getByRole("button", { name: "Destacar", exact: true })).toHaveAttribute("data-active", "true");
   await page.goto("/pdf/anotar?job=gone");
@@ -226,9 +226,9 @@ test("Editor: ao soltar dois PDFs, abre o primeiro e explica por que o outro fic
     for (const item of items) transfer.items.add(new File([Uint8Array.from(item.bytes)], item.name, { type: "application/pdf" }));
     return transfer;
   }, files.map((file) => ({ name: file.name, bytes: [...file.buffer] })));
-  await page.locator(".pdf-editor-dropzone").dispatchEvent("drop", { dataTransfer });
+  await page.locator('[data-testid="pdf-editor-dropzone"]').dispatchEvent("drop", { dataTransfer });
   await expect(alert(page)).toHaveText("Abra um PDF por vez. Só o primeiro foi aberto.");
   await ready(page);
-  await expect(page.locator(".pdf-editor-pages__title")).toContainText("primeiro.pdf");
+  await expect(page.locator('[data-testid="pdf-editor-pages__title"]')).toContainText("primeiro.pdf");
   expect(api.sent("POST", "/edit/files").map((call) => call.headers["x-file-name"])).toEqual(["primeiro.pdf"]);
 });

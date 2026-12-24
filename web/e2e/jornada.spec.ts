@@ -77,8 +77,8 @@ test("validation sends the same request for each mode and manages the history", 
   await page.unroute("**/api/jornada/validar");
 
   // History: build the PDF for one valid schedule, then delete it.
-  const history = page.locator(".jornada-history-panel");
-  const firstValid = history.locator('.jornada-history-item[data-valid="true"]').first();
+  const history = page.locator('[data-testid="jornada-history-panel"]');
+  const firstValid = history.locator('[data-testid="jornada-history-item"][data-valid="true"]').first();
   await firstValid.getByRole("checkbox").check();
   await history.getByLabel("Nome", { exact: true }).fill("  Pessoa do PDF ");
   await history.getByLabel("Matrícula (opcional)").fill("123");
@@ -103,8 +103,8 @@ test("batch spreadsheet sends the chosen options and shows the report", async ({
   await loginAsAdmin(page);
   await page.goto("/jornada/validar");
   await waitForHydration(page.getByRole("textbox", { name: "Marcações de segunda a sexta" }));
-  await page.locator(".jornada-batch-summary").click();
-  const batch = page.locator(".jornada-batch-panel");
+  await page.locator('[data-testid="jornada-batch-summary"]').click();
+  const batch = page.locator('[data-testid="jornada-batch-panel"]');
   const validate = batch.getByRole("button", { name: "Validar planilha" });
   const report = batch.getByRole("button", { name: "Gerar relatório PDF" });
   await expect(validate).toBeDisabled();

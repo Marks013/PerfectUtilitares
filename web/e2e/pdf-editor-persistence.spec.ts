@@ -16,9 +16,9 @@ async function openEditor(page: Page) {
   await page.locator('input[type="file"]').setInputFiles({
     name: "editor-descartavel.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()),
   });
-  await expect(page.locator(".pdf-editor-canvas canvas")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(".pdf-save-state")).toHaveText("Alterações salvas", { timeout: 30_000 });
-  return page.locator(".pdf-editor-canvas__overlay");
+  await expect(page.locator('[data-testid="pdf-editor-canvas"] canvas')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('[data-testid="pdf-save-state"]')).toHaveText("Alterações salvas", { timeout: 30_000 });
+  return page.locator('[data-testid="pdf-editor-canvas__overlay"]');
 }
 
 for (const failure of ["network", "401"] as const) {
@@ -60,21 +60,21 @@ for (const failure of ["network", "401"] as const) {
     await page.route(/\/api\/pdf\/jobs\/[^/]+\/outputs\/result$/, (route) =>
       route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.7\n") }));
     await overlay.click({ position: { x: 50, y: 50 } });
-    await expect(page.locator(".pdf-save-state")).toHaveText("Falha ao salvar");
+    await expect(page.locator('[data-testid="pdf-save-state"]')).toHaveText("Falha ao salvar");
     await expect(page.getByText("Alterações não salvas. Use Salvar PDF para tentar novamente.")).toBeVisible();
     finalizing = true;
     await page.getByRole("button", { name: "Salvar PDF", exact: true }).click();
     await expect.poll(() => Boolean(releaseSave)).toBe(true);
     await expect(page.getByRole("button", { name: "Salvar PDF", exact: true })).toBeDisabled();
     await overlay.click({ position: { x: 90, y: 90 } });
-    await expect(page.locator(".pdf-editor-annotation--text")).toHaveCount(1);
+    await expect(page.locator('[data-testid="pdf-editor-annotation--text"]')).toHaveCount(1);
     expect(queued).toBe(false);
     expect(finalAnnotations).toBe(1);
     releaseSave?.();
     await expect(page.getByText("PDF pronto para download")).toBeVisible();
     expect(queueCalls).toBe(1);
     await overlay.click({ position: { x: 100, y: 100 } });
-    await expect(page.locator(".pdf-editor-annotation--text")).toHaveCount(1);
+    await expect(page.locator('[data-testid="pdf-editor-annotation--text"]')).toHaveCount(1);
   });
 }
 
@@ -95,14 +95,14 @@ test("editor: autosave ordering and rotated responsive font dimensions", async (
   expect(snapshots).toEqual([1]);
   releaseFirst?.();
   await expect.poll(() => snapshots).toEqual([1, 2]);
-  await expect(page.locator(".pdf-save-state")).toHaveText("Alterações salvas");
+  await expect(page.locator('[data-testid="pdf-save-state"]')).toHaveText("Alterações salvas");
   for (const width of [1280, 700]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(async () => page.locator(".pdf-editor-annotation--text").first().evaluate((element) => {
-      const canvas = element.closest(".pdf-editor-canvas")!;
+    await expect.poll(async () => page.locator('[data-testid="pdf-editor-annotation--text"]').first().evaluate((element) => {
+      const canvas = element.closest('[data-testid="pdf-editor-canvas"]')!;
       const expected = 18 * canvas.getBoundingClientRect().width / 600;
       return Math.abs(Number.parseFloat(getComputedStyle(element).fontSize) - expected);
     })).toBeLessThan(0.1);
   }
-  await expect(page.locator(".pdf-editor-annotation--text").first()).toHaveCSS("font-family", /PerfectPdfAnnotation/);
+  await expect(page.locator('[data-testid="pdf-editor-annotation--text"]').first()).toHaveCSS("font-family", /PerfectPdfAnnotation/);
 });

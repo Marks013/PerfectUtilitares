@@ -127,8 +127,8 @@ for (const format of ["Word", "Excel"] as const) {
     await expect(page.getByText("primeiro.pdf", { exact: true })).toBeVisible();
     await expect(convert).toBeEnabled();
     await input.setInputFiles(await Promise.all(Array.from({ length: 5 }, (_, index) => pdfFile(`extra-${index}.pdf`))));
-    await expect(page.locator(".pdf-workspace").getByRole("alert")).toHaveText("Selecione no máximo 5 arquivos por conversão.");
-    await expect(page.locator(".pdf-convert-files article")).toHaveCount(1);
+    await expect(page.locator('[data-testid="pdf-workspace"]').getByRole("alert")).toHaveText("Selecione no máximo 5 arquivos por conversão.");
+    await expect(page.locator('[data-testid="pdf-convert-files"] article')).toHaveCount(1);
     await clearWorkspace(page, false);
     await expect(page.getByText("primeiro.pdf", { exact: true })).toBeVisible();
     await clearWorkspace(page, true);

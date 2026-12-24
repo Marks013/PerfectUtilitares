@@ -10,9 +10,9 @@ const docx = (name: string) => ({
   buffer: Buffer.from(name),
 });
 const input = (page: Page) => page.locator('input[type="file"]');
-const alert = (page: Page) => page.locator(".pdf-workspace__error");
-const convert = (page: Page) => page.locator(".pdf-primary-action");
-const panel = (page: Page) => page.locator(".pdf-convert-progress");
+const alert = (page: Page) => page.locator('[data-testid="pdf-workspace__error"]');
+const convert = (page: Page) => page.locator('[data-testid="pdf-primary-action"]');
+const panel = (page: Page) => page.locator('[data-testid="pdf-convert-progress"]');
 
 test("Word para PDF: valida, envia, acompanha e baixa", async ({ page }) => {
   await reportHalfUpload(page);

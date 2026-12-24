@@ -4,6 +4,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { combinePageRotation, type CropMargins, type QuarterTurn } from "@/lib/pdf/geometry";
+import cropStyles from "./styles/visual-crop.module.css";
 
 type CropRect = { height: number; width: number; x: number; y: number };
 type Handle = "move" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
@@ -236,11 +237,12 @@ export function PdfVisualCropEditor({
   }
 
   return (
-    <div className="pdf-visual-crop">
-      <div className="pdf-visual-crop__stage-wrap">
+    <div className={cropStyles.visualCrop}>
+      <div className={cropStyles.visualCropStageWrap}>
         <div
           ref={stageRef}
-          className="pdf-visual-crop__stage"
+          className={cropStyles.visualCropStage}
+          data-testid="pdf-visual-crop__stage"
           style={{ aspectRatio }}
           onPointerDown={event => beginInteraction(event, "create")}
           onPointerMove={moveInteraction}
@@ -249,12 +251,12 @@ export function PdfVisualCropEditor({
         >
           <canvas ref={canvasRef} aria-label={`Página ${pageNumber} para recorte`} />
           {renderError ? (
-            <span className="pdf-visual-crop__error" role="alert">
+            <span className={cropStyles.visualCropError} role="alert">
               Não foi possível exibir esta página. Use os campos numéricos.
             </span>
           ) : null}
           <span
-            className="pdf-visual-crop__shade"
+            className={cropStyles.visualCropShade}
             aria-hidden="true"
             style={{
               left: `${rect.x * 100}%`,
@@ -264,7 +266,7 @@ export function PdfVisualCropEditor({
             }}
           />
           <fieldset
-            className="pdf-visual-crop__selection"
+            className={cropStyles.visualCropSelection}
             disabled={disabled}
             style={{
               left: `${rect.x * 100}%`,
@@ -280,7 +282,7 @@ export function PdfVisualCropEditor({
             <legend className="sr-only">Área mantida</legend>
             <button
               type="button"
-              className="pdf-visual-crop__move"
+              className={cropStyles.visualCropMove}
               disabled={disabled}
               aria-label="Mover área mantida com as setas"
               onKeyDown={event => handleKeyboard(event, "move")}
@@ -289,7 +291,7 @@ export function PdfVisualCropEditor({
               <button
                 key={handle}
                 type="button"
-                className="pdf-visual-crop__handle"
+                className={cropStyles.visualCropHandle}
                 data-handle={handle}
                 disabled={disabled}
                 aria-label={HANDLE_LABELS[handle]}
@@ -305,7 +307,7 @@ export function PdfVisualCropEditor({
         <small>Arraste sobre a página para criar a área; mova ou use as alças para ajustar.</small>
       </div>
 
-      <div className="pdf-visual-crop__fields">
+      <div className={cropStyles.visualCropFields}>
         {(
           [
             ["top", "Superior"],

@@ -13,6 +13,8 @@ import {
   sumDurations,
   type ValidationResponse,
 } from "./jornada-validation-form-model";
+import controlStyles from "./jornada/controls.module.css";
+import validationStyles from "./jornada/validation.module.css";
 
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 
@@ -67,8 +69,8 @@ export function JornadaValidationFields({
   segundaJornadaField,
 }: FieldsProps) {
   return (
-    <form onSubmit={onSubmit} className="jornada-validator-panel">
-      <fieldset className="jornada-mode">
+    <form onSubmit={onSubmit} className={validationStyles.validatorPanel}>
+      <fieldset className={validationStyles.mode}>
         <legend className="sr-only">Modo de validação</legend>
         <button type="button" aria-pressed={!interjornadaAtiva} onClick={() => onModeChange(false)}>
           Uma jornada
@@ -77,56 +79,56 @@ export function JornadaValidationFields({
           Descanso entre jornadas
         </button>
       </fieldset>
-      {interjornadaAtiva ? <p className="jornada-field-hint">{INTERJORNADA_HELP_TEXT}</p> : null}
+      {interjornadaAtiva ? <p className={validationStyles.fieldHint}>{INTERJORNADA_HELP_TEXT}</p> : null}
 
-      <label className="jornada-field">
+      <label className={controlStyles.field}>
         <span>{interjornadaAtiva ? "Primeira jornada" : "Marcações de segunda a sexta"}</span>
         <input
           {...horariosField}
           id="jornada-horarios"
           aria-invalid={Boolean(errors.horarios) || undefined}
-          aria-describedby={errors.horarios ? "jornada-horarios-hint jornada-horarios-error" : "jornada-horarios-hint"}
+          aria-describedby={errors.horarios ? "" : ""}
           onBlur={event => {
             horariosField.onBlur(event);
             formatField("horarios");
           }}
-          className="jornada-time-input"
+          className={validationStyles.timeInput}
           placeholder="0800 1200 1300 1700"
         />
       </label>
       {errors.horarios ? (
-        <p id="jornada-horarios-error" className="jornada-field-error" role="alert">
+        <p id="jornada-horarios-error" className={validationStyles.fieldError} role="alert">
           {errors.horarios.message}
         </p>
       ) : null}
-      <p id="jornada-horarios-hint" className="jornada-field-hint">
+      <p id="jornada-horarios-hint" className={validationStyles.fieldHint}>
         <Clock3 className="size-3.5" aria-hidden="true" />
         {duracaoPrincipal ? `Duração detectada: ${duracaoPrincipal.duracaoFormatada}` : "Digite 2 ou 4 horários separados por espaço"}
       </p>
 
       {interjornadaAtiva ? (
         <>
-          <label className="jornada-field">
+          <label className={controlStyles.field}>
             <span>Segunda jornada</span>
             <input
               {...segundaJornadaField}
               id="jornada-segunda"
               aria-invalid={Boolean(errors.segundaJornadaHorarios) || undefined}
-              aria-describedby={errors.segundaJornadaHorarios ? "jornada-segunda-hint jornada-segunda-error" : "jornada-segunda-hint"}
+              aria-describedby={errors.segundaJornadaHorarios ? "" : ""}
               onBlur={event => {
                 segundaJornadaField.onBlur(event);
                 formatField("segundaJornadaHorarios");
               }}
-              className="jornada-time-input"
+              className={validationStyles.timeInput}
               placeholder="0800 1200 1300 1700"
             />
           </label>
           {errors.segundaJornadaHorarios ? (
-            <p id="jornada-segunda-error" className="jornada-field-error" role="alert">
+            <p id="jornada-segunda-error" className={validationStyles.fieldError} role="alert">
               {errors.segundaJornadaHorarios.message}
             </p>
           ) : null}
-          <p id="jornada-segunda-hint" className="jornada-field-hint">
+          <p id="jornada-segunda-hint" className={validationStyles.fieldHint}>
             <Clock3 className="size-3.5" aria-hidden="true" />
             {duracaoSegundaJornada ? `Duração detectada: ${duracaoSegundaJornada.duracaoFormatada}` : "Digite a jornada seguinte para calcular a interjornada"}
           </p>
@@ -135,45 +137,45 @@ export function JornadaValidationFields({
 
       {canShowSabado ? (
         <>
-          <label className="jornada-field">
+          <label className={controlStyles.field}>
             <span>Complemento de sábado</span>
             <input
               {...sabadoField}
               id="jornada-sabado"
               aria-invalid={Boolean(errors.sabadoHorarios) || undefined}
-              aria-describedby={errors.sabadoHorarios ? "jornada-sabado-error" : "jornada-sabado-hint"}
+              aria-describedby={errors.sabadoHorarios ? "" : ""}
               onBlur={event => {
                 sabadoField.onBlur(event);
                 formatField("sabadoHorarios");
               }}
-              className="jornada-time-input"
+              className={validationStyles.timeInput}
               placeholder="0800 1200"
             />
           </label>
           {errors.sabadoHorarios ? (
-            <p id="jornada-sabado-error" className="jornada-field-error" role="alert">
+            <p id="jornada-sabado-error" className={validationStyles.fieldError} role="alert">
               {errors.sabadoHorarios.message}
             </p>
           ) : (
-            <p id="jornada-sabado-hint" className="jornada-field-success">
+            <p id="jornada-sabado-hint" className={validationStyles.fieldSuccess}>
               A jornada principal está apta; informe 04:00 no sábado para completar 44h semanais quando a regra ou exceção permitir.
             </p>
           )}
         </>
       ) : null}
 
-      <label className="jornada-format-toggle">
+      <label className={validationStyles.formatToggle}>
         <input type="checkbox" role="switch" aria-checked={autoFormatar} {...autoFormatarField} />
         <span>Formatar horários automaticamente</span>
       </label>
 
-      <div className="jornada-validator-actions">
-        <button type="submit" disabled={isPending} className="jornada-primary-button">
+      <div className={validationStyles.validatorActions}>
+        <button type="submit" disabled={isPending} className={controlStyles.primaryButton}>
           {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
           {isPending ? "Validando..." : "Validar jornada"}
         </button>
         {onClear && (
-          <button type="button" className="jornada-secondary-button" onClick={onClear}>
+          <button type="button" className={controlStyles.secondaryButton} onClick={onClear}>
             <RotateCcw className="size-4" aria-hidden="true" /> Limpar dados
           </button>
         )}
@@ -191,21 +193,29 @@ type DiagnosticProps = {
 
 export function JornadaDiagnosticPanel({ data, error, isError, isPending }: DiagnosticProps) {
   return (
-    <section className="jornada-result-panel" aria-labelledby="jornada-diagnostic-title" aria-live="polite" aria-busy={isPending}>
-      <div className="jornada-result-panel__header">
+    <section className={validationStyles.resultPanel} aria-labelledby="jornada-diagnostic-title" aria-live="polite" aria-busy={isPending}>
+      <div className={validationStyles.resultPanelHeader}>
         <h2 id="jornada-diagnostic-title">Diagnóstico da validação</h2>
-        <span className={data ? (data.valido ? "jornada-status jornada-status--valid" : "jornada-status jornada-status--invalid") : "jornada-status"}>
+        <span
+          className={
+            data
+              ? data.valido
+                ? `${controlStyles.status} ${controlStyles.statusValid}`
+                : `${controlStyles.status} ${controlStyles.statusInvalid}`
+              : controlStyles.status
+          }
+        >
           {data ? (data.valido ? "Válida" : "Com ajuste") : "Aguardando"}
         </span>
       </div>
       {isError ? (
-        <div className="jornada-alert jornada-alert--danger" role="alert">
+        <div className={`${controlStyles.alert} ${controlStyles.alertDanger}`} role="alert">
           {clientErrorMessage(error)}
         </div>
       ) : null}
       {data ? (
         isCombinedResponse(data) ? (
-          <div className="jornada-result-stack">
+          <div className={validationStyles.resultStack}>
             <ResultCard
               title="Resumo"
               result={{
@@ -226,12 +236,12 @@ export function JornadaDiagnosticPanel({ data, error, isError, isPending }: Diag
             <ResultCard title={data.modo === "interjornada" ? "Segunda jornada" : "Sábado"} result={data.jornada2} />
           </div>
         ) : (
-          <div className="jornada-result-stack">
+          <div className={validationStyles.resultStack}>
             <ResultCard title="Segunda a sexta" result={data} />
           </div>
         )
       ) : (
-        <div className="jornada-result-empty">
+        <div className={validationStyles.resultEmpty}>
           <div>
             <strong>Aguardando validação</strong>
             <p>Depois de validar, este painel mostra duração, código, intervalo e motivo do erro quando houver.</p>

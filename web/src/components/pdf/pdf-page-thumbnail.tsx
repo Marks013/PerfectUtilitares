@@ -4,6 +4,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { memo, useEffect, useRef, useState } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import { queuePdfThumbnail } from "./pdf-thumbnail-render-queue";
+import thumbnailStyles from "./styles/page-thumbnail.module.css";
 
 const visibilityListeners = new Map<Element, (visible: boolean) => void>();
 let thumbnailObserver: IntersectionObserver | undefined;
@@ -39,9 +40,11 @@ type PdfPageThumbnailProps = {
     right: number;
     top: number;
   };
+  /** Classe extra do cartão que hospeda a miniatura. */
+  className?: string;
 };
 
-export const PdfPageThumbnail = memo(function PdfPageThumbnail({ document, pageNumber, rotation, cropMargins }: PdfPageThumbnailProps) {
+export const PdfPageThumbnail = memo(function PdfPageThumbnail({ document, pageNumber, rotation, cropMargins, className }: PdfPageThumbnailProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
@@ -108,15 +111,21 @@ export const PdfPageThumbnail = memo(function PdfPageThumbnail({ document, pageN
   }, [document, pageNumber, rotation, visible]);
 
   return (
-    <div ref={containerRef} className="pdf-page-thumbnail" data-preview={visible && document ? preview : "idle"}>
-      {visible && (!document || preview === "loading") ? <span className="pdf-page-thumbnail__loading">Carregando página</span> : null}
-      {visible && preview === "failed" ? <span className="pdf-page-thumbnail__error">Pré-visualização indisponível</span> : null}
+    <div
+      ref={containerRef}
+      className={className ? `${thumbnailStyles.pageThumbnail} ${className}` : thumbnailStyles.pageThumbnail}
+      data-testid="pdf-page-thumbnail"
+      data-preview={visible && document ? preview : "idle"}
+    >
+      {visible && (!document || preview === "loading") ? <span className={thumbnailStyles.pageThumbnailLoading}>Carregando página</span> : null}
+      {visible && preview === "failed" ? <span className={thumbnailStyles.pageThumbnailError}>Pré-visualização indisponível</span> : null}
       {visible && document ? (
-        <span className="pdf-page-thumbnail__page">
+        <span className={thumbnailStyles.pageThumbnailPage}>
           <canvas ref={canvasRef} aria-label={`Página ${pageNumber}`} width={0} height={0} />
           {cropMargins ? (
             <span
-              className="pdf-page-thumbnail__crop"
+              className={thumbnailStyles.pageThumbnailCrop}
+              data-testid="pdf-page-thumbnail__crop"
               aria-hidden="true"
               style={{
                 bottom: `${cropMargins.bottom}%`,

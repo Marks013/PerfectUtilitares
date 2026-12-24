@@ -6,7 +6,7 @@ import {
 
 const input = (page: Page) => page.getByLabel("Selecionar imagens para o PDF");
 const create = (page: Page) => page.getByRole("button", { name: "Criar PDF", exact: true });
-const alert = (page: Page) => page.locator(".pdf-workspace").getByRole("alert");
+const alert = (page: Page) => page.locator('[data-testid="pdf-workspace"]').getByRole("alert");
 
 test("JPG para PDF: valida a seleção, envia os ajustes e a ordem, mostra o avanço e baixa", async ({ page }) => {
   await reportHalfUpload(page);
@@ -37,7 +37,7 @@ test("JPG para PDF: valida a seleção, envia os ajustes e a ordem, mostra o ava
   await expect(alert(page)).toHaveCount(0);
 
   await input(page).setInputFiles([await imageUpload("primeira.png"), await imageUpload("segunda.png")]);
-  await expect(page.locator(".pdf-image-card")).toHaveCount(2);
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(2);
   const handle = page.getByTitle("Mover imagem").first();
   await handle.focus();
   await page.keyboard.press("Space");
@@ -45,7 +45,7 @@ test("JPG para PDF: valida a seleção, envia os ajustes e a ordem, mostra o ava
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(200);
   await page.keyboard.press("Space");
-  await expect(page.locator(".pdf-image-card footer")).toHaveText(["segunda.png", "primeira.png"]);
+  await expect(page.locator('[data-testid="pdf-image-card"] footer')).toHaveText(["segunda.png", "primeira.png"]);
 
   await page.getByRole("button", { name: "Ajustar à imagem" }).click();
   await page.getByRole("button", { name: "Otimizar para impressão" }).click();
@@ -57,7 +57,7 @@ test("JPG para PDF: valida a seleção, envia os ajustes e a ordem, mostra o ava
   await expect(page.getByText("Margem 40 pt")).toBeVisible();
 
   await create(page).click();
-  const panel = page.locator(".pdf-processing-panel");
+  const panel = page.locator('[data-testid="pdf-processing-panel"]');
   await expect(panel).toContainText("Enviando primeira.png");
   await expect(panel).toContainText("75%");
   await expect(page.getByRole("button", { name: "Criando PDF" })).toBeDisabled();
@@ -126,7 +126,7 @@ test("JPG para PDF: limpar com o envio pendente descarta o rascunho e ignora a r
   held.open();
   await input(page).setInputFiles(await imageUpload("nova.png"));
   await page.waitForTimeout(500);
-  await expect(page.locator(".pdf-image-card")).toHaveCount(1);
+  await expect(page.locator('[data-testid="pdf-image-card"]')).toHaveCount(1);
   await expect(create(page)).toBeEnabled();
   await expect(alert(page)).toHaveCount(0);
   expect(api.sent("POST", "/old/queue")).toHaveLength(0);
@@ -143,7 +143,7 @@ test("JPG para PDF: ajustes e imagens ficam travados desde o clique em Criar PDF
   await input(page).setInputFiles(await imageUpload("foto.png"));
   await create(page).click();
   await expect(page.getByRole("button", { name: "Criando PDF" })).toBeDisabled();
-  await expect(page.locator(".pdf-processing-panel")).toContainText("Preparando o envio das imagens");
+  await expect(page.locator('[data-testid="pdf-processing-panel"]')).toContainText("Preparando o envio das imagens");
   await expect(input(page)).toBeDisabled();
   await expect(page.getByRole("slider")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Ajustar à imagem" })).toBeDisabled();

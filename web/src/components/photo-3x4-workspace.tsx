@@ -12,6 +12,9 @@ import { usePhotoSettings } from "./use-photo-settings";
 import { usePhotoEditor } from "./use-photo-editor";
 import { usePhotoProcessing } from "./use-photo-processing";
 import { usePhotoFaceDetection } from "./use-photo-face-detection";
+import previewStyles from "./photo-3x4/preview-stage.module.css";
+import studioStyles from "./photo-3x4/studio.module.css";
+import workbenchStyles from "./photo-3x4/workbench.module.css";
 
 export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
   const form = usePhotoSettings(userId);
@@ -198,9 +201,9 @@ export function Photo3x4Workspace(props: Parameters<typeof usePhoto3x4WorkspaceC
     zipResult,
   } = usePhoto3x4WorkspaceController(props);
   return (
-    <div className="photo-studio">
+    <div className={studioStyles.studio}>
       <PhotoUploadHeader isBusy={isBusy} updateFiles={updateFiles} />
-      <div className="photo-studio__body" data-has-files={hasFiles}>
+      <div className={studioStyles.studioBody} data-has-files={hasFiles}>
         {hasFiles ? (
           <PhotoFileList
             clearFiles={clearFiles}
@@ -215,7 +218,7 @@ export function Photo3x4Workspace(props: Parameters<typeof usePhoto3x4WorkspaceC
           />
         ) : null}
 
-        <section className="photo-workbench" aria-label="Enquadramento 3:4">
+        <section className={workbenchStyles.workbench} aria-label="Enquadramento 3:4">
           <h2>Enquadramento 3:4</h2>
           {hasFiles ? (
             <div className="space-y-4">
@@ -255,7 +258,7 @@ export function Photo3x4Workspace(props: Parameters<typeof usePhoto3x4WorkspaceC
               />
             </div>
           ) : (
-            <div className="photo-preview-stage photo-preview-stage--empty">
+            <div className={`${previewStyles.previewStage} ${previewStyles.previewStageEmpty}`}>
               <ImageIcon className="size-8" aria-hidden="true" />
               <p>Selecione fotos JPG, PNG ou WebP para começar.</p>
             </div>

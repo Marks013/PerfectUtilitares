@@ -1,0 +1,133 @@
+/* Rodapé de ações, progresso e erro (editor e conversores). */
+
+.progressDropzone {
+  width: min(28rem, 80%);
+}
+
+.workspaceError {
+  border: 1px solid var(--app-danger-border);
+  border-radius: 8px;
+  background: var(--app-danger-soft);
+  padding: 0.75rem;
+  color: var(--app-danger);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.workspaceFooter {
+  position: sticky;
+  z-index: 15;
+  bottom: 0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--app-shell) 94%, transparent);
+  padding: 0.65rem;
+  box-shadow: var(--app-shadow);
+  backdrop-filter: blur(18px);
+}
+
+.workspaceFooter > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.workspaceFooter > div:first-child {
+  flex: 1;
+  color: var(--app-muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.workspaceFooter .progress {
+  width: min(18rem, 35vw);
+}
+
+.primaryAction,
+.secondaryAction {
+  display: inline-flex;
+  min-height: var(--app-control-height);
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid;
+  border-radius: var(--app-control-radius);
+  padding: 0 0.8rem;
+  font-size: 0.875rem;
+  font-weight: var(--app-control-weight);
+}
+
+.primaryAction {
+  border-color: transparent;
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+}
+
+.secondaryAction {
+  border-color: color-mix(in srgb, var(--app-teal) 45%, var(--app-border));
+  background: var(--app-surface);
+  color: var(--app-teal);
+}
+
+.primaryAction:disabled,
+.secondaryAction:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.finished {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--app-action-green);
+}
+
+@media (max-width: 720px) {
+  .workspaceFooter {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .workspaceFooter > div:last-child,
+  .primaryAction,
+  .secondaryAction {
+    width: 100%;
+  }
+
+  .workspaceFooter .progress {
+    width: 100%;
+  }
+}
+
+.progress {
+  overflow: hidden;
+  height: 0.48rem;
+  border-radius: 999px;
+  background: var(--app-surface-strong);
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--app-teal), var(--app-lime));
+  transition: width 180ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress > span {
+    background-size: 200% 100%;
+    animation: pdf-progress-flow 1.8s linear infinite;
+  }
+}
+
+@keyframes pdf-progress-flow {
+  to {
+    background-position: -200% 0;
+  }
+}

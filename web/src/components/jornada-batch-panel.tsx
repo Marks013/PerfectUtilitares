@@ -5,6 +5,9 @@ import { Download, FileSpreadsheet, Loader2, TableProperties, Upload } from "luc
 import { useForm, useWatch } from "react-hook-form";
 import { clientErrorMessage } from "@/lib/api/client-error-message";
 import { downloadBatchReportPdf, validateBatchSpreadsheet } from "./jornada-validation-api";
+import batchStyles from "./jornada/batch-panel.module.css";
+import controlStyles from "./jornada/controls.module.css";
+import resultStyles from "./jornada/result-card.module.css";
 
 type BatchForm = {
   arquivo: FileList | null;
@@ -74,28 +77,28 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
     .slice(0, 6);
 
   return (
-    <details className="jornada-batch-panel">
-      <summary className="jornada-batch-summary">
+    <details className={batchStyles.batchPanel} data-testid="jornada-batch-panel">
+      <summary className={batchStyles.batchSummary} data-testid="jornada-batch-summary">
         <div>
-          <div className="jornada-history-title">
+          <div className={controlStyles.historyTitle}>
             <FileSpreadsheet className="size-4" aria-hidden="true" />
             <h2>Validação por planilha</h2>
           </div>
           <p>Importação XLSX em lote. Clique para abrir as opções, validar e gerar relatório PDF.</p>
         </div>
-        <span className="jornada-status">{result ? `${result.totalLinhas} linhas` : "XLSX"}</span>
+        <span className={`${controlStyles.status} ${batchStyles.summaryStatus}`}>{result ? `${result.totalLinhas} linhas` : "XLSX"}</span>
       </summary>
 
-      <div className="jornada-batch-grid">
-        <form className="jornada-batch-import" onSubmit={submit}>
-          <label className="jornada-field">
+      <div className={batchStyles.batchGrid}>
+        <form className={batchStyles.batchImport} onSubmit={submit}>
+          <label className={controlStyles.field}>
             <span>Arquivo .xlsx</span>
-            <input type="file" accept=".xlsx" className="jornada-compact-input" {...fileField} />
+            <input type="file" accept=".xlsx" className={controlStyles.compactInput} {...fileField} />
           </label>
 
-          <div className="jornada-batch-options">
+          <div className={batchStyles.batchOptions}>
             {options.map(option => (
-              <label key={option.name} className="jornada-toggle">
+              <label key={option.name} className={batchStyles.toggle}>
                 <input type="checkbox" {...form.register(option.name)} />
                 <span>
                   <strong>{option.title}</strong>
@@ -105,14 +108,14 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
             ))}
           </div>
 
-          <button type="submit" className="jornada-primary-button" disabled={!hasFile || validate.isPending}>
+          <button type="submit" className={controlStyles.primaryButton} disabled={!hasFile || validate.isPending}>
             {validate.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
             {validate.isPending ? "Validando planilha..." : "Validar planilha"}
           </button>
 
           <button
             type="button"
-            className="jornada-secondary-button"
+            className={controlStyles.secondaryButton}
             disabled={!hasFile || report.isPending}
             onClick={form.handleSubmit(values => report.mutate(values))}
           >
@@ -121,26 +124,26 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
           </button>
 
           {validate.isError ? (
-            <div role="alert" className="jornada-alert jornada-alert--danger">
+            <div role="alert" className={`${controlStyles.alert} ${controlStyles.alertDanger}`}>
               {clientErrorMessage(validate.error)}
             </div>
           ) : null}
           {report.isError ? (
-            <div role="alert" className="jornada-alert jornada-alert--danger">
+            <div role="alert" className={`${controlStyles.alert} ${controlStyles.alertDanger}`}>
               {clientErrorMessage(report.error, "Falha ao gerar relatório PDF")}
             </div>
           ) : null}
         </form>
 
-        <div className="jornada-batch-help">
-          <div className="jornada-result-card" data-valid="true">
-            <div className="jornada-result-card__heading">
-              <span className="jornada-result-card__icon">
+        <div className={batchStyles.batchHelp}>
+          <div className={resultStyles.resultCard} data-valid="true">
+            <div className={resultStyles.resultCardHeading}>
+              <span className={resultStyles.resultCardIcon}>
                 <TableProperties className="size-4" aria-hidden="true" />
               </span>
               <span>Relatório 110</span>
             </div>
-            <div className="jornada-batch-instructions">
+            <div className={batchStyles.batchInstructions}>
               <p>Layout padrão do sistema Senior.</p>
               <ul>
                 <li>Matrícula na coluna A, nome na C e cargo na E.</li>
@@ -153,8 +156,8 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
       </div>
 
       {result ? (
-        <div className="jornada-batch-results">
-          <div className="jornada-batch-stats">
+        <div className={batchStyles.batchResults}>
+          <div className={batchStyles.batchStats}>
             <div>
               <dt>Válidas</dt>
               <dd>{result.validos}</dd>
@@ -170,8 +173,8 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
           </div>
 
           {topErrors.length > 0 ? (
-            <div className="jornada-batch-table-wrap">
-              <table className="jornada-batch-table">
+            <div className={batchStyles.batchTableWrap}>
+              <table className={batchStyles.batchTable}>
                 <thead>
                   <tr>
                     <th>Linha</th>
@@ -193,11 +196,11 @@ export function JornadaBatchPanel({ signal }: { signal: () => AbortSignal }) {
               </table>
             </div>
           ) : (
-            <div className="jornada-alert jornada-alert--success">Nenhum erro encontrado na planilha importada.</div>
+            <div className={`${controlStyles.alert} ${controlStyles.alertSuccess}`}>Nenhum erro encontrado na planilha importada.</div>
           )}
 
           {repeated.length > 0 ? (
-            <div className="jornada-batch-repeated">
+            <div className={batchStyles.batchRepeated}>
               {repeated.map(([jornada, count]) => (
                 <span key={jornada}>
                   {jornada} - {count}

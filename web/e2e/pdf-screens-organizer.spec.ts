@@ -5,9 +5,9 @@ import {
 } from "./pdf-screens-support";
 
 const input = (page: Page) => page.getByLabel("Selecionar arquivos PDF");
-const cards = (page: Page) => page.locator(".pdf-page-card");
-const footer = (page: Page) => page.locator(".pdf-workspace__status");
-const alert = (page: Page) => page.locator(".pdf-workspace").getByRole("alert");
+const cards = (page: Page) => page.locator('[data-testid="pdf-page-card"]');
+const footer = (page: Page) => page.locator('[data-testid="pdf-workspace__status"]');
+const alert = (page: Page) => page.locator('[data-testid="pdf-workspace"]').getByRole("alert");
 
 function draft(id: string, operation = "ORGANIZE") {
   let options: unknown;
@@ -47,7 +47,7 @@ test("PDF para JPG: valida, envia, salva a ordem e a qualidade, conclui e baixa 
   await input(page).setInputFiles(textUpload("nota.txt"));
   await expect(alert(page)).toContainText("Selecione arquivos PDF válidos.");
   await input(page).setInputFiles(await pdfUpload("album.pdf", 3));
-  const status = page.locator(".pdf-organizer__upload");
+  const status = page.locator('[data-testid="pdf-organizer__upload"]');
   await expect(status).toContainText("album.pdf");
   await expect(status).toContainText("50%");
   await expect(page.getByRole("button", { name: "Converter para JPG" })).toBeDisabled();
@@ -82,11 +82,11 @@ test("PDF para JPG: valida, envia, salva a ordem e a qualidade, conclui e baixa 
 
   await page.getByRole("button", { name: "Converter para JPG" }).click();
   await expect(page.getByRole("progressbar", { name: "Progresso do PDF" })).toHaveAttribute("aria-valuenow", "30");
-  await expect(page.locator(".pdf-organizer__finish")).toHaveText("Processando 30%");
+  await expect(page.locator('[data-testid="pdf-organizer__finish"]')).toHaveText("Processando 30%");
   await expect(input(page)).toBeDisabled();
   finish.open();
   await expect(page.getByText("2 imagens prontas")).toBeVisible();
-  await expect(page.locator(".pdf-organizer__finish")).toHaveText("Concluído");
+  await expect(page.locator('[data-testid="pdf-organizer__finish"]')).toHaveText("Concluído");
   await expect.poll(() => downloads).toEqual(["/api/pdf/jobs/org/outputs/zip"]);
   await expect(page.getByRole("link", { name: "pagina-1.jpg" })).toHaveAttribute("href", "/api/pdf/jobs/org/outputs/um");
   expect(api.sent("POST", "")[0]?.body).toEqual({ operation: "PDF_TO_JPG" });
@@ -127,7 +127,7 @@ test("Organizar: mostra a recusa, a falha de conexão, a falha do processamento 
   await expect(footer(page)).toHaveText("Alterações salvas");
   await page.getByRole("button", { name: "Finalizar PDF" }).click();
   await expect(alert(page)).toContainText("O PDF está corrompido.");
-  await expect(page.locator(".pdf-organizer__finish")).toHaveText("Finalizar PDF");
+  await expect(page.locator('[data-testid="pdf-organizer__finish"]')).toHaveText("Finalizar PDF");
   expect(api.sent("POST", "/j3/queue")).toHaveLength(1);
 });
 
@@ -207,11 +207,11 @@ test("Organizar: inverte e seleciona por página, repete o salvamento e não mar
 
   // Shift extends from the page that was clicked, wherever it moved.
   await select(3).click({ modifiers: ["Shift"] });
-  await expect(page.locator('.pdf-page-card[data-selected="true"]')).toHaveCount(2);
+  await expect(page.locator('[data-testid="pdf-page-card"][data-selected="true"]')).toHaveCount(2);
   await expect(select(4)).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Limpar seleção" }).click();
   await select(2).click({ modifiers: ["Shift"] });
-  await expect(page.locator('.pdf-page-card[data-selected="true"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid="pdf-page-card"][data-selected="true"]')).toHaveCount(1);
 
   await page.getByRole("button", { name: "Girar", exact: true }).click();
   await expect(footer(page)).toHaveText("Salvando");
@@ -296,9 +296,9 @@ test("Recortar: campos, teclado, arraste e troca de página mantêm a área de c
   await expect(margin("Direita")).toHaveValue("5");
   // The preview is taller than the default window and the fixed header would cover the top handle.
   await page.setViewportSize({ width: 1280, height: 1600 });
-  await page.locator(".pdf-visual-crop__stage").evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await page.locator('[data-testid="pdf-visual-crop__stage"]').evaluate((element) => element.scrollIntoView({ block: "center" }));
   const box = await page.getByRole("button", { name: "Redimensionar canto superior esquerdo" }).boundingBox();
-  const area = await page.locator(".pdf-visual-crop__stage").boundingBox();
+  const area = await page.locator('[data-testid="pdf-visual-crop__stage"]').boundingBox();
   if (!box || !area) throw new Error("Área de recorte sem tamanho");
   // The centre of a corner handle lies on the edge of the preview, so grab it just inside.
   await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.75);
