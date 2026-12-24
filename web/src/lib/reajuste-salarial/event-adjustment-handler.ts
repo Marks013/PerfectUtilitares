@@ -40,7 +40,6 @@ export async function handleEventAdjustment(request: Request, output: "analysis"
   const processing = await runWithReajusteProcessingSlot(async () => {
     let fileCount = 0;
     let totalBytes = 0;
-    let stage = "upload";
     try {
       let formData: FormData;
       try {
@@ -96,7 +95,7 @@ export async function handleEventAdjustment(request: Request, output: "analysis"
         return jsonError(400, "REAJUSTE_WORKBOOK_INVALID", `${error.message} Exporte novamente como .xlsx e tente outra vez.`);
       const correlationId = randomUUID();
       Sentry.captureException(new Error("Event adjustment processing failed"), {
-        tags: { component: "event-adjustment", stage: processingStageOf(error) ?? stage, output, correlationId },
+        tags: { component: "event-adjustment", stage: processingStageOf(error) ?? "upload", output, correlationId },
         extra: { fileCount, totalBytes, errorType: error instanceof Error ? error.name : "unknown" },
       });
       return jsonError(503, "REAJUSTE_GENERATION_FAILED", `Não foi possível concluir a apuração. Código: ${correlationId}`);

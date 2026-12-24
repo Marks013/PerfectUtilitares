@@ -69,7 +69,6 @@ export async function POST(request: Request) {
   });
   if (capacityError) return capacityError;
   async function processRequest() {
-    let stage = "upload";
     let inputBytes = 0;
     try {
       const multipart = await readMultipartBody(request, requestLimit);
@@ -114,7 +113,7 @@ export async function POST(request: Request) {
       }
       const correlationId = randomUUID();
       Sentry.captureException(error, {
-        tags: { component: "salary-revision-pdf", stage: processingStageOf(error) ?? stage },
+        tags: { component: "salary-revision-pdf", stage: processingStageOf(error) ?? "upload" },
         extra: { correlationId, inputBytes },
       });
       return jsonError(503, "REAJUSTE_GENERATION_FAILED", `Não foi possível gerar o PDF. Código: ${correlationId}`);

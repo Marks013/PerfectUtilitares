@@ -12,15 +12,7 @@ import { runInWorker } from "@/lib/processing/worker-runner";
 import { parseOptionalAdvanceEventSettings } from "@/lib/reajuste-salarial/advance-events";
 import { parseCompetencyFileName, sortAndValidateCompetencies } from "@/lib/reajuste-salarial/competency";
 import { SalaryAdjustmentError } from "@/lib/reajuste-salarial/errors";
-import {
-  MAX_FILE_BYTES,
-  MAX_FILES,
-  MAX_REQUEST_BYTES,
-  MAX_TOTAL_FILE_BYTES,
-  MIN_FILES,
-  RATE_LIMIT,
-  RATE_WINDOW_MS,
-} from "@/lib/reajuste-salarial/limits";
+import { MAX_FILE_BYTES, MAX_FILES, MAX_REQUEST_BYTES, MAX_TOTAL_FILE_BYTES, MIN_FILES, RATE_LIMIT, RATE_WINDOW_MS } from "@/lib/reajuste-salarial/limits";
 import { parseSalaryAdvanceScopeSettings } from "@/lib/reajuste-salarial/payroll-scope";
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
 import { hasDeclaredReajusteContentLength } from "@/lib/reajuste-salarial/request-security";
@@ -95,7 +87,6 @@ export async function POST(request: Request) {
   async function processRequest() {
     let fileCount = 0;
     let totalBytes = 0;
-    let stage = "upload";
     try {
       const multipart = await readMultipartBody(request, MAX_REQUEST_BYTES);
       if (!multipart.ok) {
@@ -165,7 +156,7 @@ export async function POST(request: Request) {
       }
       const correlationId = randomUUID();
       Sentry.captureException(new Error("Falha inesperada ao gerar antecipação salarial."), {
-        tags: { component: "salary-advance", stage: processingStageOf(error) ?? stage, correlationId },
+        tags: { component: "salary-advance", stage: processingStageOf(error) ?? "upload", correlationId },
         extra: { fileCount, totalBytes, errorType: error instanceof Error ? error.name : typeof error },
       });
       return jsonError(503, "REAJUSTE_GENERATION_FAILED", `Não foi possível gerar o PDF. Código: ${correlationId}`);
