@@ -53,7 +53,7 @@
 
 @media (min-width: 48rem) {
   .planFields {
-    grid-template-columns: minmax(0, 1.7fr) minmax(5.5rem, .65fr) minmax(6.75rem, .85fr) max-content;
+    grid-template-columns: minmax(0, 1.7fr) minmax(7rem, .65fr) minmax(6.75rem, .85fr) max-content;
   }
   .periodBranch, .planAction {
     grid-column: auto;

@@ -21,6 +21,13 @@ import { fileKey, mergeFiles, type PayrollLoanResult, type RequestState, selecte
 
 type SetFiles = (name: Exclude<keyof ImportForm, "competency">, files: File[]) => void;
 
+// A lista "accept" também traz tipos MIME, que não dizem nada a quem usa: mostra só as extensões.
+const acceptedExtensions = (accept: string) =>
+  accept
+    .split(",")
+    .filter(type => type.startsWith("."))
+    .join(" ou ");
+
 function FileGroup({
   id,
   title,
@@ -71,7 +78,7 @@ function FileGroup({
       >
         <UploadCloud className="size-6 text-app-teal" aria-hidden="true" />
         <span className="mt-2 text-sm font-black text-app-fg">Selecionar {multiple ? "arquivos" : "arquivo"}</span>
-        <span className="mt-1 text-xs text-app-subtle">{accept.replaceAll(",", " ou ")}</span>
+        <span className="mt-1 text-xs text-app-subtle">{acceptedExtensions(accept)}</span>
       </label>
 
       {files.length === 0 ? (

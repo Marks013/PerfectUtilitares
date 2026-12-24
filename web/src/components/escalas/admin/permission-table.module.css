@@ -4,3 +4,5 @@
 :global(.ui-workspace) .permissionTable th, :global(.ui-workspace) .permissionTable td { padding: .5rem .625rem; text-align: start; vertical-align: middle; }
 .permissionTable thead th { font-weight: 700; }
 .permissionTable tbody th { font-weight: 600; }
+/* Tabelas curtas quebram o texto em vez de rolar, para os botões não saírem da tela no celular. */
+.fitTable { min-inline-size: 0; }

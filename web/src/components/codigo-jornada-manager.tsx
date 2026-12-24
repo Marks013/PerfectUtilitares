@@ -171,7 +171,7 @@ export function CodigoJornadaManager({ initialPage }: { initialPage: CodigoPage 
   const submit = form.handleSubmit(values => saveMutation.mutate({ id: editingId, values, version: editorVersion.current }));
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
       <div className="space-y-4">
         <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
           <div className="flex items-center justify-between gap-3">

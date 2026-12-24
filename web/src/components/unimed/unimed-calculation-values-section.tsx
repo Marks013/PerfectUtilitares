@@ -81,7 +81,7 @@ export function UnimedCalculationValuesSection({
         tabIndex={-1}
         aria-invalid={Boolean(errors.dependents)}
         aria-describedby={errors.dependents ? "unimed-dependents-error" : undefined}
-        className="mt-7 scroll-mt-24 rounded-xl border-t border-app-border pt-6 focus-visible:outline-2 focus-visible:outline-app-coral"
+        className="mt-7 min-w-0 scroll-mt-24 rounded-xl border-t border-app-border pt-6 focus-visible:outline-2 focus-visible:outline-app-coral"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">

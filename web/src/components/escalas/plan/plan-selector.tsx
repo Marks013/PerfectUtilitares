@@ -169,7 +169,7 @@ export function PlanSelector({
               >
                 {!year && (
                   <option value="" disabled>
-                    {branch ? "Selecione o ano" : "Selecione a filial primeiro"}
+                    {branch ? "Selecione" : "—"}
                   </option>
                 )}
                 {years.map(option => (

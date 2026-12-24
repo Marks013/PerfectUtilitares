@@ -84,6 +84,8 @@ export function Employees({
   const removalTitle = useId();
   const [search, setSearch] = useState("");
   const reviewedRequest = useRef(0);
+  // Só a ficha aberta por uma pendência rola até o cadastro; aberta por um botão, começa no topo, com a "Jornada" à vista.
+  const reviewing = useRef(false);
   useEffect(() => {
     if (removing) removalHeading.current?.focus();
   }, [removing]);
@@ -92,6 +94,7 @@ export function Employees({
     const employee = input.employees.find(person => person.id === review.employeeId);
     if (!employee) return;
     reviewedRequest.current = review.request;
+    reviewing.current = true;
     editTrigger.current = null;
     returnFromEditor.current = false;
     setSearch("");
@@ -102,14 +105,14 @@ export function Employees({
   const editorId = open?.tab === editorTab ? open.draft?.id : undefined;
   useEffect(() => {
     if (editorId) {
-      revealRecoveryTarget("team", document, { employeeId: editorId });
+      if (!base || reviewing.current) revealRecoveryTarget("team", document, { employeeId: editorId });
     } else if (!open && returnFromEditor.current) {
       returnFromEditor.current = false;
       const trigger = editTrigger.current;
       editTrigger.current = null;
       (trigger?.isConnected && !trigger.disabled && !trigger.closest("[hidden], [inert]") ? trigger : searchInput.current)?.focus();
     }
-  }, [editorId, open]);
+  }, [base, editorId, open]);
   const employeeIndex = useMemo(() => indexEmployees(sortEmployees(input.employees)), [input.employees]);
   const rows = useMemo(() => teamRows(input, base?.snapshot), [input, base?.snapshot]);
   const found = useMemo(() => {
@@ -132,6 +135,7 @@ export function Employees({
   function openDrawer(registration: string, tab: PersonTab, trigger: HTMLButtonElement | null, draft?: EscalaEmployee, readOnly?: boolean) {
     editTrigger.current = trigger;
     returnFromEditor.current = false;
+    reviewing.current = false;
     base?.setNotice("");
     setOpen({ registration, tab, draft, readOnly });
   }

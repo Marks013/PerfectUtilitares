@@ -24,7 +24,7 @@ export function CompanyImports() {
   return (
     <>
       <div className={permissionsStyles.permissionScroller}>
-        <table className={permissionsStyles.permissionTable}>
+        <table className={`${permissionsStyles.permissionTable} ${permissionsStyles.fitTable}`}>
           <thead>
             <tr>
               <th scope="col">Arquivo</th>

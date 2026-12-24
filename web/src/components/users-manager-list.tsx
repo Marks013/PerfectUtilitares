@@ -76,7 +76,7 @@ export function ManagedUsersList({
               <th className="px-4 py-3">Empresa</th>
               <th className="px-4 py-3">Perfil</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Ações</th>
+              <th className="sticky right-0 px-4 py-3 text-right app-bg-surface">Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -99,8 +99,8 @@ export function ManagedUsersList({
                     {user.id === currentUserId ? " · atual" : ""}
                   </span>
                 </td>
-                <td className="px-4 py-3">
-                  <div className="flex justify-end gap-2">
+                <td className="sticky right-0 px-4 py-3 app-bg-card">
+                  <div className="flex justify-end gap-2 max-sm:flex-col">
                     <button
                       type="button"
                       onClick={() => editUser(user)}
