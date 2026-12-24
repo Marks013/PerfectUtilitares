@@ -9,11 +9,13 @@ export function useUnimedEmail() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<UnimedEmailFeedbackError | null>(null);
-  // The same key is repeated until the server answers for this person, so a retry never sends twice.
+  // A mesma chave se repete até o servidor confirmar o envio para a pessoa, então tentar de novo não envia duas vezes.
   const lastRequest = useRef<{ beneficiaryId: string; idempotencyKey: string } | null>(null);
   const mutation = useMutation({
     mutationFn: sendUnimedCoparticipationEmail,
     onSuccess: sent => {
+      // O servidor respondeu: um novo envio é outro pedido e precisa de outra chave.
+      lastRequest.current = null;
       setError(
         sent.rejectedRecipients > 0
           ? {
