@@ -397,12 +397,13 @@ describe("observed monthly draft inheritance", () => {
     expect(result.input.assignments).toBe(target.assignments);
   });
 
-  it("does not reuse a clock when payroll changed, the store closes earlier, or compensation is invalid", () => {
+  it("does not reuse a clock when payroll changed, the store closes earlier, or the policy expired", () => {
     const { target, source, person } = setup();
     const newPayroll = { ...target, employees: [{ ...person, sourceSchedule: { ...sourceSchedule, code: "changed" } }] };
     expect(inheritObservedMonthlySetup(newPayroll, source).inherited.clocks).toBe(0);
     expect(inheritObservedMonthlySetup({ ...target, storeClosingMinutes: 1080 }, source).inherited.clocks).toBe(0);
-    expect(inheritObservedMonthlySetup({ ...target, policy: { ...target.policy, compensationAuthorized: false } }, source).inherited.clocks).toBe(0);
+    // 8h24 é a jornada diária padrão: a falta de compensação confirmada não impede a herança.
+    expect(inheritObservedMonthlySetup({ ...target, policy: { ...target.policy, compensationAuthorized: false } }, source).inherited.clocks).toBe(1);
     expect(inheritObservedMonthlySetup({ ...target, policy: { ...target.policy, validUntil: "2027-01-10" } }, source).inherited.clocks).toBe(0);
     expect(inheritObservedMonthlySetup({ ...target, mixed42Sectors: [person.sector] }, source).inherited.clocks).toBe(0);
   });
@@ -478,9 +479,7 @@ describe("observed monthly draft inheritance", () => {
           : { employeeId: old.id, date, kind: "WORK", shiftId: stored.id },
     );
     const options = { officialFpre136EmployeeIds: [person.id] };
-    // Sem a herança, o mês novo já usa o padrão da filial; a herança continua recuperando o horário publicado.
-    const direct = prepareGeneration(target, options).input;
-    expect(direct.shifts.find(s => s.id === direct.employees[0].fixedImportedShiftId)?.segments).toEqual(stored.segments);
+    expect(() => prepareGeneration(target, options)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
     const recovered = inheritObservedMonthlySetup(target, source);
     expect(recovered.inherited).toEqual({ clocks: 1, fixedRest: 1, restPreferences: 0 });
     expect(recovered.input.assignments).toEqual(target.assignments);
@@ -493,12 +492,7 @@ describe("observed monthly draft inheritance", () => {
       ...prepared,
       assignments: [...prepared.assignments, { employeeId: person.id, date: "2027-01-04", kind: "WORK", shiftId: prepared.employees[0].fixedImportedShiftId }],
     });
-    expect(checked.issues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "COMPENSATION_REQUIRED", severity: "WARNING" }),
-        expect.objectContaining({ code: "COLLECTIVE_AGREEMENT_REQUIRED", severity: "WARNING" }),
-      ]),
-    );
+    expect(checked.issues.map(issue => issue.code).filter(code => code === "COMPENSATION_REQUIRED" || code === "COLLECTIVE_AGREEMENT_REQUIRED")).toEqual([]);
     expect(inheritObservedMonthlySetup(target, source, () => false).inherited).toEqual({ clocks: 0, fixedRest: 1, restPreferences: 0 });
     const changed = { ...target, employees: [{ ...target.employees[0], sourceSchedule: { ...basis, code: "8888" } }] };
     expect(inheritObservedMonthlySetup(changed, source).input.employees[0].fixedImportedShiftId).toBe(payroll.id);

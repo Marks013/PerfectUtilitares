@@ -1,5 +1,6 @@
 import { shortFpre136Minutes } from "./eligibility";
 import { hasFpre136FortyHourWeek } from "./imports/fpre136-schedule";
+import { journeyDailyMinutes } from "./journey";
 import { clockMinutes, MAX_TURNO_WORK_BLOCK_MINUTES } from "./shift-catalog/domain";
 import type { EscalaEmployee, EscalaShift } from "./types";
 import { workforceClock } from "./workforce/workforce-clock";
@@ -54,6 +55,8 @@ export function isPreservedImportedPartialClock(
 /** Recognize a reduced weekday clock from recorded marks, without changing the weekly contract. */
 export function reducedClockMinutes(person: EscalaEmployee, shifts: ReadonlyMap<string, EscalaShift>): number | undefined {
   if (person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED") return undefined;
+  // A partial journey chosen in the registry prevails over the imported clock.
+  if (person.journey === "35H" || person.journey === "24H") return journeyDailyMinutes[person.journey];
   const imported = shortFpre136Minutes(person);
   if (imported !== undefined) return imported;
   const base = person.manualShiftBaseIds ?? person.shiftIds;
@@ -87,5 +90,5 @@ export function reducedClockMinutes(person: EscalaEmployee, shifts: ReadonlyMap<
 /** Daily length for choosing a payroll code (1-1499): a reduced clock, or the 8h day of a documented 40h week
  * (Matriz 0001 08:00-12:00 / 14:00-18:00 and 0995 08:00-12:00 / 13:00-17:00). */
 export function payrollCodeClockMinutes(person: EscalaEmployee, shifts: ReadonlyMap<string, EscalaShift>): number | undefined {
-  return reducedClockMinutes(person, shifts) ?? (hasFpre136FortyHourWeek(person) ? FORTY_HOUR_DAY_MINUTES : undefined);
+  return reducedClockMinutes(person, shifts) ?? (person.journey === "40H" || hasFpre136FortyHourWeek(person) ? FORTY_HOUR_DAY_MINUTES : undefined);
 }

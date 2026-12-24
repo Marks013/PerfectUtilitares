@@ -137,6 +137,7 @@ export const escalaEmployeeSchema = z
       .refine(value => value.role !== "NONE" || value.sectors.length === 0, "Sem liderança não deve conter setores de responsabilidade")
       .optional(),
     weeklyHoursMode: z.enum(["BRANCH", "INDIVIDUAL"]).optional(),
+    journey: z.enum(["40H", "35H", "24H"]).optional(),
     simulationDailyMinutes: z.number().int().min(1).max(600).optional(),
     shiftIds: z.array(identifier).max(12),
     activeFrom: z.union([date, z.literal("")]),

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { canonicalBranchCode } from "../branch-code";
 import { isDate } from "../dates";
+import { escalaJourneys } from "../journey";
 import { type EscalaWorkforceSnapshot, maxEscalaWorkforcePeople } from "./global-workforce-domain";
 import { clockMinutes } from "../shift-catalog/domain";
 import { escalaAbsenceReasons } from "../types";
@@ -9,6 +10,7 @@ export const branch = z.string().trim().min(1).max(160).transform(canonicalBranc
 const registration = z.string().trim().min(1).max(160);
 const date = z.string().refine(isDate);
 const sex = z.enum(["M", "F"]);
+const journeyChoice = z.enum(["42H", ...escalaJourneys]);
 const clock = z
   .string()
   .length(5)
@@ -35,6 +37,7 @@ export const commandSchema = z.discriminatedUnion("action", [
     role: z.string().trim().max(160),
     activeFrom: date,
     sex,
+    journey: journeyChoice.optional(),
   }),
   z.strictObject({
     action: z.literal("UPDATE_PERSON"),
@@ -44,6 +47,7 @@ export const commandSchema = z.discriminatedUnion("action", [
     role: z.string().trim().max(160).optional(),
     activeFrom: date.optional(),
     sex: sex.optional(),
+    journey: journeyChoice.optional(),
   }),
   z.strictObject({
     action: z.literal("SET_ABSENCE"),

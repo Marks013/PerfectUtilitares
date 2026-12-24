@@ -371,7 +371,9 @@ def admissible(shift, policy, day, mixed_42=False, preserved_fpre136_block=False
             return False
     if not long_turn and paid > min(policy["dailyLimitMinutes"], ceiling):
         return False
-    if paid > 480 and not policy["compensationAuthorized"] and not policy.get("_simulation"):
+    # The regime's standard day (8h24 with 42h) needs no authorization; only what goes beyond it does.
+    ordinary = 480 if stage == "before" else ceiling
+    if paid > ordinary and not policy["compensationAuthorized"] and not policy.get("_simulation"):
         return False
     first, last = shift["segments"][0]["start"], shift["segments"][-1]["end"]
     meals = [s["end"] - s["start"] for s in shift["segments"]

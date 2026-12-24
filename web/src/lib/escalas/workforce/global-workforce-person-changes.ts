@@ -4,6 +4,7 @@ import type { EscalaActor } from "../access/access";
 import { isEscalaPlanningParticipant } from "../eligibility";
 import { EscalaError } from "../errors";
 import { effectiveScheduleMode } from "../imports/fpre136-schedule";
+import { applyJourney } from "../journey";
 import { dismissEscalaWorkforcePerson, type EscalaWorkforceSnapshot, setEscalaWorkforceAbsence, setEscalaWorkforceReturnDate } from "./global-workforce-domain";
 import { branchWorkforceClockId, validateBranchWorkforceShift, validateDefaultWorkforceShift } from "./global-workforce-shift-rules";
 import { workforceShiftLoadCheck } from "./global-workforce-shift-load";
@@ -169,9 +170,10 @@ export function applyManualChange(
 ): EscalaWorkforceSnapshot {
   switch (command.action) {
     case "UPDATE_PERSON": {
-      const { name, sector, role, activeFrom, sex } = command;
+      const { name, sector, role, activeFrom, sex, journey } = command;
+      const current = journey ? applyJourney(person.employee, journey, branchHours) : person.employee;
       const employee = {
-        ...person.employee,
+        ...current,
         name: name ?? person.employee.name,
         sector: sector ?? person.employee.sector,
         role: role ?? person.employee.role,
@@ -179,6 +181,7 @@ export function applyManualChange(
         sex: sex ?? person.employee.sex,
       };
       if (
+        current === person.employee &&
         employee.name === person.employee.name &&
         employee.sector === person.employee.sector &&
         employee.role === person.employee.role &&
@@ -201,8 +204,11 @@ export function applyManualChange(
   }
 }
 
+/** Carga padrão de quem é cadastrado à mão na base. */
+const branchHours = 42;
+
 export function addWorkforcePerson(snapshot: EscalaWorkforceSnapshot, command: Extract<ManualCommand, { action: "CREATE_PERSON" }>): EscalaWorkforceSnapshot {
-  const { branchCode, registration, name, sector, role, activeFrom, sex } = command;
+  const { branchCode, registration, name, sector, role, activeFrom, sex, journey } = command;
   const identity = (value: string) => value.replace(/^0+(?=\d)/, "");
   if (snapshot.people.some(person => identity(person.employee.registration) === identity(registration))) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_DUPLICATE_REGISTRATION", "A matrícula informada já consta na base global.");
@@ -210,35 +216,26 @@ export function addWorkforcePerson(snapshot: EscalaWorkforceSnapshot, command: E
   if (!snapshot.catalogs.some(catalog => catalog.branchCode === branchCode)) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_BRANCH", "A filial não está cadastrada na base global.");
   }
-  return {
-    ...snapshot,
-    people: [
-      ...snapshot.people,
-      {
-        branchCode,
-        dismissedFrom: null,
-        employee: {
-          id: `global-${createHash("sha256").update(registration).digest("hex").slice(0, 24)}`,
-          registration,
-          name,
-          sector,
-          role,
-          activeFrom,
-          sex,
-          weeklyHours: 42,
-          weeklyHoursMode: "BRANCH",
-          shiftIds: [],
-          scheduleMode: "MISSING",
-          offMode: "VARIABLE",
-          fixedOffDays: [],
-          offPattern: "ANY",
-          maxConsecutiveSundays: 1,
-          preferredOffDays: [],
-          sundayRestRule: "PROTECTIVE",
-          historyKnown: false,
-          history: [],
-        },
-      },
-    ],
+  const employee: EscalaWorkforceSnapshot["people"][number]["employee"] = {
+    id: `global-${createHash("sha256").update(registration).digest("hex").slice(0, 24)}`,
+    registration,
+    name,
+    sector,
+    role,
+    activeFrom,
+    sex,
+    weeklyHours: branchHours,
+    weeklyHoursMode: "BRANCH",
+    shiftIds: [],
+    scheduleMode: "MISSING",
+    offMode: "VARIABLE",
+    fixedOffDays: [],
+    offPattern: "ANY",
+    maxConsecutiveSundays: 1,
+    preferredOffDays: [],
+    sundayRestRule: "PROTECTIVE",
+    historyKnown: false,
+    history: [],
   };
+  return { ...snapshot, people: [...snapshot.people, { branchCode, dismissedFrom: null, employee: applyJourney(employee, journey ?? "42H", branchHours) }] };
 }

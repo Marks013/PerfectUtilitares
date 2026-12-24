@@ -25,6 +25,8 @@ export function selectExistingClockReference(
     imported,
     allowed,
     targets,
+    activeWeeks,
+    weekHours,
     mixedWeeks,
     fixedForty,
     usesBaseReference,
@@ -37,6 +39,8 @@ export function selectExistingClockReference(
     imported: ReturnType<typeof importedShiftReference>;
     allowed: EscalaShift[];
     targets: Set<number>;
+    activeWeeks: string[][];
+    weekHours: number[];
     mixedWeeks: boolean;
     fixedForty: boolean;
     usesBaseReference: boolean;
@@ -63,22 +67,6 @@ export function selectExistingClockReference(
             !baseUsable.some(other => paidMinutes(other) === paidMinutes(shift)),
         );
   const usable = [...baseUsable, ...covering];
-  // Matriz e Atacado: quem não tem horário da duração exigida, e ainda não tem dia de trabalho neste planejamento,
-  // recebe o horário padrão da filial. Na jornada de 42h só existe a geração de folgas, sem outro caminho.
-  if (
-    branchClock &&
-    !fixedForty &&
-    !usable.length &&
-    !person.manualShiftOverrides?.length &&
-    accepted(branchClock) &&
-    targets.has(paidMinutes(branchClock)) &&
-    !allowed.some(shift => targets.has(paidMinutes(shift))) &&
-    !input.assignments.some(day => day.employeeId === person.id && day.kind === "WORK")
-  ) {
-    const clock = shifts.get(branchClock.id) ?? branchClock;
-    shifts.set(branchClock.id, clock);
-    usable.push(clock);
-  }
   if (!usesBaseReference && !usable.length && allowed.length) {
     // All editable dates use the explicit clock. Keep the saved, registered base
     // for round-tripping the override, not as the ordinary clock of those dates.
@@ -109,13 +97,17 @@ export function selectExistingClockReference(
   }
   if (missingTarget) {
     // Keep looking: the whole list of people with the gap is reported at once, not one per attempt.
+    // Só as durações que faltam; se as primeiras semanas já têm horário, o novo vale a partir da semana que precisa dele.
+    const lacking = mixedWeeks ? [...targets, 540] : [...targets].filter(target => !usable.some(shift => paidMinutes(shift) === target));
+    const first = mixedWeeks ? 0 : weekHours.findIndex(week => lacking.includes(week * 12));
     missingClocks.push({
       employeeId: person.id,
       registration: person.registration,
       name: person.name,
-      requiredMinutes: mixedWeeks ? [...targets, 540] : [...targets],
+      requiredMinutes: lacking,
       availableMinutes: [...new Set(allowed.map(paidMinutes))],
       fixedWeekend: entryOnly,
+      ...(first > 0 ? { from: activeWeeks[first][0] } : {}),
     });
     return person;
   }

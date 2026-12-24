@@ -306,7 +306,7 @@ export function Employees({
             ) : null,
         },
       ];
-    const record = (section: "record" | "clock" | "absences" | "dismissal") => () =>
+    const record = (section: "record" | "journey" | "clock" | "absences" | "dismissal") => () =>
       base ? <WorkforceRecord base={base} registration={open.registration} section={section} /> : null;
     const swap = renderSwap && subject && listed && canAssignCatalogShift(subject) ? () => renderSwap(subject, closeDrawer) : undefined;
     const clockTab = (always?: () => ReactNode) =>
@@ -323,6 +323,7 @@ export function Employees({
                 label: "Configurações",
                 content: () => (
                   <>
+                    {record("journey")()}
                     {listed && holidayToggle(subject)}
                     {editor(subject)}
                     {listed && <PersonSummary input={input} employee={subject} />}

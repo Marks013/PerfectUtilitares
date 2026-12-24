@@ -516,6 +516,52 @@ describe("base global de Escalas por HTTP", () => {
     );
   });
 
+  it("guarda a jornada escolhida no cadastro manual e na ficha e só aceita horário com a duração dela", async () => {
+    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
+    const { preview } = await (await POST(upload(command))).json();
+    expect((await POST(upload({ ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
+    const saved = async () =>
+      (await (await GET(new Request(`${url}?branchCode=02`))).json()).people.find(
+        (person: { employee: { registration: string } }) => person.employee.registration === "0010",
+      ).employee;
+    const person = {
+      action: "CREATE_PERSON",
+      expectedRevision: 1,
+      registration: "0010",
+      name: "Pessoa C",
+      sector: "Caixa",
+      role: "Operador",
+      activeFrom: "2026-12-01",
+      sex: "M",
+      branchCode: "02",
+    };
+    expect((await POST(manual({ ...person, journey: "30H" }))).status).toBe(422);
+    expect((await POST(manual({ ...person, journey: "24H" }))).status).toBe(200);
+    expect(await saved()).toMatchObject({ journey: "24H" });
+
+    const change = { action: "UPDATE_PERSON", expectedRevision: 2, registration: "0010", branchCode: "02" };
+    expect((await POST(manual({ ...change, journey: "40H" }))).status).toBe(200);
+    expect(await saved()).toMatchObject({ journey: "40H", weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" });
+    calls.catalogFind.mockResolvedValue({ code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1104, archivedAt: null });
+    const wrongClock = await POST(
+      manual({
+        action: "SET_PERSON_SHIFT",
+        branchCode: "02",
+        expectedRevision: 3,
+        registration: "0010",
+        catalogCode: 1510,
+        expectedMarkings: ["09:00", "13:00", "14:00", "18:24"],
+      }),
+    );
+    expect(wrongClock.status).toBe(422);
+    expect(await wrongClock.json()).toMatchObject({ error: { code: "ESCALA_WORKFORCE_JOURNEY_SHIFT" } });
+
+    expect((await POST(manual({ ...change, expectedRevision: 3, journey: "42H" }))).status).toBe(200);
+    const standard = await saved();
+    expect(standard.journey).toBeUndefined();
+    expect(standard).toMatchObject({ weeklyHours: 42, weeklyHoursMode: "BRANCH" });
+  });
+
   it("updates only confirmed matching people from FPRE129 after an administrator previews the file", async () => {
     const team = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "1", employeeDetails };
     const { preview: initial } = await (await POST(upload(team))).json();

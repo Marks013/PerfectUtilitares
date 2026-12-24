@@ -152,19 +152,7 @@ describe("proteção de horários oficiais do FPRE136", () => {
       employees: [{ ...next, shiftIds: [confirmed.id], originalShiftIds: [confirmed.id], fixedImportedShiftId: confirmed.id }],
     };
     expect(fpre136ClockPolicy(withChoice, [next.id]).preserveAll).toBe(true);
-    expect(() => prepareGeneration({ ...withChoice, generationMode: "REST_ONLY" }, options)).toThrow(
-      expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCK_CONFLICT" }),
-    );
-    withChoice.policy = {
-      ...input.policy,
-      collectiveAgreement: {
-        source: "Acordo sintético",
-        validFrom: "2027-01-01",
-        validUntil: "2027-01-31",
-        reviewed: true,
-        reviewedBy: "Teste",
-      },
-    };
+    // Sem acordo coletivo conferido: fica como aviso na validação, a geração não trava.
     expect(prepareGeneration({ ...withChoice, generationMode: "REST_ONLY" }, options).input.employees[0].fixedImportedShiftId).toBe(confirmed.id);
   });
 

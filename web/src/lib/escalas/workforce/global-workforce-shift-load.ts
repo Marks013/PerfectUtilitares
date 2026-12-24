@@ -1,9 +1,11 @@
 import { fpre136WeekdayMinutes } from "../imports/fpre136-schedule";
 import { dailyMinuteCeiling, legalWeeklyHours } from "../validation/labor-rules";
 import { paidMinutes } from "../reduced-clock";
+import { journeyDailyMinutes } from "../journey";
+import { escalaDuration } from "../dates";
 import type { EscalaEmployee, EscalaShift } from "../types";
 
-type ClockSource = Partial<Pick<EscalaEmployee, "sourceSchedule" | "shiftIds" | "originalShiftIds" | "fixedImportedShiftId" | "weeklyHours">>;
+type ClockSource = Partial<Pick<EscalaEmployee, "sourceSchedule" | "shiftIds" | "originalShiftIds" | "fixedImportedShiftId" | "weeklyHours" | "journey">>;
 
 export function workforceShiftLoadCheck(employee: ClockSource, shifts: readonly EscalaShift[], date: string) {
   const ids = employee.fixedImportedShiftId ? [employee.fixedImportedShiftId] : (employee.originalShiftIds ?? employee.shiftIds ?? []);
@@ -11,7 +13,15 @@ export function workforceShiftLoadCheck(employee: ClockSource, shifts: readonly 
   const source = employee.sourceSchedule?.weekday;
   const knownDaily = (source ? fpre136WeekdayMinutes(source) : null) ?? (existing.length ? Math.max(...existing) : null);
   const dailyLimit = Math.min(knownDaily ?? Infinity, dailyMinuteCeiling(date), Math.min(employee.weeklyHours ?? Infinity, legalWeeklyHours(date)) * 12);
+  const chosen = employee.journey && journeyDailyMinutes[employee.journey];
   return (duration: number) => {
+    if (chosen)
+      return duration === chosen
+        ? null
+        : {
+            code: "ESCALA_WORKFORCE_JOURNEY_SHIFT",
+            message: `O horário precisa somar ${escalaDuration(chosen)} por dia, a jornada escolhida no cadastro.`,
+          };
     if (knownDaily !== null && knownDaily <= 360 && duration !== knownDaily)
       return {
         code: "ESCALA_WORKFORCE_REDUCED_SHIFT",

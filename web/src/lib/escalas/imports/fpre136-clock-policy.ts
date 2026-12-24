@@ -34,6 +34,7 @@ export function fpre136ClockPolicy(input: ClockPolicyInput, officialFpre136Emplo
     const configured = workforceClock(person, shifts);
     if (
       mode === "UNTIMED" ||
+      person.journey ||
       hasFpre136FortyHourWeek(person) ||
       shortFpre136Minutes(person) !== undefined ||
       (!person.sourceSchedule && hasPreparedReducedClock(person)) ||

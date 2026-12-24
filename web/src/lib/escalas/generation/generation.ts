@@ -25,7 +25,7 @@ export function prepareGeneration(
       ...first,
       ...(rest.length
         ? {
-            others: rest.slice(0, 60).map(({ employeeId, registration, name, requiredMinutes, availableMinutes }) => ({
+            others: rest.map(({ employeeId, registration, name, requiredMinutes, availableMinutes }) => ({
               employeeId,
               registration,
               name,

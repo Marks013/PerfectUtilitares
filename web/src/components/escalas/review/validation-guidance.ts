@@ -202,7 +202,7 @@ const GUIDANCE: Record<string, Guidance> = {
   },
   COMPENSATION_REQUIRED: {
     title: "Conferir a autorização da jornada",
-    instruction: "A distribuição acima de oito horas depende da autorização aplicável. Informe os dados reais do instrumento ou ajuste os horários.",
+    instruction: "A distribuição acima da jornada diária padrão depende da autorização aplicável. Informe os dados reais do instrumento ou ajuste os horários.",
     target: "rules",
     action: "Conferir autorização",
   },
@@ -275,7 +275,7 @@ export function reviewNoticeText(code: string): { title: string; message: string
       message: "Use a estimativa para conferir a distribuição da equipe. Os mínimos confirmados aparecem separadamente.",
     },
     COMPENSATION_REQUIRED: {
-      title: "Jornada acima de 8h no rascunho",
+      title: "Jornada acima da diária padrão no rascunho",
       message: "A proposta usa a jornada escolhida. A autorização necessária deve ser conferida antes do uso definitivo.",
     },
   };

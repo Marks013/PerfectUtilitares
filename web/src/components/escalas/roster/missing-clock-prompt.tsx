@@ -104,7 +104,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
       return;
     }
     const employee = workspace.input.employees.find(item => item.id === person.employeeId);
-    const from = employee && clockStartDate(workspace.input, employee);
+    const from = employee && clockStartDate(workspace.input, employee, person.from);
     if (!employee || !from) {
       setErrors({ ...errors, [person.employeeId]: "Não há uma data da grade para iniciar este horário." });
       return;
@@ -151,7 +151,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
       {pending.length > 0 ? (
         <p className={styles.muted}>
           As folgas não foram sugeridas porque {pending.length === 1 ? "esta pessoa não tem" : "estas pessoas não têm"} um horário cadastrado com a duração
-          diária da jornada. Digite o horário correto: ele passa a valer desde o primeiro dia do planejamento e as folgas são sugeridas em seguida.
+          diária da jornada. Digite o horário correto: ele passa a valer a partir da data indicada em cada pessoa e as folgas são sugeridas em seguida.
         </p>
       ) : (
         <p role="status">Horários salvos. Já é possível gerar as folgas.</p>
@@ -166,7 +166,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
         const own = review?.employeeId === person.employeeId ? review.value : null;
         const from = (() => {
           const employee = workspace.input.employees.find(item => item.id === person.employeeId);
-          return employee && clockStartDate(workspace.input, employee);
+          return employee && clockStartDate(workspace.input, employee, person.from);
         })();
         return (
           <fieldset key={person.employeeId} className={styles.stackSmall} disabled={disabled || Boolean(task.busy)}>
@@ -176,6 +176,7 @@ function Session({ workspace, clock, disabled, onApplied, onContinue }: Omit<Par
             <p className={styles.muted}>
               Jornada diária exigida: {person.requiredMinutes.map(escalaDuration).join(" ou ")}. Horários cadastrados:{" "}
               {person.availableMinutes.length ? person.availableMinutes.map(escalaDuration).join(", ") : "nenhum"}.
+              {person.payrollLoad && ` Jornada de ${person.payrollLoad}.`}
               {from && ` Vale a partir de ${displayDate(from)}.`}
             </p>
             <div className="flex flex-wrap gap-3">

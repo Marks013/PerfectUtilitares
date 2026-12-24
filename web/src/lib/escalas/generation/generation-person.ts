@@ -1,5 +1,6 @@
 import { assignmentKey } from "../assignment-key";
 import { EscalaError } from "../errors";
+import { journeyDailyMinutes } from "../journey";
 import { applyRestEligibility, isAdministrativeEscalaSector, isRestPlanningExcludedRole, shortFpre136Minutes } from "../eligibility";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { effectiveWeeklyHours, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "../validation/labor-rules";
@@ -57,6 +58,7 @@ export function adaptPersonClock(context: GenerationContext, original: EscalaEmp
     manualOnlyEmployees,
     rememberChoice,
     weeks,
+    missingClocks,
   } = context;
   if (isAdministrativeEscalaSector(original.sector) || outsideWorkbookTransition(original)) return original;
   const configured = workforceClock(original, shifts);
@@ -185,18 +187,36 @@ export function adaptPersonClock(context: GenerationContext, original: EscalaEmp
         adaptedOptions.set(person.id, equivalent);
       }
     }
+    // Jornada escolhida no cadastro sem horário da duração dela: pede o horário em vez de planejar sem relógio.
+    if (person.journey && !fixed && !person.manualShiftOverrides?.length) {
+      missingClocks.push({
+        employeeId: person.id,
+        registration: person.registration,
+        name: person.name,
+        requiredMinutes: [journeyDailyMinutes[person.journey]],
+        fixedWeekend: entryOnly,
+        availableMinutes: [
+          ...new Set(
+            person.shiftIds.flatMap(id => {
+              const shift = shifts.get(id);
+              return shift ? [paidMinutes(shift)] : [];
+            }),
+          ),
+        ].slice(0, 12),
+      });
+      return person;
+    }
     if (input.generationMode !== "HOURS_ONLY") return reduced;
     const shiftIds = [...new Set([...reduced.shiftIds, ...person.shiftIds])];
     if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "A referência reduzida e os horários da grade excedem 12 alternativas.");
     return { ...reduced, shiftIds, ...(person.manualShiftOverrides?.length ? { manualShiftBaseIds: shiftIds } : {}) };
   }
   // A saved December prefix uses its recorded clocks and requires no selectable clock for those weeks.
-  const weekHours = weeks
-    .filter(week => {
-      const end = week[week.length - 1];
-      return (!restClockHistoryEnd || end > restClockHistoryEnd) && person.activeFrom <= end && (!person.activeUntil || person.activeUntil >= week[0]);
-    })
-    .map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
+  const activeWeeks = weeks.filter(week => {
+    const end = week[week.length - 1];
+    return (!restClockHistoryEnd || end > restClockHistoryEnd) && person.activeFrom <= end && (!person.activeUntil || person.activeUntil >= week[0]);
+  });
+  const weekHours = activeWeeks.map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
   const branchClock = fixedWeekendClockReference(input, person, configured);
   const imported = branchClock ?? configured ?? importedShiftReference(person);
   const compatibleImport = Boolean(imported && weekHours.length && weekHours.every(week => paidMinutes(imported) === week * 12));
@@ -285,6 +305,8 @@ export function adaptPersonClock(context: GenerationContext, original: EscalaEmp
       imported,
       allowed,
       targets,
+      activeWeeks,
+      weekHours,
       mixedWeeks,
       fixedForty,
       usesBaseReference,

@@ -55,12 +55,12 @@ const globalNotices: Record<string, { code?: string; label: string; message: str
     message: "Parte do período ou dos setores não tem faixas de referência. A conferência de cobertura considera somente as faixas existentes.",
   },
   COMPENSATION_REQUIRED: {
-    label: "Distribuição acima de oito horas",
-    message: "Há jornadas propostas acima de oito horas sem compensação confirmada. Essa autorização não foi presumida.",
+    label: "Distribuição acima da jornada padrão",
+    message: "Há jornadas propostas acima da jornada diária padrão sem compensação confirmada. Essa autorização não foi presumida.",
   },
   COLLECTIVE_AGREEMENT_REQUIRED: {
     label: "Acordo coletivo",
-    message: "A distribuição acima de oito horas na transição depende de instrumento coletivo vigente ainda não conferido.",
+    message: "A distribuição acima da jornada diária padrão na transição depende de instrumento coletivo vigente ainda não conferido.",
   },
   CCT_SUNDAY_CERTIFICATE: { label: "Autorização para domingos", message: "Há trabalho proposto aos domingos sem certidão sindical conferida para a filial." },
   CCT_HOLIDAY_CERTIFICATE: { label: "Autorização para feriados", message: "Há trabalho proposto em feriados sem certidão sindical conferida para a filial." },

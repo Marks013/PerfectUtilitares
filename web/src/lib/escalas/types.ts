@@ -51,6 +51,8 @@ export type EscalaEmployee = {
   weeklyHours: WeeklyHours;
   /** FPRE136 has no contract-hours field; a branch reference remains adjustable until individually overridden. */
   weeklyHoursMode?: "BRANCH" | "INDIVIDUAL";
+  /** Jornada parcial escolhida no cadastro; ausente = padrão da filial. */
+  journey?: "40H" | "35H" | "24H";
   /** Short imported clock retained for a draft; never evidence of a contractual weekly workload. */
   simulationDailyMinutes?: number;
   shiftIds: string[];

@@ -85,7 +85,8 @@ function uniqueByRegistration(input: EscalaInput) {
 }
 
 /**
- * Explicit choice at creation: everyone keeps the previous planning's clock. People who were not in it keep the Base.
+ * "PREVIOUS" keeps everyone's clock of the previous planning; people who were not in it keep the Base. With "BASE", only
+ * a hand-picked clock is kept, for those whose Base clock does not complete the week, so it is not asked again.
  * Choices already carried (or already listed for review) are left as they are.
  */
 export function adoptPreviousClocks(
@@ -97,7 +98,7 @@ export function adoptPreviousClocks(
 ): EscalaInput {
   const end = visibleDates(source).at(-1),
     begin = visibleDates(target)[0];
-  if (clockOrigin !== "PREVIOUS" || !begin || !end) return target;
+  if (!clockOrigin || !begin || !end) return target;
   const previous = uniqueByRegistration(source);
   const reviewed = new Set(notInherited.map(item => item.registration));
   const shifts: Shifts = new Map(target.shifts.map(shift => [shift.id, shift]));
@@ -118,11 +119,17 @@ export function adoptPreviousClocks(
       continue;
     const from = person.activeFrom > begin ? person.activeFrom : begin;
     if (from > target.endDate || manualShiftAt(person, from)) continue;
+    const kept = clockOrigin === "BASE";
+    if (
+      kept &&
+      (baseClockServes(target, person, shifts) || !old.manualShiftOverrides?.some(choice => choice.effectiveFrom <= end && choice.effectiveUntil >= end))
+    )
+      continue;
     const clock = previousClock(source, old, end, previousShifts);
     const key = clockKey(clock);
     if (!clock || !key || key === clockKey(ownClock(person, shifts))) continue;
     const leave = (reason: EscalaNotInheritedClock["reason"]) => {
-      notInherited.push({ registration, name: person.name, reason });
+      if (!kept) notInherited.push({ registration, name: person.name, reason });
     };
     if (!fitsWeeklyHours(target, person, clock)) {
       leave("RULES");

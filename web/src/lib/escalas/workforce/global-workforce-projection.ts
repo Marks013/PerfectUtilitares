@@ -6,6 +6,7 @@ import { missingClosedHolidayAssignments } from "../closed-holiday-assignments";
 import { addDays, planningWeekDates, workbookHistoryDates } from "../dates";
 import { shortFpre136Minutes } from "../eligibility";
 import { EscalaError } from "../errors";
+import { applyJourney } from "../journey";
 import { effectiveScheduleMode, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "../imports/fpre136-schedule";
 import { projectEscalaWorkforceDraft, workforceRegistrationsOutsideDates, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { hasChosenWorkforceShift } from "./global-workforce-shift-rules";
@@ -179,7 +180,8 @@ function mergeExistingPerson(
     sex: source.sex ?? old.sex,
     leadership: old.leadership?.source === "MANUAL" ? old.leadership : source.leadership,
   };
-  const next = trimContinuity(old, dated, trainingLinked);
+  // The journey is a registry choice of the base; the draft only repeats it.
+  const next = trimContinuity(old, applyJourney(dated, source.journey ?? "42H", defaultHours), trainingLinked);
 
   // The current import guides new proposals while existing work keeps its saved shift IDs.
   if (preserveSavedWorkClocks) {

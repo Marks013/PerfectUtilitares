@@ -76,6 +76,19 @@ describe("importação global da equipe FPRE136", () => {
     const manualBase = { ...previous, people: [{ ...previous.people[0], employee: explicit }] };
     expect(apply(manualBase, [team("17:24")]).people[0].employee).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" });
   });
+  it("mantém a jornada escolhida no cadastro até a folha trazer um horário diferente", () => {
+    const previous = apply(empty, [primaryTeam]);
+    const chosen = previous.people.find(({ employee }) => employee.registration === "0007");
+    if (!chosen) throw new Error("Fixture sintética incompleta");
+    chosen.employee.journey = "35H";
+    const renamed: Team = { branch: "02", people: [{ ...primaryTeam.people[0], name: "Nome atualizado" }, primaryTeam.people[1]] };
+    const kept = apply(previous, [renamed]).people.find(({ employee }) => employee.registration === "0007")?.employee;
+    expect(kept).toMatchObject({ name: "Nome atualizado", journey: "35H" });
+    const changedClock: Team = { branch: "02", people: [{ ...primaryTeam.people[0], finish: "17:20" }, primaryTeam.people[1]] };
+    const replaced = apply(previous, [changedClock]).people.find(({ employee }) => employee.registration === "0007")?.employee;
+    expect(replaced?.journey).toBeUndefined();
+  });
+
   it("mantém a escolha de horário da mesma filial e fonte em importação idêntica ou com alteração de nome e cargo", () => {
     const { original, person, catalog } = pickedDefault();
     const saved = structuredClone(original);

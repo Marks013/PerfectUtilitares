@@ -67,7 +67,7 @@ export function newInput(branchCode: string, branchName: string, month: string, 
     ...period,
     visibleMonth: month,
     defaultWeeklyHours: hours,
-    ...(clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? { generationMode: "REST_ONLY" as const } : {}),
+    ...(clockSuggestionDisabled({ defaultWeeklyHours: hours, endDate: period.endDate }) ? { generationMode: "REST_ONLY" as const } : {}),
     timeZone: "America/Sao_Paulo",
     policy: {
       source: "",
@@ -138,7 +138,11 @@ export function changeBranchWeeklyHours(input: EscalaInput, hours: WeeklyHours):
   if (input.defaultWeeklyHours === hours) return input;
   // 42h keeps rest suggestions only. Leaving 42h restores the default mode, which suggests clocks again.
   const { generationMode, ...rest } = input;
-  const mode = clockSuggestionDisabled({ defaultWeeklyHours: hours }) ? ("REST_ONLY" as const) : clockSuggestionDisabled(input) ? undefined : generationMode;
+  const mode = clockSuggestionDisabled({ defaultWeeklyHours: hours, endDate: input.endDate })
+    ? ("REST_ONLY" as const)
+    : clockSuggestionDisabled(input)
+      ? undefined
+      : generationMode;
   return {
     ...rest,
     ...(mode ? { generationMode: mode } : {}),

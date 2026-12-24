@@ -4,6 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import { buttonClass } from "../controls";
 import styles from "../escalas.module.css";
 import type { useBranchWorkforce } from "./use-branch-workforce";
+import { WorkforceJourney } from "./workforce-journey";
 import { PersonAbsences, PersonDismissal, PersonForm } from "./workforce-person-forms";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 import { WorkforceTrainingPreview, type WorkforceTrainingStatus } from "./workforce-training-preview";
@@ -25,7 +26,7 @@ export function WorkforceRecord({
 }: {
   base: BaseTeam;
   registration: string;
-  section: "record" | "clock" | "absences" | "dismissal";
+  section: "record" | "journey" | "clock" | "absences" | "dismissal";
 }) {
   const { snapshot, loading, busy, error, notice, registeredClock, refresh, mutate, disabled, branchCode } = base;
   const person = snapshot?.people.find(item => item.employee.registration === registration);
@@ -71,6 +72,7 @@ export function WorkforceRecord({
           />
         </section>
       )}
+      {person && section === "journey" && <WorkforceJourney person={person} disabled={disabled} mutate={mutate} />}
       {snapshot && person && section === "clock" && (
         <>
           <WorkforceShifts

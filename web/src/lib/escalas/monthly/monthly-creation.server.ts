@@ -426,7 +426,8 @@ export async function inheritMonthlyDraft(
     if (approval) return [...approvedShiftIdsForEmployee(approval, person)].some(id => approved.get(id) === geometry);
     return person.shiftIds.some(id => scheduled.get(id) === geometry);
   };
-  if (previous?.clockSource && canAssign) input = adoptPreviousClocks(input, previous.clockSource.input, clockOrigin, canUseClock, notInherited);
+  if (clockOrigin === "PREVIOUS" && previous?.clockSource && canAssign)
+    input = adoptPreviousClocks(input, previous.clockSource.input, clockOrigin, canUseClock, notInherited);
 
   let monthlyInheritance: EscalaMonthlyInheritance | undefined;
   let observedFixedRests: ReadonlyMap<string, readonly number[]> | undefined;
@@ -458,6 +459,9 @@ export async function inheritMonthlyDraft(
   if (scopedMonth && source?.status === "PUBLISHED") input = withRequiredMonthlyBoundaryRest(input);
   if (pattern && usesFixedWeekendProfile(pattern) === usesFixedWeekendProfile(input))
     input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern, observedFixedRests);
+  // Depois das outras heranças: quem ainda não completa a semana recupera o horário que já tinha escolhido à mão.
+  if (clockOrigin === "BASE" && previous?.clockSource && canAssign)
+    input = adoptPreviousClocks(input, previous.clockSource.input, clockOrigin, canUseClock, notInherited);
   return { input: applySaturdayClocks(applyFixedWeekendProfile(input)), monthlyInheritance };
 }
 

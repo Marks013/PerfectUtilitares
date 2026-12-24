@@ -93,9 +93,12 @@ export function fpre136WeeklyMinutes(source: Pick<NonNullable<EscalaEmployee["so
 }
 
 /** Preserve the documented five-day 40h week without guessing from an 8h weekday alone. */
-export function hasFpre136FortyHourWeek(person: Pick<EscalaEmployee, "scheduleMode" | "sourceSchedule" | "weeklyHours" | "weeklyHoursMode">): boolean {
+export function hasFpre136FortyHourWeek(
+  person: Pick<EscalaEmployee, "scheduleMode" | "sourceSchedule" | "weeklyHours" | "weeklyHoursMode" | "journey">,
+): boolean {
   const source = person.sourceSchedule;
   return (
+    (!person.journey || person.journey === "40H") &&
     source?.report === "FPRE136" &&
     person.scheduleMode !== "MISSING" &&
     person.scheduleMode !== "UNTIMED" &&

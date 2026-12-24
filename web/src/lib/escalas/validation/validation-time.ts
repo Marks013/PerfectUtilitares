@@ -8,6 +8,7 @@ import {
   isMixed42LongShift,
   maximumMealMinutes,
   minimumMealMinutes,
+  ordinaryDailyMinutes,
   SUPERMARKET_CCT,
   TRANSITION_42_DATE,
   TRANSITION_40_DATE,
@@ -118,8 +119,9 @@ export function validateJourney(
       assignment.date,
       input.policy.dailyLimitMinutes,
     );
-  if (!longMixed && minutes > 480 && !input.policy.compensationAuthorized)
-    issue("COMPENSATION_REQUIRED", "Jornada superior a 8h exige distribuição/compensação autorizada.");
+  const extended = minutes > ordinaryDailyMinutes(assignment.date);
+  if (!longMixed && extended && !input.policy.compensationAuthorized)
+    issue("COMPENSATION_REQUIRED", "Jornada acima da diária padrão exige distribuição/compensação autorizada.");
   const distributionLimit = dailyMinuteCeiling(assignment.date);
   if (!longMixed && minutes > distributionLimit)
     issue(
@@ -131,14 +133,14 @@ export function validateJourney(
     );
   if (
     !longMixed &&
-    minutes > 480 &&
+    extended &&
     assignment.date >= TRANSITION_42_DATE &&
     assignment.date < TRANSITION_40_DATE &&
     !collectiveExtensionAuthorized(input.policy, assignment.date)
   )
     issue(
       "COLLECTIVE_AGREEMENT_REQUIRED",
-      "Distribuição acima de oito horas na transição exige acordo ou convenção coletiva conferido e vigente na data. A autorização genérica não basta.",
+      "Distribuição acima da jornada diária padrão na transição exige acordo ou convenção coletiva conferido e vigente na data. A autorização genérica não basta.",
     );
   const first = shift.segments[0].start;
   const last = shift.segments.at(-1)?.end ?? first;
@@ -182,7 +184,7 @@ export function validateJourney(
       issue("CCT_HOLIDAY_CERTIFICATE", "Feriado sem certidão sindical prévia conferida e válida para a filial (cláusula 46).", "ERROR", day);
     const offset = Math.round((toAbsoluteMinute(day, 0) - toAbsoluteMinute(assignment.date, 0)) / 1440) * 1440;
     const after20 = shift.segments.some(segment => segment.kind !== "BREAK" && segment.start < offset + 1440 && segment.end > offset + 1200);
-    if (after20 && (minutes > 480 || nightShift) && !certificateAuthorizes(input.policy, day, "after20"))
+    if (after20 && (minutes > ordinaryDailyMinutes(day) || nightShift) && !certificateAuthorizes(input.policy, day, "after20"))
       issue(
         "CCT_NIGHT_CERTIFICATE",
         "Prorrogação ou trabalho noturno após 20h exige a certidão sindical prévia e revisão do regime (cláusula 46).",

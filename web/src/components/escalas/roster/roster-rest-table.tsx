@@ -3,6 +3,7 @@ import { hasFpre136FortyHourWeek } from "@/lib/escalas/imports/fpre136-schedule"
 import { dayOfWeek, escalaDuration } from "@/lib/escalas/dates";
 import { holidayWorkKey } from "@/lib/escalas/holidays/holiday-work-hours";
 import { holidayLabel } from "@/lib/escalas/calendar";
+import { payrollJourneyLabel } from "@/lib/escalas/journey";
 import { rosterCellColors } from "@/lib/escalas/roster-colors";
 import type { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { assignmentPresentation, type buildEscalaSchedule, type escalaShiftCodes } from "@/lib/escalas/presentation";
@@ -133,7 +134,7 @@ export function RosterRestTable({
                           : hasFpre136FortyHourWeek(employee)
                             ? "40h por semana · 8h por dia"
                             : employee.simulationDailyMinutes !== undefined
-                              ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido`
+                              ? `${clock(employee.simulationDailyMinutes)} por dia · horário reduzido mantido${employee.journey ? "" : ` · ${payrollJourneyLabel(employee) ?? "jornada parcial"}`}`
                               : `${employee.weeklyHours}h por semana`}
                       </span>
                       <RosterClockSummary person={scheduleByEmployee.get(employee.id)} />

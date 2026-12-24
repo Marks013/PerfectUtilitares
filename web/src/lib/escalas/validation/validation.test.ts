@@ -4,6 +4,7 @@ import { addDays, dateRange, dayOfWeek } from "../dates";
 import { escalaInputSchema } from "../schema";
 import type { EscalaAssignment, EscalaInput, WeeklyHours } from "../types";
 import { validateEscala, validateEscalaProposal, validateSavedEscala } from "./validation";
+import { SUPERMARKET_CCT } from "./labor-rules";
 
 import { materializeManualShiftOverrides, withManualShiftOverride } from "../shift-catalog/manual-override";
 function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
@@ -705,6 +706,43 @@ describe("independent Escalas validation", () => {
     input.policy.reviewed = false;
     input.policy.validUntil = addDays(input.endDate, -1);
     expect(codes(input)).toEqual(expect.arrayContaining(["COMPENSATION_REQUIRED", "POLICY_PENDING", "POLICY_VALIDITY"]));
+  });
+
+  it("treats 8h24 as the standard day from the 42h transition, without extra authorization", () => {
+    const extraCodes = ["COMPENSATION_REQUIRED", "COLLECTIVE_AGREEMENT_REQUIRED", "CCT_NIGHT_CERTIFICATE"];
+    // 12:36-16:00 / 17:00-22:00 = 8h24, ending after 20h but before the night period.
+    const day = (startDate: string, lastEnd: number) => {
+      const input = fixture();
+      input.startDate = startDate;
+      input.endDate = addDays(startDate, 6);
+      input.policy.compensationAuthorized = false;
+      Object.assign(input.employees[0], { history: [], historyKnown: false });
+      input.demands = [];
+      input.policy.normativeProfile = SUPERMARKET_CCT;
+      input.shifts = [
+        {
+          id: "day",
+          name: "Tarde",
+          segments: [
+            { start: 756, end: 960, kind: "WORK" },
+            { start: 960, end: 1020, kind: "BREAK" },
+            { start: 1020, end: lastEnd, kind: "WORK" },
+          ],
+        },
+      ];
+      input.assignments = dateRange(startDate, input.endDate).map(date => ({
+        employeeId: "person-1",
+        date,
+        kind: dayOfWeek(date) < 5 ? ("WORK" as const) : ("OFF" as const),
+        ...(dayOfWeek(date) < 5 ? { shiftId: "day" } : {}),
+      }));
+      return validateEscala(input)
+        .issues.map(issue => issue.code)
+        .filter(code => extraCodes.includes(code));
+    };
+    expect(day("2027-01-04", 1320)).toEqual([]);
+    expect(day("2027-01-04", 1321)).toEqual(expect.arrayContaining(extraCodes));
+    expect(day("2026-11-02", 1320)).toEqual(expect.arrayContaining(["COMPENSATION_REQUIRED", "CCT_NIGHT_CERTIFICATE"]));
   });
 
   it("keeps missing drafts editable while preventing publication", () => {

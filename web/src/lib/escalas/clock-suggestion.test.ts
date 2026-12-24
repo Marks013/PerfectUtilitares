@@ -51,6 +51,16 @@ describe("jornada de 42 horas sem sugestão de horários", () => {
     expect(carryMonthlyConfiguration(target, { ...draft(44, "DAYS_AND_HOURS"), visibleMonth: "2026-12" }).generationMode).toBe("DAYS_AND_HOURS");
   });
 
+  it("volta a sugerir horários quando o período alcança as 40h, e a planilha segue com os horários", () => {
+    expect(clockSuggestionDisabled({ defaultWeeklyHours: 42, endDate: "2027-12-15" })).toBe(true);
+    expect(clockSuggestionDisabled({ defaultWeeklyHours: 42, endDate: "2027-12-31" })).toBe(false);
+    const december = newInput("11", "Loja", "2027-12", 42);
+    expect(() => assertGenerationRosterReady({ ...december, generationMode: "DAYS_AND_HOURS" })).not.toThrow();
+    expect(defaultEscalaExportMode({ ...december, generationMode: "REST_ONLY" }, false)).toBe("both");
+    const january = carryMonthlyConfiguration(newInput("11", "Loja", "2028-01", 40), { ...newInput("11", "Loja", "2027-12", 42), visibleMonth: "2027-12" });
+    expect(january.defaultWeeklyHours).toBe(40);
+  });
+
   it("a jornada de 44h não é mais oferecida, mas um registro antigo de 44h continua visível", () => {
     expect(weeklyHoursOptions()).toEqual([40, 42]);
     expect(weeklyHoursOptions(42)).toEqual([40, 42]);
