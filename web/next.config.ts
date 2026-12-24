@@ -1,5 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
+import { apelidosDoNavegador } from "./src/observability/navegador/apelidos";
 
 type SecurityHeaderOptions = {
   xFrameOptions?: "DENY" | "SAMEORIGIN";
@@ -52,6 +53,9 @@ const faceDetectionFrameHeaders = [
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR?.trim() || ".next",
   output: "standalone",
+  turbopack: {
+    resolveAlias: apelidosDoNavegador(process.env.NEXT_PUBLIC_SENTRY_DSN),
+  },
   outputFileTracingIncludes: {
     "/api/admin/ferias/*": ["./dist/ferias-workbook-worker.cjs"],
     "/api/unimed/imports": ["./dist/unimed-workbook-worker.cjs"],
