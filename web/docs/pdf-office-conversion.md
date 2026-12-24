@@ -50,6 +50,8 @@ docker run --rm --network none --read-only --memory 2g --cpus 2 \
   office-export-tests.py
 ```
 
+O job Docker do CI constrói a imagem de regressão e executa essa mesma suíte, incluindo o OCR real.
+
 Os testes Vitest cobrem o subprocesso, timeout/limpeza, persistência dos arquivos, tipos MIME, rollback e renderização real JPG. Os testes Playwright cobrem seleção, limites de lote, reset, persistência das opções JPG e conversão DOCX/XLSX → PDF pelo [sandbox isolado](pdf-office-isolated-pilot.md).
 
 O CI instala Poppler para os testes de renderização. O job Docker usa um runner ARM64 e `docker-compose.ci.yml`, que remove apenas a referência aos arquivos de ambiente de produção durante a validação de build. A publicação continua usando o Compose de produção e seus arquivos protegidos.
