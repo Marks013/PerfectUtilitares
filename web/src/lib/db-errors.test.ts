@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  errorCode,
   isConnectionTimeout,
   isForeignKeyViolation,
   isLockUnavailable,
@@ -32,6 +33,14 @@ describe("classificação de erros do banco", () => {
     expect(isUniqueViolation({ severity: "ERROR", code: "23505" })).toBe(true);
     expect(isUniqueViolation({ code: "23505" })).toBe(false);
     expect(isLockUnavailable({ severity: "ERROR", code: "EPIPE" })).toBe(false);
+  });
+
+  it("devolve o código para o log, seja `code` ou o SQLSTATE, inclusive embrulhado em `cause`", () => {
+    expect(errorCode({ kind: "sql_query", sqlState: "40P01" })).toBe("40P01");
+    expect(errorCode({ code: "RUNTIME.TRANSACTION_TIMEOUT" })).toBe("RUNTIME.TRANSACTION_TIMEOUT");
+    expect(errorCode(new Error("falha no commit", { cause: { sqlState: "57014" } }))).toBe("57014");
+    expect(errorCode(new Error("sem código"))).toBeUndefined();
+    expect(errorCode("texto")).toBeUndefined();
   });
 
   it("trata ausência de registro e prazos", () => {

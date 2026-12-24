@@ -390,7 +390,7 @@ describe("/api/escalas/period-report", { timeout: 30_000 }, () => {
 describe("period report unexpected failures", () => {
   it("records only the error class and code, never the message", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "57014" }));
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { kind: "sql_query", sqlState: "57014" }));
     try {
       const response = await GET(request("&mode=rest"));
       expect(response.status).toBe(500);

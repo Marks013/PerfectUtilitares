@@ -572,7 +572,7 @@ describe("GET optional operational PDF", () => {
 describe("operational report unexpected failures", () => {
   it("records only the error class and code, never the message", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { code: "57014" }));
+    mocks.get.mockRejectedValue(Object.assign(new TypeError("Maria Souza 0007"), { kind: "sql_query", sqlState: "57014" }));
     try {
       const response = await GET(request());
       expect(response.status).toBe(500);

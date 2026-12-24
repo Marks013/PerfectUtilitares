@@ -43,6 +43,15 @@ function hasSqlState(error: unknown, ...states: string[]) {
   });
 }
 
+/** Código para o log, sem mensagem nem dados: `code` ou SQLSTATE do primeiro elo da cadeia que tiver um. */
+export function errorCode(error: unknown) {
+  for (const item of errorChain(error)) {
+    const code = typeof item.code === "string" ? item.code : sqlStateOf(item);
+    if (code) return code;
+  }
+  return undefined;
+}
+
 /** Nome da restrição ou índice violado. */
 export function violatedConstraint(error: unknown) {
   for (const item of errorChain(error)) {

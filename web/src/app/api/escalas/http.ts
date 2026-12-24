@@ -1,4 +1,4 @@
-import { isConnectionTimeout, isTransactionTimeout, isUniqueViolation, isWriteConflict } from "@/lib/db-errors";
+import { errorCode, isConnectionTimeout, isTransactionTimeout, isUniqueViolation, isWriteConflict } from "@/lib/db-errors";
 import { messageWithGuidance } from "@/lib/escalas/error-guidance";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
@@ -50,7 +50,7 @@ export function escalaFailure(error: unknown) {
     JSON.stringify({
       event: "escalas_unexpected_failure",
       name: error instanceof Error ? error.name : typeof error,
-      code: error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined,
+      code: errorCode(error),
     }),
   );
   return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "O planejamento está temporariamente indisponível. Seu rascunho foi preservado; tente novamente.");

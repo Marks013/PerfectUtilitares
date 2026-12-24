@@ -49,13 +49,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // As outras suítes leem todas as revisões: os rascunhos sintéticos deste arquivo não podem sobrar.
-  // A origem de uma configuração aprovada é histórico imutável e fica.
-  await sql.rows(
-    `DELETE FROM "EscalaRevision" r WHERE r."tenantId" = $1 AND NOT EXISTS
-       (SELECT 1 FROM "EscalaBranchPolicyVersion" p WHERE p."tenantId" = r."tenantId" AND p."originWorkspaceId" = r."workspaceId" AND p."originRevision" = r."revision")`,
-    [tenantId],
-  );
+  // As outras suítes leem todos os planejamentos, equipes e a base global: nada sintético deste arquivo pode sobrar.
+  for (const table of ["EscalaImportedTeam", "EscalaWorkforce"]) await sql.rows(`DELETE FROM "${table}" WHERE "tenantId" = $1`, [tenantId]);
+  // Planejamento que serve de origem a uma configuração aprovada é histórico imutável e fica inteiro.
+  const free = `NOT EXISTS (SELECT 1 FROM "EscalaBranchPolicyVersion" p WHERE p."tenantId" = w."tenantId" AND p."originWorkspaceId" = w."id")`;
+  await sql.rows(`DELETE FROM "EscalaRevision" r USING "EscalaWorkspace" w WHERE r."workspaceId" = w."id" AND w."tenantId" = $1 AND ${free}`, [tenantId]);
+  await sql.rows(`DELETE FROM "EscalaWorkspace" w WHERE w."tenantId" = $1 AND ${free}`, [tenantId]);
   await sql.close();
   await db.close();
 });
