@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { moduleSessionCookie, sessionCookieOptions, sessionTtlMinutes } from "@/lib/auth/module-session-cookie";
 import { db } from "@/lib/db";
 import { lockEscalaAccess } from "./access";
 
@@ -14,40 +14,32 @@ export class EscalaSessionConfigurationError extends Error {
 export function escalaModuleTenantSlug() {
   return process.env.DEFAULT_TENANT_SLUG?.trim() || "principal";
 }
-function cookieSecret() {
-  const secret = process.env.UNIMED_ACCESS_COOKIE_SECRET?.trim();
-  if (!secret || secret.length < 32) throw new EscalaSessionConfigurationError();
-  return secret;
-}
-export function escalaSessionTtlMinutes() {
-  const value = Number(process.env.ESCALAS_ACCESS_SESSION_TTL_MINUTES?.trim() || process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES);
-  return Number.isInteger(value) && value >= 15 && value <= 1440 ? value : 480;
-}
-function signature(token: string) {
-  return createHmac("sha256", cookieSecret()).update(`escalas:${token}`).digest("base64url");
-}
-export function hashEscalaSessionToken(token: string) {
-  return createHash("sha256").update(`escalas:${token}`).digest("hex");
-}
-
-export function encodeEscalaSessionCookie(token: string) {
-  return `${token}.${signature(token)}`;
-}
-export function decodeEscalaSessionCookie(value: string | null | undefined) {
-  if (!value) return null;
+/** Só aceita o formato exato emitido: token e assinatura de 32 bytes em Base64url sem preenchimento. */
+function splitEscalaCookie(value: string) {
   const parts = value.split(".");
   if (parts.length !== 2) return null;
   const [token, signed] = parts;
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   // A 32-byte HMAC uses 43 unpadded Base64url characters with two zero bits at the end.
   if (!signed || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(signed)) return null;
-  const expected = Buffer.from(signature(token)),
-    received = Buffer.from(signed);
-  return expected.length === received.length && timingSafeEqual(expected, received) ? token : null;
+  return [token, signed] as const;
 }
-export function escalaSessionCookieOptions(maxAge: number) {
-  return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict" as const, path: "/", maxAge };
+
+// O segredo é o mesmo da Unimed; o prefixo separa as assinaturas e os hashes.
+const escalaCookie = moduleSessionCookie({
+  secretVariable: "UNIMED_ACCESS_COOKIE_SECRET",
+  namespace: "escalas:",
+  split: splitEscalaCookie,
+  configurationError: () => new EscalaSessionConfigurationError(),
+});
+
+export function escalaSessionTtlMinutes() {
+  return sessionTtlMinutes(process.env.ESCALAS_ACCESS_SESSION_TTL_MINUTES?.trim() || process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES);
 }
+export const hashEscalaSessionToken = escalaCookie.hashToken;
+export const encodeEscalaSessionCookie = escalaCookie.encode;
+export const decodeEscalaSessionCookie = escalaCookie.decode;
+export const escalaSessionCookieOptions = sessionCookieOptions;
 
 export async function revokeEscalaModuleSessionCookie(value: string | null | undefined) {
   let token: string | null;
