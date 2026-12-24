@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
 
 const steps = ["security:containers", "quality:code", "test:e2e:isolated"];
-const codeChecks = ["prisma:validate", "contract:check", "typecheck", "lint", "test:ops", "test:coverage", "quality:dead-code", "quality:module-size", "quality:route-tests"];
+const codeChecks = ["prisma:validate", "contract:check", "typecheck", "format:check", "lint", "test:ops", "test:coverage", "quality:dead-code", "quality:module-size", "quality:route-tests"];
 const maxAgeMs = 24 * 60 * 60 * 1000;
 const digest = value => createHash("sha256").update(value).digest("hex");
 const protectedSource = file => /(^|\/)\.env(?:[./]|$)|\.(pem|key|pfx|p12)$/i.test(file)

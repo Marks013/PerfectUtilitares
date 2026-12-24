@@ -34,7 +34,7 @@ function fixture(t) {
   const nodeVersion = path.join(cwd, ".nvmrc");
   writeFileSync(nodeVersion, process.versions.node + "\n");
   const scripts = { quality: "node scripts/release-quality.mjs", "security:containers": "node scripts/audit-container-images.mjs",
-    "quality:code": "npm run prisma:validate && npm run contract:check && npm run typecheck && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
+    "quality:code": "npm run prisma:validate && npm run contract:check && npm run typecheck && npm run format:check && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
     "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs", "test:coverage": "vitest run --coverage" };
   const packageFile = path.join(cwd, "package.json");
   writeFileSync(packageFile, JSON.stringify({ scripts }));
@@ -194,6 +194,13 @@ test("extra arguments and scope-reducing environment reject and invalidate old p
   runReleaseQuality(f.options);
   assert.throws(() => runReleaseQuality({ ...f.options, args: ["--grep", "one"] }));
   assert.equal(existsSync(f.file), false);
+});
+
+test("the gate accepts the scripts of the real package.json", t => {
+  const f = fixture(t);
+  // Guards against package.json changing without the gate: CI runs quality:code directly and would not notice.
+  writeFileSync(f.packageFile, readFileSync(new URL("../package.json", import.meta.url)));
+  assert.doesNotThrow(() => sourceSnapshot(f.cwd, f.env, f.run));
 });
 
 test("filtered or reduced package scripts cannot issue canonical proof", t => {

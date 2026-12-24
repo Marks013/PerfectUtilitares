@@ -96,10 +96,12 @@ export type DatabaseExecutor = Pick<Transaction, "orm" | "raw" | "query" | "exec
 /** Tipos das linhas como o cliente as devolve: substituem os tipos de modelo do Prisma 7. */
 export type ModelFields = FieldOutputTypes["public"];
 
-const globalForDatabase = globalThis as unknown as { database?: Database };
+// No `next dev` o cliente sobrevive ao recarregamento, mas cada camada (páginas, rotas)
+// carrega a sua própria cópia do Prisma, e um `param()` de outra cópia é recusado.
+// Por isso o reaproveitamento é por cópia; em produção não há cache global.
+const globalForDatabase = globalThis as unknown as { databases?: WeakMap<typeof postgres, Database> };
+if (process.env.NODE_ENV !== "production") globalForDatabase.databases ??= new WeakMap();
+const cache = globalForDatabase.databases;
 
-export const db = globalForDatabase.database ?? createDatabase();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDatabase.database = db;
-}
+export const db = cache?.get(postgres) ?? createDatabase();
+cache?.set(postgres, db);

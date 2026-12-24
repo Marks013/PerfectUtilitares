@@ -75,6 +75,9 @@ const nextConfig: NextConfig = {
     "read-excel-file",
   ],
   poweredByHeader: false,
+  // Sem isto o `next dev` cria web/AGENTS.md e o quality do servidor recusa o checkout alterado.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       {
